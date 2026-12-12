@@ -69,6 +69,9 @@ test("consent is explicit and a proposal result never becomes a signature", { ti
   const request = await app.evaluate(() => window.events.find((m) => m.kind === "request"));
   assert.equal(request.origin, origin);
   assert.equal(request.address, address);
+  assert.ok(Number.isSafeInteger(request.receivedAt) && request.receivedAt <= Date.now());
+  assert.ok(request.receivedAt < request.expires && request.expires - request.receivedAt <= 15 * 60_000);
+  assert.equal(request.expires, await app.evaluate(() => window.events.find(m => m.stage === "permission").expires));
   await app.evaluate((id) => window.port.postMessage({ kind: "result", id, status: "pending", index: "27" }), request.id);
   assert.match(await inFlight, /proposal #27 awaiting confirmation.*No transaction was executed/);
   await site.waitForFunction(() => window.wallet.accounts.length === 0);

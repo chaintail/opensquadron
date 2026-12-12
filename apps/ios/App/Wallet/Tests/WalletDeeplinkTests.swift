@@ -442,6 +442,61 @@ final class WalletDeeplinkTests: XCTestCase {
         }
     }
 
+    func testAdvisoryScopeHasItsOwnExactConsentAndCannotUseAnAlertSignature() async throws {
+        for wallet in [WalletApp.phantom, WalletApp.solflare] {
+            let peer = try MockWalletAppPeer(wallet: wallet)
+            let opener = RecordingURLOpener()
+            let clock = MutableTestClock(nowMs: 1_700_000_000_000)
+            let metadata = InMemoryWalletMetadataStore()
+            let manager = DeeplinkWalletManager(
+                urlOpener: opener, secretStore: InMemoryWalletSecretStore(), metadataStore: metadata,
+                nowProvider: { clock.nowMs }
+            )
+            opener.onOpen = { url in _ = manager.handleRedirect(try! peer.approveConnect(outboundURL: url)) }
+            let member = try await manager.connect(wallet)
+            let squad = Base58.encode(Data(repeating: 7, count: 32))
+            let alerts = try MemberAlertSignIn(
+                address: member.publicKey, multisig: squad, apiOrigin: MemberAlertSignIn.apiOrigin, now: clock.nowMs
+            )
+            let proof = try MemberAlertSignIn(
+                address: member.publicKey, multisig: squad, apiOrigin: MemberAlertSignIn.apiOrigin,
+                now: clock.nowMs, purpose: .advisory
+            )
+            XCTAssertEqual(proof.message, """
+            app.opensquadron.com wants you to sign in with your Solana account:
+            \(member.publicKey)
+
+            Review agent runs and briefings for \(squad) at https://api.opensquadron.com. Pause only on separate confirmation.
+
+            URI: https://app.opensquadron.com/
+            Version: 1
+            Chain ID: mainnet
+            Nonce: \(proof.nonce)
+            Issued At: 2023-11-14T22:13:20.000Z
+            Expiration Time: 2023-11-14T22:23:20.000Z
+            """)
+            do { _ = try await manager.signAgentReview(alerts); XCTFail("Accepted alerts consent") }
+            catch { XCTAssertEqual(error as? MemberAlertProofError, .invalid) }
+            do { _ = try await manager.signMemberAlert(proof); XCTFail("Accepted advisory consent") }
+            catch { XCTAssertEqual(error as? MemberAlertProofError, .invalid) }
+            XCTAssertEqual(opener.openedURLs.count, 1)
+            opener.onOpen = { url in
+                XCTAssertEqual(url.path, "/ul/v1/signMessage")
+                let response = try! peer.approveMemberAlert(outbound: url, expected: proof)
+                XCTAssertEqual(manager.handleRedirect(response), .handledSuccess(.alerts))
+                XCTAssertEqual(manager.handleRedirect(response), .ignored)
+            }
+            let signature = try await manager.signAgentReview(proof)
+            XCTAssertTrue(proof.verify(signature: signature))
+            XCTAssertFalse(alerts.verify(signature: signature))
+            XCTAssertNil(metadata.load().pendingRequest)
+            XCTAssertNil(metadata.load().coldStartCompletion)
+            do { _ = try await manager.signAgentReview(proof); XCTFail("Reused agent sign-in") }
+            catch { XCTAssertEqual(error as? MemberAlertProofError, .invalid) }
+            XCTAssertEqual(opener.openedURLs.count, 2)
+        }
+    }
+
     func testWrongKeyLateCancelledAndChangedSignInsNeverReturnAProof() async throws {
         let opener = RecordingURLOpener()
         let clock = MutableTestClock(nowMs: 1_700_000_000_000)

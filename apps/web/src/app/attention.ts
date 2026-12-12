@@ -1,30 +1,30 @@
-import type { Member, ProposalView } from "@opensquadron/contracts";
+import type { ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
+import { executionBlock, memberOf, needsYou } from "../features/proposals/eligibility.ts";
+import { unlockTime } from "../features/proposals/timing.ts";
 
-type Proposal = Pick<ProposalView, "multisig" | "status" | "stale" | "executableAt" | "approved" | "rejected">;
-type Permission = Pick<Member, "key" | "vote" | "execute">;
-type Context = { multisig: string; members: readonly Permission[] };
-
-/** Count only actions the connected wallet can take. The timer tracks the first future unlock. */
+/** The badge and the Needs you tab must agree. A future unlock is a reason
+ * to refresh the read, never a substitute for a successful execution check. */
 export function proposalAttention(
-  squad: Context | undefined,
-  proposals: readonly Proposal[] | undefined,
+  squad: SquadronSnapshot | undefined,
+  proposals: readonly ProposalView[] | undefined,
   signer: string | null,
   now: number,
 ): { count: number; nextUnlock: number | null } {
   let count = 0;
   let nextUnlock: number | null = null;
-  const member = signer && squad?.members.find((m) => m.key === signer);
-  if (squad && proposals && member) {
-    for (const p of proposals) {
-      if (p.multisig !== squad.multisig || p.stale) continue;
-      if (p.status === "active" && member.vote && !p.approved.includes(member.key) && !p.rejected.includes(member.key)) {
-        count++;
-      }
-      if (p.status === "approved" && member.execute) {
-        if (p.executableAt === undefined || p.executableAt <= now) count++;
-        else if (nextUnlock === null || p.executableAt < nextUnlock) nextUnlock = p.executableAt;
-      }
+  if (!squad || !proposals || !signer) return { count, nextUnlock };
+  const member = memberOf(squad, signer);
+  if (!member) return { count, nextUnlock };
+  const viewer = { key: signer, canSign: true };
+  for (const p of proposals) {
+    if (p.multisig !== squad.multisig) continue;
+    if (needsYou(p, squad, viewer, now)) {
+      count++;
+      continue;
     }
+    if (!member.execute || p.status !== "approved") continue;
+    const at = unlockTime(p, squad);
+    if (at !== undefined && at > now && (nextUnlock === null || at < nextUnlock) && !executionBlock(p, squad)) nextUnlock = at;
   }
   return { count, nextUnlock };
 }

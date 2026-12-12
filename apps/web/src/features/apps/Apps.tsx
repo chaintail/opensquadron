@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { Button, Glyph, KitStyles, Sheet, shortKey } from "@opensquadron/ui-web";
-import { Link, ReadErrorText, useIdentity, useOpenConnection, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
+import { Link, navigate, ReadErrorText, useIdentity, useOpenConnection, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
 import { useSquadron } from "../../data/api/index.ts";
 import { AppRequestReview } from "../import/ImportScreen.tsx";
 import { useCompanion } from "./companion.ts";
@@ -143,10 +143,17 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
   }
 
   if (session?.request) {
-    const { transaction, id } = session.request;
+    const request = session.request;
+    const { transaction, id, receivedAt, isCurrent } = request;
+    const disconnect = (path?: string) => {
+      if (!answer(request, null)) return;
+      close();
+      if (path) navigate(path);
+    };
     return (
       <AppRequestReview key={id} {...{ multisig, transaction }} vaultIndex={vault.index} vaultAddress={vault.address}
-        origin={session.site.origin} onReject={() => answer(id, null)} onResult={(result) => answer(id, result)} />
+        grant={{ receivedAt, isCurrent, disconnect }} origin={session.site.origin}
+        onReject={() => answer(request, null)} onResult={(result) => answer(request, result)} />
     );
   }
 
@@ -242,10 +249,11 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
           <details className="os-apps-guide" data-testid="apps-guide">
             <summary className="os-t-body"><Glyph name="key" /> How vault connections work <Glyph name="caret" /></summary>
             <p className="os-t-body">A site can ask for a proposal. Only a member with permission can create it. Voting and execution happen separately in OpenSquadron.</p>
-            {installed ? (
+            {installed ? <>
+              <p className="os-t-body">Review one transfer or a supported Jupiter swap. The route, accounts and minimum must match a fresh check. Added fee instructions require a separate swap.</p>
               <p className="os-t-body">The desktop companion shares the selected vault’s public address after you approve the site. Some apps expect an instant signature and may show an error after a proposal is created. Check your queue before trying again.</p>
-            ) : (
-              <p className="os-t-body">This browser opens sites in a separate tab. It won’t share your vault automatically. If a site can export an unsigned transaction, set your vault as its account and use Import transaction to review the file or text here.</p>
+            </> : (
+              <p className="os-t-body">This browser opens sites in a separate tab. It won’t share your vault automatically. If a site can export an unsigned transfer, set your vault as its account and use Import transaction to review the file or text here.</p>
             )}
             <p className="os-t-body">In the iPhone and Android apps, open Apps and choose OpenSquadron in a site’s wallet list. Site support varies. Unsupported instructions and requests for personal signatures are declined.</p>
           </details>

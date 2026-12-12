@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { AddressLookupTableAccount, PublicKey } from "@solana/web3.js";
 import { ApiErrorSchema, FindingSchema, ProposalViewSchema, SquadronSnapshotSchema, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
-import type { AccountInfo, Address, DecodedAction, Finding, ProposalView, Reading, Rpc, RpcClient, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
+import type { AccountInfo, Address, DecodedAction, Finding, PerpPosition, ProposalView, Reading, Rpc, RpcClient, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
 import { TOKEN_2022_EXTENSION, createCmcTokenClient, encodeBase58 } from "@opensquadron/intel";
 import { createCoinGecko } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
@@ -14,7 +14,7 @@ import { withReadHttp } from "../read/http-proof.ts";
 import { createIntelRouter } from "./router.ts";
 import { perpReferenceKey, proposalFindings, treasuryShare } from "./compute.ts";
 import type { IntelMarket, IntelTokenClients } from "./compute.ts";
-import { decodeProposalView, UnsupportedProposal } from "./source.ts";
+import { createIntelSource, decodeProposalView, readIntelTreasury, UnsupportedProposal } from "./source.ts";
 import type { IntelSource } from "./source.ts";
 
 const fixture = async (name: string) => JSON.parse(await readFile(new URL(`../../../../../packages/contracts/fixtures/core/${name}.json`, import.meta.url), "utf8")) as unknown;
@@ -52,6 +52,7 @@ function source(over: Partial<Omit<IntelSource, "proposal">> & { proposal?: Prop
     proposal: async (_s, index) => (proposal && proposal.index === index ? proposal : fixtures.find((p) => p.index === index) ?? null),
     history: async () => ({ proposals: fixtures, unreadable: 0 }),
     balances: async () => balances(),
+    positions: async () => [],
     ...rest,
   };
 }
@@ -178,6 +179,100 @@ test("a failed balance read leaves the share unavailable and the rest of the fin
   const findings = FindingSchema.array().parse((await get(router({ balances: async () => { throw new Error("x"); } }), path("2"))).body);
   assert.equal(named(findings, "treasury.share").verdict, "review");
   assert.equal(findings.length, 9);
+});
+
+const margin: PerpPosition = {
+  venue: "jupiter", account: snapshot.multisig, owner: vault, side: "short", symbol: "SOL",
+  sizeBase: "50", notionalUsd: "5000", entryPrice: "95", markPrice: "100",
+  collateralUsd: "1550", unrealizedPnlUsd: "-250", accruedFeesUsd: "50",
+  equityUsd: "1250", closeFeeUsd: "8", liquidationPrice: "125", leverage: "4", health: "0.8",
+};
+
+test("a payment's 25% threshold uses net venue equity, including losses and accrued fees exactly once", async () => {
+  const payment = byIndex("2").actions[0]!;
+  assert.equal(payment.kind, "transfer");
+  const holdings = balances();
+  holdings[0]!.amount = "49000000000"; // 49 SOL at $100 and 100 USDC
+  const share = async (amount: string, positions: PerpPosition[]) => {
+    const proposal = withActions(byIndex("2"), [{ ...payment, amount }]);
+    const response = await get(router({
+      proposal, balances: async () => holdings,
+      positionsWithEvidence: async () => ({ positions, observedAt: instant, sourceAt: instant - 35_000 }),
+    }), path("9"));
+    assert.equal(response.status, 200);
+    return named(FindingSchema.array().parse(response.body), "treasury.share");
+  };
+  const exact = await share("12.5", []);
+  assert.equal(exact.verdict, "pass");
+  assert.equal(exact.inputs.sharePct, "25");
+  const loss = await share("12.5", [{ ...margin, unrealizedPnlUsd: "-1750", equityUsd: "-250" }]);
+  assert.equal(loss.verdict, "review");
+  assert.equal(loss.inputs.sharePct, "26.3158");
+  assert.equal(loss.sources[0]?.observedAt, instant - 35_000);
+  assert.equal((await share("15", [])).verdict, "review");
+  const gain = await share("15", [margin]);
+  assert.equal(gain.verdict, "pass");
+  assert.equal(gain.inputs.sharePct, "24");
+});
+
+test("missing venue coverage, unsupported equity, unrelated unpriced holdings and expired evidence all require review", async () => {
+  const stale = instant - 60_001;
+  const unknown = { ...margin, equityUsd: undefined, accruedFeesUsd: undefined };
+  const gaps: Parameters<typeof source>[0][] = [
+    { positions: undefined },
+    { positions: async () => { throw new Error("private venue response"); } },
+    { positions: async () => [unknown] },
+    { positions: async () => [{ ...margin, owner: snapshot.multisig }] },
+    { positions: async () => [{ ...margin, equityUsd: "1251" }] },
+    { positionsWithEvidence: async () => ({ positions: [margin], observedAt: instant, sourceAt: stale }) },
+    { positionsWithEvidence: async () => ({ positions: [], observedAt: instant + 1 }) },
+    { balancesWithEvidence: async () => ({ balances: balances(), observedAt: stale }) },
+    { balances: async () => balances().map(b => b.asset.mint === USDC ? { ...b, price: undefined } : b) },
+    { balances: async () => balances().map(b => b.asset.mint === USDC ? { ...b, price: price("1", "cmc", stale) } : b) },
+  ];
+  for (const gap of gaps) {
+    const response = await get(router(gap), path("2"));
+    assert.equal(response.status, 200);
+    assert.ok(!JSON.stringify(response.body).includes("private venue"));
+    const findings = FindingSchema.array().parse(response.body);
+    const share = named(findings, "treasury.share");
+    assert.equal(share.verdict, "review");
+    assert.equal(share.inputs.sharePct, undefined);
+    assert.equal(named(findings, "program.unknown").verdict, "pass");
+  }
+});
+
+test("a slow market lookup cannot renew an old venue mark", async () => {
+  const proposal = withActions(byIndex("2"), [byIndex("2").actions[0]!, swap("9.9")]);
+  let now = instant;
+  const slow = market();
+  slow.pools = async () => { now += 1_002; return []; };
+  const response = await get(router({
+    proposal, positionsWithEvidence: async () => ({ positions: [margin], observedAt: now, sourceAt: now - 59_000 }),
+  }, slow, undefined, () => now), path("9"));
+  const findings = FindingSchema.array().parse(response.body);
+  assert.equal(now, instant + 1_002);
+  assert.equal(named(findings, "treasury.share").verdict, "review");
+  assert.equal(named(findings, "treasury.share").inputs.sharePct, undefined);
+});
+
+test("the chain-backed intel adapter uses the snapshot and both timestamped account reads without a second lookup", async () => {
+  const fail = async (): Promise<never> => { throw new Error("unexpected fallback"); };
+  const adapter = createIntelSource({} as RpcClient, {
+    snapshot: fail, balances: fail, positions: fail,
+    balancesWithEvidence: async s => {
+      assert.equal(s, snapshot);
+      return { balances: balances(), observedAt: instant - 25_000 };
+    },
+    positionsWithEvidence: async s => {
+      assert.equal(s, snapshot);
+      return { positions: [margin], observedAt: instant - 1_000, sourceAt: instant - 29_000 };
+    },
+  });
+  const treasury = await readIntelTreasury(adapter, snapshot, instant - 2_000, () => instant);
+  assert.equal(treasury.observedAt, instant - 29_000);
+  assert.deepEqual(treasury.positions, [margin]);
+  assert.deepEqual(treasury.balances, balances());
 });
 
 // ---- decoding vault messages and config transactions as the source does ----

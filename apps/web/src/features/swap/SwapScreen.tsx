@@ -158,7 +158,7 @@ function SwapForm({ multisig, search, initial, reset }: {
       </label>}
     </div>
     {initial && <div className="swap-row swap-assistant os-t-caption">
-      <span>From an assistant draft. You can edit these details.</span>
+      <span>From a swap draft. You can edit these details.</span>
       <Button small onClick={reset}>Start fresh</Button>
     </div>}
     {receipt && device && <section className="swap-notice" role="status">

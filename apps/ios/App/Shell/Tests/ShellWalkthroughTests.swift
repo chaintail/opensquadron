@@ -36,6 +36,7 @@ final class ShellWalkthroughTests: XCTestCase {
             "connect",
             "settings",
             "notifications",
+            "agents",
             "swap",
             "positions",
             "risk",
@@ -57,7 +58,7 @@ final class ShellWalkthroughTests: XCTestCase {
 
         nav.open("more")
         XCTAssertEqual(nav.selectedTab, "more")
-        for destination in ["address-book", "members", "limits", "activity", "create", "notifications", "swap", "positions", "risk"] {
+        for destination in ["address-book", "members", "limits", "activity", "create", "notifications", "agents", "swap", "positions", "risk"] {
             nav.open(destination)
             XCTAssertEqual(nav.paths["more"]?.last?.pattern, destination)
             nav.back()
@@ -93,6 +94,14 @@ final class ShellWalkthroughTests: XCTestCase {
         nav.back()
 
         let multisig = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a"
+        XCTAssertTrue(nav.openLink(URL(string: "opensquadron://s/\(multisig)/agents")!))
+        XCTAssertEqual(nav.paths["more"]?.last?.args.values, ["multisig": multisig])
+        nav.back()
+        XCTAssertTrue(nav.openLink(URL(string: "opensquadron://s/\(multisig)/agents/runs/run-7")!))
+        XCTAssertEqual(nav.selectedTab, "more")
+        XCTAssertEqual(nav.paths["more"]?.last?.pattern, "agents")
+        XCTAssertEqual(nav.paths["more"]?.last?.args["multisig"], multisig)
+        XCTAssertEqual(nav.paths["more"]?.last?.args["runId"], "run-7")
         XCTAssertTrue(nav.openLink(URL(string: "opensquadron://s/\(multisig)/p/7")!))
         XCTAssertEqual(nav.selectedTab, "proposals")
         XCTAssertEqual(nav.paths["proposals"]?.last?.pattern, "proposal/{multisig}/{index}")

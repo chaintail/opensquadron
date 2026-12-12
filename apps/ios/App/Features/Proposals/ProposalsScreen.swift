@@ -245,14 +245,13 @@ public struct ProposalsScreen: View {
     ) -> some View {
         let needs = ProposalModel.needsYou(proposal, snapshot: snapshot, viewer: store.viewer, nowMs: nowMs)
         let creator = ProposalModel.member(in: snapshot, key: proposal.creator.value)
-        let agentName = creator?.kind == .agent ? (creator?.label ?? ProposalWords.agent) : nil
 
         let stripContent = FlightStrip(
             state: ProposalModel.stripState(proposal, needs: needs, nowMs: nowMs),
             index: "#\(proposal.index.value)",
             kind: ProposalModel.kindWord(proposal).rawValue,
             vault: proposal.vaultIndex.map { ProposalWords.vault(Int($0)) },
-            agent: agentName,
+            proposeOnly: ProposalModel.proposeOnly(creator),
             age: ProposalModel.stripAge(atMs: proposal.statusAt, nowMs: nowMs),
             title: ProposalModel.title(proposal),
             amount: ProposalModel.stripAmount(proposal),

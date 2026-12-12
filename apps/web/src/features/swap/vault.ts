@@ -66,7 +66,12 @@ export async function readVault(rpc: Rpc, quote: Quote, creator: Address, minSlo
   }
   if (all.size > 100 || pinned.length !== new Set(pinned).size) throw new Stop(UNSAFE);
   const addresses = [...all];
-  const { accounts, read, slot } = await verified(rpc, addresses, Math.max(minSlot ?? 0, quote.snapshot.slot));
+  const { accounts, read, slot } = await verified(rpc, addresses, Math.max(minSlot ?? 0, quote.snapshot.slot, quote.site?.slot ?? 0));
+  if (quote.site && (quote.site.tables.length !== built.plan.lookupTables.length ||
+      quote.site.tables.some(({ address, dataHash }, i) =>
+        built.plan.lookupTables[i] !== address || read.accounts[addresses.indexOf(address)]?.dataHash !== dataHash))) {
+    throw new Stop("A site lookup table changed. Ask the site for a new swap.");
+  }
   const state = new Map(addresses.map((key, i) => [key, accounts[i]!]));
   const info = state.get(multisig);
   if (!info || state.get(proposal) || state.get(transactionPda)) throw new Stop(CHANGED);

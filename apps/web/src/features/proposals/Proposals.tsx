@@ -2,7 +2,7 @@
  * S09 proposals: tabs, the strip board and, on a wide window, S10 of the selected strip beside it.
  * Below the wide breakpoint a strip opens S10 as a pushed screen with a back bar.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import "@opensquadron/ui-tokens/tokens.css";
 import type { ProposalView } from "@opensquadron/contracts";
@@ -13,7 +13,9 @@ import { useBehindRecheck } from "../../data/live/index.ts";
 import { ProposalDetail } from "./Detail.tsx";
 import { useMedia, useNow, useViewer } from "./hooks.ts";
 import { byIndexDesc, classifyProposalListReads, dayHeader, detailHref, inTab, isWatchOnly, kindWord, needsYou, proposalsHref, TABS, voters } from "./model.ts";
-import type { Tab } from "./model.ts";
+import type { Tab, Viewer } from "./model.ts";
+import { CLEAR, filteredHref, matchesFilters, matchesSearch, readFilters, stageOptions } from "./inbox.ts";
+import type { Filters } from "./inbox.ts";
 import { ProposalStrip, StripSkeleton } from "./Strip.tsx";
 import { DESK, ProposalsStyles, WIDE } from "./styles.ts";
 import { W } from "./words.ts";
@@ -68,38 +70,79 @@ function Empty({ tab, onActive, finished, onHistory }: { tab: Tab; onActive: () 
 export function ProposalsScreen() {
   const params = useParams();
   const multisig = params.multisig ?? "";
-  const index = params.index;
-  const { search } = useLocation();
   const viewer = useViewer();
+  return <Inbox key={JSON.stringify([multisig, viewer.key, viewer.canSign])} multisig={multisig} index={params.index} viewer={viewer} />;
+}
+
+function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; viewer: Viewer & { walletName: string | null } }) {
+  const { search } = useLocation();
   const watch = isWatchOnly(viewer);
-  const now = useNow();
   const wide = useMedia(WIDE);
   const desk = useMedia(DESK);
   const squad = useSquadron({ multisig });
   const list = useProposals({ multisig });
-  const [vault, setVault] = useState("all");
-  const [kind, setKind] = useState("all");
-
+  const [query, setQuery] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const lastIndex = useRef(index);
+  const returnControl = useRef<HTMLElement | null>(null);
   const tabs = watch ? TABS.filter((t) => t !== "needs") : TABS;
-  const asked = new URLSearchParams(search).get("tab") as Tab | null;
+  const params = new URLSearchParams(search);
+  const asked = params.get("tab") as Tab | null;
   const tab: Tab = asked && tabs.includes(asked) ? asked : (tabs[0] ?? "active");
+  const filters = readFilters(params, tab, watch);
+  const { vault, kind, stage } = filters;
   const snapshot = squad.data;
   const proposals = list.data;
+  const nextUnlock = proposals?.reduce<number | undefined>((next, p) => {
+    const at = p.status === "approved" ? p.executableAt : undefined;
+    return at && at > Date.now() && (!next || at < next) ? at : next;
+  }, undefined);
+  const now = useNow(30_000, nextUnlock);
+  const term = query?.trim() ?? "";
+  const results = useMemo(() => !snapshot || !term ? proposals : proposals?.filter(p => matchesSearch(p, snapshot, term)), [proposals, snapshot, term]);
 
   const byTab = useMemo(() => {
     const out: Record<Tab, ProposalView[]> = { needs: [], active: [], history: [] };
-    if (!snapshot || !proposals) return out;
-    for (const t of TABS) out[t] = proposals.filter((p) => inTab(t, p, snapshot, viewer, now)).sort(byIndexDesc);
+    if (!snapshot || !results) return out;
+    for (const t of TABS) out[t] = results.filter((p) => inTab(t, p, snapshot, viewer, now)).sort(byIndexDesc);
     out.history.sort((a, b) => b.statusAt - a.statusAt);
     return out;
-  }, [snapshot, proposals, viewer, now]);
+  }, [snapshot, results, viewer, now]);
 
   const filtering = tab !== "needs";
-  const shown = byTab[tab].filter((p) => !filtering || ((vault === "all" || String(p.vaultIndex) === vault) && (kind === "all" || kindWord(p) === kind)));
-  const kinds = [...new Set(byTab[tab].map(kindWord))];
-  const selected = index ?? (wide ? shown[0]?.index : undefined);
+  const activeFilters = vault !== "all" || kind !== "all" || stage !== "all";
+  const shown = byTab[tab].filter(p => snapshot && matchesFilters(p, snapshot, viewer, now, filters));
+  const kinds = [...new Set((proposals ?? []).map(kindWord))];
+  if (kind !== "all" && !kinds.some(k => k === kind)) kinds.push(kind as ReturnType<typeof kindWord>);
+  const selected = index ?? (wide && !term ? shown[0]?.index : undefined);
   const pushed = index !== undefined && !wide;
-  const setTab = (t: Tab) => navigate(index !== undefined && wide ? detailHref(multisig, index, t) : proposalsHref(multisig, t), { replace: true });
+  const listHref = filteredHref(proposalsHref(multisig, tab), filters);
+  const filterTo = (href: string) => {
+    if (index !== undefined && document.activeElement instanceof HTMLElement) returnControl.current = document.activeElement;
+    navigate(href, { replace: true });
+  };
+  const setTab = (t: Tab) => filterTo(proposalsHref(multisig, t));
+  const changeFilters = (f: Partial<Filters>) => filterTo(filteredHref(proposalsHref(multisig, tab), { ...filters, ...f }));
+  const searchOpen = query !== null;
+  const clearSearch = () => {
+    setQuery(null);
+    requestAnimationFrame(() => toggle.current?.focus());
+  };
+
+  // The shell focuses the new page on navigation. Restore the actual strip after Back
+  // (including browser Back), even when it had been below the phone's fold.
+  useEffect(() => {
+    const previous = lastIndex.current;
+    lastIndex.current = index;
+    if (index !== undefined || !previous || !/^\d+$/.test(previous)) return;
+    const row = document.querySelector<HTMLElement>(`[data-testid="s09-row-${previous}"]`);
+    const target = returnControl.current?.isConnected ? returnControl.current : (row ?? toggle.current);
+    returnControl.current = null;
+    const frame = requestAnimationFrame(() => target?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [index]);
+
   const retry = () => void Promise.all([squad.refetch(), list.refetch()]);
   const squadFailure = readFailure(squad);
   const listFailure = readFailure(list);
@@ -121,7 +164,7 @@ export function ProposalsScreen() {
 
   const detail = selected !== undefined ? (
     <div className="pp-detail">
-      <ProposalDetail key={selected} multisig={multisig} index={selected} viewer={viewer} walletName={viewer.walletName} tab={tab} showBack={!wide} />
+      <ProposalDetail key={selected} multisig={multisig} index={selected} viewer={viewer} walletName={viewer.walletName} listHref={listHref} showBack={!wide} />
     </div>
   ) : null;
 
@@ -151,8 +194,32 @@ export function ProposalsScreen() {
       <KitStyles />
       <ProposalsStyles />
       <div className="pp-head">
-        <h1 className="os-t-title">{W.proposals}</h1>
-        {desk && snapshot ? <p className="pp-sub os-t-body">{W.threshold(snapshot.threshold, voters(snapshot).length)}</p> : null}
+        <div>
+          <h1 className="os-t-title">{W.proposals}</h1>
+          {desk && snapshot ? <p className="pp-sub os-t-body">{W.threshold(snapshot.threshold, voters(snapshot).length)}</p> : null}
+        </div>
+        <button type="button" className="pp-search-toggle os-t-label" ref={toggle} aria-expanded={searchOpen} aria-controls="proposal-search"
+          onClick={() => {
+            if (searchOpen) clearSearch();
+            else { setQuery(""); requestAnimationFrame(() => input.current?.focus()); }
+          }}>
+          {searchOpen ? "Close search" : "Search"}
+        </button>
+      </div>
+      <div id="proposal-search" className="pp-search" role="search" hidden={!searchOpen}>
+        <input className="os-t-body" type="search" ref={input} value={query ?? ""} maxLength={160} aria-label="Search proposals"
+          placeholder="Number, address, memo, token or amount" autoComplete="off" spellCheck={false} autoCapitalize="none" autoCorrect="off"
+          onKeyDown={e => {
+            if (e.key === "Escape") { e.preventDefault(); clearSearch(); }
+            if (e.key === "Enter") document.querySelector<HTMLElement>(".pp-groups .os-strip")?.focus();
+          }}
+          onChange={e => {
+            setQuery(e.target.value);
+            if (index !== undefined) filterTo(listHref);
+          }} />
+        <span className="os-t-caption" role="status">
+          {term ? `${shown.length} in ${TAB_WORD[tab]} · ` : ""}Search stays on this device
+        </span>
       </div>
       <div className="pp-tabrow">
         <Tabs
@@ -171,13 +238,18 @@ export function ProposalsScreen() {
         />
         {filtering && !loading ? (
           <div className="pp-filters">
-            <select className="os-chip" aria-label={W.allVaults} value={vault} onChange={(e) => setVault(e.target.value)} data-testid="s09-filter-vault">
+            <select className="os-chip" aria-label="Proposal status" value={stage} onChange={e => changeFilters({ stage: e.target.value as Filters["stage"] })} data-testid="s09-filter-stage">
+              <option value="all">All states</option>
+              {stageOptions(tab, watch).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+            </select>
+            <select className="os-chip" aria-label={W.allVaults} value={vault} onChange={e => changeFilters({ vault: e.target.value })} data-testid="s09-filter-vault">
               <option value="all">{W.allVaults}</option>
+              {vault !== "all" && !snapshot.vaults.some(v => String(v.index) === vault) && <option value={vault}>Vault {vault}</option>}
               {snapshot.vaults.map((v) => (
                 <option key={v.index} value={String(v.index)}>{W.vault(v.index)}</option>
               ))}
             </select>
-            <select className="os-chip" aria-label={W.allKinds} value={kind} onChange={(e) => setKind(e.target.value)} data-testid="s09-filter-kind">
+            <select className="os-chip" aria-label={W.allKinds} value={kind} onChange={e => changeFilters({ kind: e.target.value })} data-testid="s09-filter-kind">
               <option value="all">{W.allKinds}</option>
               {kinds.map((k) => (
                 <option key={k} value={k}>{k}</option>
@@ -197,6 +269,14 @@ export function ProposalsScreen() {
           ) : null}
           {loading ? (
             failed ? null : <StripSkeleton n={3} />
+          ) : shown.length === 0 && (term || activeFilters) ? (
+            <div className="os-card">
+              <EmptyState title={`No matches in ${TAB_WORD[tab]}`} action={
+                <Button tone="secondary" small onClick={() => { changeFilters(CLEAR); clearSearch(); }}>Clear filters</Button>
+              } testId="s09-no-matches">
+                {term ? "Try another tab or search by # and the proposal number." : "Choose a different status, vault or action."}
+              </EmptyState>
+            </div>
           ) : shown.length === 0 ? (
             <Empty tab={tab} onActive={() => setTab("active")} finished={byTab.history.length} onHistory={() => setTab("history")} />
           ) : (
@@ -212,7 +292,9 @@ export function ProposalsScreen() {
                         snapshot={snapshot}
                         needs={needsYou(p, snapshot, viewer, now)}
                         now={now}
-                        href={detailHref(multisig, p.index, tab)}
+                        viewer={viewer}
+                        previousRead={failed || readState.autoRecheck || list.isStale}
+                        href={filteredHref(detailHref(multisig, p.index, tab), filters)}
                         selected={p.index === selected && wide}
                       />
                     ))}

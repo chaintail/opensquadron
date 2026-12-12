@@ -36,8 +36,7 @@ import { DEFAULT_STABLE_ASSETS, breaches as policyBreaches, evaluate } from "@op
 import {
   abs,
   add,
-  calculateExposure,
-  calculateNav,
+  calculateTreasuryValuation,
   calculateRunwayMonths,
   compare,
   divide,
@@ -98,12 +97,6 @@ export function briefingIdFromTime(at: UnixMs): string {
   const mm = String(d.getUTCMinutes()).padStart(2, "0");
   const ss = String(d.getUTCSeconds()).padStart(2, "0");
   return `briefing-${y}-${m}-${day}-${hh}${mm}${ss}Z`;
-}
-
-function positionEquityUsd(position: PerpPosition): Exact {
-  if (position.equityUsd !== undefined) return normalize(position.equityUsd);
-  const gross = add(position.collateralUsd, position.unrealizedPnlUsd);
-  return position.accruedFeesUsd !== undefined ? subtract(gross, position.accruedFeesUsd) : gross;
 }
 
 function oldestAge(sources: readonly FigureProvenance[]): number | null {
@@ -322,44 +315,13 @@ export function renderBriefingText(rendered: Omit<RenderedBriefing, "text">): st
   return lines.join("\n");
 }
 
-function buildExposure(
-  valuedBalances: readonly ValuedBalance[],
-  positions: readonly PerpPosition[],
-  vaultNav: Exact,
-  navUsd: Exact,
-): ExposureLine[] {
+function exposureBetaMap(valuedBalances: readonly ValuedBalance[]) {
   const betaMap: Record<string, { asset: string; beta: Exact }> = {};
   for (const b of valuedBalances) {
     const key = assetKey(b.asset.mint);
     if (key !== b.asset.mint) betaMap[b.asset.mint] = { asset: key, beta: "1" };
   }
-  let exposure: ExposureLine[];
-  if (compare(vaultNav, "0") > 0) {
-    exposure = calculateExposure(valuedBalances, positions, betaMap, WORK_PRECISION);
-  } else if (positions.length > 0) {
-    const symbols = [...new Set(positions.map((p) => p.symbol))].sort();
-    exposure = symbols.map((asset) => {
-      const legs = positions.filter((p) => p.symbol === asset);
-      const perpUsd = sum(legs.map((p) => (p.side === "short" ? multiply(p.notionalUsd, "-1") : normalize(p.notionalUsd))));
-      return {
-        asset,
-        spotUsd: "0",
-        perpUsd,
-        netUsd: perpUsd,
-        grossUsd: sum(legs.map((p) => abs(p.notionalUsd))),
-        navSharePct: "0",
-      };
-    });
-  } else {
-    return [];
-  }
-  if (compare(navUsd, "0") > 0) {
-    return exposure.map((e) => ({
-      ...e,
-      navSharePct: divide(multiply(e.netUsd, "100"), navUsd, WORK_PRECISION),
-    }));
-  }
-  return exposure;
+  return betaMap;
 }
 
 /**
@@ -377,7 +339,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   if (!Number.isSafeInteger(at) || at < 0) {
     throw new RangeError("Briefing timestamp `at` must be a non-negative safe integer");
   }
-  const maxAgeMs = input.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
+  const maxAgeMs = Math.min(input.maxAgeMs ?? DEFAULT_MAX_AGE_MS, DEFAULT_MAX_AGE_MS);
   if (!Number.isSafeInteger(maxAgeMs) || maxAgeMs <= 0) {
     throw new RangeError("maxAgeMs must be a positive safe integer");
   }
@@ -409,6 +371,13 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   // ---- 1. NAV ----
 
   const navMissingReasons: string[] = [];
+  if (!snapshot || snapshot.multisig !== multisig || chainProvenance.stale) {
+    const reason = chainProvenance.stale
+      ? `Treasury readings are out of date (${chainProvenance.label}).`
+      : "A matching squadron snapshot is missing.";
+    navMissingReasons.push(reason);
+    gaps.push({ section: "nav", source: "snapshot", reason });
+  }
   const currentPrices = collectPrices(input.market, rawBalances);
   const valuedBalances: ValuedBalance[] = [];
   const priceProvenances: FigureProvenance[] = [];
@@ -439,7 +408,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
       }
       if (row.amount === "0") continue;
       const price = Object.hasOwn(currentPrices, row.asset.mint) ? currentPrices[row.asset.mint] : undefined;
-      if (price === undefined || compare(price.value, "0") < 0) {
+      if (price === undefined || compare(price.value, "0") <= 0) {
         const label = safeAssetLabel(row.asset);
         missingAssets.push(label);
         if (stableSet.has(assetKey(row.asset.mint))) unpricedStable = true;
@@ -447,6 +416,13 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
       }
       const prov = provenanceFromReading(price, at, maxAgeMs);
       priceProvenances.push(prov);
+      if (prov.stale) {
+        const reason = `The price for ${safeAssetLabel(row.asset)} is out of date (${prov.label}).`;
+        navMissingReasons.push(reason);
+        gaps.push({ section: "nav", source: "market", reason });
+        if (stableSet.has(assetKey(row.asset.mint))) unpricedStable = true;
+        continue;
+      }
       valuedBalances.push(valueBalance({ ...row, asset: sanitizeAssetRef(row.asset), price }));
     }
     if (missingAssets.length > 0 && input.market !== null) {
@@ -467,29 +443,27 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     gaps.push({ section: "nav", source: "positions", reason });
   }
 
-  const navMissing = navMissingReasons.length > 0;
-  let exactNavUsd: Exact | null = null;
-  let navUsd: Exact | null = null;
-  let vaultNav: Exact = "0";
-  let heldAtVenuesUsd: Exact = "0";
-  let navSources: FigureProvenance[] = [];
-  let priceSources: Source[] = [];
+  const posProvenances = (rawPositions ?? []).map(p => provenanceFromReading({
+    source: p.venue, observedAt: treasuryObservedAt, ...(slot !== undefined ? { slot } : {}), stale: chainProvenance.stale,
+  }, at, maxAgeMs));
+  const navSources = dedupeProvenance([...priceProvenances, ...posProvenances, chainProvenance]);
+  const priceSources = dedupeProvenance([...priceProvenances, chainProvenance]).map(p => p.source);
 
-  if (!navMissing && rawBalances !== null && rawPositions !== null) {
-    vaultNav = calculateNav(valuedBalances);
-    heldAtVenuesUsd = sum(rawPositions.map(positionEquityUsd));
-    exactNavUsd = add(vaultNav, heldAtVenuesUsd);
-    navUsd = formatExactFixed(exactNavUsd, 2, "halfEven");
-    const posProvenances = rawPositions.map((p) =>
-      provenanceFromReading(
-        { source: p.venue, observedAt: treasuryObservedAt, ...(slot !== undefined ? { slot } : {}), stale: false },
-        at,
-        maxAgeMs,
-      ),
-    );
-    navSources = dedupeProvenance([...priceProvenances, ...posProvenances, chainProvenance]);
-    priceSources = dedupeProvenance([...priceProvenances, chainProvenance]).map((p) => p.source);
+  let exactNavUsd: Exact | null = null;
+  let exposure: ExposureLine[] = [];
+  if (navMissingReasons.length === 0 && snapshot && rawPositions) {
+    try {
+      const valuation = calculateTreasuryValuation(snapshot, valuedBalances, rawPositions, at, exposureBetaMap(valuedBalances), WORK_PRECISION);
+      exactNavUsd = valuation.navUsd;
+      exposure = valuation.exposure;
+    } catch {
+      const reason = "Net treasury equity cannot be verified. Check venue positions, accrued fees and settlement.";
+      navMissingReasons.push(reason);
+      gaps.push({ section: "nav", source: "valuation", reason });
+    }
   }
+  const navUsd = exactNavUsd === null ? null : formatExactFixed(exactNavUsd, 2, "halfEven");
+  const navMissing = navUsd === null;
 
   const coingeckoUsed = priceSources.includes("coingecko");
   const rawAttr = input.market?.attribution;
@@ -558,7 +532,8 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   }
   let runwayMonths: Exact | undefined;
   let liquidReservesUsd: Exact | null = null;
-  if (rawBalances !== null && !unpricedStable && input.market !== null) {
+  if (rawBalances !== null && !unpricedStable && input.market !== null && snapshot?.multisig === multisig &&
+      !chainProvenance.stale && !gaps.some(g => g.source === "balances")) {
     const stableBalances = valuedBalances.filter((b) => stableSet.has(assetKey(b.asset.mint)));
     liquidReservesUsd = sum(stableBalances.map((b) => b.valueUsd!));
   }
@@ -892,7 +867,6 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     breachMissingReasons.push(reason);
     gaps.push({ section: "breaches", source: "valuation", reason });
   } else {
-    const exposure = buildExposure(valuedBalances, rawPositions, vaultNav, exactNavUsd);
     const valueByAsset: Record<string, Exact> = {};
     for (const b of valuedBalances) {
       const key = assetKey(b.asset.mint);

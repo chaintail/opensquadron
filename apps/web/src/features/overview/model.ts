@@ -17,7 +17,6 @@ import type {
   UnixMs,
   ValuedBalance,
 } from "@opensquadron/contracts";
-import { describe } from "@opensquadron/decode";
 import { compare, divide, multiply, normalize, sum } from "@opensquadron/risk";
 import { NBSP, PATTERNS, age, decimalParts, percent, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { FormationInput, Pattern, StripState } from "@opensquadron/ui-web";
@@ -26,7 +25,11 @@ import { LIQUID_STABLE_MINTS, verifiedSymbol, WRAPPED_SOL_MINT } from "../../dat
 import { assetName, balanceReadings, millis, outdated, priceAge, priceKey, quote } from "../../data/market/prices.ts";
 import type { PriceCheck, Quote } from "../../data/market/prices.ts";
 import { heldAssets } from "../market/model.ts";
-import { byIndexDesc, hasUnknownInstruction, isFlagged, isOpen, kindWord, leadAction, needsYou, stripAge, stripAmount, warningFlag } from "../proposals/model.ts";
+import {
+  byIndexDesc, chainLocked, executionBlock, hasUnknownInstruction, hasVoted, isOpen, kindWord, leadAction,
+  needsYou, proposalDescription, stripAge, stripAmount, stripState, unlocked, unverifiedMints, warningFlag,
+} from "../proposals/model.ts";
+import { unlockTime } from "../proposals/timing.ts";
 import { FLAG_TITLES, VENUE_WORDS } from "../proposals/words.ts";
 import { oneDecimal, runwayMonths } from "../risk/model.ts";
 
@@ -312,6 +315,8 @@ export interface NeedsModel {
   mode: "you" | "watch";
   strips: StripModel[];
   proposalCount: number;
+  /** Matches the inbox badge. Health and blocked reviews are separate. */
+  actionableCount: number;
   openCount: number;
   isMember: boolean;
 }
@@ -325,9 +330,12 @@ export function checksOf(p: ProposalView): CheckModel[] {
     out.push({ tone: flag.severity === "danger" ? "stop" : "review", text: FLAG_TITLES[flag.code] });
   }
   if (hasUnknownInstruction(p) && flag?.code !== "UNKNOWN_PROGRAM") out.push({ tone: "stop", text: "Unknown program" });
+  if (p.stale && p.status === "approved" && p.kind === "vault") out.push({ tone: "review", text: "Stale" });
+  if (p.actions.some((a) => unverifiedMints(a).length)) out.push({ tone: "review", text: "Unverified token" });
   if (p.simulation?.verdict === "contradicted") out.push({ tone: "stop", text: "Contradicted" });
-  else if (p.simulation?.verdict !== "confirmed") out.push({ tone: "review", text: "Not simulated" });
-  else if (p.read.match && !p.stale && !hasUnknownInstruction(p)) {
+  else if (p.simulation?.scope !== "innerAsVault" || p.simulation.verdict !== "confirmed") out.push({ tone: "review", text: "Not simulated" });
+  else if (!p.read.match || p.stale) out.push({ tone: "review", text: "Earlier simulation" });
+  else if (!hasUnknownInstruction(p)) {
     const keeper = p.actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
     if (keeper) out.push({ tone: "pass", text: "Request simulated" }, { tone: "none", text: "Fill by keeper" });
     else out.push({ tone: "pass", text: "Simulated as vault" });
@@ -345,25 +353,25 @@ function formationOf(p: ProposalView, snapshot: SquadronSnapshot, yourTurn: bool
   };
 }
 
-function proposalStrip(p: ProposalView, snapshot: SquadronSnapshot, now: UnixMs, mine: boolean): StripModel {
+function proposalStrip(p: ProposalView, snapshot: SquadronSnapshot, now: UnixMs, mine: boolean, actionable: boolean): StripModel {
   const creator = snapshot.members.find((m) => m.key === p.creator);
   const index = `#${p.index}`;
   const lead = leadAction(p);
-  const title = lead ? describe(lead).title : `Proposal ${p.index}`;
-  const blocked = !p.read.match || hasUnknownInstruction(p);
+  const title = lead ? proposalDescription(lead).title : `Proposal ${p.index}`;
   const approved = p.status === "approved";
-  const locked = approved && p.executableAt !== undefined && p.executableAt > now;
-  const executionFailed = approved && p.executeCheck && p.executeCheck.reason !== "locked" && p.executeCheck.verdict !== "confirmed";
-  const flagged = blocked || isFlagged(p) || executionFailed;
-  const state: StripState = p.stale ? "waiting" : flagged ? "flagged" : locked ? "waiting" : approved ? "ready" : mine ? "you" : "waiting";
+  const state = stripState(p, actionable, now, snapshot);
   let end: StripEnd;
-  if (p.stale) end = { type: "text", text: "Stale", tone: "none" };
-  else if (!approved) end = { type: "formation", formation: formationOf(p, snapshot, mine && !blocked) };
-  else if (blocked) end = { type: "text", text: "Execution blocked", tone: "stop" };
-  else if (locked) end = { type: "countdown", executableAt: p.executableAt! };
-  else if (executionFailed) end = { type: "text", text: "Execution check failed", tone: "stop" };
-  else end = { type: "text", text: "Approved", tone: "none" };
-  const action = !mine || p.stale ? undefined : flagged ? "Review" : approved ? "Review to execute" : "Review & vote";
+  if (approved) {
+    const block = executionBlock(p, snapshot);
+    const at = unlockTime(p, snapshot);
+    if (block || at === undefined) end = { type: "text", text: p.read.match ? block ?? "Unlock time unverified" : "Execution blocked", tone: "stop" };
+    else if (at > now) end = { type: "countdown", executableAt: at };
+    else if (chainLocked(p)) end = { type: "text", text: "Check unlock", tone: "review" };
+    else end = { type: "text", text: "Approved", tone: "none" };
+  } else if (p.stale) end = { type: "text", text: "Voting closed", tone: "none" };
+  else if (!p.read.match || p.kind === "batch" || hasUnknownInstruction(p)) end = { type: "text", text: "Approval blocked", tone: "stop" };
+  else end = { type: "formation", formation: formationOf(p, snapshot, actionable) };
+  const action = !mine ? undefined : !actionable || state === "flagged" ? "Review" : approved ? "Review to execute" : "Review & vote";
   return {
     key: `p${p.index}`,
     state,
@@ -376,7 +384,7 @@ function proposalStrip(p: ProposalView, snapshot: SquadronSnapshot, now: UnixMs,
     amount: lead?.kind === "transfer" || lead?.kind === "swap" ? undefined : stripAmount(p),
     checks: checksOf(p),
     end,
-    href: links.proposal(p.multisig, p.index) + (mine ? "" : "?tab=active"),
+    href: links.proposal(p.multisig, p.index) + (actionable ? "" : "?tab=active"),
     action,
   };
 }
@@ -399,11 +407,26 @@ export function needs(proposals: readonly ProposalView[], health: readonly Findi
   const me = viewer.canSign ? snapshot.members.find((m) => m.key === viewer.key) : undefined;
   const mine = Boolean(me?.vote || me?.execute);
   const open = proposals.filter(isOpen).sort(byIndexDesc);
-  const rows = open.filter((p) => !mine || needsYou(p, snapshot, viewer, now));
+  const rows: StripModel[] = [];
+  let actionableCount = 0;
+  for (const p of open) {
+    const actionable = needsYou(p, snapshot, viewer, now);
+    // Keep an affected member’s blocked reviews visible without adding them
+    // to the number of proposals that actually need their signature.
+    if (mine && me && !actionable) {
+      const review = p.status === "active"
+        ? me.vote && !p.stale && !hasVoted(p, me.key) && (!p.read.match || p.kind === "batch")
+        : me.execute && (executionBlock(p, snapshot) || (chainLocked(p) && unlocked(p, now)));
+      if (!review) continue;
+    }
+    if (actionable) actionableCount++;
+    rows.push(proposalStrip(p, snapshot, now, mine, actionable));
+  }
   const flags = health.filter((f) => f.code === "HEALTH" && f.verdict === "stop").map((f) => healthStrip(f, snapshot.multisig));
   return {
     mode: mine ? "you" : "watch",
-    strips: [...flags, ...rows.map((p) => proposalStrip(p, snapshot, now, mine))],
+    strips: [...flags, ...rows],
+    actionableCount,
     proposalCount: rows.length,
     openCount: open.length,
     isMember: Boolean(me),

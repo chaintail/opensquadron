@@ -341,7 +341,9 @@ struct MemberAlertLifecycle: ViewModifier {
                                   settings: settings.settings, unlocked: unlocked, tap: store.tapID)
         content.task(id: key) { @MainActor in
             guard !Task.isCancelled else { return }
-            store.activate(AlertContext.current(), active: unlocked)
+            let context = AlertContext.current()
+            store.activate(context, active: unlocked)
+            AdvisoryAccess.shared.activate(context, active: unlocked)
             if unlocked { await store.consumeTap(navigator) }
         }
     }

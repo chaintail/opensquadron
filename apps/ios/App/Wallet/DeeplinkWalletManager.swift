@@ -953,6 +953,16 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
     }
 
     func signMemberAlert(_ proof: MemberAlertSignIn) async throws -> String {
+        guard proof.purpose == .alerts else { throw MemberAlertProofError.invalid }
+        return try await confirmMemberSignIn(proof)
+    }
+
+    func signAgentReview(_ proof: MemberAlertSignIn) async throws -> String {
+        guard proof.purpose == .advisory else { throw MemberAlertProofError.invalid }
+        return try await confirmMemberSignIn(proof)
+    }
+
+    private func confirmMemberSignIn(_ proof: MemberAlertSignIn) async throws -> String {
         guard cluster == .mainnetBeta, appURL.absoluteString == MemberAlertSignIn.appOrigin
         else { throw MemberAlertProofError.invalid }
         let id = try WalletDeeplinkProtocol.generateRequestId()

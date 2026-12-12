@@ -5,59 +5,44 @@
  * Money and token amounts stay exact strings; arithmetic goes through @opensquadron/risk and every
  * rounding is named where it happens.
  */
-import type { DecodedAction, Exact, Member, ProposalView, RiskFlag, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
+import type { AssetRef, DecodedAction, Exact, ProposalView, RiskFlag, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { compare, divide, fromRaw, multiply, subtract } from "@opensquadron/risk";
 import { age, clock, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
 import { describe, parseStoredMessage } from "@opensquadron/decode";
+import { verifiedSymbol } from "../../data/live/tokens.ts";
 import { assetName as assetLabel } from "../../data/market/prices.ts";
 import { isEndpointBehindError } from "../../data/live/index.ts";
 import { isExecuteCheckBehind } from "./executeCheck.ts";
-import { ORDINALS, VENUE_WORDS, W } from "./words.ts";
+import { duration, unlockTime } from "./timing.ts";
+import { VENUE_WORDS, W } from "./words.ts";
 import type { KindWord } from "./words.ts";
 
-// ---- who is reading ----
+import { voters, memberOf, isWatchOnly, isOpen, isFinished, hasVoted, executionBlock, chainLocked, unlocked, hasUnknownInstruction, needsYou, type Viewer } from "./eligibility.ts";
+export * from "./eligibility.ts";
 
-/** The key the screen acts for: a connected wallet can sign; a watched key only reads. */
-export interface Viewer {
-  key: string | null;
-  canSign: boolean;
+export function actionAssets(a: DecodedAction): AssetRef[] {
+  if (a.kind === "swap") return [a.sell, a.buy];
+  if (a.kind === "transfer" || a.kind === "perp.collateral") return [a.asset];
+  if ((a.kind === "perp.open" || a.kind === "perp.close") && a.collateral) return [a.collateral.asset];
+  return [];
 }
 
-export function voters(snapshot: SquadronSnapshot): Member[] {
-  return snapshot.members.filter((m) => m.vote);
+export function unverifiedMints(a: DecodedAction): string[] {
+  return actionAssets(a).filter(asset => !verifiedSymbol(asset.mint, asset.decimals)).map(asset => asset.mint);
 }
 
-export function memberOf(snapshot: SquadronSnapshot, key: string | null): Member | undefined {
-  return key === null ? undefined : snapshot.members.find((m) => m.key === key);
-}
-
-/** Watch-only and no identity read the same: no "you" edges, no Needs you tab. */
-export function isWatchOnly(viewer: Viewer): boolean {
-  return !viewer.canSign || viewer.key === null;
-}
-
-// ---- proposal facts ----
-
-export function isOpen(p: ProposalView): boolean {
-  return p.status === "active" || p.status === "approved";
-}
-
-export function isFinished(p: ProposalView): boolean {
-  return p.status === "executed" || p.status === "rejected" || p.status === "cancelled";
-}
-
-export function hasVoted(p: ProposalView, key: string): boolean {
-  return p.approved.includes(key) || p.rejected.includes(key);
-}
-
-export function unlocked(p: ProposalView, now: UnixMs): boolean {
-  return p.status === "approved" && (p.executableAt === undefined || p.executableAt <= now);
-}
-
-/** True when the proposal holds any undecoded instruction or an unknown-program flag. */
-export function hasUnknownInstruction(p: ProposalView): boolean {
-  return p.actions.some((a) => a.kind === "unknown") || p.flags.some((f) => f.code === "UNKNOWN_PROGRAM");
+/** Never let a mint's self-reported symbol override the exact identity shown for its amounts. */
+export function proposalDescription(a: DecodedAction) {
+  const named = (asset: AssetRef) => ({ ...asset, symbol: assetLabel(asset) });
+  switch (a.kind) {
+    case "swap": return describe({ ...a, sell: named(a.sell), buy: named(a.buy) });
+    case "transfer":
+    case "perp.collateral": return describe({ ...a, asset: named(a.asset) });
+    case "perp.open":
+    case "perp.close": return describe(a.collateral ? { ...a, collateral: { ...a.collateral, asset: named(a.collateral.asset) } } : a);
+    default: return describe(a);
+  }
 }
 
 /**
@@ -66,7 +51,7 @@ export function hasUnknownInstruction(p: ProposalView): boolean {
  * the dock agree; every other line stays as the wording table has it.
  */
 export function actionLines(p: ProposalView, a: DecodedAction): readonly string[] {
-  const lines = describe(a).lines;
+  const lines = proposalDescription(a).lines;
   if (a.kind !== "unknown" || !hasUnknownInstruction(p)) return lines;
   return lines.map((l) => (/\bapprove\b/i.test(l) ? W.unknownBlockedLine : l));
 }
@@ -83,22 +68,12 @@ export function warningFlag(p: ProposalView): RiskFlag | undefined {
   return p.flags.find((f) => f.severity === "danger") ?? p.flags.find((f) => f.severity === "warn");
 }
 
-/** Your key can vote and has not, or the proposal is unlocked and your key can execute. */
-export function needsYou(p: ProposalView, snapshot: SquadronSnapshot, viewer: Viewer, now: UnixMs): boolean {
-  if (isWatchOnly(viewer) || p.stale) return false;
-  const me = memberOf(snapshot, viewer.key);
-  if (!me) return false;
-  if (p.status === "active") return me.vote && !hasVoted(p, me.key);
-  if (p.status === "approved") return me.execute && unlocked(p, now);
-  return false;
-}
-
 export type Tab = "needs" | "active" | "history";
 export const TABS: readonly Tab[] = ["needs", "active", "history"];
 
 export function inTab(tab: Tab, p: ProposalView, snapshot: SquadronSnapshot, viewer: Viewer, now: UnixMs): boolean {
   if (tab === "needs") return needsYou(p, snapshot, viewer, now);
-  if (tab === "active") return isOpen(p);
+  if (tab === "active") return isOpen(p) || p.status === "draft";
   return isFinished(p);
 }
 
@@ -111,12 +86,14 @@ export function byIndexDesc(a: ProposalView, b: ProposalView): number {
 
 export type StripState = "you" | "flagged" | "ready" | "waiting" | "executed" | "rejected";
 
-export function stripState(p: ProposalView, needs: boolean, now: UnixMs): StripState {
+export function stripState(p: ProposalView, needs: boolean, now: UnixMs, snapshot?: SquadronSnapshot): StripState {
   if (p.status === "executed") return "executed";
   if (p.status === "rejected" || p.status === "cancelled") return "rejected";
-  if (isFlagged(p)) return "flagged";
+  if (p.status === "draft") return "waiting";
+  if (!p.read.match || hasUnknownInstruction(p) || isFlagged(p) || (p.stale && p.status === "active")
+    || (snapshot && p.status === "approved" && executionBlock(p, snapshot))) return "flagged";
   if (needs && p.status === "active") return "you";
-  if (unlocked(p, now)) return "ready";
+  if (unlocked(p, now) && !chainLocked(p)) return "ready";
   return "waiting";
 }
 
@@ -239,7 +216,7 @@ export interface SimView {
 export function simView(p: ProposalView): SimView {
   const s = p.simulation;
   if (s?.verdict === "contradicted") return { verdict: "stop", title: W.contradicted, lines: [W.verdictContradicted], tags: ["contradicted"] };
-  if (s?.verdict !== "confirmed") return { verdict: "review", title: W.notSimulated, lines: [W.verdictNone], tags: ["notSimulated"] };
+  if (s?.scope !== "innerAsVault" || s.verdict !== "confirmed") return { verdict: "review", title: W.notSimulated, lines: [W.verdictNone], tags: ["notSimulated"] };
   if (isKeeper(p)) return { verdict: "pass", title: W.requestSimulated, lines: [W.verdictKeeperLine, W.verdictKeeperFill], tags: ["requestSimulated", "fillByKeeper"] };
   return { verdict: "pass", title: W.simulatedAsVault, lines: [W.verdictKeeperLine], tags: ["simulatedAsVault"] };
 }
@@ -265,10 +242,11 @@ export function dayHeader(at: UnixMs, now: UnixMs): string {
   return `${a.getDate()} ${MONTHS[a.getMonth()] ?? ""}`;
 }
 
-export function timeLockLine(snapshot: SquadronSnapshot): string | undefined {
-  if (snapshot.timeLockSec <= 0) return undefined;
-  const ordinal = ORDINALS[snapshot.threshold - 1] ?? ORDINALS[ORDINALS.length - 1] ?? "";
-  return W.timeLock(age(snapshot.timeLockSec * 1000), ordinal);
+export function timeLockLine(snapshot: SquadronSnapshot): string {
+  const votes = snapshot.threshold === 1 ? "1 approval" : `${snapshot.threshold} approvals`;
+  return snapshot.timeLockSec === 0
+    ? `No time lock after ${votes}. A member with Execute can run it immediately.`
+    : `The ${duration(snapshot.timeLockSec)} time lock starts after ${votes}.`;
 }
 
 export function createdAt(p: ProposalView, now: UnixMs): string {
@@ -283,8 +261,10 @@ export interface StatusView {
 }
 
 export function statusView(p: ProposalView, needs: boolean): StatusView | undefined {
-  if (p.stale && !isFinished(p)) return { word: W.stale, tone: "muted" };
+  if (p.stale && p.status === "active") return { word: W.stale, tone: "muted" };
   switch (p.status) {
+    case "draft":
+      return { word: "Draft", tone: "muted" };
     case "active":
       return { word: W.voting, tone: needs ? "you" : "ink" };
     case "approved":
@@ -395,7 +375,7 @@ export function formationInput(p: ProposalView, snapshot: SquadronSnapshot, need
 
 // ---- dock ----
 
-export type SignAction = "approve" | "reject" | "approve-anyway" | "approve-execute" | "execute" | "cancel" | "repropose";
+export type SignAction = "approve" | "reject" | "approve-anyway" | "approve-execute" | "execute" | "cancel";
 
 export type DockState =
   | { kind: "none" }
@@ -405,23 +385,24 @@ export type DockState =
   | { kind: "waiting"; more: number }
   | { kind: "locked"; executableAt: UnixMs; canCancel: boolean }
   | { kind: "ready"; canExecute: boolean; canCancel: boolean }
-  | { kind: "execFailed"; reason?: string }
-  | { kind: "repropose" }
+  | { kind: "execFailed"; reason?: string; canCancel: boolean }
+  | { kind: "repropose"; href: string; canCancel: boolean }
   | { kind: "settlement" }
-  | { kind: "rejected" }
+  | { kind: "rejected" | "cancelled" }
   | { kind: "watch" };
 
 export function dockState(p: ProposalView, snapshot: SquadronSnapshot, viewer: Viewer, now: UnixMs): DockState {
-  if (p.status === "rejected" || p.status === "cancelled") return { kind: "rejected" };
+  if (p.status === "rejected" || p.status === "cancelled") return { kind: p.status };
   if (p.status === "executed") return isKeeper(p) ? { kind: "settlement" } : { kind: "none" };
-  if (!isOpen(p) || p.stale) return { kind: "none" };
+  if (!isOpen(p) || (p.stale && p.status === "active") || p.kind === "batch") return { kind: "none" };
   if (!p.read.match) return { kind: "mismatch" };
   if (isWatchOnly(viewer)) return { kind: "watch" };
   const me = memberOf(snapshot, viewer.key);
   if (!me) return { kind: "none" };
+  const canCancel = me.vote && !p.cancelled.includes(me.key);
   if (hasUnknownInstruction(p)) {
     if (p.status === "active") return { kind: "unknown", canReject: me.vote && !hasVoted(p, me.key), canCancel: false };
-    return { kind: "unknown", canReject: false, canCancel: me.vote && !p.cancelled.includes(me.key) };
+    return { kind: "unknown", canReject: false, canCancel };
   }
   if (p.status === "active") {
     if (me.vote && !hasVoted(p, me.key)) {
@@ -431,13 +412,21 @@ export function dockState(p: ProposalView, snapshot: SquadronSnapshot, viewer: V
     if (p.approved.includes(me.key)) return { kind: "waiting", more: Math.max(0, p.threshold - p.approved.length) };
     return { kind: "none" };
   }
-  if (!unlocked(p, now)) return { kind: "locked", executableAt: p.executableAt ?? now, canCancel: me.vote };
+  const at = unlockTime(p, snapshot);
+  if (at === undefined) return { kind: "execFailed", reason: executionBlock(p, snapshot), canCancel };
+  if (!unlocked(p, now)) return { kind: "locked", executableAt: at, canCancel };
   const check = p.executeCheck;
-  if (check && check.verdict !== "confirmed") {
-    if (check.reason === "priceBandPassed" || check.reason === "venueRefusesFill") return me.initiate ? { kind: "repropose" } : { kind: "execFailed", reason: check.error };
-    if (check.reason !== "locked" && !isExecuteCheckBehind(check)) return { kind: "execFailed", reason: check.error };
+  if (check && (check.scope !== "execute" || check.verdict !== "confirmed")) {
+    if (me.initiate && (check.reason === "priceBandPassed" || check.reason === "venueRefusesFill")) {
+      const a = leadAction(p);
+      if (a?.kind === "swap" && p.vaultIndex !== undefined) {
+        const query = new URLSearchParams({ vault: String(p.vaultIndex), from: a.sell.mint, to: a.buy.mint });
+        return { kind: "repropose", href: `/s/${encodeURIComponent(p.multisig)}/swap?${query}`, canCancel };
+      }
+    }
+    if (check.reason !== "locked" && !isExecuteCheckBehind(check)) return { kind: "execFailed", reason: check.error, canCancel };
   }
-  return { kind: "ready", canExecute: me.execute && check?.verdict === "confirmed", canCancel: me.vote };
+  return { kind: "ready", canExecute: me.execute && check?.scope === "execute" && check.verdict === "confirmed", canCancel };
 }
 
 // ---- read state classification ----
@@ -516,7 +505,6 @@ const SIGN_SLUG: Record<SignAction, string> = {
   reject: "reject",
   execute: "execute",
   cancel: "cancel",
-  repropose: "repropose",
 };
 
 /** The sign sheet (S11) route a dock verb opens. */

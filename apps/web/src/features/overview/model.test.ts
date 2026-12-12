@@ -95,7 +95,15 @@ test("needs you: an approved proposal joins once its time lock has passed", () =
   const p5 = d.proposals.find((p) => p.index === "5")!;
   const locked = needs(d.proposals, d.health, d.snapshot, { key: CONTROLLER, canSign: true }, (p5.executableAt ?? 0) - 1_000);
   assert.ok(!locked.strips.some((s) => s.index === "#5"));
-  const open = needs(d.proposals, d.health, d.snapshot, { key: CONTROLLER, canSign: true }, (p5.executableAt ?? 0) + 1_000);
+  const at = p5.executableAt!;
+  const pending = needs([p5], [], d.snapshot, { key: CONTROLLER, canSign: true }, at);
+  assert.equal(pending.actionableCount, 0);
+  assert.equal(pending.strips[0]?.action, "Review");
+  assert.deepEqual(pending.strips[0]?.end, { type: "text", tone: "review", text: "Check unlock" });
+  delete p5.executeCheck; // The refreshed read no longer reports the lock.
+  assert.equal(needs([p5], [], d.snapshot, { key: CONTROLLER, canSign: true }, at - 1).strips.length, 0);
+  const open = needs(d.proposals, d.health, d.snapshot, { key: CONTROLLER, canSign: true }, at);
+  assert.equal(open.actionableCount, 3);
   const five = open.strips.find((s) => s.index === "#5")!;
   assert.equal(five.state, "ready");
   assert.equal(five.kind, "Swap");
@@ -274,24 +282,51 @@ test("local spend on Risk replaces the remote projection, rounded down", () => {
   assert.equal(metrics(ov, d.snapshot, sol, d.snapshot.multisig, "0").runway.value, "Set spend");
 });
 
-test("a stale, mismatched or failing execution is never labelled ready", () => {
+test("blocked reviews stay visible without adding to the number of signatures due", () => {
   const { d, now } = data();
-  const proposal = { ...d.proposals.find((p) => p.index === "5")!, executableAt: now - 100 };
+  const p5 = d.proposals.find((p) => p.index === "5")!;
+  const proposal = { ...p5, statusAt: now - d.snapshot.timeLockSec * 1000, executableAt: now };
+  delete proposal.executeCheck;
   const me = { key: CONTROLLER, canSign: true };
-  const stale = { ...proposal, stale: true };
-  assert.deepEqual(needs([stale], [], d.snapshot, me, now).strips, []);
-  const staleWatch = needs([stale], [], d.snapshot, { key: null, canSign: false }, now).strips[0];
-  assert.equal(staleWatch?.state, "waiting");
-  assert.deepEqual(staleWatch?.end, { type: "text", tone: "none", text: "Stale" });
+  const active = d.proposals.find((p) => p.index === "6")!;
   for (const p of [
+    { ...active, read: { ...active.read, match: false } },
     { ...proposal, read: { ...proposal.read, match: false } },
-    { ...proposal, executeCheck: { ...proposal.executeCheck!, reason: "programError" as const } },
+    { ...proposal, executeCheck: { ...p5.executeCheck!, reason: "programError" as const } },
     { ...proposal, actions: d.proposals.find((p) => p.index === "7")!.actions },
+    { ...proposal, statusAt: proposal.statusAt - 1 },
+    { ...proposal, stale: true, kind: "config" as const },
+    { ...proposal, threshold: proposal.threshold + 1 },
   ]) {
-    const strip = needs([p], [], d.snapshot, me, now).strips[0];
+    const queue = needs([p], [], d.snapshot, me, now);
+    const strip = queue.strips[0];
+    assert.equal(queue.actionableCount, 0);
     assert.equal(strip?.state, "flagged");
     assert.equal(strip?.action, "Review");
+    assert.ok(strip?.href.endsWith("?tab=active"));
+    assert.equal(strip?.end?.type, "text");
+    const watch = needs([p], [], d.snapshot, { key: null, canSign: false }, now);
+    assert.equal(watch.strips[0]?.action, undefined);
+    assert.equal(watch.strips[0]?.state, "flagged");
   }
+  const stale = { ...proposal, stale: true };
+  const available = needs([stale], [], d.snapshot, me, now);
+  assert.equal(available.actionableCount, 1);
+  assert.equal(available.strips[0]?.state, "ready");
+  assert.equal(available.strips[0]?.action, "Review to execute");
+  assert.ok(available.strips[0]?.checks.some(c => c.text === "Stale"));
+  assert.equal(available.strips[0]?.checks.some(c => c.tone === "pass"), false);
+  assert.equal(needs([{ ...active, stale: true }], [], d.snapshot, me, now).strips.length, 0);
+});
+
+test("the home review uses the verified token label and never trusts a supplied ticker", () => {
+  const { d, now } = data();
+  const swap = d.proposals.find((p) => p.index === "5")!;
+  const action = swap.actions.find(a => a.kind === "swap")!;
+  action.buy = { ...action.buy, mint: DIRECTOR, symbol: "FAKE" };
+  const row = needs([swap], [], d.snapshot, { key: null, canSign: false }, now).strips[0]!;
+  assert.doesNotMatch(row.title, /FAKE/);
+  assert.ok(row.checks.some(c => c.text === "Unverified token"));
 });
 
 test("links preserve an explicit vault zero, another vault and the all-vault view", () => {

@@ -54,6 +54,8 @@ final class DAppTests: XCTestCase {
     func testOnlySupportedMessagesReachReview() throws {
         XCTAssertEqual(try BrowserRequest.read(#"{"action":"connect"}"#).action, .connect)
         for bad in [#"{"action":"signMessage"}"#, #"{"action":"disconnect"}"#, #"{"action":"signAndSend"}"#,
+                    #"{"action":"connect","action":"connect"}"#, #"{"action":"connect","session":null}"#,
+                    #"{"action":"connect","request":"sign"}"#, #"{"action":"connect","amount":10}"#,
                     #"{"action":"connect","account":"vault"}"#, #"{"action":"propose","chain":"solana:devnet"}"#,
                     #"{"action":"propose","chain":"solana:mainnet","transaction":"AQID"}"#, String(repeating: "a", count: 2400)] {
             XCTAssertThrowsError(try BrowserRequest.read(bad))

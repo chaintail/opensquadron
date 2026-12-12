@@ -61,6 +61,35 @@ test.describe("fixture user flows", () => {
     harness.assertClean();
   });
 
+  test("Agents keeps the watch-only squadron through history and service setup", async ({ page }, info) => {
+    const harness = await bootFixturePage(page, { identity: "watch" });
+    const base = "/s/" + FIXTURE_MULTISIG;
+    await openFixturePage(page, base);
+    if (isPhone(info)) {
+      await page.getByTestId("tab-more").click();
+      await page.getByTestId("more-agents").click();
+    } else {
+      const nav = page.getByRole("navigation", { name: "Main", exact: true });
+      await nav.locator("summary").filter({ hasText: "Squadron" }).click();
+      await nav.getByRole("link", { name: "Agents", exact: true }).click();
+    }
+    const card = page.getByTestId("s22-off");
+    await expect(card).toBeVisible();
+    const tabs = page.getByRole("navigation", { name: "Agent views" });
+    for (const label of ["Runs", "Briefings"]) {
+      await tabs.getByRole("link", { name: label }).click();
+      await expect(tabs.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
+      await expect(page).toHaveURL(new RegExp(base + "/agents/" + label.toLowerCase() + "$"));
+      await expect(card.getByRole("link", { name: "Connection settings" })).toHaveAttribute("href", "/settings");
+      await expect(page.getByTestId("s22-sign-in")).toHaveCount(0);
+      await assertNoHorizontalOverflow(page);
+    }
+    await card.getByRole("link", { name: "View members" }).click();
+    await expect(page).toHaveURL(new RegExp(base + "/members$"));
+    expect(await walletSignedCount(page)).toBe(0);
+    harness.assertClean();
+  });
+
   test("Landing and Proof: public treasury view links to Proof signatures", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "none" });
     await openFixturePage(page, "/");
@@ -146,6 +175,43 @@ test.describe("fixture user flows", () => {
     await page.getByTestId("s07-recipient").fill(CONTROLLER_KEY);
     await expect(page.getByTestId("s07-create")).toBeVisible();
     await assertNoHorizontalOverflow(page);
+    harness.assertClean();
+  });
+
+  test("Home, navigation and Needs you agree while a time lock awaits a fresh read", async ({ page }) => {
+    const harness = await bootFixturePage(page, { identity: "wallet", clock: true });
+    await page.route(/\/src\/app\/devProvider\.ts(?:\?.*)?$/, route => route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        import { createFixtureData, createFixtureProvider } from "/src/data/fixture/index.ts";
+        export function createDevProvider() {
+          const data = createFixtureData();
+          const unlock = Date.now() + 60_000;
+          const swap = data.proposals.find(p => p.index === "5");
+          swap.statusAt = unlock - data.snapshot.timeLockSec * 1000;
+          swap.executableAt = unlock;
+          const base = createFixtureProvider(data);
+          return { async read(name, params, context) {
+            const rows = await base.read(name, params, context);
+            if (name === "useProposals" && Date.now() >= unlock) delete rows.find(p => p.index === "5").executeCheck;
+            return rows;
+          }};
+        }
+      `,
+    }));
+    await openFixturePage(page, "/s/" + FIXTURE_MULTISIG);
+    const title = page.locator("#s05-needs-title");
+    const badge = page.getByRole("navigation", { name: "Main", exact: true }).locator('[aria-label$="your attention"]');
+    await expect(badge).toHaveText("2");
+    await expect(title).toContainText("2");
+    await page.clock.fastForward("01:01");
+    await expect(badge).toHaveText("3");
+    await expect(title).toContainText("3");
+    await page.getByTestId("s05-all-proposals").click();
+    await expect(page.getByTestId("s09-tab-needs-count")).toHaveText("3");
+    await expect(page.getByTestId("s09-row-5")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    expect(await walletSignedCount(page)).toBe(0);
     harness.assertClean();
   });
 

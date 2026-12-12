@@ -38,7 +38,7 @@ private actor ResendFakeWallet: SignWallet {
     }
 }
 
-private final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
+final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
     typealias SendHandler = @Sendable (_ isSecondary: Bool, _ txB64: String, _ sig: String, _ attemptOnEndpoint: Int) throws -> Void
     typealias StatusHandler = @Sendable (_ isSecondary: Bool, _ sig: String) -> JSONValue
 
@@ -118,7 +118,7 @@ private final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
         )
     }
 
-    func makeWallet() -> ResendFakeWallet {
+    fileprivate func makeWallet() -> ResendFakeWallet {
         ResendFakeWallet(walletName: "Phantom", signingKey: memberBKey)
     }
 

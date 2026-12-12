@@ -456,15 +456,17 @@ export function NeedsYou({
   const watch = model?.mode === "watch";
   const strips = model?.strips ?? [];
   const flags = model && strips.length > model.proposalCount;
-  const title = cached ? "Saved proposals" : skeleton || !strips.length ? "Proposals" : watch ? flags ? "For review" : "Open proposals" : "Needs you";
+  const pending = !cached && !watch && model?.actionableCount;
+  const title = cached ? "Saved proposals" : skeleton || !strips.length ? "Proposals"
+    : pending ? "Needs you" : watch && !flags ? "Open proposals" : "For review";
   const history = model?.openCount === 0 && !uncertain && !skeleton;
   return (
     <aside className="s05-needs" data-testid="s05-needs" aria-busy={skeleton || undefined} aria-labelledby="s05-needs-title">
       <SectionHead
         variant="list"
         title={title}
-        count={!skeleton && strips.length > 0 ? strips.length : undefined}
-        countTone={!watch && !cached ? "you" : undefined}
+        count={!skeleton && strips.length > 0 ? pending || strips.length : undefined}
+        countTone={pending ? "you" : undefined}
         action={
           <TextLink to={history ? links.history(multisig) : links.proposals(multisig)} testId="s05-all-proposals">
             {history ? "View history" : "All proposals"}
@@ -491,7 +493,10 @@ export function NeedsYou({
           {strips.slice(0, STRIPS_DESKTOP).map((s, i) => (
             <Strip
               key={s.key}
-              s={cached && s.kind !== "Health" ? { ...s, state: s.state === "flagged" ? "flagged" : "waiting", action: "Review", end: undefined } : s}
+              s={cached && s.kind !== "Health" ? {
+                ...s, state: s.state === "flagged" ? "flagged" : "waiting", action: "Review", end: undefined,
+                checks: s.checks.map((c) => c.tone === "pass" ? { tone: "review", text: "Earlier simulation" } : c),
+              } : s}
               testId={`s05-needs-row-${i}`}
             />
           ))}

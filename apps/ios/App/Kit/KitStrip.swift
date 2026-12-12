@@ -157,6 +157,7 @@ public struct FlightStrip<End: View>: View {
     let kind: String
     let vault: String?
     let agent: String?
+    let proposeOnly: Bool
     let age: String?
     let title: String
     let amount: String?
@@ -164,12 +165,13 @@ public struct FlightStrip<End: View>: View {
     let end: End
     let testId: String?
 
-    public init(state: StripState, index: String, kind: String, vault: String? = nil, agent: String? = nil, age: String? = nil, title: String, amount: String? = nil, checks: [StripCheck] = [], testId: String? = nil, @ViewBuilder end: () -> End) {
+    public init(state: StripState, index: String, kind: String, vault: String? = nil, agent: String? = nil, proposeOnly: Bool = false, age: String? = nil, title: String, amount: String? = nil, checks: [StripCheck] = [], testId: String? = nil, @ViewBuilder end: () -> End) {
         self.state = state
         self.index = index
         self.kind = kind
         self.vault = vault
         self.agent = agent
+        self.proposeOnly = proposeOnly
         self.age = age
         self.title = title
         self.amount = amount
@@ -183,6 +185,12 @@ public struct FlightStrip<End: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             top
+            if proposeOnly {
+                Label("Creator · Propose only", systemImage: "key")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(KitNumber.keepUnits(title))
                 .font(.headline.monospacedDigit())
                 .foregroundStyle(state.finished ? .secondary : .primary)
@@ -266,7 +274,7 @@ public struct FlightStrip<End: View>: View {
 }
 
 public extension FlightStrip where End == EmptyView {
-    init(state: StripState, index: String, kind: String, vault: String? = nil, agent: String? = nil, age: String? = nil, title: String, amount: String? = nil, checks: [StripCheck] = [], testId: String? = nil) {
-        self.init(state: state, index: index, kind: kind, vault: vault, agent: agent, age: age, title: title, amount: amount, checks: checks, testId: testId) { EmptyView() }
+    init(state: StripState, index: String, kind: String, vault: String? = nil, agent: String? = nil, proposeOnly: Bool = false, age: String? = nil, title: String, amount: String? = nil, checks: [StripCheck] = [], testId: String? = nil) {
+        self.init(state: state, index: index, kind: kind, vault: vault, agent: agent, proposeOnly: proposeOnly, age: age, title: title, amount: amount, checks: checks, testId: testId) { EmptyView() }
     }
 }

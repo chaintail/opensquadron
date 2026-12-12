@@ -32,6 +32,51 @@ final class SwapFormTests: XCTestCase {
         return try draft.input(multisig: PositionWire.squad, separator: ".", available: 2_000_000)
     }
 
+    func testDeclinedTermsOpenOnlyAnEditableFormWithNoPriorRequestOrSignature() throws {
+        let scope = UUID()
+        let old = DeclinedSwap(
+            origin: "https://swap.example", multisig: PositionWire.squad, creator: member, scope: scope,
+            vault: PositionWire.vault, index: 0, sell: .usdc, buy: .sol,
+            amount: 9_007_199_254_740_993, output: 34_737_528, minimum: 34_563_840, slippage: 50, route: [.one]
+        )
+        let local = try XCTUnwrap(DeclinedSwap.read(RouteArgs(old.arguments)))
+        XCTAssertEqual(old, local)
+        XCTAssertTrue(SwapFeature().links.isEmpty)
+        var draft = local.draft
+        XCTAssertEqual(try draft.input(multisig: old.multisig, separator: ",", available: .max).amount, old.amount)
+        draft.amount = "1.234567"
+        XCTAssertEqual(try draft.input(multisig: old.multisig, separator: ".", available: .max).amount, 1_234_567)
+        XCTAssertEqual(local.amount, old.amount)
+        for (key, value) in [
+            ("raw", "1.2"), ("vault", "1"), ("address", member), ("signature", "unexpected"),
+            ("venues", "unknown"), ("minimum", "1"), ("declined", "https://swap.example/elsewhere")
+        ] {
+            var args = old.arguments
+            args[key] = value
+            XCTAssertNil(DeclinedSwap.read(RouteArgs(args)))
+        }
+        func environment(_ id: UUID, _ mode: IdentityMode) -> CreationEnvironment {
+            CreationEnvironment(scope: id, multisig: PositionWire.squad, mode: mode, settings: AppSettings(), transport: nil)
+        }
+        XCTAssertTrue(local.matches(environment(scope, .wallet(.phantom, member))))
+        XCTAssertFalse(local.matches(environment(UUID(), .wallet(.phantom, member))))
+        XCTAssertFalse(local.matches(environment(scope, .watch(member))))
+        XCTAssertFalse(local.matches(environment(scope, .wallet(.phantom, PositionWire.vault))))
+    }
+
+    func testUnsupportedSiteToleranceRequiresASeparateChoice() throws {
+        let old = DeclinedSwap(
+            origin: "https://swap.example", multisig: PositionWire.squad, creator: member, scope: UUID(),
+            vault: PositionWire.vault, index: 0, sell: .usdc, buy: .sol,
+            amount: 2_000_000, output: 10_000, minimum: 9_975, slippage: 25, route: [.one]
+        )
+        var local = try XCTUnwrap(DeclinedSwap.read(RouteArgs(old.arguments))).draft
+        XCTAssertEqual(local.slippage, 0)
+        XCTAssertThrowsError(try local.input(multisig: old.multisig, separator: ".", available: .max))
+        local.slippage = 10
+        XCTAssertEqual(try local.input(multisig: old.multisig, separator: ".", available: .max).slippageBps, 10)
+    }
+
     func testExactVaultPairAmountAndToleranceBoundaries() throws {
         var draft = SwapDraft()
         draft.amount = "2,000001"

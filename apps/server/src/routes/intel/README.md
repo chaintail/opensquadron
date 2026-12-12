@@ -11,7 +11,7 @@
 
 1. The squadron snapshot and the proposal are read through the Squads loader on two endpoints (`RPC_URL` and `READ_RPC_SECONDARY`, else a public endpoint other than the first).
 2. A vault proposal's stored message is decoded through its lookup tables with the core and venue decoders; a config proposal through the config decoder. A batch proposal is not decoded and answers 422 rather than a pass.
-3. `checkProposal` from `@opensquadron/intel` runs the nine transaction checks over the proposal, the 50 newest proposals as history, and the proposal's share of vault NAV. A history proposal that cannot be decoded makes the history window stale, so recipient and duplicate checks answer Review instead of Pass.
+3. `checkProposal` from `@opensquadron/intel` runs the nine transaction checks over the proposal, the 50 newest proposals as history, and the proposal's share of net treasury value. A history proposal that cannot be decoded makes the history window stale, so recipient and duplicate checks answer Review instead of Pass.
 4. When the proposal has a swap or a perp order, `checkMarket` runs the price, pool depth and provider spread checks against the composite reader (CoinMarketCap, CoinGecko, keyless). A provider failure leaves a reading absent and the check answers Review.
 5. When the proposal touches any SPL or Token-2022 mint, `inspectProposalTokens` reads the mint on both RPC endpoints (`readVerified`) and queries proved CoinGecko (`COINGECKO_GATE_FILE`, default `proof/gates/m2.json`) and CoinMarketCap (`CMC_GATE_FILE`, default `proof/gates/m1.json`) token security and holder endpoints. Active freeze/mint authorities, Token-2022 transfer fees or hooks, and unavailable or stale providers answer Review with the reason in the finding inputs, never Pass.
 
@@ -19,7 +19,9 @@ The answer is validated against the frozen `FindingSchema` before it is sent. En
 
 ## Treasury share
 
-The proposal's transfers, priced at the same readings the vault NAV uses, divided by that NAV, in percent, rounded up to four places with `@opensquadron/risk`. No payments gives 0. A payment whose asset has no valuation, or a NAV that cannot be computed, leaves the share absent and the check answers Review.
+The server uses the agent auditor's exact payment-share calculation. The denominator includes vault holdings plus net equity at the venues covered by the read service (Jupiter by default). Each margin account contributes once. The calculation accounts for profit, loss and accrued fees. It uses the same prices for outgoing payments and vault holdings and rounds the percentage up to four decimal places.
+
+The account and price evidence must still be fresh when the checks finish, with a maximum age of 60 seconds. An unavailable venue read, unknown equity or an unpriced holding leaves a payment's share unavailable and the check answers Review. A proposal without outgoing transfers has a payment share of zero.
 
 ## Limits
 

@@ -22,6 +22,7 @@ import { buildSwapPlanFromQuote, parseSwapGate } from "@opensquadron/swap";
 import { vaultPda } from "@opensquadron/txcheck";
 import { UnsupportedProposal } from "../routes/intel/index.ts";
 import { withReadHttp } from "../routes/read/http-proof.ts";
+import { createIntelRouter } from "../routes/intel/router.ts";
 import { createReadRouter } from "../routes/read/router.ts";
 import { encodeBase58 } from "./base58.ts";
 import { createHostedTools } from "./mcpServices.ts";
@@ -301,6 +302,25 @@ test("Phoenix markets share collateral once, include signed funding and reject c
   }
 });
 
+test("Percolator markets can share one reported margin account without duplicating equity", async () => {
+  const f = fixture();
+  const input = { multisig: f.multisig };
+  const primary: PerpPosition = { ...f.leg, venue: "percolator", accruedFeesUsd: undefined, equityUsd: "108" };
+  const other = { ...primary, symbol: "BTC", unrealizedPnlUsd: "3" };
+  f.positions.push(primary, other);
+  const load = () => f.tools.get_treasury(input, f.context);
+  const card = (await load()).structuredContent;
+  assert.equal(card.navUsd, "1608");
+  assert.equal(card.allocation.find(a => a.asset === "Held at venues")?.valueUsd, "108");
+  assert.equal((await f.tools.get_positions(input, f.context)).structuredContent.positions.length, 2);
+  for (const bad of [primary, { ...other, collateralUsd: "99" }, { ...other, equityUsd: "109" }, f.leg]) {
+    f.positions[1] = bad;
+    await assert.rejects(load(), refusal("incomplete"));
+  }
+  f.positions.splice(0, 2, { ...primary, equityUsd: undefined }, { ...other, equityUsd: undefined });
+  await assert.rejects(load(), refusal("incomplete"));
+});
+
 test("every valuation uses completion time even when a price arrives during the request", async () => {
   const f = fixture();
   const input = { multisig: f.multisig };
@@ -384,6 +404,88 @@ test("proposal provenance requires a verified creator and a matching host run, n
   assert.equal(card.byAgent, true);
   assert.equal(card.runId, "run-23");
   assert.equal(card.link, appOrigin + "/s/" + f.multisig + "/proposals/5");
+  assert.ok(card.findings.some(row => row.check === "proposal.attribution" && row.verdict === "review"));
+  f.reader.readProposalRun = () => run;
+  delete f.proposal.memo;
+  const local = await analyze();
+  assert.equal(local.runId, "run-23");
+  assert.ok(local.findings.some(row => row.check === "proposal.attribution" && /service reports/.test(row.title)));
+  for (const memo of ["unrelated", "agent:run-24", "agent:run-23 "]) {
+    f.proposal.memo = memo;
+    assert.equal((await analyze()).runId, undefined);
+  }
+  delete f.proposal.memo;
+  f.reader.readProposalRun = () => ({ ...run, status: "advised" });
+  assert.equal((await analyze()).runId, undefined);
+  f.reader.readProposalRun = () => ({ ...run, multisig: f.vault });
+  assert.equal((await analyze()).runId, undefined);
+  f.reader.readProposalRun = () => run;
+  f.proposal.creator = f.vault;
+  assert.equal((await analyze()).runId, undefined);
+});
+
+test("hosted and HTTP proposal reviews compare the payment against the same net treasury as the overview", async () => {
+  const f = fixture();
+  const { multisig } = f;
+  f.balances[0]!.amount = "45000000000"; // $4,500 of SOL and $500 of USDC
+  const transfer = f.proposal.actions[0]!;
+  assert.equal(transfer.kind, "transfer");
+  f.reader.source.positionsWithEvidence = async () => ({
+    positions: f.positions, observedAt: now, sourceAt: now - 35_000,
+  });
+  const route = createIntelRouter({
+    source: { ...f.reader.intel, ...f.reader.source }, market: f.reader.market, now: () => now,
+  });
+  const compareShare = async (amount: string, nav: string, pct: string, verdict: string) => {
+    f.proposal.actions = [{ ...transfer, amount }];
+    const card = (await f.tools.analyze_proposal({ multisig, index: "5" }, f.context)).structuredContent;
+    const viaHttp = await withReadHttp(route, request => request(`/v1/squadrons/${multisig}/proposals/5/intel`));
+    assert.equal(viaHttp.status, 200);
+    const overview = (await f.tools.get_treasury({ multisig }, f.context)).structuredContent;
+    assert.equal(overview.navUsd, nav);
+    for (const findings of [card.findings, viaHttp.body as Finding[]]) {
+      const check = findings.find(row => row.check === "treasury.share")!;
+      assert.equal(check.inputs.sharePct, pct);
+      assert.equal(check.verdict, verdict);
+      assert.equal(check.sources[0]?.observedAt, now - 35_000);
+      assert.ok(!findings.some(row => row.check === "balances.unavailable"));
+    }
+  };
+  await compareShare("12.5", "5000", "25", "pass");
+  f.positions.push({ ...f.leg, collateralUsd: "250", unrealizedPnlUsd: "-450", accruedFeesUsd: "50", equityUsd: "-250" });
+  await compareShare("12.5", "4750", "26.3158", "review");
+  f.positions.length = 0;
+  await compareShare("15", "5000", "30", "review");
+  f.positions.push({ ...f.leg, collateralUsd: "1300", unrealizedPnlUsd: "0", accruedFeesUsd: "50", equityUsd: "1250" });
+  await compareShare("15", "6250", "24", "pass");
+});
+
+test("hosted reviews disclose incomplete venue or price evidence without silently dropping it from NAV", async () => {
+  const f = fixture();
+  const expectGap = async () => {
+    const card = (await f.tools.analyze_proposal({ multisig: f.multisig, index: "5" }, f.context)).structuredContent;
+    const check = card.findings.find(row => row.check === "treasury.share")!;
+    assert.equal(check.verdict, "review");
+    assert.equal(check.inputs.sharePct, undefined);
+    assert.ok(card.findings.some(row => row.check === "balances.unavailable" && row.verdict === "review"));
+    assert.doesNotMatch(JSON.stringify(card), /private-provider/);
+  };
+  f.positions.push({ ...f.leg, accruedFeesUsd: undefined, equityUsd: undefined });
+  await expectGap();
+  f.positions.length = 0;
+  f.balances[1]!.price = undefined;
+  await expectGap();
+  f.balances[1]!.price = reading("1");
+  f.reader.source.positionsWithEvidence = async () => { throw new Error("private-provider"); };
+  await expectGap();
+  let finished = now;
+  f.reader.now = () => finished;
+  f.reader.source.positionsWithEvidence = async () => ({ positions: [f.leg], observedAt: now, sourceAt: now - 59_000 });
+  f.reader.intel.history = async () => {
+    finished += 1_001;
+    return { proposals: [f.proposal], unreadable: 0 };
+  };
+  await expectGap();
 });
 
 test("analysis treats stale history and balances as incomplete and redacts provider URLs", async () => {

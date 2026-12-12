@@ -11,18 +11,18 @@ import type { RiskCode } from "@opensquadron/contracts";
 export const W = {
   proposals: "Proposals",
   needs: "Needs you",
-  active: "Active",
+  active: "Open",
   history: "History",
   allVaults: "All vaults",
   allKinds: "All kinds",
   today: "Today",
   now: "now",
   vault: (i: number) => `Vault ${i}`,
-  threshold: (threshold: number, voters: number) => `${threshold} of ${voters} signers approve before anything moves.`,
+  threshold: (threshold: number, voters: number) => `Approval requires ${threshold} of ${voters} votes.`,
 
   emptyNeedsTitle: "Nothing needs you",
-  emptyNeedsLine: "Proposals that need your vote show here.",
-  emptyNeedsAction: "Active proposals",
+  emptyNeedsLine: "Votes and unlocked proposals you can execute appear here.",
+  emptyNeedsAction: "Open proposals",
   emptyActiveTitle: "No open proposals",
   emptyActiveLine: "Create one from Send or the hedge planner.",
   emptyActiveAction: "Send",
@@ -79,7 +79,6 @@ export const W = {
 
   waitingOnYou: "Waiting on you",
   notYet: "Not yet",
-  timeLock: (wait: string, ordinal: string) => `${wait} wait after the ${ordinal} approval`,
 
   accountsMatch: "Accounts match",
   accountsDiffer: "Accounts differ",
@@ -92,7 +91,7 @@ export const W = {
   approveAnyway: "Approve anyway",
   ack: "I read the warning above",
   execute: "Execute",
-  cancel: "Cancel",
+  cancel: "Vote to cancel",
   approveAndExecute: "Approve and execute",
   proposeAgain: "Propose again",
   youApproved: (more: number) => `You approved. Waiting on ${more} more.`,
@@ -111,7 +110,6 @@ export type KindWord = "Send" | "Swap" | "Hedge" | "Close" | "Settings change" |
 /** Venue names as the venue panel and What changes write them. */
 export const VENUE_WORDS = { jupiter: "Jupiter Perps", percolator: "Percolator", phoenix: "Phoenix" } as const;
 
-export const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"] as const;
 
 /** One short title per risk flag code. */
 export const FLAG_TITLES: Record<RiskCode, string> = {

@@ -8,11 +8,14 @@ actor SwapBank: RpcTransport, SwapBuildTransport {
     enum Fault: CaseIterable {
         case none, changedSource, mismatch, delegate, wrongDecimals, wrongMintOwner, badProgram, upgrade, badPool
         case badTable, freshRoute, lowOutput, alteredSource, unexpectedProgram, occupied, stale, failedSimulation, network
+        case thinPool
     }
     private typealias E = SwapExample
     private var action: StoredSwapAction?
     private var fault = Fault.none
     private var quotes = 0, simulations = 0, writes = 0
+    enum SiteFault { case none, expired, deactivated, extending, wrongOwner, tableMismatch }
+    private var siteFault = SiteFault.none
     private let quote: SwapQuote
     private let built: BuiltVaultProposal
     private let squad: Data
@@ -60,6 +63,7 @@ actor SwapBank: RpcTransport, SwapBuildTransport {
 
     func setAction(_ value: StoredSwapAction) { action = value }
     func change(_ value: Fault) { fault = value }
+    func website(_ value: SiteFault) { siteFault = value }
     func counts() -> (Int, Int, Int) { (quotes, simulations, writes) }
 
     func fetch(_ url: URL) async throws -> Data {
@@ -132,7 +136,10 @@ actor SwapBank: RpcTransport, SwapBuildTransport {
             bytes.replaceSubrange(4..<12, with: repeatElement(UInt8.max, count: 8))
             for value in table.addresses { bytes.append(try Base58.decodePublicKey(value)) }
             if fault == .badTable { bytes[56] ^= 1 }
-            return info(4_000_000, bytes, LookupTables.programId)
+            if siteFault == .deactivated { bytes[4] = 0 }
+            if siteFault == .extending { bytes[12] = 0xb0; bytes[13] = 0x04 }
+            if siteFault == .tableMismatch && secondary { bytes[56] ^= 1 }
+            return info(4_000_000, bytes, siteFault == .wrongOwner ? DecodePrograms.system : LookupTables.programId)
         case DecodePrograms.system: return info(1, Data(), "NativeLoader1111111111111111111111111111111", executable: true)
         case DecodePrograms.token, DecodePrograms.associatedToken:
             return info(1, Data([1]), "BPFLoader2111111111111111111111111111111111", executable: true)
@@ -148,7 +155,8 @@ actor SwapBank: RpcTransport, SwapBuildTransport {
                 return info(1, bytes, DecodePrograms.bpfUpgradeableLoader)
             }
             if let proof = quote.swap.tokenAccounts[key], let owner = proof.owner {
-                return try token(key, owner, proof.mint, 900_000_000)
+                let thin = fault == .thinPool && proof.mint == quote.swap.buy.tokenMint
+                return try token(key, owner, proof.mint, thin ? quote.swap.minimum - 1 : 900_000_000)
             }
             return .null
         }
@@ -190,6 +198,8 @@ actor SwapBank: RpcTransport, SwapBuildTransport {
             reply(.object(["context": .object(["slot": .int(1_200)]), "value": value]))
         }
         switch request["method"]?.stringValue {
+        case "isBlockhashValid":
+            return context(.bool(params.first?.stringValue == E.hash && !(secondary && siteFault == .expired)))
         case "getGenesisHash":
             return reply(.string(secondary && fault == .network ? "other" : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
         case "getEpochInfo":

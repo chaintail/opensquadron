@@ -26,6 +26,19 @@ type HarnessScenario = Scenario | "flaggedKnown" | "unknownApproved";
 function edit(scenario: HarnessScenario): FixtureData {
   const data = createFixtureData();
   switch (scenario) {
+    case "search":
+      proposal(data, "5").memo = "Market maker reserve";
+      break;
+    case "cancelVote":
+      proposal(data, "5").cancelled = [KEYS.controller];
+      break;
+    case "staleApproved":
+      proposal(data, "5").stale = true;
+      proposal(data, "5").cancelled = [KEYS.treasurer];
+      break;
+    case "missingUnlock":
+      delete proposal(data, "5").executableAt;
+      break;
     case "needs4": {
       const eight = proposal(data, "8");
       eight.status = "active";
@@ -52,18 +65,21 @@ function edit(scenario: HarnessScenario): FixtureData {
     case "ready": {
       const five = proposal(data, "5");
       five.executableAt = OBSERVED_AT - 1000;
+      five.statusAt = five.executableAt - data.snapshot.timeLockSec * 1000;
       five.executeCheck = { scope: "execute", verdict: "confirmed", unitsConsumed: 187340, diffs: [] };
       break;
     }
     case "execFailed": {
       const five = proposal(data, "5");
       five.executableAt = OBSERVED_AT - 1000;
+      five.statusAt = five.executableAt - data.snapshot.timeLockSec * 1000;
       five.executeCheck = { scope: "execute", verdict: "contradicted", reason: "insufficientFunds", error: "Transfer: insufficient lamports", diffs: [] };
       break;
     }
     case "repropose": {
       const five = proposal(data, "5");
       five.executableAt = OBSERVED_AT - 1000;
+      five.statusAt = five.executableAt - data.snapshot.timeLockSec * 1000;
       five.executeCheck = { scope: "execute", verdict: "unconfirmed", reason: "priceBandPassed", diffs: [] };
       break;
     }
@@ -91,6 +107,7 @@ function edit(scenario: HarnessScenario): FixtureData {
     case "unknownApproved": {
       const five = proposal(data, "5");
       five.executableAt = OBSERVED_AT - 1000;
+      five.statusAt = five.executableAt - data.snapshot.timeLockSec * 1000;
       five.executeCheck = { scope: "execute", verdict: "confirmed", unitsConsumed: 187340, diffs: [] };
       five.flags = [...five.flags, { code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory", evidence: {} }];
       break;
@@ -108,6 +125,16 @@ function provider(scenario: HarnessScenario): DataProvider {
     return {
       read: (name, params, ctx) =>
         name === "useProposals" || name === "useProposal" ? Promise.reject(new Error("Both endpoints refused the read")) : inner.read(name, params, ctx),
+    };
+  }
+  if (scenario === "cachedDetail") {
+    // Strict Mode can cancel the first observer. Simulate an outage only after
+    // Playwright confirms the successful result reached the detail screen.
+    let offline = false;
+    window.addEventListener("inbox-offline", () => { offline = true; }, { once: true });
+    return {
+      read: (name, params, ctx) =>
+        name === "useProposal" && offline ? Promise.reject(new Error("Read unavailable")) : inner.read(name, params, ctx),
     };
   }
   if (scenario === "stale") {

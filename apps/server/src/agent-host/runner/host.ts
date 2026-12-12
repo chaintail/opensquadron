@@ -10,7 +10,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { AddressSchema, BriefingSchema, SHA256_HEX_PATTERN, SigSchema, UnixMsSchema } from "@opensquadron/contracts";
+import { AddressSchema, BriefingSchema, SHA256_HEX_PATTERN, SigSchema, U64Schema, UnixMsSchema } from "@opensquadron/contracts";
 import type {
   Address, Briefing, FindingVerdict, MarketData, PerpsVenue, PreparedTx, ProposalView, PushType,
   Rpc, RpcClient, Severity, Sig, SignIntent, SquadsBuilders, SquadronSnapshot, U64, UnixMs,
@@ -44,6 +44,7 @@ import {
   RunRpcBudgetError,
   RunTimeoutError,
   createRuleProvider,
+  readTreasury,
   parseAuditProposalKey,
   parseAuditRunId,
   validateWebOrigin,
@@ -73,7 +74,7 @@ import {
 import type { DraftStepSigner, GuardedSignature } from "@opensquadron/agent/server";
 import { canReplacePendingPolicy, checkPolicy, checkPolicyThreshold } from "@opensquadron/policy";
 import type { PolicySignature } from "@opensquadron/policy";
-import { decodeMultisig, loadProposals, squadronSnapshot } from "@opensquadron/squads";
+import { loadProposals, squadronSnapshot } from "@opensquadron/squads";
 import { HttpError } from "../../core/errors.ts";
 import { validateAgentSquadrons } from "../../core/config.ts";
 import type { CoreServices } from "../../core/app.ts";
@@ -1632,11 +1633,11 @@ export class AgentHost {
     if (patch.duties !== undefined) {
       this.store.saveProfile(multisig, { duties: patch.duties, updatedAt: this.#now() });
     }
-    if (patch.runNow === true) {
-      await this.runNow(multisig);
-    }
+    const record = patch.runNow === true ? await this.runNow(multisig) : null;
     const freshKey = this.#safeGetKey(multisig) ?? key;
-    return this.#buildView(multisig, freshKey);
+    const view = await this.#buildView(multisig, freshKey);
+    // An audit can finish during the run or share its timestamp. Acknowledge this request's record.
+    return record ? { ...view, lastRunId: record.runId, lastRunAt: record.at } : view;
   }
 
   // ---- Run & briefing reads ----
@@ -1649,6 +1650,11 @@ export class AgentHost {
   getRun(multisig: Address, runId: string): AgentRunRecord | null {
     this.#requireOffered(multisig);
     return this.store.getRun(multisig, runId);
+  }
+
+  getRunForProposal(multisig: Address, index: U64): AgentRunRecord | null {
+    this.#requireOffered(multisig);
+    return this.store.getRunForProposal(multisig, index);
   }
 
   async listBriefings(multisig: Address, options: ListBriefingsOptions = {}): Promise<Briefing[]> {
@@ -1788,8 +1794,10 @@ export class AgentHost {
         const value = Reflect.get(target, prop, target);
         if (typeof value !== "function") return value;
         const cost = prop === "readVerified" ? 2 : 1;
-        return (...args: unknown[]) =>
-          this.#withExecContext(ctxStore, () => Promise.resolve(value.apply(target, args)), cost);
+        return (...args: unknown[]) => {
+          const active = this.#auditContext.getStore() ? this.#auditContext : ctxStore;
+          return this.#withExecContext(active, () => Promise.resolve(value.apply(target, args)), cost);
+        };
       },
     });
   }
@@ -1850,7 +1858,7 @@ export class AgentHost {
           { signal, deadlineMs: this.#auditDeadlineMs, kind: "audit", budget: squadronBudget },
           async () => {
             const key = this.#safeGetKey(multisig);
-            if (key?.paused) return null;
+            if (key?.paused || !this.#dutiesFor(multisig, { allowImplicitAudit: true }).includes("audit")) return null;
             const auditor = await this.#auditorFor(multisig);
             if (!auditor) return null;
             return auditor.scan(activeTrigger);
@@ -1963,6 +1971,7 @@ export class AgentHost {
           }
         }
 
+        if (timedOut || this.#safeGetKey(multisig)?.paused) return;
         if (duties.includes("audit") && !this.#auditCoalescer.isBusy(multisig)) {
           try {
             await this.#scheduleAudit(multisig, "schedule");
@@ -1971,7 +1980,8 @@ export class AgentHost {
           }
         }
 
-        if (duties.includes("briefing")) {
+        if (timedOut || this.#safeGetKey(multisig)?.paused) return;
+        if (duties.includes("briefing") && this.#dutiesFor(multisig).includes("briefing")) {
           try {
             await this.#maybeRunScheduledBriefing(multisig);
           } catch {
@@ -2166,21 +2176,23 @@ export class AgentHost {
       notify: this.#auditNotify,
       webOrigin: this.#webOrigin,
       ...(agentKey ? { agentKeys: [agentKey] } : {}),
-      balances: async (snapshot) => {
-        const raw = await this.#withExecContext(this.#auditContext, () => this.#source.balances(snapshot));
-        if (!auditMarket) return raw;
-        const held = [...new Set(raw.filter((b) => b.holder === "vault" && b.amount !== "0" && !b.price).map((b) => b.asset.mint))];
-        if (held.length === 0) return raw;
-        try {
-          const prices = await auditMarket.prices(held);
-          return raw.map((b) => {
-            if (b.price || b.holder !== "vault") return b;
-            const reading = prices[b.asset.mint];
-            return reading ? { ...b, price: reading } : b;
-          });
-        } catch {
-          return raw;
-        }
+      treasury: async (snapshot) => {
+        const source = this.#source;
+        const read = await this.#withExecContext(this.#auditContext, () => readTreasury({
+          snapshot: async () => snapshot,
+          balances: s => source.balances(s),
+          positions: s => source.positions(s),
+          ...(source.balancesWithEvidence ? { balancesWithEvidence: source.balancesWithEvidence.bind(source) } : {}),
+          ...(source.positionsWithEvidence ? { positionsWithEvidence: source.positionsWithEvidence.bind(source) } : {}),
+        }, multisig, this.#now));
+        const raw = read.balances.filter(b => b.amount !== "0");
+        const held = [...new Set(raw.filter(b => !b.price).map(b => b.asset.mint))];
+        const prices = held.length && auditMarket ? await auditMarket.prices(held) : {};
+        const balances = raw.map(b => {
+          const price = b.price ?? prices[b.asset.mint];
+          return price ? { ...b, price } : b;
+        });
+        return { balances, positions: read.positions, observedAt: read.observedAt };
       },
       policy: () => this.store.getActivePolicy(multisig),
       ...(auditMarket ? { market: auditMarket } : {}),
@@ -2196,7 +2208,8 @@ export class AgentHost {
         : {}),
       ...(this.#auditTokenCheckOptions ? { tokenCheckOptions: this.#auditTokenCheckOptions } : {}),
       ...(this.#auditSimulate !== undefined ? { simulate: this.#auditSimulate } : {}),
-      isPaused: () => this.#safeGetKey(multisig)?.paused ?? false,
+      isPaused: () => this.#safeGetKey(multisig)?.paused === true ||
+        !this.#dutiesFor(multisig, { allowImplicitAudit: true }).includes("audit"),
       now: this.#now,
     });
     this.#auditors.set(multisig, { auditor, agentKey });
@@ -2219,6 +2232,10 @@ export class AgentHost {
         tokenInfo: (mint) => composite.tokenInfo(mint),
       };
     }
+    const source = this.#market;
+    if (source && "id" in source && "history" in source && "tokenInfo" in source &&
+        (source.id === "keyless" || source.id === "coingecko" || source.id === "cmc") &&
+        typeof source.history === "function" && typeof source.tokenInfo === "function") return source as MarketData;
     return null;
   }
 
@@ -2249,7 +2266,7 @@ export class AgentHost {
     const latest = await this.briefingStore.latest(multisig);
     if (latest && now - latest.briefing.at < this.#briefingIntervalMs) return null;
     const lastAttempt = this.#lastBriefingAttempt.get(multisig);
-    if (lastAttempt !== undefined && now - lastAttempt < this.#briefingIntervalMs) return null;
+    if (lastAttempt !== undefined && now - lastAttempt < Math.min(60_000, this.#briefingIntervalMs)) return null;
     this.#lastBriefingAttempt.set(multisig, now);
     return this.runBriefing(multisig);
   }
@@ -2259,6 +2276,8 @@ export class AgentHost {
       multisig,
       source: this.#source,
       market: this.#briefingMarket(),
+      isPaused: () => this.#safeGetKey(multisig)?.paused === true ||
+        (this.store.getProfile(multisig)?.duties.includes("briefing") === false),
       policy: () => this.store.getActivePolicy(multisig),
       proposals: async (snapshot) => {
         if (this.#briefingProposals) return this.#briefingProposals(multisig, snapshot);
@@ -2382,7 +2401,11 @@ export class AgentHost {
       lookupMaxSignaturesPerProposal: this.#lookupMaxSignaturesPerProposal,
       undecidedExecuteMaxRetries: this.#undecidedExecuteMaxRetries,
       hostRpcBudget: this.#squadronBudgetFor(multisig),
-      isPaused: () => this.#keys?.get(multisig)?.paused ?? true,
+      isPaused: trigger => {
+        const key = this.#safeGetKey(multisig);
+        return !key || key.address !== agentKey || key.paused ||
+          (trigger !== "runNow" && !this.#dutiesFor(multisig).includes("watch"));
+      },
       // AgentHost's SquadronCoalescer enforces minRunIntervalMs and global concurrency caps (AG-20).
       minRunIntervalMs: 0,
       ...(this.#toolsConfig ? { toolsConfig: this.#toolsConfig } : {}),
@@ -2449,12 +2472,7 @@ export class AgentHost {
     key: AgentKeyInfo,
     options: { assumeNotMember?: boolean; skipChainReads?: boolean } = {},
   ): Promise<AgentStateView> {
-    const now = this.#now();
-    const profile = this.store.getProfile(multisig);
-    const stats = this.store.stats(multisig);
     const providerInfo = viewProvider(this.#llm);
-    const activePolicy = this.store.getActivePolicy(multisig);
-    const pendingRecord = this.store.getPendingPolicy(multisig, now);
 
     let rentLamports: U64 = "0";
     let isInitiateOnlyMember = false;
@@ -2462,25 +2480,17 @@ export class AgentHost {
     const skipChain = options.assumeNotMember === true || options.skipChainReads === true;
     if (!skipChain) {
       try {
-        const [multisigAcc, agentAcc] = await this.#rpc.getAccounts([multisig, key.address]);
-        if (agentAcc) rentLamports = agentAcc.lamports;
-        if (multisigAcc) {
-          const decoded = decodeMultisig(multisigAcc);
-          const member = decoded.members.find((m) => m.key.toBase58() === key.address);
-          if (member && member.permissions.mask === 1) {
-            isInitiateOnlyMember = true;
-          }
+        verifiedSnapshot = await this.#readVerifiedMultisigSnapshot(multisig, key.address);
+        const account = await this.#rpc.getAccount(key.address, { minContextSlot: verifiedSnapshot.slot });
+        if (account !== null) {
+          if (!account || account.address !== key.address || !Number.isSafeInteger(account.slot)
+              || account.slot < verifiedSnapshot.slot) throw new Error("Invalid rent account");
+          rentLamports = U64Schema.parse(account.lamports);
         }
+        isInitiateOnlyMember = verifiedSnapshot.members.some(member =>
+          member.key === key.address && member.initiate && !member.vote && !member.execute);
       } catch {
-        // Degrade safely on read projection: never claim `active` when on-chain permissions cannot be read.
-        isInitiateOnlyMember = false;
-      }
-      if (activePolicy || pendingRecord) {
-        try {
-          verifiedSnapshot = await this.#readVerifiedMultisigSnapshot(multisig, key.address);
-        } catch {
-          verifiedSnapshot = null;
-        }
+        throw new HttpError(503, "SQUADRON_UNAVAILABLE", "Agent membership and balance could not be verified.");
       }
     }
 
@@ -2488,6 +2498,8 @@ export class AgentHost {
     let pendingPolicyApproval: PendingPolicyApproval | null | undefined;
     let policySummary: AgentPolicySummary | undefined;
     if (!skipChain) {
+      const activePolicy = this.store.getActivePolicy(multisig);
+      const pendingRecord = this.store.getPendingPolicy(multisig, this.#now());
       let pendingRemaining: number | null = null;
       let pendingValid: number | null = null;
       let pendingThreshold: number | null = null;
@@ -2649,7 +2661,14 @@ export class AgentHost {
       };
     }
 
-    const state = key.paused ? "paused" : isInitiateOnlyMember ? "active" : "notMember";
+    const current = skipChain ? key : this.#safeGetKey(multisig);
+    if (!current || current.address !== key.address) {
+      throw new HttpError(503, "AGENT_UNAVAILABLE", "The agent key changed during the status check.");
+    }
+    // A pause or duty edit can be acknowledged while the chain read is in flight.
+    const profile = this.store.getProfile(multisig);
+    const stats = this.store.stats(multisig);
+    const state = current.paused ? "paused" : isInitiateOnlyMember ? "active" : "notMember";
     return AgentStateViewSchema.parse({
       multisig,
       key: key.address,

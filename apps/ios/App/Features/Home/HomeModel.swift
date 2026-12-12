@@ -53,7 +53,7 @@ public struct HomeStripModel: Identifiable, Equatable, Sendable {
     public let index: String
     public let kind: String
     public let vault: String?
-    public let agent: String?
+    public let proposeOnly: Bool
     public let age: String?
     public let title: String
     public let amount: String?
@@ -445,7 +445,7 @@ public enum HomeLogic {
                     index: finding.check,
                     kind: "Health",
                     vault: nil,
-                    agent: nil,
+                    proposeOnly: false,
                     age: nil,
                     title: finding.title,
                     amount: nil,
@@ -493,7 +493,7 @@ public enum HomeLogic {
             index: "#\(proposal.index.value)",
             kind: kindWord(of: proposal),
             vault: proposal.vaultIndex.map { "Vault\(KitNumber.nbsp)\($0)" },
-            agent: creator?.kind == .agent ? (creator?.label ?? "Agent") : nil,
+            proposeOnly: ProposalModel.proposeOnly(creator),
             age: KitTime.age(ms: max(0, now - proposal.statusAt)),
             title: title(of: proposal, renderer: renderer),
             amount: amountText(of: proposal),
