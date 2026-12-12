@@ -34,6 +34,8 @@ export interface SizeOptionsInput {
   config?: ToolsConfig;
   extras?: PolicyExtras;
   now?: number;
+  /** Live completion time for async pricing and planning. */
+  clock?: () => number;
 }
 
 function resolved(config: ToolsConfig = {}) {
@@ -43,7 +45,7 @@ function resolved(config: ToolsConfig = {}) {
     swapSlippageBps: config.swapSlippageBps ?? 50,
     hedgeSlippageBps: config.hedgeSlippageBps ?? 50,
     hedgeLeverage: normalize(config.hedgeLeverage ?? "2"),
-    maxAgeMs: config.maxAgeMs ?? DEFAULT_MAX_AGE_MS,
+    maxAgeMs: Math.min(config.maxAgeMs ?? DEFAULT_MAX_AGE_MS, DEFAULT_MAX_AGE_MS),
   };
 }
 
@@ -208,7 +210,8 @@ function errorText(error: unknown): string {
 /** Steps 3 and 4: evaluate and size. Pure apart from the planners and venues it is given. */
 export async function sizeOptions(input: SizeOptionsInput): Promise<ToolsResult> {
   const config = resolved(input.config);
-  const now = input.now ?? Date.now();
+  const clock = input.clock ?? (input.now === undefined ? Date.now : () => input.now!);
+  const now = clock();
   const transactionIndex = nextTransactionIndex(input.treasury.snapshot);
   const inputs = namedInputs(input.treasury, input.market, now, config.maxAgeMs);
   const advised = (reasons: string[], evaluations: ToolsResult["evaluations"] = [], refused: RefusedOption[] = []): ToolsResult =>
@@ -337,6 +340,7 @@ export async function sizeOptions(input: SizeOptionsInput): Promise<ToolsResult>
       const r = await sizeHedges({
         policy: input.policy, assessment, treasury: input.treasury, venues: input.hedge,
         leverage: config.hedgeLeverage, slippageBps: config.hedgeSlippageBps,
+        clock, maxAgeMs: config.maxAgeMs,
       }, subject);
       reasons.push(...r.reasons);
       for (const entry of r.refused) {
@@ -362,6 +366,10 @@ export async function sizeOptions(input: SizeOptionsInput): Promise<ToolsResult>
     }
   }
   if (options.length === 0) return { ...advised(reasons, assessment.evaluations, refused), risk: assessment.risk, stableAssets: assessment.stableAssets };
+  const finalInputs = namedInputs(input.treasury, input.market, clock(), config.maxAgeMs);
+  if (finalInputs.some((row, i) => row.stale && !inputs[i]?.stale)) {
+    return { ...advised(["Treasury inputs expired while sizing. Refresh before proposing."]), inputs: finalInputs };
+  }
   return {
     status: "options",
     reasons,
@@ -384,11 +392,11 @@ export interface RunToolsInput extends Omit<SizeOptionsInput, "treasury" | "mark
 
 /** Steps 1 to 4 in one call: read the treasury and CoinGecko, then evaluate and size. */
 export async function runTools(input: RunToolsInput): Promise<ToolsResult & { treasury: TreasuryRead; market: MarketRead }> {
-  const clock = input.now === undefined ? Date.now : () => input.now!;
+  const clock = input.clock ?? (input.now === undefined ? Date.now : () => input.now!);
   const treasury = await readTreasury(input.source, input.multisig, clock);
   const quote = input.config?.quote ?? USDC;
   const held = treasury.balances.filter((b) => b.holder === "vault" && b.amount !== "0").map((b) => b.asset.mint);
   const market = await readCoinGecko(input.coingecko, [...held, quote.mint], held.filter((m) => m !== quote.mint), clock);
-  const result = await sizeOptions({ ...input, treasury, market, now: clock() });
+  const result = await sizeOptions({ ...input, treasury, market, clock });
   return { ...result, treasury, market };
 }
