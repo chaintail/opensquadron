@@ -149,10 +149,10 @@ export function provenanceFromReading(
   at: UnixMs,
   maxAgeMs: number,
 ): FigureProvenance {
-  const refAt = reading.sourceAt ?? reading.observedAt;
-  const futureSkew = refAt > at;
-  const ageMs = futureSkew ? 0 : Math.max(0, at - refAt);
-  const stale = reading.stale || futureSkew || ageMs > maxAgeMs;
+  const stamps = [reading.observedAt, reading.sourceAt ?? reading.observedAt];
+  const invalid = stamps.some(t => !Number.isSafeInteger(t) || t <= 0 || t > at);
+  const ageMs = invalid ? 0 : at - Math.min(...stamps);
+  const stale = reading.stale || invalid || ageMs > maxAgeMs;
   return {
     source: reading.source,
     observedAt: reading.observedAt,
