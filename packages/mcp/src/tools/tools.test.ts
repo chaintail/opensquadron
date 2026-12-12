@@ -44,8 +44,9 @@ function handlers(): ToolHandlers {
 }
 async function connected(run: (client: Client) => Promise<void>, options: {
   handlers?: ToolHandlers; principal?: McpPrincipal; authorize?: () => Promise<void>;
+  presentation?: Parameters<typeof createMcpToolRegistry>[1];
 } = {}) {
-  const registry = createMcpToolRegistry({ handlers: options.handlers ?? handlers(), assertAccess: options.authorize ?? (async () => {}) });
+  const registry = createMcpToolRegistry({ handlers: options.handlers ?? handlers(), assertAccess: options.authorize ?? (async () => {}) }, options.presentation);
   const server = registry.createServer(options.principal ?? principal);
   const client = new Client({ name: 'mcp-01-contract-test', version: '1' });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -64,6 +65,58 @@ test('lists exactly the 13 compiled tools with schemas, annotations and private 
     assert.equal(tools.at(-1)?._meta?.['openai/widgetAccessible'], true);
     assert(tools.every(t => !('resultMetaSchema' in t)));
   });
+});
+
+test('a local recording marks results and errors, strips hosted card metadata and blocks writes before any handler', async () => {
+  const notice = 'Offline example. These readings are examples.';
+  const descriptions = { analyze_proposal: 'Check the recorded proposal.' };
+  let access = 0;
+  await connected(async client => {
+    assert.ok(client.getInstructions()?.includes(notice));
+    const { tools } = await client.listTools();
+    assert.deepEqual(tools.map(t => t.name), TOOL_NAMES);
+    assert.ok(tools.every(t => !t._meta?.['openai/outputTemplate'] && !t._meta?.securitySchemes));
+    assert.equal(tools.at(-1)?._meta?.['openai/visibility'], 'private');
+    for (const tool of tools) {
+      if (tool.annotations?.readOnlyHint) {
+        assert.match(tool.title!, /Offline example/);
+        assert.ok(tool.description?.includes(notice));
+        continue;
+      }
+      assert.match(tool.title!, /Unavailable/);
+      const call = await client.callTool({ name: tool.name, arguments: { ...inputs[tool.name as ToolName] } });
+      assert.equal(call.isError, true);
+      assert.match(JSON.stringify(call.content), /read-only/);
+    }
+    assert.equal(access, 0);
+    const read = await client.callTool({ name: 'get_treasury', arguments: { multisig } });
+    assert.deepEqual(read.structuredContent, treasury);
+    assert.ok(JSON.stringify(read.content).includes(notice));
+    const missed = await client.callTool({ name: 'analyze_proposal', arguments: { multisig, index: '2' } });
+    assert.equal(missed.isError, true);
+    assert.match(JSON.stringify(missed.content), /recorded proposal/);
+    assert.doesNotMatch(JSON.stringify(missed), /private fixture/);
+    assert.equal(access, 2);
+  }, {
+    presentation: { mode: 'local', recording: { notice, descriptions } },
+    authorize: async () => { access++; },
+    handlers: { ...handlers(), analyze_proposal: async () => { throw new Error('private fixture'); } },
+  });
+});
+
+test('custom local reads stay distinct from examples and from hosted app resources', async () => {
+  await connected(async client => {
+    assert.match(client.getInstructions()!, /read-only/);
+    const { tools } = await client.listTools();
+    assert.doesNotMatch(JSON.stringify(tools), /Offline example|openai\/outputTemplate/);
+    assert.equal((await client.callTool({ name: 'submit_proposal', arguments: { ...inputs.submit_proposal } })).isError, true);
+  }, { presentation: { mode: 'local' } });
+  await connected(async client => {
+    assert.equal(client.getInstructions(), undefined);
+    const { tools } = await client.listTools();
+    assert.ok(tools.find(t => t.name === 'get_treasury')?._meta?.['openai/outputTemplate']);
+    assert.ok((await client.listResources()).resources.length > 0);
+  }, { presentation: 'mcp-app' });
 });
 
 test('dispatches all 13 names, validates outputs and keeps confirmation metadata out of model content', async () => {

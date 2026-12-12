@@ -15,13 +15,36 @@ export interface McpToolOptions extends ToolAuthorization {
   handlers: ToolHandlers;
 }
 
+/** Supplied by an offline dataset so clients can distinguish it from a current reading. */
+export interface LocalRecording {
+  notice: string;
+  descriptions: Partial<Record<ToolName, string>>;
+}
+
+type Presentation = 'contract' | 'mcp-app' | { mode: 'local'; recording?: LocalRecording };
+const readOnly = 'This local connection is read-only. It cannot draft or submit proposals.';
+
+function localDescriptor(tool: Tool, index: number, recording?: LocalRecording): Tool {
+  const { scope, name, visibility } = TOOL_CONTRACT.tools[index]!;
+  const available = scope === 'read';
+  const title = [!available ? 'Unavailable' : recording ? 'Offline example' : '', tool.title ?? name].filter(Boolean).join(' · ');
+  const description = !available ? readOnly : recording
+    ? [recording.notice, recording.descriptions[name] ?? tool.title ?? name].join(' ')
+    : tool.description;
+  // Local transports offer neither an OAuth flow nor the hosted app's card resources.
+  return { ...tool, title, description, annotations: { ...tool.annotations, title }, _meta: { 'openai/visibility': visibility } };
+}
+
 /** Compile once at host startup; create one protocol server per HTTP request or stdio connection. */
-export function createMcpToolRegistry(options: McpToolOptions, presentation: 'contract' | 'mcp-app' = 'contract') {
+export function createMcpToolRegistry(options: McpToolOptions, presentation: Presentation = 'contract') {
   const compiled = compileToolContract();
   const validator = new AjvJsonSchemaValidator();
   const descriptors: Tool[] = compiled.map(({ resultMetaSchema: _privateSchema, ...tool }) => tool as Tool);
   const apps = presentation === 'mcp-app';
-  const tools = apps ? descriptors.map(appDescriptor) : descriptors;
+  const local = typeof presentation === 'object' && presentation.mode === 'local';
+  const recording = local && presentation.recording ? structuredClone(presentation.recording) : undefined;
+  const tools = apps ? descriptors.map(appDescriptor) : local
+    ? descriptors.map((tool, index) => localDescriptor(tool, index, recording)) : descriptors;
   const entries = new Map(compiled.map((tool, i) => {
     const entry = TOOL_CONTRACT.tools[i]!;
     if (typeof options.handlers[tool.name] !== 'function') throw new Error(`Missing MCP handler: ${tool.name}`);
@@ -37,12 +60,17 @@ export function createMcpToolRegistry(options: McpToolOptions, presentation: 'co
     const binding = access ? Object.freeze({ ...access }) : undefined;
     // Copy caller-owned identity so a later request cannot mutate another request's authorization.
     const principal = McpPrincipalSchema.parse(identity) as McpPrincipal;
-    const server = new Server({ name: 'opensquadron', version: TOOL_CONTRACT.version }, { capabilities: { tools: {}, ...(apps && { resources: {} }) } });
+    const server = new Server({ name: 'opensquadron', version: TOOL_CONTRACT.version }, {
+      capabilities: { tools: {}, ...(apps && { resources: {} }) },
+      ...(local && { instructions: [recording?.notice, readOnly].filter(Boolean).join(' ') }),
+    });
     if (apps) bindAppResources(server);
     server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: structuredClone(tools) }));
     server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
       const tool = entries.get(request.params.name as ToolName);
       if (!tool) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool.');
+      // Enforce local mode before authorization or dispatch, even for an overly broad principal.
+      if (local && tool.entry.scope !== 'read') return { isError: true, content: [{ type: 'text', text: readOnly }] };
       const args = request.params.arguments ?? {};
       if (!tool.input(args).valid || !AGENTIC_SCHEMAS[tool.entry.input as AgenticSchemaName].safeParse(args).success) {
         throw new McpError(ErrorCode.InvalidParams, 'Arguments do not match the tool contract.');
@@ -71,12 +99,19 @@ export function createMcpToolRegistry(options: McpToolOptions, presentation: 'co
         const meta = tool.meta?.(result._meta);
         if (tool.meta ? !meta?.valid : result._meta !== undefined) throw new Error('Invalid tool metadata');
         return {
-          content: [{ type: 'text', text: JSON.stringify(output.data) }],
+          content: [
+            ...(recording ? [{ type: 'text' as const, text: recording.notice }] : []),
+            { type: 'text', text: JSON.stringify(output.data) },
+          ],
           structuredContent: output.data,
           ...(meta?.valid ? { _meta: meta.data } : {}),
         };
       } catch (error) {
         // Provider and authorization exceptions may contain RPC credentials, tokens or confirm codes.
+        if (recording) {
+          const hint = recording.descriptions[tool.entry.name] ?? '';
+          return { isError: true, content: [{ type: 'text', text: `This request is unavailable in the offline example. ${hint}`.trim() }] };
+        }
         return { isError: true, content: [{ type: 'text', text: HostToolRefusal.safeText(error) ?? 'This tool call could not be completed. Check your permissions and try again.' }] };
       }
     });
