@@ -45,6 +45,7 @@ internal sealed interface BrowserRequest {
                     enforce(body.keys == setOf("action", "session", "chain", "account", "transaction"))
                     enforce(field("chain") == "solana:mainnet", BrowserIssue.Network)
                     val account = field("account")
+                    enforce(account.length in 32..44)
                     Base58.publicKey(account)
                     val encoded = field("transaction")
                     enforce(encoded.length in 4..1644)

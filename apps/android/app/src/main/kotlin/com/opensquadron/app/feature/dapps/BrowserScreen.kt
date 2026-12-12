@@ -116,6 +116,24 @@ internal fun BrowserBar(
     }
 }
 
+/** Construct the native request inside the guarded decode step. A failed constructor
+ * must dismiss the request, never escape from composition on page-supplied data. */
+internal fun BrowserVisit.importedTransfer(call: SiteCall, transfer: BrowserTransfer): ImportedTransfer {
+    val proposal = transfer.proposal
+    return ImportedTransfer(
+        multisig = vault.multisig,
+        vaultIndex = vault.index,
+        creator = Address(proposal.creator),
+        recipient = Address(proposal.recipient),
+        asset = proposal.asset,
+        amountRaw = proposal.amountRaw,
+        compactMessage = transfer.compactMessage,
+        requestBytes = transfer.requestBytes,
+        origin = site.host,
+        isCurrent = { matches(call, transfer) },
+    )
+}
+
 @Composable
 private fun NativeRequest(visit: BrowserVisit, session: SquadronSession, call: SiteCall) {
     LaunchedEffect(call) {
@@ -125,6 +143,7 @@ private fun NativeRequest(visit: BrowserVisit, session: SquadronSession, call: S
     val action = call.action
     val cancel = { visit.reject(call, BrowserIssue.Denied) }
     var consenting by remember { mutableStateOf(false) }
+    var handoff by remember(call) { mutableStateOf<ImportedTransfer?>(null) }
     if (consenting || action is BrowserRequest.Propose) {
         LaunchedEffect(call, consenting) {
             try {
@@ -137,6 +156,7 @@ private fun NativeRequest(visit: BrowserVisit, session: SquadronSession, call: S
                         val state = DualTransferRpc(session.endpoints).verified(addresses, fresh.slot)
                         addresses.map { state[it] }
                     }
+                    handoff = visit.importedTransfer(call, transfer)
                     visit.offer(call, transfer)
                 } else visit.consent(call)
             } catch (cancelled: CancellationException) {
@@ -149,6 +169,7 @@ private fun NativeRequest(visit: BrowserVisit, session: SquadronSession, call: S
     }
 
     val transfer = visit.review
+    val request = handoff
     val connect = action == BrowserRequest.Connect
     val title = if (connect) "Share vault address" else "Review site request"
     OsSheet(
@@ -157,22 +178,7 @@ private fun NativeRequest(visit: BrowserVisit, session: SquadronSession, call: S
     ) {
         when {
             connect && !consenting -> ConsentPanel(visit, cancel) { consenting = true }
-            transfer != null -> {
-                val proposal = transfer.proposal
-                val request = remember(call, transfer) {
-                    ImportedTransfer(
-                        multisig = visit.vault.multisig,
-                        vaultIndex = visit.vault.index,
-                        creator = Address(proposal.creator),
-                        recipient = Address(proposal.recipient),
-                        asset = proposal.asset,
-                        amountRaw = proposal.amountRaw,
-                        compactMessage = transfer.compactMessage,
-                        requestBytes = transfer.requestBytes,
-                        origin = visit.site.host,
-                        isCurrent = { visit.matches(call, transfer) },
-                    )
-                }
+            transfer != null && request != null -> {
                 ImportedTransferReview(request, cancel) { index, pda, confirmed ->
                     visit.submitted(call, transfer, ProposalReceipt(index, pda, confirmed))
                 }
