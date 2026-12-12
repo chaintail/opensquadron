@@ -490,14 +490,14 @@ class LiveSignChainGateway(
         }
 
         val receiptByAddress = proposalView.read.accounts.associateBy { it.address.value }
-        val minSlot = proposalView.read.accounts.minOfOrNull { it.slot } ?: 0L
         val maxSlot = proposalView.read.accounts.maxOfOrNull { it.slot } ?: 0L
 
-        // Read raw verified Multisig and Transaction accounts and bind their SHA-256 hashes to the
-        // VerifiedChainReader receipt so execute building and intent hashing use identical bytes.
+        // Bind permissions, votes and the stored transaction to one verified receipt. A multisig
+        // can change between the initial decode and this read even if the transaction is unchanged.
+        val keys = listOf(multisig.value, proposalView.pdas.transaction.value, proposalView.pdas.proposal.value)
         val rawPair = readVerifiedAccounts(
-            addresses = listOf(multisig.value, proposalView.pdas.transaction.value),
-            minContextSlot = minSlot,
+            addresses = keys,
+            minContextSlot = maxSlot,
             expectedEndpoints = proposalView.read.endpoints,
         )
         val rawResult = when (rawPair) {
@@ -518,8 +518,14 @@ class LiveSignChainGateway(
         val multisigBytes = SignCrypto.decodeCanonicalBase64(multisigInfo.dataB64)
             ?: return SignReadResult.Failure("RPC_PROTOCOL", "Noncanonical multisig account base64.")
 
-        val expectedTxHash = receiptByAddress[proposalView.pdas.transaction.value]?.dataHash
-        if (expectedTxHash == null || SignCrypto.sha256Hex(txBytes) != expectedTxHash) {
+        val proposalInfo = rawResult.accounts[2] ?: return SignReadResult.NotFound("proposal")
+        val proposalBytes = SignCrypto.decodeCanonicalBase64(proposalInfo.dataB64)
+            ?: return SignReadResult.Failure("RPC_PROTOCOL", "Noncanonical proposal account base64.")
+        if (proposalInfo.owner.value != SquadsAccounts.PROGRAM_ID ||
+            SignCrypto.sha256Hex(multisigBytes) != receiptByAddress[multisig.value]?.dataHash ||
+            SignCrypto.sha256Hex(txBytes) != receiptByAddress[proposalView.pdas.transaction.value]?.dataHash ||
+            SignCrypto.sha256Hex(proposalBytes) != receiptByAddress[proposalView.pdas.proposal.value]?.dataHash
+        ) {
             return SignReadResult.EndpointMismatch(proposalView.read.endpoints, proposalView.read)
         }
 
@@ -547,7 +553,13 @@ class LiveSignChainGateway(
                 if (keys.isEmpty()) {
                     emptyList()
                 } else {
-                    when (val tablesOutcome = loadVerifiedLookupTables(keys, minSlot, proposalView.read.endpoints)) {
+                    val tablesOutcome = loadVerifiedLookupTables(
+                        keys,
+                        maxSlot,
+                        proposalView.read.endpoints,
+                        receiptByAddress.mapValues { it.value.dataHash },
+                    )
+                    when (tablesOutcome) {
                         is LookupTablesOutcome.Success -> tablesOutcome.tables
                         is LookupTablesOutcome.Mismatch ->
                             return SignReadResult.EndpointMismatch(tablesOutcome.endpoints, tablesOutcome.read)
@@ -561,7 +573,7 @@ class LiveSignChainGateway(
 
         val configActions = if (storedTx is ConfigTransactionAccount) storedTx.actions else emptyList()
 
-        val clockResult = clock.readVerifiedClock(minContextSlot = minSlot)
+        val clockResult = clock.readVerifiedClock(minContextSlot = maxSlot)
         val verifiedClock = when (clockResult) {
             is ClockReadResult.Success -> {
                 if (clockResult.endpoints != proposalView.read.endpoints) {
@@ -1340,6 +1352,7 @@ class LiveSignChainGateway(
         tableAddresses: List<String>,
         minContextSlot: Long,
         expectedEndpoints: List<String>,
+        expectedHashes: Map<String, String>? = null,
     ): LookupTablesOutcome {
         return when (val batch = readVerifiedAccounts(tableAddresses, minContextSlot, expectedEndpoints)) {
             is VerifiedBatchOutcome.Mismatch -> LookupTablesOutcome.Mismatch(batch.endpoints, batch.read)
@@ -1352,6 +1365,12 @@ class LiveSignChainGateway(
                                 "MISSING_LOOKUP_TABLE",
                                 "Lookup table ${tableAddresses[idx]} does not exist.",
                             )
+                        if (expectedHashes != null) {
+                            val bytes = SignCrypto.decodeCanonicalBase64(account.dataB64)
+                            if (bytes == null || SignCrypto.sha256Hex(bytes) != expectedHashes[tableAddresses[idx]]) {
+                                return LookupTablesOutcome.Mismatch(expectedEndpoints, batch.result.read)
+                            }
+                        }
                         val infoJson = ContractJson.encodeToElement(account).jsonObject
                         val decodedJson = LookupTables.decode(infoJson)
                         val table = ContractJson.decode<LookupTable>("LookupTable", decodedJson.toString())

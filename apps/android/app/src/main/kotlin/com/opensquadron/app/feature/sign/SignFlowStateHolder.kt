@@ -6,6 +6,7 @@ import com.opensquadron.app.wallet.SignRoute
 import com.opensquadron.app.wallet.TransactionVerifier
 import com.opensquadron.app.wallet.WalletBridge
 import com.opensquadron.app.wallet.WalletTransport
+import com.opensquadron.app.wallet.WalletTrips
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -63,6 +64,7 @@ class SignFlowStateHolder(
     private var settlementJob: Job? = null
 
     private var activeProjection: ProposalView? = null
+    private var reviewedSnapshot: VerifiedProposalSnapshot? = null
     private var readyContext: PreparedSignContext? = null
     private var activeSettlementTracking: ActiveSettlementTracking? = null
     private var approvedUnlockAtLocalMs: Long? = null
@@ -93,8 +95,10 @@ class SignFlowStateHolder(
         index: U64,
         action: SignFlowAction,
         projection: ProposalView? = null,
+        reviewed: VerifiedProposalSnapshot? = null,
     ) {
         if (_state.value.sessionActive) return
+        reviewedSnapshot = reviewed
         activeProjection = projection
         startPreparation(multisig, index, action, keepPreviousProposal = false)
     }
@@ -339,6 +343,7 @@ class SignFlowStateHolder(
         readyContext = null
         activeSettlementTracking = null
         activeProjection = null
+        reviewedSnapshot = null
         approvedUnlockAtLocalMs = null
         _state.value = SignUiState(
             signer = currentSignerInfo(),
@@ -526,6 +531,23 @@ class SignFlowStateHolder(
         when (outcome) {
             is PrepareSignOutcome.Ready -> {
                 val context = outcome.context
+                val reviewed = reviewedSnapshot
+                if (reviewed != null && (changed || !SignRules.sameShown(reviewed, context.snapshot) ||
+                        current.signer?.address != currentSignerInfo()?.address)
+                ) {
+                    applyPrepareOutcome(
+                        action = action,
+                        index = index,
+                        outcome = PrepareSignOutcome.Blocked(
+                            snapshot = null,
+                            block = SignBlock.VerificationRefused(
+                                "changed", "The proposal, squadron or wallet changed. Review it again.",
+                            ),
+                        ),
+                        changed = false,
+                    )
+                    return
+                }
                 if (action.requiresCompleteDecode && SignRules.hasIncompleteDecode(context.snapshot)) {
                     applyPrepareOutcome(
                         action = action,
@@ -553,6 +575,7 @@ class SignFlowStateHolder(
                 _state.value = current.copy(
                     phase = SignPhase.Ready(changed = changed),
                     proposal = summary,
+                    feePreview = context.feePreview,
                     signer = currentSignerInfo(),
                     acknowledgement = ack,
                     hold = SignRules.buildHoldState(
@@ -721,6 +744,9 @@ class SignFlowStateHolder(
                             signature = outcome.signature,
                             confirmedAtMs = outcome.confirmedAtMs,
                             proposalAfter = afterSummary,
+                            executionCandidate = outcome.proposalAfter?.takeIf {
+                                action == SignFlowAction.Approve && it.proposal.status == ProposalStatus.V_approved
+                            },
                             unlockRemainingMs = unlockRemaining,
                             settlement = settlementUi,
                         ),
@@ -1013,6 +1039,9 @@ class SignFlowStateHolder(
                     signature = signature,
                     confirmedAtMs = confirmedAtMs,
                     proposalAfter = afterSummary,
+                    executionCandidate = proposalAfter?.takeIf {
+                        action == SignFlowAction.Approve && it.proposal.status == ProposalStatus.V_approved
+                    },
                     unlockRemainingMs = unlockRemaining,
                     settlement = settlementUi,
                 ),
@@ -1116,6 +1145,8 @@ class SignFlowStateHolder(
             nowMsProvider: () -> Long = System::currentTimeMillis,
             settlementPollIntervalMs: Long = 2_000L,
             settlementMaxPolls: Int = 60,
+            reviewStillValid: suspend (PreparedSignContext) -> Boolean = { true },
+            scopeStillValid: (beforeWallet: Boolean) -> Boolean = { true },
         ): SignFlowStateHolder {
             val prepare = PrepareSignUseCase(
                 gateway = gateway,
@@ -1131,6 +1162,8 @@ class SignFlowStateHolder(
                 evidenceStore = evidenceStore,
                 pendingSubmissionStore = pendingSubmissionStore,
                 signRoute = signRoute,
+                reviewStillValid = reviewStillValid,
+                scopeStillValid = scopeStillValid,
                 nowMsProvider = nowMsProvider,
             )
             val track = TrackSettlementUseCase(
@@ -1174,6 +1207,9 @@ class SignFlowStateHolder(
             resendIntervalMs: Long = LiveSignChainGateway.DEFAULT_RESEND_INTERVAL_MS,
             settlementPollIntervalMs: Long = 2_000L,
             settlementMaxPolls: Int = 60,
+            walletTrips: WalletTrips = WalletTrips.None,
+            reviewStillValid: suspend (PreparedSignContext) -> Boolean = { true },
+            scopeStillValid: (beforeWallet: Boolean) -> Boolean = { true },
         ): SignFlowStateHolder {
             val evidenceStore = VerifiedEvidenceStore()
             val verifier = SignTransactionVerifier(evidenceStore)
@@ -1181,6 +1217,7 @@ class SignFlowStateHolder(
                 transport = walletTransport,
                 verifier = verifier,
                 store = authorizationStore,
+                trips = walletTrips,
             )
             val gateway = LiveSignChainGateway(
                 primaryRpcEndpoint = primaryRpcEndpoint,
@@ -1217,6 +1254,8 @@ class SignFlowStateHolder(
                 pendingSubmissionStore = pendingSubmissionStore,
                 settlementTracker = settlementTracker,
                 signRoute = signRoute,
+                reviewStillValid = reviewStillValid,
+                scopeStillValid = scopeStillValid,
                 nowMsProvider = nowMsProvider,
                 settlementPollIntervalMs = settlementPollIntervalMs,
                 settlementMaxPolls = settlementMaxPolls,
