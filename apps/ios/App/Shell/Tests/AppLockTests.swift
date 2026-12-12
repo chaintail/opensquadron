@@ -1,7 +1,15 @@
 @testable import OpenSquadron
+import SwiftUI
 import XCTest
 
 final class AppLockTests: XCTestCase {
+    func testHandoffRequiresAnExplicitForegroundHost() {
+        var environment = EnvironmentValues()
+        XCTAssertFalse(environment.proposalHandoffAllowed)
+        environment.proposalHandoffAllowed = true
+        XCTAssertTrue(environment.proposalHandoffAllowed)
+    }
+
     func testResumeOnlyInAnActiveVisibleSession() throws {
         var lock = AppLockState()
         XCTAssertFalse(lock.mayResume(enabled: false, active: false))
