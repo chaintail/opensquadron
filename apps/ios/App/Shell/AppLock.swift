@@ -8,6 +8,10 @@ struct AppLockState {
     private(set) var request: UUID?
     private(set) var failed = false
 
+    func mayResume(enabled: Bool, active: Bool) -> Bool {
+        active && (!enabled || unlocked)
+    }
+
     mutating func background() {
         self = AppLockState()
     }
@@ -46,6 +50,7 @@ struct AppLock: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        let canResume = lock.mayResume(enabled: enabled, active: phase == .active)
         content
             // Keep navigation, drafts and wallet callbacks alive. Do not put the lock inside a sheet.
             .accessibilityHidden(covered)
@@ -56,6 +61,12 @@ struct AppLock: ViewModifier {
                     busy: lock.request != nil, failed: lock.failed,
                     unlock: { unlock(manual: true) }
                 ) : nil)
+            }
+            // Instantiate the status reader at the first visible foreground,
+            // including a cold launch. It only checks existing signatures.
+            .task(id: canResume) { @MainActor in
+                guard canResume, !Task.isCancelled else { return }
+                await ProposalsStore.shared.resumePending()
             }
             .onAppear { unlock(manual: false) }
             .onChange(of: enabled) { isEnabled in
