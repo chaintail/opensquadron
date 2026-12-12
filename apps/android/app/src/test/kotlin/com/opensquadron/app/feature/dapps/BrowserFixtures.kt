@@ -11,14 +11,14 @@ import opensquadron.chaincore.tx.wire.*
 
 /** Public contract snapshot and synthetic unsigned packets only. Never contacts a provider. */
 internal object BrowserFixtures {
-    private val base = ProposalFixtures.squad
-    val squad = base.copy(vaults = (0..1).map {
+    private val base: SquadronSnapshot = ProposalFixtures.squad
+    val squad: SquadronSnapshot = base.copy(vaults = (0..1).map {
         SquadronSnapshotVaultsItem(it.toLong(), Address(SquadsPda.vault(base.multisig.value, it).pubkey))
     })
-    val choices = BrowserVault.available(squad, squad.multisig)
-    val vault = choices.first()
-    val creator = squad.members.first { it.initiate }.key
-    val site = requireNotNull(BrowserAddress.parse("https://jup.ag/trade"))
+    val choices: List<BrowserVault> = BrowserVault.available(squad, squad.multisig)
+    val vault: BrowserVault = choices.first()
+    val creator: Address = squad.members.first { it.initiate }.key
+    val site: BrowserAddress = requireNotNull(BrowserAddress.parse("https://jup.ag/trade"))
     fun key(seed: Int) = Base58.encode(ByteArray(32) { (seed + it).toByte() })
     fun proposal(asset: TransferAsset = TransferAsset.Sol, amount: String = "3000000") = TransferProposal(
         squad.multisig.value, (squad.transactionIndex.value.toBigInteger() + BigInteger.ONE).toString(),
