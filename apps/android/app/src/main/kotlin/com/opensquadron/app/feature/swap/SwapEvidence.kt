@@ -53,7 +53,10 @@ private fun Accounts.table(key: String): AddressLookupTable {
 /** Pool prices may change. Recheck every extra account on each read, and pin all signing inputs. */
 private fun Accounts.checkRoute(quote: SwapQuote) {
     val order = quote.order
-    val programs = setOf(Programs.SYSTEM, Programs.TOKEN, ATA_PROGRAM, MEMO_PROGRAM, JupiterSwap.PROGRAM) +
+    val adapters = if (quote.legs.any { it.venue == SwapVenue.BYREAL })
+        setOf(Programs.TOKEN_2022, MEMO_PROGRAM) else emptySet()
+    ensureTransfer(adapters.all { this[it]?.executable == true }, NO_ROUTE)
+    val programs = setOf(Programs.SYSTEM, Programs.TOKEN, ATA_PROGRAM, JupiterSwap.PROGRAM) + adapters +
         quote.legs.map { it.venue.program }
     val writable = quote.instructions().flatMap { ix -> ix.accounts.filter { it.isWritable }.map { it.pubkey } }.toSet()
     ensureTransfer(this[JupiterSwap.PROGRAM]?.executable == true, NO_ROUTE)
