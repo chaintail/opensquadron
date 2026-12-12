@@ -68,27 +68,29 @@ object SendFeature : Feature {
         val app = LocalContext.current.applicationContext
         key(multisig, index, session.member, session.endpoints) {
             val prior = remember { runCatching { DeviceTransferJournal(app).load(multisig.value) } }
-            if (prior.isFailure) {
-                Page { Message("Couldn’t read the previous transfer. Check proposal history before trying again.") }
-                return@key
-            }
             val member = session.member ?: prior.getOrNull()?.let { Address(it.proposal.creator) }
-            if (member == null) {
-                Page {
+            when {
+                prior.isFailure -> Page {
+                    Message("Couldn’t read the previous transfer. Check proposal history before trying again.")
+                }
+                member == null -> Page {
                     Note("Connect an initiating wallet to propose a transfer.")
                     OsButton("Connect wallet", { nav.open(ConnectFeature.route) }, wide = true)
                 }
-                return@key
-            }
-            val scope = SendScope(multisig, index, member, session.endpoints)
-            val workflow = remember(scope) {
-                TransferWorkflow.live(app, scope) { expected ->
-                    val current = session.directory.session()
-                    AppLock.Main.state.value != LockState.Locked && current.active == expected.multisig &&
-                        current.member == expected.creator && current.endpoints == expected.endpoints
+                else -> {
+                    val scope = SendScope(multisig, index, member, session.endpoints)
+                    val workflow = remember(scope) {
+                        TransferWorkflow.live(app, scope) { expected ->
+                            val current = session.directory.session()
+                            AppLock.Main.state.value != LockState.Locked && current.active == expected.multisig &&
+                                current.member == expected.creator && current.endpoints == expected.endpoints
+                        }
+                    }
+                    SendScreen(scope, workflow, rememberBook(multisig), nav, ShellRegistry.features) {
+                        loadSendBalances(scope)
+                    }
                 }
             }
-            SendScreen(scope, workflow, rememberBook(multisig), nav, ShellRegistry.features) { loadSendBalances(scope) }
         }
     }
 }
