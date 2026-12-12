@@ -34,7 +34,7 @@ export const DEFAULT_VENUE: VenueId = "jupiter";
 /** Short names inside sentences ("Open a short SOL position on Phoenix"). */
 export const VENUE_SHORT: Record<VenueId, string> = { jupiter: "Jupiter", phoenix: "Phoenix", percolator: "Percolator" };
 
-export type StatusWord = "ready" | "needsSetup" | "dataOnly" | "noClosePath" | "notInApp" | "marketsClosed" | "unread";
+export type StatusWord = "ready" | "needsSetup" | "dataOnly" | "noClosePath" | "notInApp" | "marketsClosed" | "unread" | "registered";
 
 /**
  * An adapter folds a failed read into its reasons (venue-phoenix `status`, venue-jupiter `status`): an RPC
@@ -68,6 +68,7 @@ export function statusWord(s: VenueStatus): StatusWord {
 
 /** The reason under a status word. Venue facts come from mainnet proof (proof/ven07.json, proof/gates/p1.json). */
 export function statusText(word: StatusWord, venue?: VenueId): { text: string; why: string | null } {
+  if (word === "registered") return { text: "Registered", why: "Vault 0 is set up. The SOL market is unavailable." };
   if (word === "ready") return { text: W.ready, why: null };
   if (word === "notInApp") return { text: W.notInApp, why: W.whyNotInApp };
   if (word === "unread") return { text: W.unread, why: W.whyUnread };
@@ -134,13 +135,11 @@ export function venueRows(
   });
 }
 
-/**
- * The venue the planner plans on: the person's choice while its row can be chosen, otherwise the
- * default. The choice itself is kept, so the plan returns to it once its row can be chosen again.
- */
-export function plannedVenue(rows: readonly VenueRow[], chosen: VenueId): VenueId {
-  if (chosen === DEFAULT_VENUE) return DEFAULT_VENUE;
-  const row = rows.find((r) => r.venue === chosen);
-  return row && row.choosable ? chosen : DEFAULT_VENUE;
+/** Only the device's finalized account read can offer setup. A market outage must never
+ * turn a registered trader into a prompt to pay for registration again. */
+export function registrationRow(row: VenueRow, state: "ready" | "missing" | "restricted" | undefined, failed: boolean): VenueRow {
+  if (row.venue !== "phoenix") return row;
+  const word = state === "ready" ? (row.choosable ? "ready" : "registered") :
+    state ? "needsSetup" : failed ? "unread" : null;
+  return { ...row, word, choosable: word === "ready", selected: row.selected && word === "ready" };
 }
-

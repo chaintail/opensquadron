@@ -9,7 +9,7 @@ import type { AccountInfo, DecodedAction, HedgeRequest, PerpQuote, Rpc } from "@
 import { createSquadsWriteBuilders } from "@opensquadron/squads";
 import { vaultPda } from "@opensquadron/txcheck";
 import { buildOpen, phoenixTraderAddress, quote as phoenixQuote } from "@opensquadron/venue-phoenix";
-import { MULTISIG, VAULT, makeChainCtx, makeTraderAccount, recordingMeta } from "@opensquadron/venue-phoenix/testing";
+import { MULTISIG as REFERENCE_MULTISIG, VAULT as REFERENCE_VAULT, makeChainCtx, makeTraderAccount, recordingMeta } from "@opensquadron/venue-phoenix/testing";
 import { ledgerData } from "./ledger.ts";
 import { phoenixChain } from "./fixtures/phoenixChain.ts";
 import { decodeVaultMessage, matchesQuote, PrepareError, prepareHedgeProposal } from "./engine/build.ts";
@@ -18,14 +18,16 @@ import { decodeWithVenues } from "../../data/live/venueDecode.ts";
 import { SIGNING_VENUES } from "../sign/live.ts";
 
 const data = ledgerData();
-const snapshot = { ...data.snapshot, multisig: MULTISIG, vaults: [{ ...data.snapshot.vaults[0]!, address: VAULT }] };
+const snapshot = data.snapshot;
+const MULTISIG = snapshot.multisig;
+const VAULT = snapshot.vaults[0]!.address;
 const chainWith = (trader: AccountInfo | null) => phoenixChain(snapshot, trader);
 const creator = snapshot.members[0]!.key;
 const NOW = recordingMeta.observedAt;
 const request: HedgeRequest = { symbol: "SOL", side: "short", notionalUsd: "6", collateralUsd: "10", maxSlippageBps: 50 };
 
-const funded = () => makeTraderAccount({ collateralQuoteLots: 50_000_000n });
-const empty = () => makeTraderAccount({ collateralQuoteLots: 0n });
+const funded = () => makeTraderAccount({ address: phoenixTraderAddress(VAULT, 0, 0), authority: VAULT, collateralQuoteLots: 50_000_000n });
+const empty = () => makeTraderAccount({ address: phoenixTraderAddress(VAULT, 0, 0), authority: VAULT, collateralQuoteLots: 0n });
 
 async function phoenixQuoteFor(rpc: Rpc): Promise<PerpQuote> {
   return phoenixQuote({ rpc, now: NOW }, request);
@@ -39,6 +41,7 @@ function carried(prepared: Awaited<ReturnType<typeof prepareHedgeProposal>>): De
 }
 
 test("the R1 multisig's vault 0 is the vault the Phoenix fixtures hold", () => {
+  assert.equal(vaultPda(REFERENCE_MULTISIG, 0), REFERENCE_VAULT);
   assert.equal(vaultPda(MULTISIG, 0), VAULT);
 });
 
@@ -49,7 +52,7 @@ test("a Phoenix trader holding the collateral gets one order: checked, and decod
   const prepared = await prepareHedgeProposal({ rpc, now: NOW, snapshot, quote, creator });
   assert.equal(prepared.step, "open");
   assert.equal(prepared.plan.instructions.length, 1);
-  assert.deepEqual(prepared.checked.squads.map((s) => s.name), ["vault_transaction_create", "proposal_create", "proposal_approve"]);
+  assert.deepEqual(prepared.checked.squads.map((s) => s.name), ["vault_transaction_create", "proposal_create"]);
   const actions = carried(prepared);
   assert.equal(actions.length, 1);
   const a = actions[0];

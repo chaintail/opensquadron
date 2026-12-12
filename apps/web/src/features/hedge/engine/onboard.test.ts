@@ -1,155 +1,154 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { PublicKey, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import type { AccountInfo, Rpc } from "@opensquadron/contracts";
-import type { BuildRegisterIxsResponse, OnboardingFetchFn } from "@opensquadron/venue-phoenix";
+import { Keypair, VersionedTransaction } from "@solana/web3.js";
+import type { Rpc } from "@opensquadron/contracts";
+import { sha256Hex } from "@opensquadron/txcheck";
+import {
+  buildRegisterTraderKitIx, kitToWeb3Instruction, phoenixTraderAddress, type BuildRegisterIxsResponse, type OnboardingFetchFn,
+} from "@opensquadron/venue-phoenix";
 import { makeTraderAccount } from "@opensquadron/venue-phoenix/testing";
-import { confirmPhoenixRegistration, registerPhoenixVault, RegistrationFailed, RegistrationPending, setUpPhoenixVault } from "./onboard.ts";
+import { encodeBase58 } from "../../sign/intent.ts";
+import { ledgerData } from "../ledger.ts";
+import { createFixtureChain } from "./fixture.ts";
+import {
+  registerPhoenixVault, RegistrationFailed, RegistrationPending, registrationState, setUpPhoenixVault,
+  type Registration, type RegisterInput,
+} from "./onboard.ts";
 
 const recording = JSON.parse(readFileSync(
   new URL("../../../../../../packages/venue-phoenix/src/write/fixtures/onboarding-x1a.json", import.meta.url), "utf8",
-)) as {
-  vault: string; feePayer: string; traderPda: string;
-  buildRegisterResponse: BuildRegisterIxsResponse;
-  sendRegisterResponse: Record<string, unknown> & { signature: string };
-};
+)) as { buildRegisterResponse: BuildRegisterIxsResponse; sendRegisterResponse: Record<string, unknown> };
 
-function rpcWithTraderAfter(reads: number, signatureErr: string | null = null): Rpc & { reads: () => number } {
-  let n = 0;
-  const trader: AccountInfo = makeTraderAccount({ collateralQuoteLots: 0n });
-  return {
-    endpoint: "offline",
-    reads: () => n,
-    getAccount: async (address: string) => (address === recording.traderPda && ++n > reads ? trader : null),
-    getSignatureStatuses: async (sigs: string[]) => sigs.map((signature) => ({ signature, slot: 1, confirmationStatus: "confirmed", err: signatureErr })),
-    getLatestBlockhash: async () => ({ blockhash: "EkSnNWid2cvwEVnVx9aBqawnmiCNiDgp3gUdkDPTKN1N", lastValidBlockHeight: 300_000_000, slot: 1 }),
-  } as unknown as Rpc & { reads: () => number };
-}
-
-function fakeFetch(submitStatus = 200) {
-  const calls: { url: string; body: unknown }[] = [];
-  const fn: OnboardingFetchFn = async (url, init) => {
-    calls.push({ url, body: init?.body ? JSON.parse(init.body) : undefined });
-    if (url.endsWith("/build-register-ixs")) {
-      return { ok: true, status: 200, text: async () => JSON.stringify(recording.buildRegisterResponse) };
-    }
-    const ok = submitStatus >= 200 && submitStatus < 300;
-    return { ok, status: submitStatus, text: async () => (ok ? JSON.stringify(recording.sendRegisterResponse) : "service unavailable") };
+function fixture() {
+  const { snapshot } = ledgerData();
+  const payer = Keypair.generate(), feePayer = payer.publicKey.toBase58();
+  snapshot.members[0]!.key = feePayer;
+  const vault = snapshot.vaults[0]!.address;
+  const traderPda = phoenixTraderAddress(vault, 0, 0);
+  const account = makeTraderAccount({ address: traderPda, authority: vault, collateralQuoteLots: 0n });
+  const chain = createFixtureChain(snapshot);
+  let now = 1_000;
+  const state = {
+    signs: 0, submits: 0, reads: 0, readyAfter: 1, badReceipt: false, badHash: false, failed: false,
+    receipt: null as Registration | null, current: true, lost: false, partial: false, malformed: false, signer: feePayer,
   };
-  return { fn, calls };
-}
-
-/** A wallet that fills the fee payer's signature slot and changes nothing else. */
-async function walletSign(tx: VersionedTransaction): Promise<VersionedTransaction> {
-  tx.signatures[0] = new Uint8Array(64).fill(7);
-  return tx;
-}
-
-const fixedClock = () => {
-  let t = 1_000;
-  return { now: () => t, sleep: async (ms: number) => { t += ms; } };
-};
-
-test("registration: wallet pays, Phoenix co-signs and submits, then the trader account finalizes", async () => {
-  const rpc = rpcWithTraderAfter(2);
-  const { fn, calls } = fakeFetch();
-  const seenPayers: string[] = [];
-  const clock = fixedClock();
-  const out = await registerPhoenixVault({
-    rpc, vault: recording.vault, feePayer: recording.feePayer, fetch: fn, ...clock,
-    signTransaction: async (tx) => { seenPayers.push(tx.message.staticAccountKeys[0]!.toBase58()); return walletSign(tx); },
-  });
-  assert.equal(out.signature, recording.sendRegisterResponse.signature);
-  assert.deepEqual(seenPayers, [recording.feePayer]);
-  assert.equal(calls.length, 2);
-  assert.match(calls[0]!.url, /\/v1\/exchange\/build-register-ixs$/);
-  assert.deepEqual(calls[0]!.body, { traderAuthority: recording.vault, txFeePayer: recording.feePayer, maxPositions: 32 });
-  assert.match(calls[1]!.url, /\/v1\/exchange\/send-register-ixs$/);
-  const body = calls[1]!.body as Record<string, unknown>;
-  assert.equal(body.traderAuthority, recording.vault);
-  assert.equal(body.txFeePayer, recording.feePayer);
-  assert.equal(body.traderPdaIndex, 0);
-  assert.equal(typeof body.transaction, "string");
-  assert.equal(rpc.reads(), 3, "confirm read until the trader account appeared");
-});
-
-test("registration stops when the wallet changes the message, before anything is submitted", async () => {
-  const { fn, calls } = fakeFetch();
-  await assert.rejects(registerPhoenixVault({
-    rpc: rpcWithTraderAfter(0), vault: recording.vault, feePayer: recording.feePayer, fetch: fn, ...fixedClock(),
-    signTransaction: async (tx) => {
-      const m = TransactionMessage.decompile(tx.message);
-      m.recentBlockhash = new PublicKey(new Uint8Array(32).fill(9)).toBase58();
-      const changed = new VersionedTransaction(m.compileToV0Message());
-      return walletSign(changed);
+  const rpc: Rpc = {
+    ...chain,
+    async readVerified(keys, opts) {
+      const result = await chain.readVerified(keys, opts);
+      if (keys[0] !== traderPda) return result;
+      if (state.submits && ++state.reads > state.readyAfter) {
+        const data = state.malformed ? { ...account, dataB64: "AA==" } : state.partial ?
+          makeTraderAccount({ address: traderPda, authority: vault, collateralQuoteLots: 0n, flags: 0 }) : account;
+        return { accounts: [data], read: { ...result.read, accounts: [{
+          address: traderPda, slot: data.slot,
+          dataHash: sha256Hex(Uint8Array.of(1, ...Buffer.from(data.dataB64, "base64"))),
+        }] } };
+      }
+      if (state.badHash) result.read.accounts[0]!.dataHash = "0".repeat(64);
+      return result;
     },
-  }), /wallet changed the transaction/);
-  assert.equal(calls.length, 1, "only the build request was made");
+    getSignatureStatuses: async signatures => signatures.map(signature => ({
+      signature, slot: snapshot.slot, confirmationStatus: "confirmed", err: state.failed ? "failure" : null,
+    })),
+  };
+  const cap = recording.buildRegisterResponse.instructions[1]!;
+  const ix = kitToWeb3Instruction(buildRegisterTraderKitIx({ payer: feePayer, trader: vault, traderAccount: traderPda, maxPositions: 32 }));
+  const fetch: OnboardingFetchFn = async (url, init) => {
+    const body = JSON.parse(init!.body!);
+    assert.equal(init?.redirect, "error");
+    assert.equal(body.traderAuthority, vault);
+    assert.equal(body.txFeePayer, feePayer);
+    if (url.endsWith("/build-register-ixs")) {
+      const build = { ...recording.buildRegisterResponse, traderPda, txFeePayer: feePayer, instructions: [
+        { programId: ix.programId.toBase58(), keys: ix.keys.map(k => ({ ...k, pubkey: k.pubkey.toBase58() })), data: [...ix.data] },
+        { ...cap, keys: cap.keys.map((k, i) => i === 5 ? { ...k, pubkey: traderPda } : k) },
+      ] };
+      return { ok: true, status: 200, text: async () => JSON.stringify(build) };
+    }
+    state.submits++;
+    assert.match(url, /\/send-register-ixs$/);
+    const tx = VersionedTransaction.deserialize(Buffer.from(body.transaction, "base64"));
+    const signature = encodeBase58(tx.signatures[0]!);
+    assert.equal(state.receipt?.signature, signature);
+    if (state.lost) throw new Error("offline");
+    return { ok: true, status: 200, text: async () => JSON.stringify({
+      ...recording.sendRegisterResponse, txFeePayer: feePayer, traderPda, signature: state.badReceipt ? "wrong" : signature,
+    }) };
+  };
+  const input: RegisterInput = {
+    rpc, multisig: snapshot.multisig, vault, feePayer, fetch, now: () => now, sleep: async ms => { now += ms; },
+    waitMs: 1_000, pollMs: 100, current: () => state.current,
+    signTransaction: async tx => {
+      state.signs++;
+      assert.equal(tx.message.staticAccountKeys[0]!.toBase58(), state.signer);
+      tx.sign([payer]);
+      return tx;
+    },
+    onSubmitted: r => { state.receipt = r; },
+  };
+  return { input, state, snapshot };
+}
+
+test("only the member pays and signs, then the finalized trader must match the vault", async () => {
+  const { input, state } = fixture();
+  const receipt = await registerPhoenixVault(input);
+  assert.deepEqual(receipt, state.receipt);
+  assert.deepEqual([state.signs, state.submits, state.reads], [1, 1, 2]);
+  assert.equal(await registrationState(input.rpc, input.vault), "ready");
+  await assert.rejects(registerPhoenixVault(input), /already registered/);
+  assert.equal(state.signs, 1);
 });
 
-test("registration shows Phoenix's status when the submit is refused", async () => {
-  const { fn } = fakeFetch(503);
-  await assert.rejects(registerPhoenixVault({
-    rpc: rpcWithTraderAfter(0), vault: recording.vault, feePayer: recording.feePayer, fetch: fn, ...fixedClock(), signTransaction: walletSign,
-  }), /answered 503/);
-});
-
-test("registration says so when the trader account does not finalize in time", async () => {
-  const { fn } = fakeFetch();
-  await assert.rejects(registerPhoenixVault({
-    rpc: rpcWithTraderAfter(1_000), vault: recording.vault, feePayer: recording.feePayer, fetch: fn, ...fixedClock(), signTransaction: walletSign,
-  }), /has not finalized yet/);
-});
-
-test("finality past the deadline keeps the submitted registration; Try again confirms it without a new signature", async () => {
-  // 90 s at 2 s polls is 46 reads; the trader account appears on read 50.
-  const rpc = rpcWithTraderAfter(49);
-  const { fn, calls } = fakeFetch();
-  let signatures = 0;
-  const sign = async (tx: VersionedTransaction) => { signatures++; return walletSign(tx); };
-  const clock = fixedClock();
-  let statusReads = 0;
-  const onboarded = async () => { statusReads++; return false; };
-  const base = { rpc, vault: recording.vault, feePayer: recording.feePayer, fetch: fn, ...clock, signTransaction: sign, onboarded };
-
-  const first = await setUpPhoenixVault(base).then(() => assert.fail("finalized too early"), (e: unknown) => e);
-  assert.ok(first instanceof RegistrationPending);
-  assert.equal(first.signature, recording.sendRegisterResponse.signature);
-  assert.match(first.message, /has not finalized yet/);
-  assert.equal(statusReads, 1, "the status is read again on the failure");
-
-  const again = await setUpPhoenixVault({ ...base, submitted: first.signature });
-  assert.equal(again.signature, recording.sendRegisterResponse.signature);
-  assert.equal(signatures, 1, "the wallet signed once");
-  assert.equal(calls.length, 2, "one build and one submit: Try again built nothing new");
-  assert.equal(statusReads, 2, "Try again read the status before the trader account");
-});
-
-test("Try again succeeds from the status alone when it now reads onboarded", async () => {
-  const rpc = rpcWithTraderAfter(1_000);
-  const { fn, calls } = fakeFetch();
-  const out = await setUpPhoenixVault({
-    rpc, vault: recording.vault, feePayer: recording.feePayer, fetch: fn, ...fixedClock(),
-    signTransaction: async () => assert.fail("no new signature"), submitted: "sig-1", onboarded: async () => true,
+for (const kind of ["fabricated payer", "changed message", "extra signature", "disconnected", "permission removed"] as const) {
+  test("setup stops before HTTP submit for " + kind, async () => {
+    const { input, state, snapshot } = fixture();
+    const sign = input.signTransaction;
+    input.signTransaction = async tx => {
+      if (kind === "changed message") tx.message.recentBlockhash = input.vault;
+      await sign(tx);
+      if (kind === "fabricated payer") tx.signatures[0]!.fill(8);
+      if (kind === "extra signature") tx.signatures[1]!.fill(1);
+      if (kind === "disconnected") state.current = false;
+      if (kind === "permission removed") snapshot.members[0]!.key = Keypair.generate().publicKey.toBase58();
+      return tx;
+    };
+    await assert.rejects(registerPhoenixVault(input), /changed|signature/i);
+    assert.deepEqual([state.signs, state.submits], [1, 0]);
   });
-  assert.equal(out.signature, "sig-1");
-  assert.equal(calls.length, 0);
-  assert.equal(rpc.reads(), 0);
+}
+test("nonmembers, a different vault or a bad absent-account proof cannot reach a wallet", async () => {
+  const { input, state } = fixture();
+  await assert.rejects(registerPhoenixVault({ ...input, feePayer: input.vault }));
+  await assert.rejects(registerPhoenixVault({ ...input, vault: input.feePayer }));
+  state.badHash = true;
+  await assert.rejects(registerPhoenixVault(input));
+  state.badHash = false;
+  state.malformed = true;
+  state.submits = 1;
+  state.readyAfter = 0;
+  await assert.rejects(registerPhoenixVault(input));
+  assert.equal(state.signs, 0);
 });
-
-test("a timeout whose status reads onboarded is success", async () => {
-  const { fn } = fakeFetch();
-  const out = await setUpPhoenixVault({
-    rpc: rpcWithTraderAfter(1_000), vault: recording.vault, feePayer: recording.feePayer, fetch: fn, ...fixedClock(),
-    signTransaction: walletSign, onboarded: async () => true,
+for (const kind of ["late", "lost", "substituted", "partial"] as const) {
+  test("resume after " + kind + " registration never asks for another signature", async () => {
+    const { input, state } = fixture();
+    state.readyAfter = kind === "late" ? 1000 : 0;
+    state.partial = kind === "partial";
+    state.lost = kind === "lost";
+    state.badReceipt = kind === "substituted";
+    await assert.rejects(setUpPhoenixVault(input), kind === "late" || kind === "partial" ? RegistrationPending : Error);
+    assert.ok(state.receipt);
+    if (state.partial) assert.equal(await registrationState(input.rpc, input.vault), "restricted");
+    state.partial = false;
+    state.readyAfter = 0;
+    assert.deepEqual(await setUpPhoenixVault({ ...input, submitted: state.receipt }), state.receipt);
+    assert.deepEqual([state.signs, state.submits], [1, 1]);
   });
-  assert.equal(out.signature, recording.sendRegisterResponse.signature);
-});
-
-test("a submitted registration the chain reports failed is not waited on", async () => {
-  await assert.rejects(
-    confirmPhoenixRegistration({ rpc: rpcWithTraderAfter(1_000, "InstructionError"), vault: recording.vault, signature: "sig-1", ...fixedClock() }),
-    (e: unknown) => e instanceof RegistrationFailed && /failed on chain: InstructionError/.test(e.message),
-  );
+}
+test("on-chain failure cannot be replaced by an optimistic venue status", async () => {
+  const { input, state } = fixture();
+  state.failed = true;
+  await assert.rejects(setUpPhoenixVault(input), RegistrationFailed);
 });

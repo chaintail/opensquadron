@@ -105,7 +105,7 @@ test("creating and created", async ({ page }) => {
   await expect(hold).toHaveText("Opening wallet");
   await shot(page, `S20-${width(page)}-day-creating.png`, false);
   await page.evaluate(() => (window as unknown as { __s20Release?: () => void }).__s20Release?.());
-  await expect(page.getByTestId("s20-toast")).toBeVisible();
+  await expect(page.getByTestId("perps-result")).toBeVisible();
   await shot(page, `S20-${width(page)}-day-created.png`, false);
 });
 

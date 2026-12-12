@@ -1,35 +1,31 @@
-/**
- * S20 Hedge planner (docs/design/screens/cut1/S20-hedge-planner.md).
- *
- * Design intent: the signer drags one magenta marker on the ratio tape and reads the short it implies;
- * the tape's top sits at or above 0.46 of the window height on desktop and 0.38 on a 390 px phone; the
- * result (short notional in the display role) updates in the same frame; inputs and result split 58/42
- * with `space.6` between; one filled button, "Create proposal", at `layout.controlHeight`.
- */
+/** Size the SOL short from read-only projections. The device rebuilds and verifies every proposal. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { Exact, PerpMarket, SquadronSnapshot, VenueId, VenueStatus } from "@opensquadron/contracts";
-import { compare, fromRaw, sum } from "@opensquadron/risk";
+import { compare, fromRaw, multiply, sum } from "@opensquadron/risk";
 import {
-  Button, Glyph, HoldToConfirm, KitStyles, LiveValue, MeterRows, MoneyDisplay, NothingToSign, NBSP, SectionHead, Sheet,
+  Button, Glyph, KitStyles, LiveValue, MeterRows, MoneyDisplay, NothingToSign, NBSP, SectionHead, Sheet,
   SourceChip, Table, ToneTag, Tag, decimalParts, leverage as leverageText, percent, shareOf, tokenAmount, usd, MINUS,
 } from "@opensquadron/ui-web";
 import type { Column } from "@opensquadron/ui-web";
-import { errorMessage, navigate, ReadErrorText, readWait, rpcMessage, useIdentity, useParams } from "../../app/index.ts";
+import { errorMessage, ReadErrorText, readWait, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { REREADS, retryReadDelay } from "../../app/readError.ts";
 import { useOverview, usePrices, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
-import { computePlan, leverageCeiling, liquidationOf, LIMITS, SCENARIO_MOVES, shownPlan, stepLeverage } from "./plan.ts";
+import { computePlan, leverageCeiling, liquidationOf, LIMITS, sameRequest, SCENARIO_MOVES, shownPlan, stepLeverage } from "./plan.ts";
 import type { Plan, PlanInput } from "./plan.ts";
 import {
-  capText, carryText, DEFAULT_VENUE, feeText, marketFor, PLANNABLE, plannedVenue, statusText, statusWord, VENUE_CAPABILITIES, VENUE_NAMES, VENUE_ORDER, VENUE_SHORT, venueRows,
+  capText, carryText, DEFAULT_VENUE, feeText, marketFor, PLANNABLE, registrationRow, statusText, statusWord, VENUE_CAPABILITIES, VENUE_NAMES, VENUE_ORDER, VENUE_SHORT, venueRows,
 } from "./venues.ts";
 import type { VenueRow } from "./venues.ts";
 import { ratioText, W } from "./words.ts";
 import { hedgeCss } from "./styles.ts";
 import { useHedgeEngine } from "./engine/index.ts";
-import type { PendingHedge, Prepared, PrepareFailure } from "./engine/build.ts";
+import { HoldCreate } from "../send/HoldCreate.tsx";
+import { ProposalNotice, useReceipt } from "./Outcome.tsx";
+import type { Receipt } from "./engine/receipt.ts";
+import type { Prepared, PrepareFailure } from "./engine/build.ts";
 
 /** The signing modules load when the person asks to create, not with the screen. */
 const signing = () => import("./engine/build.ts");
@@ -38,7 +34,6 @@ const onboardingModule = () => import("./engine/onboard.ts");
 
 const DESKTOP = "(min-width: 900px)";
 const FRESH_MS = 60_000;
-const TOAST_MS = 1600;
 const DETENT = 5;
 const DEFAULT_RATIO = 50;
 const DEFAULT_MOVE = -20;
@@ -118,9 +113,11 @@ interface VenueActions {
   onUse: (venue: VenueId) => void;
   /** Present when the person is a member who can sign; absent for watch-only. */
   onSetup?: (venue: VenueId) => void;
+  retry: () => void;
 }
 
 function RowControls({ row, actions }: { row: VenueRow; actions: VenueActions }) {
+  if (row.word === "unread" || row.word === "registered") return <Button small onClick={actions.retry}>{W.tryAgain}</Button>;
   if (row.choosable && !row.selected) {
     return (
       <Button small onClick={() => actions.onUse(row.venue)} aria-label={W.useLabel(row.name)} testId={`s20-venue-${row.venue}-use`}>
@@ -218,14 +215,14 @@ type SignState =
   | { phase: "sending"; prepared: Prepared }
   | { phase: "failed"; failure: PrepareFailure | { kind: "send"; message: string } };
 
-function SignSheet({ state, venue, onClose, onConfirm, onRetry }: { state: SignState; venue: VenueId; onClose: () => void; onConfirm: () => void; onRetry: () => void }) {
+function SignSheet({ state, venue, pending, onClose, onConfirm, onRetry }: { state: SignState; pending: boolean; venue: VenueId; onClose: () => void; onConfirm: () => void; onRetry: () => void }) {
   const open = state.phase !== "closed";
   const prepared = state.phase === "ready" || state.phase === "sending" ? state.prepared : null;
   const d = prepared ? prepared.description : null;
   const busy = state.phase === "sending" || state.phase === "preparing";
   return (
     <Sheet
-      open={open} onClose={onClose} dismissible={!busy} label={prepared ? W.signTitle(prepared.index) : W.createProposal}
+      open={open} onClose={onClose} dismissible={!busy || pending} label={prepared ? W.signTitle(prepared.index) : W.createProposal}
       title={W.createProposal} meta={prepared ? `#${prepared.index}` : undefined} testId="s20-sign"
     >
       <div className="s20-sign">
@@ -233,14 +230,32 @@ function SignSheet({ state, venue, onClose, onConfirm, onRetry }: { state: SignS
           // While it builds, the shape of what comes; once it stops, only why.
           <>
             <h3 className="os-t-heading" style={{ margin: 0 }}><Fig sk={!d}>{d?.title ?? `Open a short SOL position on ${VENUE_SHORT[venue]}`}</Fig></h3>
-            <ul className="os-t-caption">
-              {(d?.lines ?? ["Size 000 USD", "Collateral 00.0 USDC", "Limit price 000.00 USD"]).map((line, i) => <li key={i}><Fig sk={!d}>{line}</Fig></li>)}
-            </ul>
+            {prepared && <dl className="s20-kv os-t-body" data-testid="s20-order">
+              <dt>Vault 0</dt><dd>{prepared.authority.vault}</dd>
+              <dt>Proposer</dt><dd>{prepared.creator}</dd>
+              {prepared.action.kind === "perp.collateral" ? <>
+                <dt>Transfer to Phoenix</dt><dd>{prepared.action.amount} USDC</dd>
+                <dt>Trader account</dt><dd>{prepared.action.account}</dd>
+              </> : <>
+                <dt>Size</dt><dd>{prepared.quote.sizeBase} SOL short</dd>
+                <dt>Notional</dt><dd>{prepared.action.sizeUsd ?? multiply(prepared.quote.sizeBase, prepared.quote.expectedPrice)} USD</dd>
+                <dt>Collateral</dt><dd>{prepared.quote.request.collateralUsd} USDC</dd>
+                <dt>Minimum price</dt><dd>{prepared.quote.limitPrice} USD</dd>
+                <dt>Estimated fee</dt><dd>{prepared.quote.feeUsd} USD</dd>
+                <dt>Est. liquidation</dt><dd>{compare(prepared.quote.liquidationPrice, "0") > 0 ? `${prepared.quote.liquidationPrice} USD` : "Unavailable"}</dd>
+              </>}
+              <dt>Time lock</dt><dd>{prepared.authority.timeLockSec} s</dd>
+            </dl>}
+            {prepared?.step === "open" && <p className="os-t-caption os-muted">
+              {venue === "jupiter" ? "A Jupiter keeper fills the order after execution." :
+                "The Phoenix order must fill within its limit at execution."} A rise in SOL can liquidate collateral. Fees and liquidation estimates can change.
+            </p>}
+            {prepared && <p className="os-t-body">{W.payNote}</p>}
             {prepared?.step === "deposit" ? <p className="os-t-body" style={{ margin: 0 }} data-testid="s20-deposit-first">{W.depositFirst}</p> : null}
           </>
         )}
         {prepared ? <span className="s20-checked os-t-caption"><Glyph name="check" />{W.signChecked}</span> : null}
-        {state.phase === "failed" ? (
+        {pending ? <p className="os-t-body" role="status">Checking the signed proposal. Close this sheet to check its status later.</p> : state.phase === "failed" ? (
           state.failure.kind === "endpoints" ? <NothingToSign reason="endpoints" testId="s20-sign-stop" /> :
           state.failure.kind === "refused" ? (
             // The device's check refused the built bytes: say why, and offer nothing to sign.
@@ -258,11 +273,9 @@ function SignSheet({ state, venue, onClose, onConfirm, onRetry }: { state: SignS
             </div>
           )
         ) : (
-          <HoldToConfirm
-            key={prepared ? prepared.index : "wait"}
-            verb="approve" object={prepared ? `proposal ${prepared.index}` : ""} disabled={!prepared}
-            onConfirm={onConfirm} testId="s20-hold"
-          />
+          <HoldCreate key={prepared?.index ?? "wait"} waitForSheet disabled={!prepared || busy}
+            label={busy ? "Checking proposal…" : "Hold to create"}
+            accessible={`Hold to create proposal ${prepared?.index ?? ""}`} onConfirm={onConfirm} testId="s20-hold" />
         )}
       </div>
     </Sheet>
@@ -271,28 +284,31 @@ function SignSheet({ state, venue, onClose, onConfirm, onRetry }: { state: SignS
 
 // ---- Phoenix setup for vault 0 ----
 
-type SetupState = (
-  | { phase: "closed" }
-  | { phase: "ready" }
-  | { phase: "building" }
-  | { phase: "signing" }
-  | { phase: "waiting" }
-  | { phase: "done" }
-  | { phase: "failed"; message: string }
-) & {
-  /** The registration Phoenix accepted for this vault: checked again, never replaced by a new signature. */
-  submitted?: string;
-};
+type SetupState =
+  | { phase: "closed" | "ready" | "building" | "signing" | "waiting" | "done" }
+  | { phase: "failed"; message: string };
 
-function SetupSheet({ state, onClose, onStart }: { state: SetupState; onClose: () => void; onStart: () => void }) {
+function SetupSheet({ state, pending, payer, vault, onClose, onStart }: {
+  state: SetupState;
+  pending: Receipt | null;
+  payer: string | null;
+  vault: string | undefined;
+  onClose: () => void;
+  onStart: () => void;
+}) {
   const open = state.phase !== "closed";
   const busy = state.phase === "building" || state.phase === "signing" || state.phase === "waiting";
   const progress = state.phase === "building" ? W.setupBuilding : state.phase === "signing" ? W.setupSigning : state.phase === "waiting" ? W.setupWaiting : null;
   return (
-    <Sheet open={open} onClose={onClose} dismissible={!busy} label={W.setupTitle} title={W.setupTitle} testId="s20-setup">
+    <Sheet open={open} onClose={onClose} dismissible={!busy || Boolean(pending)} label={W.setupTitle} title={W.setupTitle} testId="s20-setup">
       <div className="s20-sign">
         <h3 className="os-t-heading" style={{ margin: 0 }}>{W.setupLine}</h3>
-        <p className="os-t-caption os-muted" style={{ margin: 0 }}>{W.setupNote}</p>
+        <dl className="s20-kv os-t-body">
+          <dt>Vault 0</dt><dd>{vault}</dd>
+          {pending ? <><dt>Signature</dt><dd>{pending.signature}</dd></> :
+            <><dt>Fee payer</dt><dd>{payer}</dd><dt>Position limit</dt><dd>32</dd></>}
+        </dl>
+        <p className="os-t-caption os-muted">{pending ? "Check the existing signature and finalized trader. No new signature is needed." : W.setupNote}</p>
         {progress ? <p className="os-t-body" role="status" style={{ margin: 0 }} data-testid="s20-setup-progress">{progress}</p> : null}
         {state.phase === "done" ? (
           <span className="s20-checked os-t-body" role="status" data-testid="s20-setup-done"><Glyph name="check" />{W.setupDone}</span>
@@ -303,11 +319,11 @@ function SetupSheet({ state, onClose, onStart }: { state: SetupState; onClose: (
               <span>{W.setupError}</span>
               <span className="os-t-caption">{state.message}</span>
             </span>
-            <Button small onClick={onStart}>{W.tryAgain}</Button>
           </div>
-        ) : (
-          <Button tone="primary" wide loading={busy} disabled={busy} onClick={onStart} testId="s20-setup-start">{state.submitted ? W.setupCheck : W.setupStart}</Button>
-        )}
+        ) : null}
+        {state.phase !== "done" && !busy && (pending ?
+          <Button tone="primary" wide onClick={onStart} testId="s20-setup-start">{W.setupCheck}</Button> :
+          <HoldCreate waitForSheet label={W.setupStart} accessible={W.setupStart} onConfirm={onStart} testId="s20-setup-start" />)}
       </div>
     </Sheet>
   );
@@ -330,6 +346,17 @@ export function HedgePlanner() {
   const prices = usePrices({ mints: ["SOL"] });
   const markets = useVenueMarkets({});
   const vault0 = overview.data?.snapshot.vaults.find((v) => v.index === 0)?.address;
+  const { settings, pair } = useSettings();
+  const mainnet = settings.network === "mainnet-beta" && pair.ok;
+  const engine = useHedgeEngine(overview.data?.snapshot);
+  // Key the data by device session without writing RPC URLs or API tokens to the query cache.
+  const session = useMemo(() => crypto.randomUUID(), [engine]);
+  const registration = useQuery({
+    queryKey: ["phoenix-registration", session, multisig, vault0],
+    queryFn: () => engine!.registration!(vault0!),
+    enabled: Boolean(mainnet && engine?.registration && vault0),
+    staleTime: 45_000, retry: 1,
+  });
   const statusOpts = { enabled: vault0 !== undefined };
   const stJ = useVenueStatus({ venue: "jupiter", vault: vault0 }, statusOpts);
   const stP = useVenueStatus({ venue: "phoenix", vault: vault0 }, statusOpts);
@@ -345,9 +372,12 @@ export function HedgePlanner() {
     return (!q.data && (readWait(q).failed || overviewFailed)) || (PLANNABLE.includes(v) && markets.isSuccess && !marketFor(markets.data ?? [], v));
   });
   const [chosen, setChosen] = useState<VenueId>(DEFAULT_VENUE);
-  const offered = venueRows(markets.data ?? [], statuses, chosen, unread);
-  const venue = plannedVenue(offered, chosen);
-  const rows = venue === chosen ? offered : venueRows(markets.data ?? [], statuses, venue, unread);
+  // Keep an explicit selection even when its data goes stale. A new venue needs a new choice.
+  const venue = chosen;
+  const rows = venueRows(markets.data ?? [], statuses, venue, unread).map((row): VenueRow => {
+    return engine?.registration ? registrationRow(row, registration.data, registration.isError || !mainnet) : row;
+  });
+  const tradeReady = rows.some(r => r.selected);
 
   const [ratio, setRatio] = useState(DEFAULT_RATIO);
   const [committedRatio, setCommittedRatio] = useState(DEFAULT_RATIO);
@@ -363,13 +393,14 @@ export function HedgePlanner() {
   const plannedMarket = (markets.data ?? []).find((x) => x.venue === venue && x.symbol === "SOL");
   // A rate-limited read counts as failed while it waits for its automatic retry, so the wait is explained.
   // Any failed read waiting for its retry counts too, so the screen says why instead of a skeleton.
-  const loadFailure = [overview, prices, markets, ...(venue === DEFAULT_VENUE ? [stJ] : [])].map(readWait).find((f) => f.failed);
+  const loadFailure = [overview, prices, markets].map(readWait).find((f) => f.failed);
   const loadError = loadFailure !== undefined || (markets.isSuccess && !plannedMarket);
   const reads = [overview, prices, markets, stJ, stP, stC];
   // Automatic rounds since the reads last settled; after REREADS rounds only "Try again" reads again.
   const [rounds, setRounds] = useState(0);
   const retryLoad = () => {
     setRounds(0);
+    if (mainnet && engine?.registration && vault0) void registration.refetch();
     for (const q of reads) void q.refetch();
   };
   // Every read the planner waits on ends in data or words: a failed one is read again by itself.
@@ -424,208 +455,162 @@ export function HedgePlanner() {
     });
   }, [loaded, empty, committedRatio, ratio, plan, heldSol, lev, movePct, overview.data, venue]);
 
-  const engine = useHedgeEngine(loaded?.snapshot);
   const request = committed?.request ?? null;
   const quote = useQuery({
-    queryKey: ["s20-quote", multisig, venue, request?.notionalUsd, request?.collateralUsd, request?.maxSlippageBps],
+    queryKey: ["s20-quote", session, multisig, venue, request?.notionalUsd, request?.collateralUsd, request?.maxSlippageBps],
     queryFn: () => engine!.quote(request!, loaded!.market),
     enabled: engine !== null && request !== null && loaded !== null,
     placeholderData: keepPreviousData,
     retry: 1,
-    staleTime: 15_000,
+    staleTime: 15_000, refetchInterval: 45_000,
   });
-  const quoteFresh = quote.data !== undefined && !quote.isPlaceholderData && quote.data.venue === venue && ratio === committedRatio && request !== null &&
-    compare(quote.data.request.notionalUsd, request.notionalUsd) === 0 && compare(quote.data.request.collateralUsd, request.collateralUsd) === 0;
-  const liq = quote.data && quote.data.venue === venue && loaded && request ? liquidationOf(quote.data, loaded.market.mark.value) : null;
+  const quoteFresh = quote.data !== undefined && !quote.isPlaceholderData && quote.data.venue === venue &&
+    ratio === committedRatio && !!request && sameRequest(quote.data.request, request) &&
+    Date.now() - quote.data.observedAt < FRESH_MS && quote.data.observedAt <= Date.now() + 5_000;
+  const liq = quoteFresh && quote.data && compare(quote.data.liquidationPrice, "0") > 0 && loaded ? liquidationOf(quote.data, loaded.market.mark.value) : null;
 
   // identity and membership
   const { identity } = useIdentity();
   const wallet = useWallet();
   const me = identity.mode === "wallet" ? identity.key : null;
-  const member = me && loaded ? loaded.snapshot.members.find((m) => m.key === me && m.initiate && m.vote) : undefined;
-  // Phoenix registration is signed and paid by the member's own wallet, with no proposal: any permission will do.
-  const inSquadron = me && loaded ? loaded.snapshot.members.some((m) => m.key === me && (m.initiate || m.vote || m.execute)) : false;
-  const canCreate = member !== undefined && plan?.request != null && quoteFresh && !quote.isError;
-
-  // sign step
+  const adapter = wallet.wallet?.adapter;
+  const walletReady = Boolean(mainnet && me && wallet.connected && wallet.signTransaction && adapter?.publicKey?.toBase58() === me);
+  const member = me && loaded ? loaded.snapshot.members.find(m => m.key === me && m.initiate) : undefined;
+  const inSquadron = Boolean(me && overview.data?.snapshot.members.some(m => m.key === me && (m.initiate || m.vote || m.execute)));
+  const receipt = useReceipt(multisig);
+  const setupReceipt = useReceipt(multisig, true);
+  const canCreate = Boolean(member && walletReady && plan?.request && quoteFresh && tradeReady && !receipt.pending &&
+    !loadError && !quote.isError && !editing && whatIf === null && !loaded?.priceReading.stale && !loaded?.market.mark.stale);
   const [sign, setSign] = useState<SignState>({ phase: "closed" });
-  const [pendingHedge, setPendingHedge] = useState<PendingHedge | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
-  // Each prepare and each close takes a new number; only the latest prepare may fill the sheet, so a
-  // slow build for an earlier quote never lands under the hold after the person changed the plan.
+  const [setup, setSetup] = useState<SetupState>({ phase: "closed" });
   const generation = useRef(0);
   const sendAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => { sendAbort.current?.abort(); }, []);
-  useEffect(() => {
-    setPendingHedge(null);
-  }, [multisig, me]);
-  const closeSign = useCallback(() => {
-    generation.current += 1;
+  const invalidate = useCallback(() => {
+    generation.current++;
     sendAbort.current?.abort();
-    setSign({ phase: "closed" });
   }, []);
-  const watchPending = useCallback(async (entry: PendingHedge) => {
-    if (!engine) return;
+  const closeSign = useCallback(() => { invalidate(); setSign({ phase: "closed" }); }, [invalidate]);
+  const closeSetup = useCallback(() => { invalidate(); setSetup({ phase: "closed" }); }, [invalidate]);
+  useLayoutEffect(() => {
+    setSign({ phase: "closed" });
+    setSetup({ phase: "closed" });
+    return invalidate;
+  }, [multisig, vault0, me, adapter, walletReady, engine, mainnet, invalidate]);
+  useLayoutEffect(() => {
+    closeSign();
+  }, [ratio, lev, venue, whatIf, editing, closeSign]);
+  const isCurrent = (run: number) => generation.current === run && walletReady && !!me &&
+    adapter?.connected && adapter.publicKey?.toBase58() === me;
+  const prepare = async () => {
+    if (!canCreate || !engine || !loaded || !me || !quote.data || !receipt.active()) return;
     const mine = ++generation.current;
-    sendAbort.current?.abort();
-    const abort = new AbortController();
-    sendAbort.current = abort;
-    setSign({ phase: "sending", prepared: entry.prepared });
+    const selected = quote.data;
+    setSign({ phase: "preparing" });
     try {
-      const { watchHedgeProposal, HedgeSubmitError } = await signing();
+      const { prepareHedgeProposal, PrepareError } = await signing();
       try {
-        await watchHedgeProposal({
-          rpc: engine.rpc(),
-          broadcast: engine.broadcastPair?.(),
-          pending: entry,
-          signal: abort.signal,
+        const prepared = await prepareHedgeProposal({
+          rpc: engine.rpc(), now: engine.now(), snapshot: loaded.snapshot, quote: selected, creator: me,
+          heldSol: loaded.heldSol, ratioPct: committedRatio, refreshQuote: () => engine.quote(selected.request, loaded.market),
         });
-        if (mine !== generation.current || abort.signal.aborted) return;
-        setPendingHedge(null);
-        setSign({ phase: "closed" });
-        setToast(W.created(entry.prepared.index));
-        window.setTimeout(() => navigate(`/s/${multisig}/proposals/${entry.prepared.index}`), TOAST_MS);
+        if (mine === generation.current) setSign({ phase: "ready", prepared });
       } catch (e) {
-        if (mine !== generation.current || abort.signal.aborted) return;
-        if (e instanceof HedgeSubmitError && e.kind === "cancelled") return;
-        if (e instanceof HedgeSubmitError && e.kind === "undecided" && e.pending) {
-          setPendingHedge(e.pending);
-        } else if (e instanceof HedgeSubmitError && (e.kind === "expired" || e.kind === "failed" || e.kind === "notSent")) {
-          setPendingHedge(null);
+        if (e instanceof PrepareError) {
+          if (mine === generation.current) setSign({ phase: "failed", failure: e.failure });
+          return;
         }
-        setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
+        throw e;
       }
     } catch (e) {
-      if (mine !== generation.current || abort.signal.aborted) return;
-      setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
+      if (mine === generation.current) setSign({ phase: "failed", failure: { kind: "error", message: errorMessage(e) } });
     }
-  }, [engine, multisig]);
-  const prepare = useCallback(async () => {
-    if (pendingHedge) {
-      await watchPending(pendingHedge);
-      return;
-    }
-    if (!engine || !loaded || !me || !quote.data) return;
-    const mine = ++generation.current;
-    setSign({ phase: "preparing" });
-    const { prepareHedgeProposal, PrepareError } = await signing();
-    try {
-      const prepared = await prepareHedgeProposal({ rpc: engine.rpc(), now: engine.now(), snapshot: loaded.snapshot, quote: quote.data, creator: me });
-      if (mine === generation.current) setSign({ phase: "ready", prepared });
-    } catch (e) {
-      if (mine === generation.current) setSign({ phase: "failed", failure: e instanceof PrepareError ? e.failure : { kind: "error", message: rpcMessage(e) ?? String(e) } });
-    }
-  }, [engine, loaded, me, quote.data, pendingHedge, watchPending]);
-  const confirm = useCallback(async () => {
-    if (sign.phase !== "ready" || !engine || !wallet.signTransaction) return;
+  };
+  const confirm = async () => {
+    const signTransaction = wallet.signTransaction;
+    if (sign.phase !== "ready" || !engine || !signTransaction || !walletReady || receipt.pending) return;
     const prepared = sign.prepared;
-    const mine = generation.current;
-    sendAbort.current?.abort();
+    const mine = ++generation.current;
     const abort = new AbortController();
     sendAbort.current = abort;
     setSign({ phase: "sending", prepared });
-    let signedEntry: PendingHedge | null = null;
+    let entry: Receipt | undefined;
     try {
       const { submitHedgeProposal, HedgeSubmitError } = await signing();
       try {
-        await submitHedgeProposal({
-          rpc: engine.rpc(),
-          broadcast: engine.broadcastPair?.(),
-          prepared,
-          signTransaction: wallet.signTransaction,
-          pollMs: engine.confirmPollMs,
-          signal: abort.signal,
-          onSigned: (entry) => {
-            signedEntry = entry;
-            setPendingHedge(entry);
-          },
+        await receipt.lock(async () => {
+          const result = await submitHedgeProposal({
+            rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), prepared, signTransaction,
+            now: engine.now, pollMs: engine.confirmPollMs, signal: abort.signal,
+            current: () => Boolean(isCurrent(mine) && receipt.active()),
+            onSigned: ({ signature, lastValidBlockHeight }) => {
+              const pending: Receipt = { signature, lastValidBlockHeight, index: prepared.index, step: prepared.step,
+                venue: prepared.quote.venue === "phoenix" ? "phoenix" : "jupiter" };
+              receipt.save(pending);
+              entry = pending;
+            },
+          });
+          if (entry && entry.signature === result.signature) receipt.settle(entry, true);
         });
-        if (mine !== generation.current || abort.signal.aborted) return;
-        setPendingHedge(null);
-        setSign({ phase: "closed" });
-        setToast(W.created(prepared.index));
-        window.setTimeout(() => navigate(`/s/${multisig}/proposals/${prepared.index}`), TOAST_MS);
       } catch (e) {
-        if (mine !== generation.current || abort.signal.aborted) return;
-        if (e instanceof HedgeSubmitError && e.kind === "cancelled") return;
-        if (e instanceof HedgeSubmitError && e.kind === "undecided" && e.pending) {
-          setPendingHedge(e.pending);
-        } else if (
-          !signedEntry ||
-          (e instanceof HedgeSubmitError && (e.kind === "expired" || e.kind === "failed" || e.kind === "notSent"))
-        ) {
-          setPendingHedge(null);
-        } else {
-          setPendingHedge(signedEntry);
-        }
-        setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
+        if (!entry) throw e;
+        if (e instanceof HedgeSubmitError && ["expired", "failed", "notSent"].includes(e.kind)) receipt.settle(entry, false);
+      }
+      if (mine === generation.current) {
+        setSign({ phase: "closed" });
+        document.querySelector('[data-testid="perps-result"]')?.scrollIntoView({ block: "center" });
       }
     } catch (e) {
-      if (mine !== generation.current || abort.signal.aborted) return;
-      if (signedEntry) setPendingHedge(signedEntry);
-      setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
+      if (mine === generation.current) setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
     }
-  }, [sign, engine, wallet.signTransaction, multisig]);
-
-  // venue choice and Phoenix setup for vault 0
-  const [setup, setSetup] = useState<SetupState>({ phase: "closed" });
-  const setupRun = useRef(0);
-  useEffect(() => {
-    setupRun.current += 1;
-    setSetup({ phase: "closed" });
-  }, [vault0]);
-  const closeSetup = useCallback(() => {
-    setupRun.current += 1;
-    setSetup((s) => ({ phase: "closed", ...(s.submitted ? { submitted: s.submitted } : {}) }));
-  }, []);
-  const openSetup = useCallback(() => {
-    setSetup((s) => ({ phase: "ready", ...(s.submitted ? { submitted: s.submitted } : {}) }));
-  }, []);
-  const runSetup = useCallback(async () => {
-    if (!engine || !me || !vault0) return;
-    const sign = wallet.signTransaction;
-    const mine = ++setupRun.current;
-    let submitted = setup.submitted;
-    const set = (next: SetupState) => {
-      if (mine === setupRun.current) setSetup({ ...next, ...(submitted ? { submitted } : {}) });
-    };
-    if (!sign && !submitted) {
-      set({ phase: "failed", message: W.setupNoSigner });
-      return;
-    }
-    set({ phase: submitted ? "waiting" : "building" });
+  };
+  const openSetup = () => setSetup({ phase: "ready" });
+  const runSetup = async () => {
+    if (!engine || !vault0 || (!setupReceipt.pending && !(walletReady && me && inSquadron))) return;
+    const mine = ++generation.current;
+    const abort = new AbortController();
+    sendAbort.current = abort;
+    let pending = setupReceipt.pending;
+    const update = (next: SetupState) => { if (mine === generation.current) setSetup(next); };
+    update({ phase: pending ? "waiting" : "building" });
     try {
-      const { setUpPhoenixVault, RegistrationFailed, RegistrationPending } = await onboardingModule();
+      const { confirmPhoenixRegistration, registerPhoenixVault, RegistrationFailed } = await onboardingModule();
+      const run = { rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), vault: vault0, signal: abort.signal };
       try {
-        await setUpPhoenixVault({
-          rpc: engine.rpc(), vault: vault0, feePayer: me, submitted: submitted ?? null,
-          signTransaction: async (tx) => {
-            if (!sign) throw new Error(W.setupNoSigner);
-            set({ phase: "signing" });
-            const signed = await sign(tx);
-            set({ phase: "waiting" });
+        if (pending) await confirmPhoenixRegistration({ ...run, ...pending });
+        else await setupReceipt.lock(() => registerPhoenixVault({
+          ...run, multisig, feePayer: me!, current: () => Boolean(isCurrent(mine)),
+          signTransaction: async tx => {
+            if (!wallet.signTransaction) throw new Error(W.setupNoSigner);
+            update({ phase: "signing" });
+            const signed = await wallet.signTransaction(tx);
+            update({ phase: "waiting" });
             return signed;
           },
-          onSubmitted: (signature) => { submitted = signature; },
-          onboarded: async () => (await stP.refetch()).data?.onboarded === true,
-        });
-        submitted = undefined;
-        set({ phase: "done" });
+          onSubmitted: receipt => {
+            const record: Receipt = { ...receipt, index: "0", venue: "phoenix", step: "register" };
+            setupReceipt.save(record);
+            pending = record;
+          },
+        }));
+        if (pending) setupReceipt.settle(pending, true);
+        update({ phase: "done" });
+        if (engine.registration) void registration.refetch();
         void stP.refetch();
       } catch (e) {
-        // Only a registration the chain reported failed is dropped; a late one is checked again.
-        if (e instanceof RegistrationFailed) submitted = undefined;
-        else if (e instanceof RegistrationPending) submitted = e.signature;
-        set({ phase: "failed", message: errorMessage(e) });
+        if (pending && e instanceof RegistrationFailed) setupReceipt.settle(pending, false);
+        update({ phase: "failed", message: errorMessage(e) });
       }
     } catch (e) {
-      set({ phase: "failed", message: errorMessage(e) });
+      update({ phase: "failed", message: errorMessage(e) });
     }
-  }, [engine, me, vault0, wallet.signTransaction, stP, setup.submitted]);
+  };
   const venueActions: VenueActions = {
-    several: rows.filter((r) => r.choosable).length > 1,
-    onUse: setChosen,
-    ...(inSquadron ? { onSetup: openSetup } : {}),
+    several: rows.filter(r => r.choosable).length > 1,
+    onUse: venue => {
+      setChosen(venue);
+      if (!desktop) resultRef.current?.scrollIntoView({ block: "start" });
+    }, retry: retryLoad,
+    ...(inSquadron && walletReady ? { onSetup: openSetup } : {}),
   };
 
   // phone dock: shown after the first marker move while the card's button is off screen
@@ -690,6 +675,91 @@ export function HedgePlanner() {
   );
   const sizeText = p ? `${sol2(p.sizeSol)} ${W.short}` : `0.00${NBSP}SOL ${W.short}`;
 
+  const resultCard = (
+    <section className="s20-sec" aria-labelledby="s20-h-result" ref={resultRef}>
+      <SectionHead title={W.secResult} id="s20-h-result" action={<button className="s20-link" type="button" onClick={() => {
+        const table = document.getElementById("s20-h-venues");
+        table?.setAttribute("tabindex", "-1");
+        table?.focus();
+        table?.scrollIntoView({ block: "start" });
+      }}>Compare venues</button>} />
+      <div className="os-card s20-card s20-res">
+        {loadError && !loaded ? (
+          // Nothing was read, so no figure is shown: zeros would read as a real result.
+          <p className="os-t-body os-muted" style={{ margin: 0 }} data-testid="s20-result-wait">{W.resultWait}</p>
+        ) : (<>
+        <div>
+          <span className="os-t-placard os-muted">{W.shortNotional}</span>
+          <div className={sk ? "s20-sk" : undefined}>
+            <MoneyDisplay value={p?.notionalUsd ?? "0"} rounding="halfEven" testId="s20-result-notional" />
+          </div>
+          <span className="os-t-caption os-muted"><Fig sk={sk} testId="s20-result-venue">{W.atVenue(sizeText, VENUE_NAMES[venue])}</Fig></span>
+        </div>
+        <dl className="s20-kv os-t-body">
+          <dt>{W.collateral}</dt>
+          <dd data-testid="s20-result-collateral"><Fig sk={sk}>{p?.request ? <LiveValue value={committed?.collateralUsd ?? "0"}>{usdc(p.collateralUsd)}</LiveValue> : sk ? `00.00${NBSP}USDC` : "—"}</Fig></dd>
+          <dt>{W.leverage}</dt>
+          <dd>
+            <span className="s20-lev">
+              <Fig sk={sk} testId="s20-result-leverage">{p?.leverage ? leverageText(p.leverage, "halfEven") : sk ? "0.00x" : "—"}</Fig>
+              {loaded ? (
+                <>
+                  <button type="button" className="s20-step" aria-label={W.lowerLeverage} disabled={compare(lev, LIMITS.leverageStep) <= 0}
+                    onClick={() => setLev(stepLeverage(lev, -1, loaded.market))}>{MINUS}</button>
+                  <button type="button" className="s20-step" aria-label={W.raiseLeverage} disabled={compare(lev, leverageCeiling(loaded.market)) >= 0}
+                    onClick={() => setLev(stepLeverage(lev, 1, loaded.market))} data-testid="s20-leverage-up">+</button>
+                </>
+              ) : null}
+            </span>
+          </dd>
+          <dt>Estimated opening fee</dt>
+          <dd><Fig sk={sk}>{quoteFresh && quote.data ? `${quote.data.feeUsd} USD` : "—"}</Fig></dd>
+          <dt>{W.liquidation}</dt>
+          <dd data-testid="s20-result-liquidation">
+            <Fig sk={sk || (request !== null && !liq && quote.isFetching)}>
+              {liq && p?.request ? <>{money(liq.price)} <span className="s20-faint">{percent(liq.distancePct, 1, "halfEven", "always")}</span></> : "—"}
+            </Fig>
+          </dd>
+          <dt>{W.carry}</dt>
+          <dd data-testid="s20-result-carry"><Fig sk={sk}>{p?.carryYearUsd ? `${money(p.carryYearUsd.value)} ${W.yearly}` : sk ? `${MINUS}$00.00 ${W.yearly}` : "—"}</Fig></dd>
+          <dt>{W.remaining}</dt>
+          <dd data-testid="s20-result-remaining"><Fig sk={sk}>{p ? sol4(p.afterSol) : "0.0000 SOL"}</Fig></dd>
+        </dl>
+        {quote.isError && request !== null ? (
+          <div className="s20-err os-t-body" role="alert" data-testid="s20-quote-error">
+            <Glyph name="x" /><span>{venue === DEFAULT_VENUE ? W.quoteError : W.quoteErrorAt(VENUE_SHORT[venue])}</span>
+            <Button small onClick={() => void quote.refetch()}>{W.tryAgain}</Button>
+          </div>
+        ) : null}
+        <div>
+          <span className="os-t-placard os-muted">{W.netSolExposure}</span>
+          <div style={{ marginTop: "var(--spacing-3)" }} className={sk ? "s20-sk" : undefined}>
+            <ExposureBars plan={p} />
+          </div>
+        </div>
+        </>)}
+        <div ref={createRef} className="s20-res" style={{ gap: "var(--spacing-2)" }}>
+          {editing || whatIf !== null ? <div className="s20-block os-t-body">This amount is for preview only. Reset to vault holdings to create a proposal.</div> :
+            receipt.pending ? <div className="s20-block os-t-body">Check the pending transaction above before creating another proposal.</div> :
+            !mainnet ? <div className="s20-block os-t-body">Select mainnet and two independent endpoints in settings to trade.</div> :
+            me === null || (loaded && !member) || !walletReady ? (
+            <div className="s20-block os-t-body" data-testid="s20-watch">{W.watchOnly}</div>
+          ) : (
+            <Button tone="primary" wide disabled={!canCreate || empty} onClick={() => void prepare()} testId="s20-create">
+              {p && p.request === null ? W.pickRatio : W.createProposal}
+            </Button>
+          )}
+          {loaded && (!tradeReady || loaded.priceReading.stale || loaded.market.mark.stale) && <div className="s20-between os-t-caption">
+            {tradeReady ? "The price is stale." : "Choose a ready venue or refresh its status."}
+            <Button small onClick={retryLoad}>Refresh</Button>
+          </div>}
+          <p className="s20-note os-t-caption">If SOL rises, the short can lose its collateral. Carry and liquidation are estimates.</p>
+          <p className="s20-note os-t-caption">{W.payNote}</p>
+        </div>
+      </div>
+    </section>
+  );
+
   return (
     <div className="s20" data-testid="s20" ref={rootRef}>
       <KitStyles />
@@ -700,6 +770,11 @@ export function HedgePlanner() {
         <p className="os-t-body os-muted">{W.lede}</p>
       </header>
 
+      <ProposalNotice multisig={multisig} source={mainnet ? engine : null} receipt={receipt} />
+      {setupReceipt.pending && <div className="s20-between os-card s20-card" role="status">
+        Phoenix registration is awaiting confirmation.
+        <Button onClick={openSetup} disabled={!engine || !mainnet}>{W.setupCheck}</Button>
+      </div>}
       <div className="s20-cols">
         <div className="s20-col">
           <section className="s20-sec" aria-labelledby="s20-h-ratio">
@@ -724,7 +799,7 @@ export function HedgePlanner() {
                   )}
                   <Fig sk={sk} className="os-muted os-num">{p ? money(p.exposureUsd) : empty ? money("0") : "$000.00"}</Fig>
                   <span className="s20-plan__end">
-                    {whatIf !== null ? <ToneTag tone="machine" glyph={null}>{W.whatIf}</ToneTag> : null}
+                    {whatIf !== null ? <ToneTag tone="muted" glyph={null}>{W.whatIf}</ToneTag> : null}
                     {whatIf !== null ? (
                       <button type="button" className="s20-link" onClick={() => { setWhatIf(null); setEditing(false); }}>{W.reset}</button>
                     ) : (
@@ -740,8 +815,8 @@ export function HedgePlanner() {
                 ) : (
                   <div className="s20-plan__body">
                     <div className="s20-between">
-                      <span className="os-t-placard os-muted">{W.dragToSet}</span>
-                      <span className="os-t-mono os-nowrap">
+                      <span className="os-t-caption os-muted">{W.dragToSet}</span>
+                      <span className="os-t-mono s20-ratio-line">
                         <b className="s20-ratio" data-testid="s20-ratio-value">{ratioText(ratio)}</b>{" "}
                         <Fig sk={sk}>{sizeText}</Fig>
                       </span>
@@ -755,6 +830,8 @@ export function HedgePlanner() {
               </div>
             )}
           </section>
+
+          {!desktop && resultCard}
 
           <section className="s20-sec" aria-labelledby="s20-h-move">
             <SectionHead no="02" title={W.secMove} id="s20-h-move" />
@@ -783,80 +860,12 @@ export function HedgePlanner() {
           </section>
         </div>
 
-        <div className="s20-col s20-sticky">
-          <section className="s20-sec" aria-labelledby="s20-h-result" ref={resultRef}>
-            <SectionHead no="04" title={W.secResult} id="s20-h-result" />
-            <div className="os-card s20-card s20-res">
-              {loadError && !loaded ? (
-                // Nothing was read, so no figure is shown: zeros would read as a real result.
-                <p className="os-t-body os-muted" style={{ margin: 0 }} data-testid="s20-result-wait">{W.resultWait}</p>
-              ) : (<>
-              <div>
-                <span className="os-t-placard os-muted">{W.shortNotional}</span>
-                <div className={sk ? "s20-sk" : undefined}>
-                  <MoneyDisplay value={p?.notionalUsd ?? "0"} rounding="halfEven" testId="s20-result-notional" />
-                </div>
-                <span className="os-t-caption os-muted"><Fig sk={sk} testId="s20-result-venue">{W.atVenue(sizeText, VENUE_NAMES[venue])}</Fig></span>
-              </div>
-              <dl className="s20-kv os-t-body">
-                <dt>{W.collateral}</dt>
-                <dd data-testid="s20-result-collateral"><Fig sk={sk}>{p?.request ? <LiveValue value={committed?.collateralUsd ?? "0"}>{usdc(p.collateralUsd)}</LiveValue> : sk ? `00.00${NBSP}USDC` : "—"}</Fig></dd>
-                <dt>{W.leverage}</dt>
-                <dd>
-                  <span className="s20-lev">
-                    <Fig sk={sk} testId="s20-result-leverage">{p?.leverage ? leverageText(p.leverage, "halfEven") : sk ? "0.00x" : "—"}</Fig>
-                    {loaded ? (
-                      <>
-                        <button type="button" className="s20-step" aria-label={W.lowerLeverage} disabled={compare(lev, LIMITS.leverageStep) <= 0}
-                          onClick={() => setLev(stepLeverage(lev, -1, loaded.market))}>{MINUS}</button>
-                        <button type="button" className="s20-step" aria-label={W.raiseLeverage} disabled={compare(lev, leverageCeiling(loaded.market)) >= 0}
-                          onClick={() => setLev(stepLeverage(lev, 1, loaded.market))} data-testid="s20-leverage-up">+</button>
-                      </>
-                    ) : null}
-                  </span>
-                </dd>
-                <dt>{W.liquidation}</dt>
-                <dd data-testid="s20-result-liquidation">
-                  <Fig sk={sk || (request !== null && !liq && !quote.isError)} className={liq && !quoteFresh ? "os-faint" : undefined}>
-                    {liq && p?.request ? <>{money(liq.price)} <span className="s20-faint">{percent(liq.distancePct, 1, "halfEven", "always")}</span></> : request === null && !sk ? "—" : quote.isError ? "—" : "$000.00 +00.0%"}
-                  </Fig>
-                </dd>
-                <dt>{W.carry}</dt>
-                <dd data-testid="s20-result-carry"><Fig sk={sk}>{p?.carryYearUsd ? `${money(p.carryYearUsd.value)} ${W.yearly}` : sk ? `${MINUS}$00.00 ${W.yearly}` : "—"}</Fig></dd>
-                <dt>{W.remaining}</dt>
-                <dd data-testid="s20-result-remaining"><Fig sk={sk}>{p ? sol4(p.afterSol) : "0.0000 SOL"}</Fig></dd>
-              </dl>
-              {quote.isError && request !== null ? (
-                <div className="s20-err os-t-body" role="alert" data-testid="s20-quote-error">
-                  <Glyph name="x" /><span>{venue === DEFAULT_VENUE ? W.quoteError : W.quoteErrorAt(VENUE_SHORT[venue])}</span>
-                  <Button small onClick={() => void quote.refetch()}>{W.tryAgain}</Button>
-                </div>
-              ) : null}
-              <div>
-                <span className="os-t-placard os-muted">{W.netSolExposure}</span>
-                <div style={{ marginTop: "var(--spacing-3)" }} className={sk ? "s20-sk" : undefined}>
-                  <ExposureBars plan={p} />
-                </div>
-              </div>
-              </>)}
-              <div ref={createRef} className="s20-res" style={{ gap: "var(--spacing-2)" }}>
-                {me === null || (loaded && !member) ? (
-                  <div className="s20-block os-t-body" data-testid="s20-watch">{W.watchOnly}</div>
-                ) : (
-                  <Button tone="primary" wide disabled={!canCreate || empty} onClick={() => void prepare()} testId="s20-create">
-                    {p && p.request === null ? W.pickRatio : W.createProposal}
-                  </Button>
-                )}
-                <p className="s20-note os-t-caption">{W.payNote}</p>
-              </div>
-            </div>
-          </section>
-        </div>
+        {desktop && <div className="s20-col s20-sticky">{resultCard}</div>}
       </div>
 
       <section className="s20-sec" aria-labelledby="s20-h-scen">
         <SectionHead no="05" title={W.secScenarios} id="s20-h-scen" action={<span className="os-t-placard os-faint">{W.hedgedOverUnhedged}</span>} />
-        <div className="s20-scs" data-testid="s20-scenario" ref={stripRef}>
+        <div className="s20-scs" data-testid="s20-scenario" ref={stripRef} tabIndex={0} role="region" aria-label="Scenarios from a 50% drop to a 50% rise">
           {SCENARIO_MOVES.map((m, i) => {
             const c = p?.scenarios[i];
             const on = Math.round(movePct / 10) * 10 === m;
@@ -871,7 +880,7 @@ export function HedgePlanner() {
         </div>
       </section>
 
-      {!desktop && moved && !createSeen && p ? (
+      {!desktop && moved && !createSeen && p && !receipt.pending && !editing && whatIf === null ? (
         <div className="s20-dock" data-testid="s20-dock">
           <button type="button" className="s20-dock__sum" onClick={() => resultRef.current?.scrollIntoView({ block: "start" })}>
             {`Short ${money(p.notionalUsd)}`}
@@ -882,9 +891,8 @@ export function HedgePlanner() {
         </div>
       ) : null}
 
-      <SignSheet state={sign} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
-      <SetupSheet state={setup} onClose={closeSetup} onStart={() => void runSetup()} />
-      {toast ? <div className="s20-toast os-t-label" role="status" data-testid="s20-toast"><Glyph name="check" />{toast}</div> : null}
+      <SignSheet state={sign} pending={Boolean(receipt.pending)} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
+      <SetupSheet state={setup} pending={setupReceipt.pending} payer={me} vault={vault0} onClose={closeSetup} onStart={() => void runSetup()} />
     </div>
   );
 }

@@ -12,6 +12,10 @@ import { decodeVaultMessage } from "../engine/build.ts";
 import { LEDGER } from "../ledger.ts";
 import { injectWallet } from "./wallet.ts";
 
+test.beforeEach(async ({ page }) => {
+  await page.route("**/*", route => new URL(route.request().url()).hostname === "localhost" ? route.continue() : route.abort());
+});
+
 const HARNESS = "/src/features/hedge/e2e/harness.html";
 const MEMBER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
 
@@ -80,7 +84,7 @@ test("the built proposal decodes to the planned perp.open", async ({ page }) => 
   await page.mouse.down();
   await page.waitForTimeout(1500);
   await page.mouse.up();
-  await expect(page.getByTestId("s20-toast")).toHaveText("Proposal #3 created");
+  await expect(page.getByTestId("perps-result")).toContainText("Proposal #3 created");
 
   const signed = await page.evaluate(() => (window as unknown as { __s20Signed: string[] }).__s20Signed);
   expect(signed).toHaveLength(1);
@@ -105,6 +109,8 @@ test("the built proposal decodes to the planned perp.open", async ({ page }) => 
   expect(usd(open.sizeUsd!, "halfEven")).toBe(notional);
   expect(open.collateral?.asset.symbol).toBe("USDC");
   expect(compare(open.collateral!.amount, "43.5")).toBe(0);
+  expect(tx.message.compiledInstructions.some(ix => squadsInstructionName(Uint8Array.from(ix.data)) === "proposal_approve")).toBe(false);
+  await page.getByRole("button", { name: "Review proposal #3" }).click();
   await page.waitForURL(/\/proposals\/3$/);
 });
 
@@ -219,6 +225,6 @@ test("Phoenix setup is offered to a member who can only vote, with no proposal t
 test("Phoenix setup is not offered to watch-only", async ({ page }) => {
   await page.goto(`${HARNESS}?case=phoenix-setup`);
   await expect(page.getByTestId("s20-venue-phoenix-status")).toHaveText("Needs setup");
-  await expect(page.getByTestId("s20").getByText("Phoenix opens a trading account for Vault 0 first.", { exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId("s20").getByText("Vault 0 needs a Phoenix trading account.", { exact: false }).first()).toBeVisible();
   await expect(page.getByTestId("s20-venue-phoenix-setup")).toHaveCount(0);
 });
