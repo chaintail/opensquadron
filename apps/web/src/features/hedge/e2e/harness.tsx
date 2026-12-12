@@ -131,7 +131,7 @@ const provider: DataProvider = {
 };
 
 // The router reads the address bar: open the planner of the ledger's squadron.
-window.history.replaceState(null, "", `/s/${data.snapshot.multisig}/hedge`);
+window.history.replaceState(null, "", `/s/${data.snapshot.multisig}/hedge${window.location.hash}`);
 
 const root = document.getElementById("root");
 if (!root) throw new Error("harness.html has no #root element");

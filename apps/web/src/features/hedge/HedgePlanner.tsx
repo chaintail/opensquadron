@@ -10,7 +10,8 @@ import {
   SourceChip, Table, ToneTag, Tag, decimalParts, leverage as leverageText, percent, shareOf, tokenAmount, usd, MINUS,
 } from "@opensquadron/ui-web";
 import type { Column } from "@opensquadron/ui-web";
-import { errorMessage, ReadErrorText, readWait, useIdentity, useParams, useSettings } from "../../app/index.ts";
+import { Link, useLocation, errorMessage, ReadErrorText, readWait, useIdentity, useParams, useSettings } from "../../app/index.ts";
+import { currentSuggestion, exactOpenQuote, INVALID_SUGGESTION, openSuggestion, perpSuggestion } from "./perpDraft.ts";
 import { REREADS, retryReadDelay } from "../../app/readError.ts";
 import { useOverview, usePrices, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
 import { computePlan, leverageCeiling, liquidationOf, LIMITS, sameRequest, SCENARIO_MOVES, shownPlan, stepLeverage } from "./plan.ts";
@@ -239,7 +240,8 @@ function SignSheet({ state, venue, pending, onClose, onConfirm, onRetry }: { sta
               </> : <>
                 <dt>Size</dt><dd>{prepared.quote.sizeBase} SOL short</dd>
                 <dt>Notional</dt><dd>{prepared.action.sizeUsd ?? multiply(prepared.quote.sizeBase, prepared.quote.expectedPrice)} USD</dd>
-                <dt>Collateral</dt><dd>{prepared.quote.request.collateralUsd} USDC</dd>
+                <dt>{venue === "phoenix" ? "Shared margin needed" : "Collateral"}</dt><dd>{prepared.quote.request.collateralUsd} USDC</dd>
+                <dt>Max slippage</dt><dd>{prepared.quote.request.maxSlippageBps} bps</dd>
                 <dt>Minimum price</dt><dd>{prepared.quote.limitPrice} USD</dd>
                 <dt>Estimated fee</dt><dd>{prepared.quote.feeUsd} USD</dd>
                 <dt>Est. liquidation</dt><dd>{compare(prepared.quote.liquidationPrice, "0") > 0 ? `${prepared.quote.liquidationPrice} USD` : "Unavailable"}</dd>
@@ -340,6 +342,11 @@ interface Loaded {
 }
 
 export function HedgePlanner() {
+  const location = useLocation();
+  return <HedgeScreen key={location.pathname + location.search + location.hash} location={location} />;
+}
+
+function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> }) {
   const { multisig = "" } = useParams();
   const desktop = useDesktop();
   const [, setClock] = useState(0);
@@ -348,6 +355,8 @@ export function HedgePlanner() {
     return () => clearInterval(timer);
   }, []);
   const now = Date.now();
+  const handoff = location.hash !== "";
+  const suggestion = handoff ? perpSuggestion(location.hash, multisig, "open", now) : null;
   const overview = useOverview({ multisig }, { enabled: multisig !== "" });
   const prices = usePrices({ mints: ["SOL"] });
   const markets = useVenueMarkets({});
@@ -379,7 +388,7 @@ export function HedgePlanner() {
   });
   const [chosen, setChosen] = useState<VenueId>(DEFAULT_VENUE);
   // Keep an explicit selection even when its data goes stale. A new venue needs a new choice.
-  const venue = chosen;
+  const venue = suggestion?.args.venue ?? chosen;
   const rows = venueRows(markets.data ?? [], statuses, venue, unread).map((row): VenueRow => {
     return engine?.registration ? registrationRow(row, registration.data, registration.isError || !mainnet) : row;
   });
@@ -461,7 +470,8 @@ export function HedgePlanner() {
     });
   }, [loaded, empty, committedRatio, ratio, plan, heldSol, lev, movePct, overview.data, venue]);
 
-  const request = committed?.request ?? null;
+  const terms = suggestion && loaded ? openSuggestion(suggestion.args, plannedMarket, loaded.heldSol) : null;
+  const request = handoff ? terms?.request ?? null : committed?.request ?? null;
   const quote = useQuery({
     queryKey: ["s20-quote", session, multisig, venue, request?.notionalUsd, request?.collateralUsd, request?.maxSlippageBps],
     queryFn: () => engine!.quote(request!, loaded!.market),
@@ -473,6 +483,7 @@ export function HedgePlanner() {
   const freshPrices = !!loaded && usable(loaded.priceReading, now) && usable(loaded.market.mark, now);
   const quoteFresh = freshPrices && quote.data !== undefined && !quote.isPlaceholderData && quote.data.venue === venue &&
     ratio === committedRatio && !!request && sameRequest(quote.data.request, request) &&
+    (!handoff || exactOpenQuote(request, quote.data)) &&
     now - quote.data.observedAt < FRESH_MS && quote.data.observedAt <= now;
   const liq = quoteFresh && quote.data && compare(quote.data.liquidationPrice, "0") > 0 && loaded ? liquidationOf(quote.data, loaded.market.mark.value) : null;
 
@@ -486,7 +497,7 @@ export function HedgePlanner() {
   const inSquadron = Boolean(me && overview.data?.snapshot.members.some(m => m.key === me && (m.initiate || m.vote || m.execute)));
   const receipt = useReceipt(multisig);
   const setupReceipt = useReceipt(multisig, true);
-  const canCreate = Boolean(member && walletReady && plan?.request && quoteFresh && tradeReady && !receipt.pending &&
+  const canCreate = Boolean(member && walletReady && (handoff ? request : plan?.request) && quoteFresh && tradeReady && !receipt.pending &&
     !loadError && !quote.isError && !editing && whatIf === null);
   const [sign, setSign] = useState<SignState>({ phase: "closed" });
   const [setup, setSetup] = useState<SetupState>({ phase: "closed" });
@@ -502,14 +513,14 @@ export function HedgePlanner() {
     setSign({ phase: "closed" });
     setSetup({ phase: "closed" });
     return invalidate;
-  }, [multisig, vault0, me, adapter, walletReady, engine, mainnet, invalidate]);
+  }, [multisig, vault0, me, adapter, walletReady, engine, mainnet, invalidate, suggestion?.expiresAt]);
   useLayoutEffect(() => {
     closeSign();
   }, [ratio, lev, venue, whatIf, editing, closeSign]);
   const isCurrent = (run: number) => generation.current === run && walletReady && !!me &&
-    adapter?.connected && adapter.publicKey?.toBase58() === me;
+    adapter?.connected && adapter.publicKey?.toBase58() === me && currentSuggestion(location, multisig, "open");
   const prepare = async () => {
-    if (!canCreate || !engine || !loaded || !me || !quote.data || !receipt.active() ||
+    if (!canCreate || !engine || !loaded || !me || !quote.data || !receipt.active() || !currentSuggestion(location, multisig, "open") ||
         !usable(loaded.priceReading, Date.now()) || !usable(loaded.market.mark, Date.now())) return;
     const mine = ++generation.current;
     const selected = quote.data;
@@ -519,9 +530,12 @@ export function HedgePlanner() {
       try {
         const prepared = await prepareHedgeProposal({
           rpc: engine.rpc(), now: engine.now(), snapshot: loaded.snapshot, quote: selected, creator: me,
-          heldSol: loaded.heldSol, ratioPct: committedRatio, refreshQuote: () => engine.quote(selected.request, loaded.market),
+          heldSol: loaded.heldSol, ...(handoff ? {} : { ratioPct: committedRatio }), refreshQuote: () => engine.quote(selected.request, loaded.market),
         });
-        if (mine === generation.current) setSign({ phase: "ready", prepared });
+        if (handoff && (prepared.step !== "open" || !request || prepared.quote.venue !== venue || !exactOpenQuote(request, prepared.quote))) {
+          throw new Error("An exact open requires enough existing margin. Review any separate setup or deposit in the planner.");
+        }
+        if (isCurrent(mine)) setSign({ phase: "ready", prepared });
       } catch (e) {
         if (e instanceof PrepareError) {
           if (mine === generation.current) setSign({ phase: "failed", failure: e.failure });
@@ -536,7 +550,8 @@ export function HedgePlanner() {
   const confirm = async () => {
     const signTransaction = wallet.signTransaction;
     if (sign.phase !== "ready" || !engine || !signTransaction || !walletReady || receipt.pending) return;
-    if (!loaded || !freshPrices) {
+    if (!loaded || !freshPrices || !currentSuggestion(location, multisig, "open") ||
+        (handoff && (!canCreate || !request || !exactOpenQuote(request, sign.prepared.quote)))) {
       setSign({ phase: "failed", failure: { kind: "error", message: "Prices expired. Refresh the hedge and review again." } });
       return;
     }
@@ -772,6 +787,56 @@ export function HedgePlanner() {
       </div>
     </section>
   );
+
+  if (handoff) {
+    const args = suggestion?.args;
+    const reason = !suggestion ? INVALID_SUGGESTION : terms?.reason ??
+      (loadError ? "This market or its pricing is unavailable." : !loaded ? "Checking the squadron and market…" :
+        !tradeReady ? "The selected venue is unavailable or needs setup. Check its status in the planner." :
+        !freshPrices ? "The SOL price or venue mark expired. Refresh prices before review." :
+        quote.isError ? "The venue could not quote these exact amounts." :
+        !walletReady || !member ? "Connect a member wallet with proposal permission on mainnet." :
+        receipt.pending ? "Check the previous submission before starting another proposal." :
+        !quoteFresh && quote.data && request && !exactOpenQuote(request, quote.data) ?
+        "The quoted order cannot match this exact USD notional." : !quoteFresh ? "Waiting for a fresh quote…" : null);
+    return (
+      <div className="s20" data-testid="s20" ref={rootRef}>
+        <KitStyles />
+        <style href="opensquadron-s20" precedence="default">{hedgeCss}</style>
+        <header className="s20-head">
+          <h1 className="os-t-title">Review hedge draft</h1>
+          <p className="os-t-body os-muted">Anyone can create a draft link. Verify every term before proposing an order.</p>
+        </header>
+        <ProposalNotice multisig={multisig} source={mainnet ? engine : null} receipt={receipt} />
+        <section className="os-card s20-card s20-sign" data-testid="open-draft" aria-label="Draft terms">
+          {args && suggestion && <>
+            <h2 className="os-t-heading">Open {args.symbol} {args.side} · {VENUE_NAMES[venue]}{args.venue ? "" : " (default)"}</h2>
+            <dl className="s20-kv os-t-body">
+              <dt>Vault {args.vaultIndex ?? 0}</dt><dd>{(args.vaultIndex ?? 0) === 0 ? vault0 ?? "Checking…" : "Unsupported"}</dd>
+              <dt>Requested notional</dt><dd>{args.notionalUsd} USD</dd>
+              <dt>{args.collateralUsd !== undefined ? "Requested collateral" : venue === "phoenix" ? "Shared margin needed" : "Calculated collateral"}</dt>
+              <dd>{args.collateralUsd ?? request?.collateralUsd ?? "Unavailable"}{args.collateralUsd || request ? " USDC" : ""}</dd>
+              <dt>Max slippage</dt><dd>{args.maxSlippageBps ?? LIMITS.maxSlippageBps} bps{args.maxSlippageBps === undefined && " (default)"}</dd>
+              {quoteFresh && quote.data && <>
+                <dt>Quoted size</dt><dd>{quote.data.sizeBase} SOL</dd>
+                <dt>Minimum price</dt><dd>{quote.data.limitPrice} USD</dd>
+                <dt>Estimated fee</dt><dd>{quote.data.feeUsd} USD</dd>
+              </>}
+              <dt>Link expires in</dt><dd>{Math.ceil((suggestion.expiresAt - now) / 1000)} s</dd>
+            </dl>
+            {loaded && <SourceChip reading={loaded.market.mark} now={now} freshMs={FRESH_MS} />}
+            <p className="os-t-caption os-muted">Signing creates a proposal. The order can fill only after approval and execution. A rise in SOL can liquidate collateral.</p>
+          </>}
+          {reason && <p role="status" className="os-t-body">{reason}</p>}
+          {args && <Button tone="primary" disabled={!canCreate || sign.phase !== "closed"} onClick={() => void prepare()}>Review proposal</Button>}
+          {args && (loadError || quote.isError || !freshPrices || !quoteFresh || !tradeReady) &&
+            <Button onClick={() => { retryLoad(); if (request) void quote.refetch(); }} disabled={busy}>Refresh market</Button>}
+          <Link replace to={`/s/${multisig}/hedge`}>Discard draft and open planner</Link>
+        </section>
+        <SignSheet state={sign} pending={Boolean(receipt.pending)} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
+      </div>
+    );
+  }
 
   return (
     <div className="s20" data-testid="s20" ref={rootRef}>
