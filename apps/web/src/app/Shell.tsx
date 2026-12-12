@@ -5,7 +5,7 @@
  * Below 1100 px (layout.desktopMin): a top bar of layout.appBar (60 px) plus the safe area with the
  * squadron button (the mark, the squadron's name and its member line) or, on a pushed screen, a back
  * link; the key chip on the right. The tab bar (64 px) is anchored to the bottom edge: Overview,
- * Assets, Proposals, Risk and More once a squadron is open; from 720 px it floats at 560 px.
+ * Assets, Proposals, Apps and More once a squadron is open; from 720 px it floats at 560 px.
  * From 1100 px: the sidebar (272 px) with the brand, the squadron card, the grouped navigation and
  * a foot with Settings, Proof and the network line; a 72 px top bar with the breadcrumb, the SOL
  * price, the theme button and the key chip.
@@ -112,12 +112,16 @@ function useSquad(): Squad | null {
     identity.mode === "wallet" ? identity.key : null,
     Date.now(),
   );
+  const refreshProposals = props.refetch;
   useEffect(() => {
     if (nextUnlock === null) return;
     // Keep one wake-up per wallet, even if several proposals are waiting on a time lock.
-    const id = window.setTimeout(wake, Math.min(2_147_483_647, Math.max(0, nextUnlock - Date.now())));
+    const id = window.setTimeout(() => {
+      if (Date.now() >= nextUnlock) void refreshProposals({ cancelRefetch: false });
+      wake();
+    }, Math.min(2_147_483_647, Math.max(0, nextUnlock - Date.now())));
     return () => window.clearTimeout(id);
-  }, [nextUnlock, tick]);
+  }, [multisig, nextUnlock, tick, refreshProposals]);
   if (!multisig) return null;
   return {
     multisig,
