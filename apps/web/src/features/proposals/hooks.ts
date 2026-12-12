@@ -30,7 +30,7 @@ export function useNow(everyMs = 30_000, alsoAt?: UnixMs): UnixMs {
   useEffect(() => {
     if (alsoAt === undefined) return;
     const wait = alsoAt - Date.now();
-    if (wait <= 0) return;
+    if (wait <= 0 || wait > 2_147_483_000) return;
     const t = setTimeout(() => setNow(Date.now()), wait + 50);
     return () => clearTimeout(t);
   }, [alsoAt]);
@@ -91,11 +91,11 @@ const browserPage: CheckPage = {
  * online again; it shows the last answer meanwhile, so Execute opens only on a confirmed check. A
  * new endpoint pair is a new key, so it checks at once.
  */
-export function useExecuteCheck(p: ProposalView, executor: Address | null, wanted: boolean): SimulationCheck | undefined {
+export function useExecuteCheck(p: ProposalView, executor: Address | null, wanted: boolean, checkedAt: number): SimulationCheck | undefined {
   const { pair } = useSettings();
   const ends = pair.ok ? pair.pair : null;
   const run = wanted && !p.executeCheck && executor !== null;
-  const key = run ? `${p.multisig}|${p.index}|${p.status}|${p.statusAt}|${executor}|${ends?.join("|") ?? ""}` : "";
+  const key = run ? `${p.multisig}|${p.index}|${p.status}|${p.statusAt}|${p.executableAt}|${checkedAt}|${executor}|${ends?.join("|") ?? ""}` : "";
   const [state, setState] = useState<{ key: string; check: SimulationCheck } | null>(null);
   useEffect(() => {
     if (!key || executor === null) return;

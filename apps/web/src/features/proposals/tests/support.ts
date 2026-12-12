@@ -97,7 +97,8 @@ export function injectWatch(key: string): void {
 
 export type Scenario =
   | "default" | "needs4" | "needsEmpty" | "loading" | "error" | "stale" | "mismatch" | "ready" | "execFailed"
-  | "repropose" | "keeperWait" | "approveExecute" | "staleStrip";
+  | "repropose" | "keeperWait" | "approveExecute" | "staleStrip"
+  | "search" | "cancelVote" | "staleApproved" | "missingUnlock" | "cachedDetail";
 
 /** The path under test always uses an isolated fixture provider. */
 export function urlFor(scenario: Scenario, at: string): string {

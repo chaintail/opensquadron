@@ -5,21 +5,22 @@
 import { useMemo, useState } from "react";
 import type { DecodedAction, ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { DETAIL_PANEL_ORDER } from "@opensquadron/contracts";
-import { describe } from "@opensquadron/decode";
 import { perpReference } from "../intel/marketChecks.ts";
 import { quote, outdated } from "../../data/market/prices.ts";
-import { CountdownChip, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
+import { Button, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
 import { DetailPanels, ReadErrorText, explorerUrl, navigate, readFailure, useSettings } from "../../app/index.ts";
 import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { Dock } from "./Dock.tsx";
 import { useNow } from "./hooks.ts";
 import {
-  actionLines, amountLine, approvalRows, changeRows, classifyProposalDetailReads, createdAt, evidenceLabel, formationInput, initials, isFinished, kindWord, memberOf, needsYou,
-  perpActions, proposalsHref, rawInstructions, simView, statusView, timeLockLine,
+  actionLines, amountLine, chainLocked, approvalRows, changeRows, classifyProposalDetailReads, createdAt, evidenceLabel, formationInput, initials, isFinished, kindWord, memberOf, needsYou,
+  perpActions, proposalDescription, rawInstructions, simView, statusView, unverifiedMints,
 } from "./model.ts";
-import type { RawInstruction, RawKey, Tab, Viewer } from "./model.ts";
-import { keepNames, proposalTitle } from "./Strip.tsx";
+import type { RawInstruction, RawKey, Viewer } from "./model.ts";
+import { Timing } from "./Timing.tsx";
+import { unlockTime } from "./timing.ts";
+import { keepNames, proposalTitle, UnlockChip } from "./Strip.tsx";
 import { FLAG_TITLES, W } from "./words.ts";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -38,6 +39,7 @@ function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snap
   const isYou = viewer.key !== null && viewer.key === p.creator;
   const name = isYou ? W.you : (creator?.label ?? shortKey(p.creator));
   const status = statusView(p, needs);
+  const at = unlockTime(p, snapshot);
   const amount = amountLine(p, mark);
   const perms = creator ? ([creator.initiate && W.permPropose, creator.vote && W.permVote, creator.execute && W.permExecute].filter(Boolean) as string[]) : [];
   return (
@@ -48,7 +50,7 @@ function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snap
         {p.vaultIndex === undefined ? null : <span className="os-t-placard">{W.vault(p.vaultIndex)}</span>}
         <time className="os-t-mono-small">{createdAt(p, now)}</time>
         {status ? <ToneTag tone={status.tone} glyph={null} testId="s10-status">{status.word}</ToneTag> : null}
-        {p.status === "approved" && !p.stale ? <CountdownChip executableAt={p.executableAt ?? 0} testId="s10-countdown" /> : null}
+        {at !== undefined ? <UnlockChip at={at} locked={chainLocked(p)} testId="s10-countdown" /> : null}
       </div>
       <h1 className="os-t-title" data-testid="s10-title">{proposalTitle(p)}</h1>
       {amount ? <p className="pd-amount os-t-body" data-testid="s10-amount">{keepNames(amount)}</p> : null}
@@ -86,8 +88,11 @@ function DecidedBar({ p, now }: { p: ProposalView; now: UnixMs }) {
   );
 }
 
-function VerdictBar({ p }: { p: ProposalView }) {
-  const sim = simView(p);
+function VerdictBar({ p, previous }: { p: ProposalView; previous: boolean }) {
+  const initial = simView(p);
+  const sim = previous && initial.verdict === "pass"
+    ? { ...initial, title: "Earlier simulation", verdict: "review", lines: ["This result uses an earlier read. It cannot confirm execution now."] }
+    : initial;
   const glyph = sim.verdict === "pass" ? "check" : sim.verdict === "stop" ? "x" : "bang";
   return (
     <>
@@ -161,6 +166,10 @@ function Changes({ p, snapshot, mark }: { p: ProposalView; snapshot: SquadronSna
 function ActionLines({ p, a }: { p: ProposalView; a: DecodedAction }) {
   return (
     <ul className="pd-ix__lines os-t-body">
+      {unverifiedMints(a).map((mint, i) => (
+        <li key={`mint-${i}`}>Unverified asset <KeyText value={mint} full /></li>
+      ))}
+      {a.kind === "unknown" && <li>Program <KeyText value={a.programId} full /></li>}
       {actionLines(p, a).map((l, i) => (
         <li key={i}>{l}</li>
       ))}
@@ -169,7 +178,7 @@ function ActionLines({ p, a }: { p: ProposalView; a: DecodedAction }) {
 }
 
 function RawAccount({ k }: { k: RawKey }) {
-  return "pubkey" in k ? <KeyText value={k.pubkey} /> : <span>{W.tableEntry(shortKey(k.table), k.entry)}</span>;
+  return "pubkey" in k ? <KeyText value={k.pubkey} /> : <span>{W.tableEntry(k.table, k.entry)}</span>;
 }
 
 function RawIx({ ix }: { ix: RawInstruction }) {
@@ -212,7 +221,9 @@ function Instructions({ p }: { p: ProposalView }) {
   return (
     <section className="pd-sec" aria-labelledby="pd-ix">
       <SectionHead title={W.secInstructions} id="pd-ix" action={toggle} />
+      {p.memo && <p className="pd-memo os-t-body-small">Memo · <bdi>{p.memo}</bdi></p>}
       <div data-testid={raw ? "s10-raw" : "s10-actions"}>
+        {!p.actions.length && !message?.length && <p className="pd-note os-t-body-small">Instruction data unavailable</p>}
         {raw && message
           ? message.map((ix, i) => (
               <div key={i} className="pd-ix os-card">
@@ -230,10 +241,10 @@ function Instructions({ p }: { p: ProposalView }) {
                 <div className="pd-ix__top">
                   <span className="pd-ix__n os-t-mono-small">{i + 1}</span>
                   <span>
-                    <b className="os-t-label">{keepNames(describe(a).title)}</b>
+                    <b className="os-t-label">{keepNames(proposalDescription(a).title)}</b>
                   </span>
                 </div>
-                {raw ? (a.kind === "unknown" ? <RawIx ix={{ programId: { pubkey: a.programId, isSigner: false, isWritable: false }, keys: a.accounts, dataHex: a.dataHex }} /> : null) : <ActionLines p={p} a={a} />}
+                {raw ? (a.kind === "unknown" ? <RawIx ix={{ programId: { pubkey: a.programId, isSigner: false, isWritable: false }, keys: a.accounts, dataHex: a.dataHex }} /> : <p className="pd-unavailable os-t-body-small">Raw instruction unavailable</p>) : <ActionLines p={p} a={a} />}
               </div>
             ))}
       </div>
@@ -243,7 +254,6 @@ function Instructions({ p }: { p: ProposalView }) {
 
 function Approvals({ p, snapshot, viewer, needs }: { p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; needs: boolean }) {
   const rows = approvalRows(p, snapshot, viewer);
-  const lock = timeLockLine(snapshot);
   const word = { approved: W.approved, rejected: W.rejected, you: W.waitingOnYou, notYet: W.notYet } as const;
   return (
     <section className="pd-sec" aria-labelledby="pd-ap">
@@ -262,7 +272,6 @@ function Approvals({ p, snapshot, viewer, needs }: { p: ProposalView; snapshot: 
           </div>
         ))}
       </div>
-      {lock ? <p className="pd-lock os-t-caption">{lock}</p> : null}
     </section>
   );
 }
@@ -309,7 +318,7 @@ export function DetailSkeleton() {
   );
 }
 
-export function ProposalDetail({ multisig, index, viewer, walletName, tab, showBack }: { multisig: string; index: string; viewer: Viewer; walletName: string | null; tab: Tab; showBack: boolean }) {
+export function ProposalDetail({ multisig, index, viewer, walletName, listHref, showBack }: { multisig: string; index: string; viewer: Viewer; walletName: string | null; listHref: string; showBack: boolean }) {
   const squad = useSquadron({ multisig });
   const prop = useProposal({ multisig, index });
   const p = prop.data;
@@ -334,7 +343,7 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
   const now = useNow(30_000, p?.executableAt);
   const back = showBack ? (
     <div className="pd-back">
-      <IconButton glyph="back" label={W.back} onClick={() => navigate(proposalsHref(multisig, tab))} />
+      <IconButton glyph="back" label={W.back} onClick={() => navigate(listHref)} />
       <span className="pd-back__idx os-t-mono">#{index}</span>
       <span className="pd-sp" />
       {p && squad.data ? <Formation {...formationInput(p, squad.data, needsYou(p, squad.data, viewer, now))} /> : null}
@@ -363,6 +372,10 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
   }
 
   const snapshot = squad.data;
+  const inconsistent = snapshot.threshold !== p.threshold;
+  const failed = readState.failed || readState.autoRecheck || inconsistent;
+  const retry = () => void Promise.all([prop.refetch(), squad.refetch()]);
+  const previous = failed || prop.isStale || !p.read.match;
   const needs = needsYou(p, snapshot, viewer, now);
   const reference = !isFinished(p) && perp ? quote(perpReference(perp, markets.data ?? [])) : null;
   const mark = reference && !markets.isError && !outdated(reference, Date.now(), 60_000) ? reference.value : undefined;
@@ -370,14 +383,24 @@ export function ProposalDetail({ multisig, index, viewer, walletName, tab, showB
     <article className="pd" aria-label={`Proposal ${p.index}`} data-testid="s10" data-status={p.status}>
       {back}
       <Head p={p} snapshot={snapshot} viewer={viewer} now={now} needs={needs} mark={mark} />
-      {isFinished(p) ? <DecidedBar p={p} now={now} /> : <VerdictBar p={p} />}
+      {failed ? (
+        <div className="pp-note" role="alert" data-testid="s10-cached">
+          <p className="os-t-body-small">Showing an earlier read. Refresh the proposal and members before signing.</p>
+          <Button tone="secondary" small onClick={retry}>{W.tryAgain}</Button>
+        </div>
+      ) : null}
+      {isFinished(p) ? <DecidedBar p={p} now={now} /> : <>
+        <VerdictBar p={p} previous={previous} />
+        <Timing p={p} snapshot={snapshot} viewer={viewer} now={now} />
+      </>}
       {isFinished(p) ? null : <Flags p={p} />}
       <Changes p={p} snapshot={snapshot} mark={mark} />
       <DetailPanels order={DETAIL_PANEL_ORDER} input={{ proposal: p }} />
       <Instructions p={p} />
       <Approvals p={p} snapshot={snapshot} viewer={viewer} needs={needs} />
       <ReadFrom p={p} />
-      <Dock p={p} snapshot={snapshot} viewer={viewer} walletName={walletName} now={now} />
+      {!failed && <Button tone="secondary" className="pd-refresh" small onClick={retry} disabled={prop.isFetching || squad.isFetching}>Refresh proposal</Button>}
+      {!failed && <Dock p={p} snapshot={snapshot} viewer={viewer} walletName={walletName} now={now} checkedAt={prop.dataUpdatedAt} previous={previous} refresh={retry} />}
     </article>
   );
 }

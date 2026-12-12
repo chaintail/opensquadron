@@ -39,7 +39,7 @@ const CONFIRMED = await realCheck({}, true);
 
 function canExecute(check: SimulationCheck | undefined): boolean {
   const five = data.proposals.find((p) => p.index === "5")!;
-  const state = dockState({ ...five, executeCheck: check, executableAt: FIXTURE_OBSERVED_AT }, data.snapshot, { key: CONTROLLER, canSign: true }, FIXTURE_OBSERVED_AT + 1000);
+  const state = dockState({ ...five, executeCheck: check }, data.snapshot, { key: CONTROLLER, canSign: true }, five.executableAt! + 1000);
   return state.kind === "ready" && state.canExecute;
 }
 

@@ -28,6 +28,8 @@ Specs: `docs/design/screens/cut1/S09-proposals.md`, `S10-proposal-detail.md`. Lo
 
 ## Interfaces
 
-- Routes: `/s/:multisig/proposals` (S09) and `/s/:multisig/proposals/:index` (S10; desktop shows it beside the list). The tab is the `tab` search parameter (`needs`, `active`, `history`).
-- Dock hand-off to S11: the dock's verbs navigate to `/s/:multisig/proposals/:index/sign/:action`, with `action` one of `approve`, `reject`, `approve-anyway`, `approve-execute`, `execute`, `cancel`, `repropose` (`signHref` in `model.ts`).
+- `/s/:multisig/proposals` opens the inbox. `/s/:multisig/proposals/:index` opens the detail alongside the list on desktop. The URL accepts allowlisted `tab`, `stage`, `vault` and `kind` filters. Search uses loaded data in memory, scoped to the current identity and squadron. It is discarded on reload or leaving the inbox.
+- Signing opens `/s/:multisig/proposals/:index/sign/:action` for `approve`, `reject`, `approve-and-execute`, `execute` or `cancel`. A new swap starts a new proposal with the same vault and mint pair. It leaves the old proposal open.
+- The countdown checks the current squadron lock against the proposal's reported unlock time. The signing flow verifies the chain clock independently. A stale approved vault proposal survives settings changes. A stale settings proposal cannot execute.
+- A cancellation vote requires current Vote permission. Squads drops former members' votes when processing the next vote, then compares the retained votes with the current threshold. A partial vote never pauses execution.
 - Detail panels: S10 renders every folder under `src/panels/` in `DETAIL_PANEL_ORDER` through the shell's `DetailPanels`, passing `DetailPanelInput`; this feature names no panel.

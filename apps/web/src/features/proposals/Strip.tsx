@@ -1,12 +1,14 @@
 /**
  * One proposal as a flight strip (S09, and S05 uses the same kit part).
  */
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
-import { describe } from "@opensquadron/decode";
-import { CheckChip, CountdownChip, FlightStrip, Formation, Glyph, Tag, ToneTag } from "@opensquadron/ui-web";
+import { CheckChip, countdown, FlightStrip, Formation, Glyph, Tag, ToneTag } from "@opensquadron/ui-web";
+import type { Viewer } from "./model.ts";
+import { unlockTime } from "./timing.ts";
 import { FLAG_TITLES, W } from "./words.ts";
-import { formationInput, isFinished, kindWord, leadAction, memberOf, simView, stripAge, stripAmount, stripState, warningFlag } from "./model.ts";
+import { chainLocked, executionBlock, formationInput, hasUnknownInstruction, isFinished, isWatchOnly, kindWord, leadAction, memberOf, proposalDescription, simView, stripAge, stripAmount, stripState, warningFlag } from "./model.ts";
 
 /** Joins hyphenated names ("SOL-PERP") with a no-break hyphen so a line never breaks inside one. */
 export function keepNames(text: string): string {
@@ -15,10 +17,10 @@ export function keepNames(text: string): string {
 
 export function proposalTitle(p: ProposalView): string {
   const a = leadAction(p);
-  return keepNames(a ? describe(a).title : `#${p.index}`);
+  return keepNames(a ? proposalDescription(a).title : `#${p.index}`);
 }
 
-function checks(p: ProposalView, snapshot: SquadronSnapshot): ReactNode[] {
+function checks(p: ProposalView, snapshot: SquadronSnapshot, previousRead: boolean): ReactNode[] {
   const out: ReactNode[] = [];
   // A decided proposal's end chip says what happened; a warning about its instructions is for signers still deciding.
   const flag = isFinished(p) ? undefined : warningFlag(p);
@@ -29,13 +31,7 @@ function checks(p: ProposalView, snapshot: SquadronSnapshot): ReactNode[] {
       </span>,
     );
   }
-  if (!isFinished(p)) {
-    const sim = simView(p);
-    for (const id of sim.tags) {
-      out.push(<Tag key={id} id={id} />);
-    }
-  }
-  if (p.stale) {
+  if (!isFinished(p) && p.stale) {
     out.push(
       <span key="stale" data-testid={`s09-row-${p.index}-stale`}>
         <CheckChip tone="none">{W.stale}</CheckChip>
@@ -43,22 +39,65 @@ function checks(p: ProposalView, snapshot: SquadronSnapshot): ReactNode[] {
     );
   }
   if (memberOf(snapshot, p.creator)?.kind === "agent") out.push(<ToneTag key="agent" tone="machine" glyph={null} testId={`s09-row-${p.index}-agent`}>{W.agent}</ToneTag>);
+  if (!isFinished(p) && p.status !== "draft") {
+    if ((!p.read.match || previousRead) && p.simulation?.verdict === "confirmed") out.push(<CheckChip key="cached" tone="review">Earlier simulation</CheckChip>);
+    else for (const id of simView(p).tags) out.push(<Tag key={id} id={id} />);
+  }
   return out.slice(0, 3);
+}
+
+export function UnlockChip({ at, testId, locked }: { at: number; testId?: string; locked?: boolean }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = () => {
+      const time = Date.now();
+      setNow(time);
+      const left = at - time;
+      if (left > 0) timer = setTimeout(tick, left % 1000 || 1000);
+    };
+    tick();
+    return () => clearTimeout(timer);
+  }, [at]);
+  return (
+    <span className="os-src os-src--you" data-testid={testId} role="timer">
+      <Glyph name="clock" />{now < at ? `Unlocks in\u00a0${countdown(at - now)}` : locked ? "Check unlock" : "Unlocked"}
+    </span>
+  );
 }
 
 function end(p: ProposalView, snapshot: SquadronSnapshot, needs: boolean): ReactNode {
   if (p.status === "executed") return <CheckChip tone="pass">{W.executed}</CheckChip>;
   if (p.status === "rejected") return <CheckChip tone="stop">{W.rejected}</CheckChip>;
   if (p.status === "cancelled") return <CheckChip tone="none">{W.cancelled}</CheckChip>;
-  if (p.status === "approved") return <CountdownChip executableAt={p.executableAt ?? 0} testId={`s09-row-${p.index}-countdown`} />;
+  if (p.status === "draft") return <CheckChip tone="none">Draft</CheckChip>;
+  if (p.status === "approved") {
+    const block = executionBlock(p, snapshot);
+    const at = unlockTime(p, snapshot);
+    if (block || at === undefined) return <CheckChip tone="stop">{block ?? "Unlock time unverified"}</CheckChip>;
+    return <UnlockChip at={at} locked={chainLocked(p)} testId={`s09-row-${p.index}-countdown`} />;
+  }
+  if (p.stale) return <CheckChip tone="none">Voting closed</CheckChip>;
+  if (!p.read.match) return <CheckChip tone="stop">Endpoints disagree</CheckChip>;
+  if (hasUnknownInstruction(p)) return <CheckChip tone="stop">Approval blocked</CheckChip>;
   return <Formation {...formationInput(p, snapshot, needs)} testId={`s09-row-${p.index}-approvals`} />;
 }
 
-export function ProposalStrip({ p, snapshot, needs, now, href, selected }: { p: ProposalView; snapshot: SquadronSnapshot; needs: boolean; now: UnixMs; href: string; selected?: boolean }) {
+function personalStatus(p: ProposalView, viewer: Viewer, needs: boolean) {
+  if (isWatchOnly(viewer) || !viewer.key || isFinished(p)) return null;
+  if (needs && p.status === "active") return hasUnknownInstruction(p) ? "Review" : W.needs;
+  if (p.cancelled.includes(viewer.key)) return "Voted to cancel";
+  if (needs) return "Review execution";
+  if (p.approved.includes(viewer.key)) return "You approved";
+  if (p.rejected.includes(viewer.key)) return "You rejected";
+  return null;
+}
+
+export function ProposalStrip({ p, snapshot, needs, now, href, selected, viewer, previousRead }: { viewer: Viewer; previousRead: boolean; p: ProposalView; snapshot: SquadronSnapshot; needs: boolean; now: UnixMs; href: string; selected?: boolean }) {
   const creator = memberOf(snapshot, p.creator);
   return (
     <FlightStrip
-      state={stripState(p, needs, now)}
+      state={stripState(p, needs, now, snapshot)}
       index={`#${p.index}`}
       kind={kindWord(p)}
       vault={p.vaultIndex === undefined ? undefined : W.vault(p.vaultIndex)}
@@ -66,12 +105,12 @@ export function ProposalStrip({ p, snapshot, needs, now, href, selected }: { p: 
       age={stripAge(p.statusAt, now)}
       title={proposalTitle(p)}
       amount={stripAmount(p)}
-      checks={checks(p, snapshot)}
+      checks={checks(p, snapshot, previousRead)}
       end={
         <>
           {end(p, snapshot, needs)}
           <span className="pp-open os-t-label">
-            {needs ? W.needs : null}
+            {personalStatus(p, viewer, needs)}
             <Glyph name="right" />
           </span>
         </>
