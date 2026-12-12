@@ -70,6 +70,9 @@ export const proposalsCss = String.raw`
 /* ---------- S10 ---------- */
 .pd{display:flex;flex-direction:column;min-width:0}
 /* phones: the back bar takes the shell's top padding, so the title sits in the top sixth */
+.pd-price{margin:0;color:var(--color-text-secondary);overflow-wrap:anywhere}
+.pd-price[data-level="stop"]{color:var(--color-verdict-stop)}
+.pd-price[data-level="review"]{color:var(--color-verdict-review)}
 .pd-back{display:flex;align-items:center;gap:var(--spacing-2);min-height:var(--layout-touch-target-ios);margin:calc(-1 * var(--spacing-4)) 0 0 calc(-1 * var(--spacing-2))}
 .pd-back+header .pd-idx{display:none}
 .pd-back .pd-back__idx{color:var(--color-text-primary)}
@@ -194,7 +197,10 @@ export const proposalsCss = String.raw`
 @media ${WIDE}{
   .pp-board{display:grid;grid-template-columns:minmax(${"var(--layout-queue-min)"},${"var(--layout-queue-max)"}) minmax(0,var(--layout-reading-max));gap:var(--layout-column-gap-wide);align-items:start}
   .pp-list-col{position:sticky;top:var(--spacing-4);max-height:calc(100dvh - 2 * var(--spacing-4));overflow:auto;scrollbar-width:thin;padding:var(--spacing-1);margin:calc(-1 * var(--spacing-1))}
-  .pd-back{display:none}
+  .pd-price{margin:0;color:var(--color-text-secondary);overflow-wrap:anywhere}
+.pd-price[data-level="stop"]{color:var(--color-verdict-stop)}
+.pd-price[data-level="review"]{color:var(--color-verdict-review)}
+.pd-back{display:none}
 }
 @media ${SMALL}{
   .pp-tabrow .os-tabs{gap:var(--spacing-3)}

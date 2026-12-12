@@ -10,7 +10,7 @@ import { compare, divide, fromRaw, multiply, subtract } from "@opensquadron/risk
 import { age, clock, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
 import { describe, parseStoredMessage } from "@opensquadron/decode";
-import { assetLabel } from "../../app/address.ts";
+import { assetName as assetLabel } from "../../data/market/prices.ts";
 import { isEndpointBehindError } from "../../data/live/index.ts";
 import { isExecuteCheckBehind } from "./executeCheck.ts";
 import { ORDINALS, VENUE_WORDS, W } from "./words.ts";
@@ -180,7 +180,16 @@ export function perpNotional(a: Perp, mark: Exact | undefined): Exact | undefine
 
 const SOL_DECIMALS = 9;
 
-/** The amount in a strip foot: "12.5000 SOL", "1,000.00 USDC", "0.0700 SOL" or "$483.70". */
+/** Only show collateral explicitly decoded for this account and this venue. */
+function collateralLine(p: ProposalView, a: Perp): string | undefined {
+  const eligible = p.actions.filter((x): x is Extract<DecodedAction, { kind: "perp.collateral" }> =>
+    x.kind === "perp.collateral" && x.account === a.account && x.venue === a.venue && x.direction === "deposit");
+  const amount = a.collateral ?? (a.kind === "perp.open" && eligible.length === 1 && perpActions(p).length === 1 ? eligible[0] : undefined);
+  if (!amount) return undefined;
+  return tokenAmount(amount.amount, assetLabel(amount.asset), amount.asset.decimals, "halfEven") + " collateral";
+}
+
+/** A leveraged position size and the funds committed to it have different units. */
 export function stripAmount(p: ProposalView): string | undefined {
   const a = leadAction(p);
   if (!a) return undefined;
@@ -190,11 +199,13 @@ export function stripAmount(p: ProposalView): string | undefined {
     case "swap":
       return tokenAmount(a.sellAmount, assetLabel(a.sell), a.sell.decimals, "halfEven");
     case "perp.open":
-    case "perp.close":
-      if (a.sizeBase !== undefined) return tokenAmount(a.sizeBase, baseSymbol(a.market), SOL_DECIMALS, "halfEven");
-      return a.sizeUsd === undefined ? undefined : usd(a.sizeUsd, "halfEven");
+    case "perp.close": {
+      const size = a.sizeUsd !== undefined ? usd(a.sizeUsd, "halfEven") + " notional"
+        : a.sizeBase !== undefined ? tokenAmount(a.sizeBase, baseSymbol(a.market), SOL_DECIMALS, "halfEven") + " position" : undefined;
+      return [size, collateralLine(p, a)].filter(Boolean).join(" · ") || undefined;
+    }
     case "perp.collateral":
-      return tokenAmount(a.amount, assetLabel(a.asset), a.asset.decimals, "halfEven");
+      return tokenAmount(a.amount, assetLabel(a.asset), a.asset.decimals, "halfEven") + " collateral";
     default:
       return undefined;
   }
@@ -209,7 +220,7 @@ export function amountLine(p: ProposalView, mark: Exact | undefined): string | u
     const side = a.side === "short" ? "short" : "long";
     const size = base === undefined ? undefined : `${tokenAmount(base, baseSymbol(a.market), SOL_DECIMALS, "halfEven")} ${side}`;
     const value = notional === undefined ? undefined : `${usd(notional, "halfEven")} notional`;
-    return [size, value].filter(Boolean).join(", ") || undefined;
+    return [size, value, collateralLine(p, a)].filter(Boolean).join(", ") || undefined;
   }
   return stripAmount(p);
 }
@@ -317,7 +328,7 @@ function percentOf(part: Exact, whole: Exact): Exact {
 export function changeRows(p: ProposalView, snapshot: SquadronSnapshot, mark: Exact | undefined): ChangeRow[] {
   const keeper = isKeeper(p) && perpActions(p).some((a) => a.kind === "perp.open");
   const rows: ChangeRow[] = (p.simulation?.verdict === "confirmed" ? p.simulation.diffs : []).map((d, i) => {
-    const symbol = d.asset.symbol ?? shortKey(d.asset.mint);
+    const symbol = assetLabel(d.asset);
     const before = fromRaw(d.before, d.asset.decimals);
     const after = fromRaw(d.after, d.asset.decimals);
     const delta = subtract(after, before);
@@ -336,7 +347,7 @@ export function changeRows(p: ProposalView, snapshot: SquadronSnapshot, mark: Ex
   if (keeper) {
     for (const [i, a] of perpActions(p).entries()) {
       if (a.kind !== "perp.open") continue;
-      const base = perpBase(a, mark);
+      const base = perpBase(a, i === 0 ? mark : undefined);
       if (base === undefined) continue;
       const symbol = baseSymbol(a.market);
       rows.push({

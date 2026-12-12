@@ -219,6 +219,31 @@ test.describe("S10 proposal detail", () => {
     expect(flags.y).toBeLessThan(dock.y);
   });
 
+  test("a newly calculated Stop locks an unflagged vote until explicit acknowledgement", async ({ page }) => {
+    await page.clock.setFixedTime(PINNED_NOW);
+    await page.addInitScript(injectWallet, { key: KEYS.controller, name: WALLET_NAME });
+    await page.goto(`/src/features/intel/tests/harness.html?scenario=unflagged&at=${encodeURIComponent(detailPath("9"))}`);
+    await expect(page.getByTestId("s10-flags")).toHaveCount(0);
+    await expect(page.getByTestId("s10-price-gate")).toContainText("outside your 0.50% price tolerance");
+    await expect(page.getByTestId("s10-approve")).toBeDisabled();
+    await expect(page.getByTestId("s10-reject")).toBeEnabled();
+    await page.getByTestId("s10-ack").check();
+    await expect(page.getByTestId("s10-approve")).toBeEnabled();
+    await page.clock.setFixedTime(PINNED_NOW + 61_000);
+    await expect(page.getByTestId("s10-price-gate")).toHaveAttribute("data-level", "review");
+    await expect(page.getByTestId("s10-approve")).toBeDisabled();
+    await expect(page.getByTestId("s10-ack")).not.toBeChecked();
+  });
+
+  test("a missing direct price requires review and keeps rejection available", async ({ page }) => {
+    await page.clock.setFixedTime(PINNED_NOW);
+    await page.addInitScript(injectWallet, { key: KEYS.controller, name: WALLET_NAME });
+    await page.goto(`/src/features/intel/tests/harness.html?scenario=unknownprice&at=${encodeURIComponent(detailPath("10"))}`);
+    await expect(page.getByTestId("s10-price-gate")).toHaveAttribute("data-level", "review");
+    await expect(page.getByTestId("s10-approve")).toBeDisabled();
+    await expect(page.getByTestId("s10-reject")).toBeEnabled();
+  });
+
   test("a known danger flag keeps approve locked until acknowledged", async ({ page }) => {
     await open(page, detailPath("7"), { scenario: "flaggedKnown" });
     await expect(page.getByTestId("s10-flags")).toBeVisible();

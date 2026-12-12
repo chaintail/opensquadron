@@ -70,9 +70,15 @@ function edit(scenario: HarnessScenario): FixtureData {
     case "keeperWait":
       data.settlements["4"] = { state: "pending", request: "71v3qNeNuEEUp6iAebbKLxrQAdDdgsKjYyEdHVbgDeNM", expiresAt: OBSERVED_AT + 45_000 };
       break;
-    case "approveExecute":
+    case "approveExecute": {
       data.snapshot.timeLockSec = 0;
+      // Keep this branch inside the price tolerance. The default order exceeds it.
+      const order = proposal(data, "6").actions.find(a => a.kind === "perp.close");
+      if (order?.kind !== "perp.close") throw new Error("Missing closing order fixture");
+      data.markets = data.markets.map(m => m.venue === order.venue && m.symbol === order.market.replace(/-PERP$/, "")
+        ? { ...m, mark: { ...m.mark, value: order.limitPrice } } : m);
       break;
+    }
     case "staleStrip":
       proposal(data, "6").stale = true;
       break;
