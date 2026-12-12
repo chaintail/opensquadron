@@ -14,6 +14,7 @@ import type {
   AccountInfo, Address, InnerPlan, MarketData, RpcClient, Sig, SignatureStatus, ValuedBalance,
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, agentMemo } from "@opensquadron/contracts/agentic";
+import runFixture from "@opensquadron/contracts/fixtures/agentic/agent-run.json" with { type: "json" };
 import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
 import {
   DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
@@ -3429,4 +3430,25 @@ test("readiness retries an unavailable scheduled briefing using keyless prices, 
   assert.equal(calls, 2);
   assert.equal((await host.listBriefings(address)).length, 1);
   assert.equal(sent.length, 0);
+});
+test("readiness maps a proposal to one exact local run and refuses conflicts", t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const first = AgentRunRecordSchema.parse(runFixture);
+  const address = first.multisig;
+  const second = makeWallet().address;
+  const host = createAgentHost(core, {
+    allowedSquadrons: [address, second], rpc: makeLocalRpc(makeSvm()).rpc, keys: null, now: () => NOW,
+  });
+  const index = "18446744073709551615";
+  const record = { ...first, proposal: { ...first.proposal!, index } };
+  host.store.appendRun({ kind: "run", resolution: "proposed", record });
+  assert.deepEqual(host.getRunForProposal(address, index), record);
+  assert.equal(host.getRunForProposal(second, index), null);
+  assert.equal(host.getRunForProposal(address, "18446744073709551614"), null);
+  assert.equal(host.getRunForProposal(address, "1.8446744073709552e19"), null);
+  assert.throws(() => host.getRunForProposal(makeWallet().address, index),
+    (error: unknown) => error instanceof HttpError && error.code === AGENT_NOT_OFFERED_CODE);
+  host.store.appendRun({ kind: "run", resolution: "proposed", record: { ...record, runId: "another-run" } });
+  assert.equal(host.getRunForProposal(address, index), null);
 });

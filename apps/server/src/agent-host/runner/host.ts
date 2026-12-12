@@ -1652,6 +1652,11 @@ export class AgentHost {
     return this.store.getRun(multisig, runId);
   }
 
+  getRunForProposal(multisig: Address, index: U64): AgentRunRecord | null {
+    this.#requireOffered(multisig);
+    return this.store.getRunForProposal(multisig, index);
+  }
+
   async listBriefings(multisig: Address, options: ListBriefingsOptions = {}): Promise<Briefing[]> {
     this.#requireOffered(multisig);
     const stored = await this.briefingStore.list(multisig, options);

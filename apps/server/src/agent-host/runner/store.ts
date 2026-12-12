@@ -7,8 +7,8 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { PublicKey } from "@solana/web3.js";
-import { AddressSchema, SHA256_HEX_PATTERN, SigSchema } from "@opensquadron/contracts";
-import type { Address, UnixMs } from "@opensquadron/contracts";
+import { AddressSchema, SHA256_HEX_PATTERN, SigSchema, U64Schema } from "@opensquadron/contracts";
+import type { Address, U64, UnixMs } from "@opensquadron/contracts";
 import {
   AgentDutySchema, AgentRunRecordSchema, PolicySchema, RUN_ID_PATTERN,
 } from "@opensquadron/contracts/agentic";
@@ -223,6 +223,9 @@ export class AgentHostStore implements AgentAuditStore {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS agent_audit_multisig_seq ON agent_audit_events(multisig, seq);
       CREATE UNIQUE INDEX IF NOT EXISTS agent_audit_run_unique ON agent_audit_events(multisig, kind, run_id);
+      CREATE INDEX IF NOT EXISTS agent_audit_proposal ON agent_audit_events(
+        multisig, json_extract(payload, '$.record.proposal.index')
+      ) WHERE kind = 'run' AND status = 'proposed' AND resolution = 'proposed';
       CREATE TRIGGER IF NOT EXISTS agent_audit_no_update
       BEFORE UPDATE ON agent_audit_events
       BEGIN
@@ -448,6 +451,22 @@ export class AgentHostStore implements AgentAuditStore {
     if (!row) return null;
     const record = StoredRunEventSchema.parse(JSON.parse(row.payload as string)).record;
     return AgentRunRecordSchema.parse(record);
+  }
+
+  /** A unique local claim only. The caller still needs to verify the actual proposal creator. */
+  getRunForProposal(multisig: Address, index: U64): AgentRunRecord | null {
+    const target = assertMultisig(multisig);
+    if (!U64Schema.safeParse(index).success) return null;
+    const rows = this.db.prepare(`
+      SELECT payload FROM agent_audit_events
+      WHERE multisig = ? AND kind = 'run' AND status = 'proposed' AND resolution = 'proposed'
+        AND json_extract(payload, '$.record.proposal.index') = ?
+      LIMIT 2
+    `).all(target, index);
+    if (rows.length !== 1) return null;
+    const { record } = StoredRunEventSchema.parse(JSON.parse(rows[0]!.payload as string));
+    if (record.multisig !== target || record.status !== "proposed" || record.proposal?.index !== index) return null;
+    return record;
   }
 
   stats(multisig: Address): AgentRunStats {
