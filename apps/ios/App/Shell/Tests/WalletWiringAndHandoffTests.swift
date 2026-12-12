@@ -943,7 +943,7 @@ final class WalletWiringAndHandoffTests: XCTestCase {
                 size: size,
                 dark: dark,
                 root: NavigationStack {
-                    ConnectScreen(identity: identity, settings: settings, discoveredSquadrons: discovered)
+                    ConnectScreen(identity: identity, settings: settings, savedSquadrons: discovered.map { SquadronRowModel(item: $0, localName: nil) })
                 }
             ) { window in
                 try await Task.sleep(nanoseconds: 250_000_000)
