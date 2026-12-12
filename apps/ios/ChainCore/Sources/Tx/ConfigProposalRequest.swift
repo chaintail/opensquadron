@@ -103,11 +103,14 @@ public struct ConfigProposalRequest: Sendable, Equatable {
             guard others.contains(where: { $0.permissions.canExecute }) else { throw GovernanceError.noExecutor }
             guard threshold > 0, threshold <= others.filter({ $0.permissions.canVote }).count
             else { throw GovernanceError.threshold }
-            var actions: [StoredConfigAction] = [.removeMember(oldMember: key)]
-            if threshold != group.threshold { actions.append(.changeThreshold(newThreshold: threshold)) }
+            // Keep each intermediate state valid for members reviewing this atomic
+            // change. Revoke independent access before dropping membership.
+            var actions: [StoredConfigAction] = []
             for limit in state.limits where limit.account.members.contains(key) {
                 actions.append(.removeSpendingLimit(spendingLimit: limit.id))
             }
+            if threshold != group.threshold { actions.append(.changeThreshold(newThreshold: threshold)) }
+            actions.append(.removeMember(oldMember: key))
             return actions
         case .changeThreshold(let value):
             guard value > 0, value <= state.voters else { throw GovernanceError.threshold }
