@@ -12,6 +12,9 @@ import com.opensquadron.app.feature.sign.LiveSignChainGateway
 import com.opensquadron.app.feature.sign.SendResult
 import com.opensquadron.app.feature.sign.SignatureCheckResult
 import com.opensquadron.app.feature.squadrons.STOP
+import com.opensquadron.app.feature.swap.DeviceSwapJournal
+import com.opensquadron.app.feature.swap.SWAP_PENDING
+import opensquadron.chaincore.model.Address
 import com.opensquadron.app.wallet.Ed25519
 import com.opensquadron.app.wallet.MwaWalletTransport
 import com.opensquadron.app.wallet.PreferencesAuthorizationStore
@@ -121,6 +124,7 @@ internal class TransferWorkflow(
     private val active: (SendScope) -> Boolean,
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val pendingConfig: (String) -> Boolean = { false },
+    private val pendingSwap: (String) -> Boolean = { false },
 ) {
     companion object {
         fun live(context: Context, scope: SendScope, active: (SendScope) -> Boolean): TransferWorkflow {
@@ -132,8 +136,10 @@ internal class TransferWorkflow(
             }
             val app = context.applicationContext
             val settings = DeviceGovernanceJournal(app)
+            val swaps = DeviceSwapJournal(app)
             return TransferWorkflow(DualTransferRpc(pair), DeviceTransferWallet(app), submitter, DeviceTransferJournal(app), active,
-                pendingConfig = { settings.load(JournalKey.Config(it)) != null })
+                pendingConfig = { settings.load(JournalKey.Config(it)) != null },
+                pendingSwap = { swaps.load(it) != null })
         }
     }
 
@@ -142,6 +148,7 @@ internal class TransferWorkflow(
     private suspend fun available(multisig: String) {
         ensureTransfer(pending(multisig) == null, "A previous transfer needs a status check.")
         ensureTransfer(!withContext(Dispatchers.IO) { pendingConfig(multisig) }, CONFIG_PENDING)
+        ensureTransfer(!withContext(Dispatchers.IO) { pendingSwap(multisig) }, SWAP_PENDING)
     }
 
     private suspend fun update(attempt: PendingTransfer, expected: PendingTransfer?, next: PendingTransfer?) {
@@ -264,7 +271,19 @@ internal class TransferWorkflow(
         }
     }
 
+    private fun requireOwner(attempt: PendingTransfer) {
+        val p = attempt.proposal
+        val owner = SendScope(Address(p.multisig), p.vaultIndex, Address(p.creator), rpc.pair)
+        ensureTransfer(active(owner), "Connect the wallet that started this transfer to check its status.")
+    }
+
+    private suspend fun retire(attempt: PendingTransfer) = withContext(Dispatchers.IO) {
+        requireOwner(attempt)
+        journal.update(attempt.proposal.multisig, attempt, null)
+    }
+
     suspend fun reconcile(attempt: PendingTransfer): TransferResult {
+        requireOwner(attempt)
         val key = JournalKey.Config(attempt.proposal.multisig).key
         if (!ProposalReservations.take(key)) return TransferResult.Pending(attempt)
         try {
@@ -281,7 +300,7 @@ internal class TransferWorkflow(
         val status = attempt.signature?.let { submitter.status(it, attempt.expires) }
         if (status is SignatureCheckResult.FailedOnChain) {
             verifyStatus(status.status, attempt, failed = true)
-            update(attempt, attempt, null)
+            retire(attempt)
             return TransferResult.Stopped("The proposal failed on chain. Check balances and review a new proposal.")
         }
         val landed = (status as? SignatureCheckResult.Landed)?.status
@@ -299,16 +318,16 @@ internal class TransferWorkflow(
             ensureTransfer(BigInteger(roster.transactionIndex) >= BigInteger(p.index), STOP)
             if (!accounts.matchesProposal(p, creating = false)) {
                 ensureTransfer(expired, STOP)
-                update(attempt, attempt, null)
+                retire(attempt)
                 return TransferResult.Stopped("Another proposal used this number. Check history and review again.")
             }
-            update(attempt, attempt, null)
+            retire(attempt)
             return TransferResult.Created(attempt, landed?.slot ?: accounts.slot, landed != null)
         }
         if (expired && accounts[p.transactionAddress] == null && accounts[p.proposalAddress] == null &&
             BigInteger(roster.transactionIndex) < BigInteger(p.index)
         ) {
-            update(attempt, attempt, null)
+            retire(attempt)
             return TransferResult.Stopped("The request expired and no proposal was created. Review again.")
         }
         return TransferResult.Pending(attempt)
