@@ -26,6 +26,12 @@ export const FIXTURE_CODE = [
   '.fixtureserver',
 ];
 export const FIXTURE_ASSET_PREFIX = 'assets/fixtures/';
+// Check both package descriptors and the message literal, which survives name obfuscation.
+export const DEVICE_CHECK = [
+  'Lcom/opensquadron/app/feature/devicecheck/DeviceCheckFeature;',
+  'Lcom/opensquadron/app/wallet/LocalSignIn;',
+  'OpenSquadron local wallet rehearsal',
+];
 
 /** Reads every entry of a zip file (stored or deflated; no zip64). */
 export function readZip(bytes) {
@@ -106,15 +112,19 @@ export function checkApk(bytes, mode, forbidden, markers = fixtureMarkers()) {
     for (const word of forbidden) if (contains(lowered, word.toLowerCase())) findings.push(`FOREIGN_NAME ${name} contains "${word}"`);
   }
   const seen = {
+    deviceCheck: DEVICE_CHECK.filter((s) => entries.some((e) => contains(e.data, s))),
     asset: entries.some((e) => e.name.startsWith(FIXTURE_ASSET_PREFIX)),
     code: FIXTURE_CODE.filter((s) => entries.some((e) => contains(e.data, s))),
     markers: markers.filter((s) => entries.some((e) => contains(e.data, s))),
   };
   if (mode === 'release') {
+    for (const s of seen.deviceCheck) findings.push(`RELEASE_DEVICE_CHECK "${s}"`);
+    for (const e of entries.filter((x) => /(?:^|\/)CHECKLIST\.md$/i.test(x.name))) findings.push(`RELEASE_DEVICE_CHECK ${e.name}`);
     for (const e of entries.filter((x) => x.name.startsWith(FIXTURE_ASSET_PREFIX))) findings.push(`RELEASE_FIXTURE_ASSET ${e.name}`);
     for (const s of seen.code) findings.push(`RELEASE_FIXTURE_CODE "${s}"`);
     for (const s of seen.markers) findings.push(`RELEASE_FIXTURE_DATA "${s}"`);
   } else {
+    for (const s of DEVICE_CHECK) if (!seen.deviceCheck.includes(s)) findings.push(`DEBUG_DEVICE_CHECK missing: "${s}"`);
     if (!seen.asset) findings.push(`DEBUG_FIXTURE_ASSET missing: no entry under ${FIXTURE_ASSET_PREFIX}`);
     if (!seen.code.includes(FIXTURE_CODE[0])) findings.push(`DEBUG_FIXTURE_CODE missing: "${FIXTURE_CODE[0]}"`);
     if (seen.markers.length === 0) findings.push('DEBUG_FIXTURE_DATA missing: no fixture address found');

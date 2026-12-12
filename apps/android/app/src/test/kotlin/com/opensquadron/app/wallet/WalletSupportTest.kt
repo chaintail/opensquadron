@@ -62,6 +62,9 @@ class WalletSupportTest {
 
         assertFalse(fakeSeedVault.isSeedVaultWallet)
         assertTrue(realSeedVault.isSeedVaultWallet)
+        assertFalse(realSeedVault.copy(packageName = "example.system").isSeedVaultWallet)
+        assertFalse(realSeedVault.copy(preinstalled = false).isSeedVaultWallet)
+        assertFalse(realSeedVault.copy(label = "Seed Vault Wallet™").isSeedVaultWallet)
 
         val ordered = WalletPicker.order(listOf(solflare, fakeSeedVault, otherSystem, phantom, realSeedVault))
         assertEquals(
@@ -84,6 +87,7 @@ class WalletSupportTest {
             }
             val actInfo = ActivityInfo().apply {
                 packageName = pkg
+                exported = true
                 name = "$pkg.AssociateActivity"
                 applicationInfo = appInfo
                 nonLocalizedLabel = label
@@ -104,6 +108,12 @@ class WalletSupportTest {
         shadowPm.addResolveInfoForIntent(intent, phantomInfo2)
         @Suppress("DEPRECATION")
         shadowPm.addResolveInfoForIntent(intent, seedVaultInfo)
+        @Suppress("DEPRECATION")
+        shadowPm.addResolveInfoForIntent(intent, resolveInfo("app.suspended", "Hidden", ApplicationInfo.FLAG_SUSPENDED))
+        @Suppress("DEPRECATION")
+        shadowPm.addResolveInfoForIntent(intent, resolveInfo("app.private", "Private", 0).apply {
+            activityInfo.exported = false
+        })
 
         val found = WalletPicker.installed(pm)
         assertEquals(listOf("com.solanamobile.wallet", "app.phantom"), found.map { it.packageName })

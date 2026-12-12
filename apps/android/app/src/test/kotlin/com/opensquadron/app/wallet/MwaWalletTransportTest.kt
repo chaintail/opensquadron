@@ -168,6 +168,12 @@ class MwaWalletTransportTest {
         assertNull(MwaWalletTransport.validHttpsEndpointPrefix("solana-wallet:/v1/associate/local"))
         assertNull(MwaWalletTransport.validHttpsEndpointPrefix("   "))
         assertNull(MwaWalletTransport.validHttpsEndpointPrefix(null))
+        assertNull(MwaWalletTransport.validHttpsEndpointPrefix("https://user@wallet.example/mwa"))
+        assertNull(MwaWalletTransport.validHttpsEndpointPrefix("https:///path"))
+        assertNull(MwaWalletTransport.validHttpsEndpointPrefix("https://wallet.example/mwa#fragment"))
+        assertFailsWith<WalletFailure.NoWallet> {
+            MwaWalletTransport.aimIntent(Intent().setPackage("another.app"), WalletApp.SEED_VAULT_PACKAGE)
+        }
 
         val scenario = LocalAssociationScenario(5_000)
         try {
@@ -442,6 +448,34 @@ class MwaWalletTransportTest {
         assertIs<WalletFailure.Other>(MwaWalletTransport.mapMwaFailure(ExecutionException(IOException("broken pipe"))))
         assertIs<WalletFailure.InvalidPayload>(MwaWalletTransport.mapMwaFailure(ExecutionException(invalidPayloadsException())))
         assertIs<WalletFailure.NotSubmitted>(MwaWalletTransport.mapMwaFailure(ExecutionException(notSubmittedException())))
+    }
+
+    @Test fun aCancelledActivityCannotReturnCredentialsEvenIfTheAdapterCompletes() = runTest {
+        var reject: ((Int) -> Unit)? = null
+        var capabilities = 0
+        val ops = FakeAdapterOperations(
+            onAuthorizeV2 = { _, _, _, _, _ ->
+                requireNotNull(reject)(Activity.RESULT_CANCELED)
+                authResult("late", arrayOf(authorizedAccount(signer.publicKey, "Member")), null)
+            },
+            onCapabilities = { capabilities++; error("Cancelled request") },
+        )
+        val handle = FakeHandle(operations = ops)
+        val transport = MwaWalletTransport(
+            ioDispatcher = StandardTestDispatcher(testScheduler), handleFactory = { _, _ -> handle },
+        )
+        transport.attach { intent, callback ->
+            assertEquals(WalletApp.SEED_VAULT_PACKAGE, intent.`package`)
+            reject = callback
+        }
+        val store = MemoryAuthorizationStore()
+        val bridge = WalletBridge(transport, { _, _, _ -> error("No transaction") }, store)
+        val wallet = WalletApp(WalletApp.SEED_VAULT_PACKAGE, WalletApp.SEED_VAULT_WALLET, true)
+        assertIs<ConnectOutcome.Declined>(bridge.connect(wallet))
+        assertNull(store.load())
+        assertEquals(0, capabilities)
+        assertEquals(1, handle.asyncClosedCount)
+        assertEquals(1, handle.closedCount)
     }
 
     companion object {

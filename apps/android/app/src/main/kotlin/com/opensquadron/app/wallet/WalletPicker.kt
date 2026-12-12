@@ -15,14 +15,16 @@ data class WalletApp(
     val preinstalled: Boolean,
 ) {
     /**
-     * Seed Vault Wallet, the Seeker's own wallet: the preinstalled wallet with that name. A wallet
-     * the person installed under the same name is not taken for it.
+     * Recognition for ordering only. A similar label, a sideload, or another system app does
+     * not qualify. No wallet or device identity is trusted for authorizing transactions.
      */
     val isSeedVaultWallet: Boolean
-        get() = preinstalled && label.trim().equals(SEED_VAULT_WALLET, ignoreCase = true)
+        get() = preinstalled && packageName == SEED_VAULT_PACKAGE &&
+            label.trim().equals(SEED_VAULT_WALLET, ignoreCase = true)
 
     companion object {
         const val SEED_VAULT_WALLET = "Seed Vault Wallet"
+        const val SEED_VAULT_PACKAGE = "com.solanamobile.wallet"
     }
 }
 
@@ -49,13 +51,19 @@ object WalletPicker {
         }
         val wallets = found
             .mapNotNull { it.activityInfo }
-            .distinctBy { it.packageName }
-            .map { activity ->
+            .filter { activity ->
                 val app = activity.applicationInfo
+                app != null && app.enabled && activity.enabled && activity.exported &&
+                    !activity.packageName.isNullOrBlank() && app.packageName == activity.packageName &&
+                    app.flags and ApplicationInfo.FLAG_SUSPENDED == 0
+            }
+            .distinctBy { it.packageName }
+            .mapNotNull { activity ->
+                val app = activity.applicationInfo ?: return@mapNotNull null
                 WalletApp(
                     packageName = activity.packageName,
-                    label = (app?.loadLabel(packageManager) ?: activity.loadLabel(packageManager)).toString(),
-                    preinstalled = app != null && app.flags and
+                    label = runCatching { app.loadLabel(packageManager).toString() }.getOrDefault(activity.packageName),
+                    preinstalled = app.flags and
                         (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0,
                 )
             }

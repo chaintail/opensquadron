@@ -5,7 +5,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 
@@ -83,5 +86,18 @@ class WalletReleaseGuardTest {
         proceed.complete(Unit)
         assertIs<SignOutcome.Signed>(request { true })
         assertEquals(listOf("verify", "authorize", "capabilities", "guard", "sign"), events)
+    }
+
+    @Test fun cancelledCallerCannotReleaseEvenWhenItsFinalGuardReturnsTrue() = runTest {
+        proceed.complete(Unit)
+        val stopped = async {
+            request {
+                currentCoroutineContext()[Job]!!.cancel()
+                true
+            }
+        }
+        stopped.join()
+        assertTrue(stopped.isCancelled)
+        assertEquals(listOf("verify", "authorize", "capabilities", "guard"), events)
     }
 }
