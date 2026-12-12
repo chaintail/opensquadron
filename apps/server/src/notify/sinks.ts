@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type { ApnsProvider } from "../notify-apns/index.ts";
 import { telegramBinding, type TelegramConfig } from "./telegram.ts";
 import type { SinkFactory } from "./dispatch.ts";
@@ -23,10 +23,16 @@ export function webhookUrl(target: string, origins: readonly string[]): URL {
   return url;
 }
 
+export function fcmScope(projectId: string) {
+  if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(projectId)) throw new Error("Invalid FCM project id");
+  return createHash("sha256").update("fcm/" + projectId).digest("hex");
+}
+
 /** Credentials are supplied by the server environment; no signing key or transaction enters a sink. */
 export function createSinkFactory(options: SenderOptions): SinkFactory {
   const fetcher = options.fetcher ?? fetch;
   const paired = telegramBinding(options.telegram);
+  const firebase = options.fcm && fcmScope(options.fcm.projectId);
   const post = (url: string, body: unknown, headers: Record<string, string> = {}) => fetcher(url, {
     method: "POST", headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10_000),
@@ -63,15 +69,31 @@ export function createSinkFactory(options: SenderOptions): SinkFactory {
       }
       case "fcm": {
         const config = options.fcm;
-        if (!config) return undefined;
-        if (!/^[a-z][a-z0-9-]{4,61}[a-z0-9]$/.test(config.projectId)) throw new Error("Invalid FCM project id");
-        return { channel: "fcm", async send() {
+        if (!config || !firebase || device.binding?.scope !== firebase || device.multisig !== payload.multisig) return undefined;
+        return { channel: "fcm", async send(_, current) {
           const token = await config.accessToken();
           if (!token || /[\r\n]/.test(token)) throw new Error("FCM access token is unavailable");
+          // OAuth refresh can be slow. Check for a revoked or replaced registration once more.
+          const started = (options.now ?? Date.now)();
+          const remaining = Math.floor(((queuedAt ?? started) + 3_600_000 - started) / 1000);
+          if ((current && !current()) || remaining < 1 || remaining > 3600) return { delivered: false, action: "drop" };
+          const { type, multisig, index } = payload;
           const response = await post(`https://fcm.googleapis.com/v1/projects/${config.projectId}/messages:send`, {
-            message: { token: device.target, data: payload,
-              notification: { title: payload.title, body: payload.body } },
+            message: { token: device.target, data: { type, multisig, ...(index === undefined ? {} : { index }) },
+              android: { ttl: remaining + "s" } },
           }, { Authorization: `Bearer ${token}` });
+          if (response.status === 404) {
+            const body = await response.json().catch(() => null) as { error?: { details?: { errorCode?: unknown }[] } } | null;
+            const details = body?.error?.details;
+            if (Array.isArray(details) && details.some(item => item?.errorCode === "UNREGISTERED")) {
+              return { delivered: false, action: "retire", invalidatedAt: started };
+            }
+          }
+          if (response.status === 429 || response.status === 503) {
+            const delay = Number(response.headers.get("Retry-After"));
+            return { delivered: false, action: "retry", retryAfterMs:
+              Number.isSafeInteger(delay) ? Math.min(Math.max(delay, 60), 3600) * 1000 : 60_000 };
+          }
           if (!response.ok) return { delivered: false };
           const result = await response.json() as { name?: unknown };
           return { delivered: typeof result.name === "string" && result.name.length > 0 };

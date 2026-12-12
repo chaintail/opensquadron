@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { AddressSchema, DeviceRegistrationSchema, NotificationSchema, PushPayloadSchema } from "@opensquadron/contracts";
 import type { Address, DeviceRegistration, Notification, ProposalStatus, PushPayload, PushType } from "@opensquadron/contracts";
@@ -98,6 +98,16 @@ export class NotificationStore {
   }
   remove(id: string, owner: Address): boolean {
     return this.db.prepare("DELETE FROM notify_devices WHERE id=? AND owner=?").run(id, owner).changes > 0;
+  }
+  removeByDigest(owner: Address, multisig: Address, channel: "apns" | "fcm", digest: string): void {
+    const expected = Buffer.from(digest, "hex");
+    // Registration limits bound this set. No additional persistent token index is necessary.
+    const candidates = this.db.prepare("SELECT id, target FROM notify_devices WHERE owner=? AND multisig=? AND channel=?")
+      .all(owner, multisig, channel);
+    for (const row of candidates) {
+      const actual = createHash("sha256").update(String(row.target), "utf8").digest();
+      if (timingSafeEqual(actual, expected)) this.remove(String(row.id), owner);
+    }
   }
   squadrons(): Address[] {
     return this.db.prepare("SELECT DISTINCT multisig FROM notify_devices WHERE json_array_length(events)>0 ORDER BY multisig")
