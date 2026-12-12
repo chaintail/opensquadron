@@ -14,10 +14,11 @@ import com.opensquadron.app.feature.send.ensureTransfer
 import com.opensquadron.app.feature.send.parseRecipient
 import java.math.BigInteger
 import java.security.SecureRandom
-import java.time.DateTimeException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import opensquadron.chaincore.accounts.StoredConfigAction
 import opensquadron.chaincore.rpc.Base58
@@ -38,14 +39,26 @@ internal fun limitUnits(value: String, decimals: Int): String {
 
 internal fun vaultNumber(input: String): Int? = input.toIntOrNull()?.takeIf { it.toString() == input && it in 0..255 }
 
-internal fun resetTime(seconds: String): String {
-    val instant = try {
-        Instant.ofEpochSecond(seconds.toLongOrNull() ?: return "Unix $seconds")
-    } catch (_: DateTimeException) {
-        return "Unix $seconds"
+internal data class LimitWindow(val start: Instant, val end: Instant) {
+    fun interval(zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
+        val local = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withLocale(locale).withZone(zone)
+        return "${local.format(start)} – ${local.format(end)}"
     }
-    val local = DateTimeFormatter.ofPattern("MMM d, uuuu · HH:mm:ss z").withZone(ZoneId.systemDefault())
-    return "${local.format(instant)} · Unix $seconds"
+}
+
+/** Compute only the recorded window. The on-chain balance changes on use, never on a local timer. */
+internal fun recordedWindow(seconds: String, period: Int): LimitWindow? {
+    val value = seconds.toLongOrNull()?.takeIf { it in 1..253_402_300_799L } ?: return null
+    val duration = when (period) {
+        1 -> 86_400L
+        2 -> 604_800L
+        3 -> 2_592_000L
+        else -> return null
+    }
+    if (value + duration > 253_402_300_799L) return null
+    val start = Instant.ofEpochSecond(value)
+    return LimitWindow(start, start.plusSeconds(duration))
 }
 
 internal data class LimitDraft(
