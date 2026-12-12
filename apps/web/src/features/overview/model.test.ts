@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EndpointBehindError } from "@opensquadron/solana";
 import { LiveDataError } from "../../data/live/index.ts";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { allocation, classifyOverviewReads, hero, metrics, needs, positionRows, reserveAssets, vaultRows, kindWord, amountOf, checksOf, STRIPS_PHONE, STRIPS_DESKTOP } from "./model.ts";
+import { allocation, classifyOverviewReads, hero, metrics, needs, positionRows, reserveAssets, vaultRows, kindWord, amountOf, checksOf, links, STRIPS_PHONE, STRIPS_DESKTOP } from "./model.ts";
 
 const NBSP = " ";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -19,27 +19,28 @@ function data() {
 
 test("hero: NAV, allocation by asset largest first, shares to one place", () => {
   const { d, sol } = data();
-  const h = hero(d.overview, sol, null);
+  const h = hero(d.overview, null);
   assert.equal(h.navUsd, "16587.429");
   assert.deepEqual(h.allocation.map((a) => [a.label, a.share, a.pattern]), [
     ["USDC", "94.2%", "solid"],
     ["SOL", "5.8%", "hatch"],
   ]);
-  assert.equal(h.solPrice, "SOL $138.20");
+  assert.deepEqual(h.readings, [sol]);
+  assert.equal(h.venueUsd, "390.029");
   assert.equal(h.day, null, "no day change in the read, so none is shown");
 });
 
 test("hero: day change carries its sign and a true minus", () => {
   const { d, sol } = data();
-  const h = hero({ ...d.overview, dayChangeUsd: "-0.47", dayChangePct: "-0.15" }, sol, null);
+  const h = hero({ ...d.overview, dayChangeUsd: "-0.47", dayChangePct: "-0.15" }, null);
   assert.deepEqual(h.day, { dir: -1, pct: "−0.15%", usd: "−$0.47 today" });
-  const up = hero({ ...d.overview, dayChangeUsd: "12.5", dayChangePct: "0.4" }, sol, null);
+  const up = hero({ ...d.overview, dayChangeUsd: "12.5", dayChangePct: "0.4" }, null);
   assert.deepEqual(up.day, { dir: 1, pct: "+0.40%", usd: "+$12.50 today" });
 });
 
 test("hero: one vault sums its own holdings and shows no day change", () => {
   const { d, sol } = data();
-  const h = hero({ ...d.overview, dayChangeUsd: "-0.47", dayChangePct: "-0.15" }, sol, 1);
+  const h = hero({ ...d.overview, dayChangeUsd: "-0.47", dayChangePct: "-0.15" }, 1);
   assert.equal(h.navUsd, "3004.979");
   assert.equal(h.day, null);
   assert.deepEqual(vaultRows(d.overview).map((v) => [v.label, v.valueUsd]), [["Vault 0", "13582.45"], ["Vault 1", "3004.979"]]);
@@ -97,7 +98,8 @@ test("needs you: an approved proposal joins once its time lock has passed", () =
   const five = open.strips.find((s) => s.index === "#5")!;
   assert.equal(five.state, "ready");
   assert.equal(five.kind, "Swap");
-  assert.equal(five.amount, `1,000.00${NBSP}USDC`);
+  assert.equal(five.amount, undefined, "the swap already names the amount");
+  assert.equal(five.action, "Review to execute");
   assert.equal(now > 0, true);
 });
 
@@ -130,16 +132,16 @@ test("strip words follow the S09 kinds and the fixed chip texts", () => {
   assert.equal(kindWord(byIndex("4")), "Hedge");
   assert.equal(kindWord(byIndex("7")), "Unknown");
   assert.equal(amountOf(byIndex("2")), `12.5000${NBSP}SOL`);
-  assert.deepEqual(checksOf(byIndex("7")).map((c) => [c.tone, c.text]), [["stop", "Contradicted"], ["stop", "Unknown program"]]);
+  assert.deepEqual(checksOf(byIndex("7")).map((c) => [c.tone, c.text]), [["stop", "Vault ownership changes"], ["stop", "Unknown program"], ["stop", "Contradicted"]]);
   assert.deepEqual(checksOf(byIndex("8")).map((c) => c.text), ["Not simulated"]);
 });
 
 test("positions: one row per open position, the settlement chip only while it is not filled", () => {
   const { d } = data();
-  assert.deepEqual(positionRows(d.positions).map((r) => [r.venue, r.size, r.notional, r.settlement?.state]), [
-    ["Jupiter Perps", `Short 3.50${NBSP}SOL`, "$483.70", undefined],
-    ["Jupiter Perps", `Short 0.0025${NBSP}BTC`, "$241.25", "pending"],
-    ["Percolator", `Short 0.07${NBSP}SOL`, "$9.67", undefined],
+  assert.deepEqual(positionRows(d.positions).map((r) => [r.venue, r.size, r.settlement?.state]), [
+    ["Jupiter Perps", `Short 3.50${NBSP}SOL`, undefined],
+    ["Jupiter Perps", `Short 0.0025${NBSP}BTC`, "pending"],
+    ["Percolator", `Short 0.07${NBSP}SOL`, undefined],
   ]);
 });
 
@@ -201,4 +203,88 @@ test("FIX-SLOT: classifyOverviewReads keeps checking/stale state with autoRechec
   });
   assert.equal(realMismatch.overviewError, true);
   assert.equal(realMismatch.autoRecheck, false);
+});
+
+test("one age per valuation source uses the oldest observation and any stale flag", () => {
+  const { d } = data();
+  const [a, b, c] = d.overview.balances;
+  const rows = [
+    { ...a!, price: { ...a!.price!, sourceAt: 10 } },
+    { ...b!, price: { ...b!.price!, sourceAt: 20, stale: true } },
+    { ...c!, price: { ...c!.price!, source: "jupiter" as const } },
+  ];
+  const result = hero({ ...d.overview, balances: rows }, null);
+  assert.deepEqual(result.readings.map((r) => [r.source, r.stale]), [["pyth", true], ["jupiter", false]]);
+  assert.equal(result.readings[0]?.sourceAt, 10);
+});
+
+test("a missing price is distinct from an empty vault, even with a raw amount above Number.MAX_SAFE_INTEGER", () => {
+  const { d } = data();
+  const [first] = d.overview.balances;
+  const unknown = { ...first!, price: undefined, valueUsd: undefined, amount: "18446744073709551615" };
+  const ov = { ...d.overview, balances: [unknown], navUsd: "0" };
+  const h = hero(ov, 0);
+  assert.equal(h.unpriced, 1);
+  assert.equal(h.empty, false);
+  assert.equal(h.priced, false);
+  assert.equal(hero(ov, 1).empty, true);
+  assert.equal(hero({ ...ov, balances: [{ ...unknown, amount: "0" }] }, null).empty, true);
+  assert.equal(vaultRows(ov)[0]?.unpriced, 1);
+});
+
+test("do not infer reserves from an equal dollar value or trust lookalike tickers", () => {
+  const { d } = data();
+  const b = d.overview.balances[1]!;
+  const spoof = { ...b, asset: { ...b.asset, mint: CONTROLLER }, valueUsd: "15230" };
+  assert.deepEqual(reserveAssets([spoof], "15230"), []);
+  assert.notEqual(allocation([spoof])[0]?.label, "USDC");
+  assert.deepEqual(reserveAssets(d.overview.balances, "967.4"), []);
+  assert.deepEqual(reserveAssets(d.overview.balances, "1"), []);
+});
+
+test("a negative venue value reduces the selected total without drawing a misleading bar", () => {
+  const { d } = data();
+  const ov = { ...d.overview, balances: d.overview.balances.map((b) => b.holder === "jupiter" ? { ...b, valueUsd: "-4.500000001" } : b) };
+  const out = hero(ov, 0);
+  assert.equal(out.navUsd, "13192.899999999");
+  assert.deepEqual(out.allocation, []);
+});
+
+test("local spend on Risk replaces the remote projection, rounded down", () => {
+  const { d, sol } = data();
+  const ov = { ...d.overview, monthlySpendUsd: "2000", runwayMonths: "7.615" };
+  const m = metrics(ov, d.snapshot, sol, d.snapshot.multisig, "2200");
+  assert.equal(m.runway.value, `6.9${NBSP}months`);
+  assert.equal(m.runway.caption, "at $2,200.00 a month");
+  assert.equal(metrics(ov, d.snapshot, sol, d.snapshot.multisig, "0").runway.value, "Set spend");
+});
+
+test("a stale, mismatched or failing execution is never labelled ready", () => {
+  const { d, now } = data();
+  const proposal = { ...d.proposals.find((p) => p.index === "5")!, executableAt: now - 100 };
+  const me = { key: CONTROLLER, canSign: true };
+  const stale = { ...proposal, stale: true };
+  assert.deepEqual(needs([stale], [], d.snapshot, me, now).strips, []);
+  const staleWatch = needs([stale], [], d.snapshot, { key: null, canSign: false }, now).strips[0];
+  assert.equal(staleWatch?.state, "waiting");
+  assert.deepEqual(staleWatch?.end, { type: "text", tone: "none", text: "Stale" });
+  for (const p of [
+    { ...proposal, read: { ...proposal.read, match: false } },
+    { ...proposal, executeCheck: { ...proposal.executeCheck!, reason: "programError" as const } },
+    { ...proposal, actions: d.proposals.find((p) => p.index === "7")!.actions },
+  ]) {
+    const strip = needs([p], [], d.snapshot, me, now).strips[0];
+    assert.equal(strip?.state, "flagged");
+    assert.equal(strip?.action, "Review");
+  }
+});
+
+test("links preserve an explicit vault zero, another vault and the all-vault view", () => {
+  const { d } = data();
+  const m = d.snapshot.multisig;
+  assert.equal(links.assets(m, null), `/s/${m}/assets?vault=all`);
+  assert.equal(links.assets(m, 0), `/s/${m}/assets?vault=0`);
+  assert.equal(links.swap(m, 1), `/s/${m}/swap?vault=1`);
+  assert.equal(links.send(m, 0), `/s/${m}/send?vault=0`);
+  assert.equal(links.send(m, null), `/s/${m}/send`);
 });
