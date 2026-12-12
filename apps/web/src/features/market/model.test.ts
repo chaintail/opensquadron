@@ -4,7 +4,7 @@ import { test } from "node:test";
 import type { CallLogEntry, ValuedBalance } from "@opensquadron/contracts";
 import { VERIFIED_USDC_MINT as U, VERIFIED_USDT_MINT as T } from "../../data/live/tokens.ts";
 import { ATTRIBUTION_LINE, ATTRIBUTION_URL } from "./attribution.ts";
-import { assetRoute, endpointPath, chipText, dayChange, fearText, groups, heldAssets, logText, oldest, peg, priceText, shortMoney, statusText } from "./model.ts";
+import { assetRoute, endpointPath, chipText, dayChange, fearText, groups, heldAssets, logText, oldest, summaryReading, peg, priceText, shortMoney, statusText } from "./model.ts";
 
 const NOW = 1_796_385_604_000;
 const NB = " ";
@@ -86,6 +86,19 @@ test("reading chips say old after the freshness limit or when stale", () => {
   assert.equal(chipText({ source: "coingecko", observedAt: NOW - 12_000, stale: true }, NOW), `Coingecko${NB}12${NB}s${NB}old`);
   assert.equal(chipText({ source: "pyth", observedAt: NOW - 90_000, stale: false }, NOW), `Pyth${NB}1${NB}min${NB}old`);
   assert.equal(oldest([{ observedAt: 5 }, { observedAt: 2 }, { observedAt: 9 }])?.observedAt, 2);
+});
+
+test("a longer-lived source cannot mask an invalid clock or expired quote", () => {
+  const keyed = { source: "cmc" as const, observedAt: NOW - 120_000, stale: false };
+  const fast = { source: "pyth" as const, observedAt: NOW - 60_001, sourceAt: NOW, stale: false };
+  const invalid = { ...fast, observedAt: NOW + 1 };
+  assert.equal(summaryReading([keyed, fast], NOW), fast);
+  assert.equal(summaryReading([fast, invalid], NOW), invalid);
+  assert.equal(chipText(keyed, NOW), `CMC${NB}2${NB}min`);
+  assert.equal(chipText(keyed, NOW + 1), `CMC${NB}2${NB}min${NB}old`);
+  assert.equal(chipText(fast, NOW), `Pyth${NB}1${NB}min${NB}old`);
+  assert.equal(chipText(invalid, NOW), `Pyth${NB}time invalid`);
+  assert.equal(chipText({ ...fast, sourceAt: 0 }, NOW), `Pyth${NB}time invalid`);
 });
 
 test("status words", () => {

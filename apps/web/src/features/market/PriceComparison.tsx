@@ -2,7 +2,7 @@ import type { ReactElement } from "react";
 import type { AssetRef } from "@opensquadron/contracts";
 import { age, Glyph } from "@opensquadron/ui-web";
 import { Link } from "../../app/index.ts";
-import { assetName, basisPoints, millis, NAMES } from "../../data/market/prices.ts";
+import { assetName, basisPoints, NAMES, priceAge } from "../../data/market/prices.ts";
 import type { PriceCheck, Quote } from "../../data/market/prices.ts";
 import type { PriceChecks } from "../../data/market/PriceSource.tsx";
 import { Attribution } from "./parts.tsx";
@@ -31,8 +31,8 @@ function source(q: Quote, check: PriceCheck): string {
 }
 
 function when(q: Quote, now: number): string {
-  if (q.observedAt > now || (q.sourceAt ?? 0) > now) return "Invalid time";
-  return age(now - millis(q)) + (q.stale ? " old" : " ago");
+  const { elapsedMs, invalid, old } = priceAge(q, now);
+  return invalid ? "Invalid time" : age(elapsedMs) + (old ? " old" : " ago");
 }
 
 function summary(check: PriceCheck, compact = false): string {

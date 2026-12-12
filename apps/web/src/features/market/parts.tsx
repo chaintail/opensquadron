@@ -17,7 +17,7 @@ export function useNow(everyMs = 1000): UnixMs {
     const t = setInterval(() => setNow(Date.now()), everyMs);
     return () => clearInterval(t);
   }, [everyMs]);
-  return now;
+  return Math.max(now, Date.now());
 }
 
 /** The reading chip: provider and age, and after its freshness limit "old" in the review colour. */

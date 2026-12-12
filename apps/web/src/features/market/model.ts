@@ -10,23 +10,15 @@ import { compare, divide, multiply, subtract, sum } from "@opensquadron/risk";
 import { NBSP, age, clock, decimalParts, percent } from "@opensquadron/ui-web";
 
 import { LIQUID_STABLE_MINTS, verifiedSymbol } from "../../data/live/tokens.ts";
-import { assetName, millis, positive, priceKey } from "../../data/market/prices.ts";
+import { assetName, comparePriceExpiry, millis, outdated as isOld, positive, priceAge, priceKey } from "../../data/market/prices.ts";
 
 export const ROUND = "halfEven" as const;
 
 /** Wrapped SOL: the mint pool data is read under for the native asset. */
 export const WRAPPED_SOL: Address = "So11111111111111111111111111111111111111112";
 
-/** After this age a reading is old and its chip says so. */
-export const FRESH_MS: Record<Source, number> = {
-  pyth: 60_000,
-  jupiter: 60_000,
-  chain: 60_000,
-  percolator: 60_000,
-  phoenix: 60_000,
-  coingecko: 120_000,
-  cmc: 120_000,
-};
+export { PRICE_FRESH_MS as FRESH_MS } from "../../data/market/prices.ts";
+export { isOld };
 
 /** Provider names as the chips write them (S16 README, "Reading chip"). */
 export const PROVIDER_NAMES: Record<Source, string> = {
@@ -187,15 +179,19 @@ export function readingAt(r: Pick<Reading<unknown>, "observedAt" | "sourceAt">):
   return millis(r);
 }
 
-export function isOld(r: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">, now: UnixMs): boolean {
-  return r.stale || r.observedAt > now || (r.sourceAt ?? 0) > now || now - readingAt(r) > FRESH_MS[r.source];
-}
+type QuoteTime = Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">;
 
 /** "CMC 8 s", and after the freshness limit "CMC 6 min old". */
-export function chipText(r: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">, now: UnixMs): string {
-  if (r.observedAt > now || (r.sourceAt ?? 0) > now) return PROVIDER_NAMES[r.source] + NBSP + "time invalid";
-  const old = isOld(r, now);
-  return `${PROVIDER_NAMES[r.source]}${NBSP}${age(Math.max(0, now - readingAt(r)))}${old ? `${NBSP}old` : ""}`;
+export function chipText(r: QuoteTime, now: UnixMs): string {
+  const { invalid, old, elapsedMs } = priceAge(r, now);
+  if (invalid) return PROVIDER_NAMES[r.source] + NBSP + "time invalid";
+  return `${PROVIDER_NAMES[r.source]}${NBSP}${age(elapsedMs)}${old ? `${NBSP}old` : ""}`;
+}
+
+/** Show the oldest value unless that would hide an expired quote or invalid timestamp. */
+export function summaryReading<T extends QuoteTime>(readings: readonly T[], now: UnixMs): T | null {
+  const warnings = readings.filter((r) => isOld(r, now));
+  return warnings.length ? warnings.sort((a, b) => comparePriceExpiry(a, b, now))[0]! : oldest(readings);
 }
 
 /** The reading furthest in the past, which the section head's chip stands for. */

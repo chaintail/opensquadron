@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 import type { Exact, GlobalMetrics, Reading } from "@opensquadron/contracts";
 import { useGlobalMarket, useBalances, usePrices } from "../../data/api/index.ts";
-import { balanceReadings, MAX_MINTS, quote } from "../../data/market/prices.ts";
+import { balanceReadings, MAX_MINTS, outdated, quote } from "../../data/market/prices.ts";
 import { usePriceChecks } from "../../data/market/PriceSource.tsx";
 import type { PriceChecks } from "../../data/market/PriceSource.tsx";
 import { readWait } from "../../app/readError.ts";
@@ -47,7 +47,7 @@ export function useMarket(multisig: string, now: number = Date.now()): MarketSta
   const pricesWaiting = mints.length > 0 && prices.isPending && !prices.isError;
   const loading = balances.isPending || pricesWaiting;
   const failed = !loading && balances.isError && !balances.data;
-  const current = global.data && global.data.observedAt <= now && now - global.data.observedAt <= 120_000 ? global.data : null;
+  const current = global.data && !outdated({ source: "cmc", observedAt: global.data.observedAt, stale: false }, now) ? global.data : null;
   const nothing = !loading && !failed && !held.length && !current && !global.isPending;
 
   const refetchAll = balances.refetch;
