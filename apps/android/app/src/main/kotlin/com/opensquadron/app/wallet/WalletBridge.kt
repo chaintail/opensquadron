@@ -36,6 +36,42 @@ class WalletBridge(
     /** The kept connection, or null before the first [connect] and after [forget]. */
     val authorization: Authorization? get() = store.load()
 
+    /** Member authentication only. It can neither release transaction bytes nor take free-form input. */
+    internal suspend fun authenticateAlerts(
+        proof: MemberAlertSignIn,
+        now: () -> Long = System::currentTimeMillis,
+        stillCurrent: suspend () -> Boolean,
+    ): String {
+        val kept = authorization ?: throw WalletFailure.NotAuthorized()
+        if (identity != AppIdentity.Ours || identity.uri != MemberAlertSignIn.APP || chain != SOLANA_MAINNET ||
+            !proof.matches(kept.account) || !proof.claim(now()) || !session.tryLock()
+        ) throw WalletFailure.NotAuthorized()
+        trips.begin()
+        try {
+            return withTimeoutOrNull(timeouts.sessionMillis) {
+                if (!stillCurrent() || store.load() != kept) throw WalletFailure.NotAuthorized()
+                transport.associate<String>(WalletTarget(kept.walletPackage, kept.walletUriBase)) {
+                    val channel = this as? MemberAlertChannel ?: throw WalletFailure.NotAuthorized()
+                    val grant = authorize(identity, chain, kept.authToken)
+                    if (grant.accounts.none { it == kept.account } || grant.authToken.isBlank() ||
+                        store.load() != kept || !proof.fresh(now()) || !stillCurrent()
+                    ) throw WalletFailure.NotAuthorized()
+                    val renewed = kept.copy(authToken = grant.authToken, walletUriBase = grant.walletUriBase ?: kept.walletUriBase)
+                    store.save(renewed)
+                    if (store.load() != renewed) throw WalletFailure.NotAuthorized()
+                    val signed = channel.proveMembership(proof, kept.account)
+                    if (!proof.verify(kept.account, signed) || !stillCurrent() || !proof.fresh(now()) ||
+                        store.load() != renewed
+                    ) throw WalletFailure.NotAuthorized()
+                    Base58.encode(signed)
+                }
+            } ?: throw WalletFailure.NotAuthorized()
+        } finally {
+            trips.end()
+            session.unlock()
+        }
+    }
+
     /** Authorizes the app with [wallet] (the system chooses when null) and keeps the first account it grants. */
     suspend fun connect(wallet: WalletApp?): ConnectOutcome {
         if (!session.tryLock()) return ConnectOutcome.Busy

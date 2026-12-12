@@ -74,6 +74,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class HoldVerb(internal val word: String) {
+    SignIn("sign in"),
     Approve("approve"),
     Reject("reject"),
     Execute("execute"),

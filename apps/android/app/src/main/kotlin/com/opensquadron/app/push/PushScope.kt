@@ -1,113 +1,115 @@
 package com.opensquadron.app.push
 
+import android.content.Context
+import android.util.AtomicFile
+import com.opensquadron.app.feature.settings.EndpointPair
+import java.io.File
+import java.io.FileNotFoundException
+import java.security.MessageDigest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import opensquadron.chaincore.model.Address
-import opensquadron.chaincore.model.ContractJson
 import opensquadron.chaincore.model.PushType
-import com.opensquadron.app.feature.links.AppLinks
-import com.opensquadron.app.feature.links.LinkKeyValueStore
 
-/** Active recipient allowed to see remote push notifications on this phone right now. */
-data class PushRecipient(
-    val member: Address,
-    val squadrons: Set<Address>,
-    val events: Set<PushType>,
-)
+data class PushRecipient(val member: Address, val squadrons: Set<Address>, val events: Set<PushType>)
 
-/**
- * Persists the signed-in member's push scope so a message delivered during a cold start (when
- * Firebase starts the process before UI state restores) is still gated against the active member,
- * subscribed squadrons, and enabled events. Cleared on disconnect / sign-out.
- */
-class PushScope(
-    private val store: LinkKeyValueStore,
-    private val activeMember: () -> Address?,
-    private val storedSession: () -> String?,
+internal data class AlertScope(val member: Address, val multisig: Address, val endpoints: EndpointPair)
+
+internal val registrationId = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
+internal val targetDigest = Regex("[a-f0-9]{64}")
+internal fun digest(text: String) = MessageDigest.getInstance("SHA-256")
+    .digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+/** Null ID means a request might have reached the server but we lack its response. */
+internal data class AlertTarget(val id: String?, val events: Set<PushType>)
+
+internal data class AlertRegistration(
+    val project: String = "",
+    val desired: Set<PushType> = emptySet(),
+    val targets: Map<String, AlertTarget> = emptyMap(),
 ) {
-    /** Records the active member's subscribed squadrons and enabled event types. */
-    @Synchronized
-    fun update(member: Address, squadrons: Set<Address>, events: Set<PushType>) {
-        val payload = buildJsonObject {
-            put("member", JsonPrimitive(member.value))
-            put("squadrons", JsonArray(squadrons.map { JsonPrimitive(it.value) }))
-            put("events", JsonArray(events.map { JsonPrimitive(it.wireName()) }))
-        }
-        store.putString(KEY, payload.toString())
-    }
+    val removing get() = desired.isEmpty() && targets.isNotEmpty()
+    fun current(projectKey: String?, hash: String?): Boolean =
+        projectKey != null && projectKey == project && hash != null && desired.isNotEmpty() && targets.size == 1 &&
+            targets[hash]?.let { it.id != null && it.events == desired } == true
 
-    /** Clears push ownership on sign-out or wallet disconnect so queued pushes are dropped. */
-    @Synchronized
-    fun signedOut() {
-        store.remove(KEY)
-    }
-
-    /**
-     * Current recipient permitted to display remote pushes, or null when no server session is
-     * stored or no member has subscribed.
-     */
-    @Synchronized
-    fun recipient(): PushRecipient? {
-        if (storedSession().isNullOrBlank()) return null
-        val persisted = readPersisted()
-        val liveMember = activeMember()
-        val member = liveMember ?: persisted?.member ?: return null
-        if (persisted != null && persisted.member != member) {
-            // Active wallet switched before the persisted scope updated: allow no stale squadron list.
-            return PushRecipient(member = member, squadrons = emptySet(), events = emptySet())
-        }
-        return PushRecipient(
-            member = member,
-            squadrons = persisted?.squadrons ?: emptySet(),
-            events = persisted?.events ?: emptySet(),
-        )
-    }
-
-    private fun readPersisted(): PushRecipient? {
-        val raw = store.getString(KEY)?.takeIf { it.isNotBlank() } ?: return null
-        val obj: JsonObject = runCatching {
-            ContractJson.codec.parseToJsonElement(raw).jsonObject
-        }.getOrNull() ?: return null
-        val member = obj["member"]?.jsonPrimitive?.contentOrNull?.let(AppLinks::parseAddress) ?: return null
-        val squadrons = obj["squadrons"]?.jsonArray
-            ?.mapNotNull { it.jsonPrimitive.contentOrNull?.let(AppLinks::parseAddress) }
-            ?.toSet()
-            ?: emptySet()
-        val events = obj["events"]?.jsonArray
-            ?.mapNotNull { parsePushType(it.jsonPrimitive.contentOrNull) }
-            ?.toSet()
-            ?: emptySet()
-        return PushRecipient(member = member, squadrons = squadrons, events = events)
-    }
-
-    private companion object {
-        const val KEY = "push.scope.v1"
+    fun permitted(projectKey: String?): Set<PushType> {
+        if (projectKey == null || projectKey != project) return emptySet()
+        return targets.values.filter { it.id != null }.flatMap { it.events }.toSet().intersect(desired)
     }
 }
 
-/**
- * Gates the Android 13+ (`POST_NOTIFICATIONS`) permission prompt to at most once per installed app
- * version when push is built in and enabled. A refusal stands until a higher `versionCode` ships.
- */
-class NotificationPermissionAsk(
-    private val store: LinkKeyValueStore,
-    private val versionCode: Int,
-    private val pushEnabled: Boolean,
-) {
-    fun shouldAsk(sdk: Int, granted: Boolean): Boolean =
-        pushEnabled && sdk >= 33 && !granted && (store.getString(KEY)?.toIntOrNull() ?: 0) < versionCode
+internal interface AlertJournal {
+    fun read(scope: AlertScope): AlertRegistration
+    fun write(scope: AlertScope, value: AlertRegistration)
+}
 
-    fun asked() {
-        store.putString(KEY, versionCode.toString())
+/** Excluded from backup. One journal per member and squadron, never an FCM token or sign-in. */
+internal class DeviceJournal(context: Context) : AlertJournal {
+    private val root = context.applicationContext.noBackupFilesDir
+
+    private fun file(scope: AlertScope): AtomicFile {
+        val key = digest("alerts-v1/${scope.member.value}/${scope.multisig.value}")
+        return AtomicFile(File(root, "alerts-$key.json"))
     }
 
-    private companion object {
-        const val KEY = "push.notifyAskedVersion"
+    private fun events(element: JsonElement) = element.jsonArray.map {
+        requireNotNull(parsePushType(it.jsonPrimitive.content))
+    }.toSet()
+
+    private fun eventList(events: Set<PushType>) = JsonArray(events.map { JsonPrimitive(it.wireName()) })
+
+    @Synchronized
+    override fun read(scope: AlertScope): AlertRegistration {
+        val source = file(scope)
+        val bytes = try { source.readFully() } catch (_: FileNotFoundException) {
+            check(!source.baseFile.exists())
+            return AlertRegistration()
+        }
+        val data = Json.parseToJsonElement(String(bytes, Charsets.UTF_8)).jsonObject
+        val project = data.getValue("project").jsonPrimitive.content
+        require(project.isEmpty() || targetDigest.matches(project))
+        val desired = events(data.getValue("desired"))
+        val targets = data.getValue("targets").jsonObject.mapValues { (hash, item) ->
+            require(targetDigest.matches(hash))
+            val record = item.jsonObject
+            val id = record["id"]?.jsonPrimitive?.content
+            require(id == null || registrationId.matches(id))
+            AlertTarget(id, events(record.getValue("events")))
+        }
+        return AlertRegistration(project, desired, targets)
+    }
+
+    @Synchronized
+    override fun write(scope: AlertScope, value: AlertRegistration) {
+        val data = buildJsonObject {
+            put("project", value.project)
+            put("desired", eventList(value.desired))
+            put("targets", buildJsonObject {
+                value.targets.forEach { (hash, target) ->
+                    put(hash, buildJsonObject {
+                        target.id?.let { put("id", it) }
+                        put("events", eventList(target.events))
+                    })
+                }
+            })
+        }
+        val source = file(scope)
+        val stream = source.startWrite()
+        try {
+            stream.write(data.toString().toByteArray())
+            source.finishWrite(stream)
+        } catch (failure: Exception) {
+            source.failWrite(stream)
+            throw failure
+        }
+        check(read(scope) == value)
     }
 }

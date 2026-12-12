@@ -18,8 +18,7 @@ import com.opensquadron.app.feature.links.AppLink
 /**
  * Posts and clears OpenSquadron notifications on the single `opensquadron` channel.
  *
- * Every notification carries a `PendingIntent` from [PushIntents.openIntent], which routes taps
- * directly to S10 (`opensquadron://s/<multisig>/p/<index>`) or S05 (`opensquadron://s/<multisig>`).
+ * Local tests can open links directly. Member taps are verified after the app unlocks.
  */
 class PushNotifier(private val context: Context) {
 
@@ -40,7 +39,7 @@ class PushNotifier(private val context: Context) {
     fun refusal(message: PushMessage, recipient: PushRecipient?): String? = when {
         recipient == null -> "SIGNED_OUT"
         recipient.squadrons.isEmpty() || message.multisig !in recipient.squadrons -> "SQUADRON_NOT_SUBSCRIBED"
-        recipient.events.isNotEmpty() && message.type !in recipient.events -> "EVENT_DISABLED"
+        message.type !in recipient.events -> "EVENT_DISABLED"
         else -> null
     }
 
@@ -72,7 +71,7 @@ class PushNotifier(private val context: Context) {
     ): Boolean {
         if (refusal(message, recipient) != null) return false
         if (!shouldShow(message, foreground, activeLink)) return false
-        return postNotification(message)
+        return postNotification(message, requireNotNull(recipient).member)
     }
 
     /**
@@ -82,6 +81,13 @@ class PushNotifier(private val context: Context) {
     fun showLocal(message: PushMessage): Boolean {
         if (message.title.isBlank() && message.body.isBlank()) return false
         return postNotification(message)
+    }
+
+    internal fun cancelRemote() {
+        runCatching {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            manager.activeNotifications.filter { it.tag == MEMBER_TAG }.forEach { manager.cancel(it.tag, it.id) }
+        }
     }
 
     /** Cancels every active OpenSquadron notification (e.g. on wallet disconnect); returns count. */
@@ -94,7 +100,7 @@ class PushNotifier(private val context: Context) {
         0
     }
 
-    private fun postNotification(message: PushMessage): Boolean {
+    private fun postNotification(message: PushMessage, member: opensquadron.chaincore.model.Address? = null): Boolean {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -104,7 +110,8 @@ class PushNotifier(private val context: Context) {
         }
         createChannel()
         val notificationId = message.id?.hashCode() ?: ids.incrementAndGet()
-        val open = PushIntents.openIntent(context, message)
+        val open = if (member == null) PushIntents.openIntent(context, message)
+            else PushIntents.memberIntent(context, member, message)
         val tap = PendingIntent.getActivity(
             context,
             notificationId,
@@ -121,7 +128,8 @@ class PushNotifier(private val context: Context) {
             .setContentIntent(tap)
             .build()
         return try {
-            manager.notify(notificationId, notification)
+            if (member == null) manager.notify(notificationId, notification)
+            else manager.notify(MEMBER_TAG, notificationId, notification)
             true
         } catch (_: SecurityException) {
             false
@@ -130,6 +138,7 @@ class PushNotifier(private val context: Context) {
 
     companion object {
         const val CHANNEL_ID = "opensquadron"
+        private const val MEMBER_TAG = "member-alert"
         const val CHANNEL_NAME = "OpenSquadron"
 
         /** Monochrome vector mark from ui-tokens brand resources, tinted by Android. */
