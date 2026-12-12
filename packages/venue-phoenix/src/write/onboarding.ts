@@ -12,6 +12,8 @@ import { Buffer, bytesEqual, decodeBase64Strict, encodeBase64 } from './bytes.ts
 import { kitToWeb3Instruction } from './kit.ts';
 import {
   ETERNAL_DISCRIMINANTS,
+  PHOENIX_ATB_HEADER,
+  PHOENIX_GTI_HEADER,
   REQUIRED_TRADER_CAPABILITY_MASK,
   buildRegisterTraderKitIx,
   phoenixTraderAddress,
@@ -78,24 +80,56 @@ export interface PhoenixOnboardingOptions {
   readonly timeoutMs?: number;
 }
 
+// G-X1a's independently recorded mainnet profile. A rotated signer, delegation account
+// or changed capability set requires a new verified profile before a wallet is asked.
+const ONBOARDER = 'EzkM8YbCkBLaCqX2cdxtMyxfTLpKui3mWQWnhe5w2P4Z';
+const DELEGATION = '6UCimUpRW2CGh3ESJm3S59c4WcCaVLYcpPPbbrfX2nzr';
+
 function assertAddress(value: string, label: string): Address {
-  return new PublicKey(value).toBase58() || (() => { throw new Error(`Invalid ${label}`); })();
+  if (typeof value !== 'string' || value.length < 32 || value.length > 44 || new PublicKey(value).toBase58() !== value) {
+    throw new Error('Invalid Phoenix ' + label);
+  }
+  return value;
 }
 
 function rawIxToWeb3(raw: RawRegisterInstruction): TransactionInstruction {
+  if (!Array.isArray(raw.data) || !Array.isArray(raw.keys) || raw.keys.length > 16 || raw.data.length > 64) {
+    throw new Error('Invalid Phoenix registration instruction');
+  }
   const bytes = Uint8Array.from(raw.data, (b) => {
     if (!Number.isInteger(b) || b < 0 || b > 255) throw new Error('Invalid byte in Phoenix register instruction');
     return b;
   });
   return new TransactionInstruction({
-    programId: new PublicKey(raw.programId),
-    keys: raw.keys.map((k) => ({
-      pubkey: new PublicKey(k.pubkey),
-      isSigner: Boolean(k.isSigner),
-      isWritable: Boolean(k.isWritable),
-    })),
+    programId: new PublicKey(assertAddress(raw.programId, 'program')),
+    keys: raw.keys.map((k) => {
+      if (typeof k.isSigner !== 'boolean' || typeof k.isWritable !== 'boolean') {
+        throw new Error('Invalid Phoenix registration account privileges');
+      }
+      return { pubkey: new PublicKey(assertAddress(k.pubkey, 'account')), isSigner: k.isSigner, isWritable: k.isWritable };
+    }),
     data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
   });
+}
+
+function registration(vault: Address, payer: Address, maxPositions: number, includeRegister: boolean) {
+  const trader = phoenixTraderAddress(vault, 0, 0);
+  const addresses = [
+    PHOENIX_ETERNAL_PROGRAM_ID, PHOENIX_LOG_AUTHORITY, PHOENIX_GLOBAL_CONFIG,
+    ONBOARDER, DELEGATION, trader, PHOENIX_GTI_HEADER, PHOENIX_ATB_HEADER,
+  ];
+  if (new Set([...addresses, vault, payer, PublicKey.default.toBase58()]).size !== addresses.length + 3) {
+    throw new Error('The Phoenix trader, fee payer and program accounts must be distinct');
+  }
+  const capabilities = new TransactionInstruction({
+    programId: new PublicKey(PHOENIX_ETERNAL_PROGRAM_ID),
+    keys: addresses.map((address, i) => ({ pubkey: new PublicKey(address), isSigner: i === 3, isWritable: i >= 4 })),
+    // Six distinct enabled capabilities in the exact order of the reviewed G-X1a instruction.
+    data: Buffer.from([...ETERNAL_DISCRIMINANTS.SET_TRADER_CAPABILITIES_DELEGATED,
+      6, 0, 0, 0, 0, 1, 1, 1, 3, 1, 2, 1, 4, 1, 5, 1]),
+  });
+  const register = kitToWeb3Instruction(buildRegisterTraderKitIx({ payer, trader: vault, traderAccount: trader, maxPositions }));
+  return includeRegister ? [register, capabilities] : [capabilities];
 }
 
 /**
@@ -119,6 +153,10 @@ export function verifyRegisterInstructions(
     throw new Error(`Phoenix onboarding txFeePayer mismatch: got ${response.txFeePayer}, expected ${feePayer}`);
   }
   const onboarder = assertAddress(response.traderOnboarder, 'traderOnboarder');
+  if (response.maxPositions !== maxPositions || onboarder !== ONBOARDER ||
+      (response.includeRegisterTrader !== undefined && typeof response.includeRegisterTrader !== 'boolean')) {
+    throw new Error('Phoenix registration profile changed. No signature was requested.');
+  }
   if (onboarder === feePayer || onboarder === vault) {
     throw new Error('Phoenix onboarding traderOnboarder must be distinct from feePayer and vault');
   }
@@ -141,53 +179,22 @@ export function verifyRegisterInstructions(
     }
   }
 
-  if (includeRegister) {
-    const reg = web3Ixs[0]!;
-    const expectedReg = kitToWeb3Instruction(buildRegisterTraderKitIx({
-      payer: feePayer,
-      trader: vault,
-      traderAccount: expectedTraderPda,
-      maxPositions,
-      traderPdaIndex: 0,
-      traderSubaccountIndex: 0,
-    }));
-    if (
-      reg.keys.length !== expectedReg.keys.length
-      || reg.keys.some((k, idx) =>
-        k.pubkey.toBase58() !== expectedReg.keys[idx]!.pubkey.toBase58()
-        || k.isSigner !== expectedReg.keys[idx]!.isSigner
-        || k.isWritable !== expectedReg.keys[idx]!.isWritable)
-    ) {
-      throw new Error('Phoenix onboarding RegisterTrader accounts differ from the verified layout');
-    }
-    if (!bytesEqual(new Uint8Array(reg.data), new Uint8Array(expectedReg.data))) {
-      throw new Error('Phoenix onboarding RegisterTrader data differs from the verified layout');
-    }
-  }
-
-  const cap = web3Ixs[includeRegister ? 1 : 0]!;
-  if (cap.data.length < 8 || !bytesEqual(new Uint8Array(cap.data.subarray(0, 8)), ETERNAL_DISCRIMINANTS.SET_TRADER_CAPABILITIES_DELEGATED)) {
-    throw new Error('Phoenix onboarding capability instruction discriminator mismatch');
-  }
-  if (
-    cap.keys.length < 6
-    || cap.keys[0]!.pubkey.toBase58() !== PHOENIX_ETERNAL_PROGRAM_ID
-    || cap.keys[1]!.pubkey.toBase58() !== PHOENIX_LOG_AUTHORITY
-    || cap.keys[2]!.pubkey.toBase58() !== PHOENIX_GLOBAL_CONFIG
-  ) {
-    throw new Error('Phoenix onboarding capability instruction header accounts mismatch');
-  }
-  const signers = cap.keys.filter((k) => k.isSigner).map((k) => k.pubkey.toBase58());
-  if (signers.length !== 1 || signers[0] !== onboarder) {
-    throw new Error('Phoenix onboarding capability instruction must require only the onboarder signature');
-  }
+  const expectedIxs = registration(vault, feePayer, maxPositions, includeRegister);
+  const cap = web3Ixs.at(-1)!;
   if (cap.keys.some((k) => k.pubkey.toBase58() === feePayer)) {
     throw new Error('Phoenix onboarding capability instruction must not reference the fee payer');
   }
-  if (!cap.keys.some((k) => k.pubkey.toBase58() === expectedTraderPda && k.isWritable && !k.isSigner)) {
-    throw new Error('Phoenix onboarding capability instruction must write the vault trader PDA');
+  for (const [i, ix] of web3Ixs.entries()) {
+    const want = expectedIxs[i]!;
+    const name = i === 0 && includeRegister ? 'RegisterTrader' : 'capability';
+    if (ix.keys.length !== want.keys.length || ix.keys.some((key, idx) => {
+      const other = want.keys[idx]!;
+      return !key.pubkey.equals(other.pubkey) || key.isSigner !== other.isSigner || key.isWritable !== other.isWritable;
+    })) throw new Error('Phoenix onboarding ' + name + ' accounts differ from the verified layout');
+    if (!bytesEqual(ix.data, want.data)) {
+      throw new Error('Phoenix onboarding ' + name + ' data differs from the verified layout');
+    }
   }
-
   return web3Ixs;
 }
 
@@ -223,14 +230,17 @@ export function buildOnboardingSubmitRequest(params: {
   if (!payerSig || payerSig.every((b) => b === 0)) {
     throw new Error('Onboarding transaction must be signed by the fee payer before building submit request');
   }
-  if (tx.message.compiledInstructions.length < 1 || tx.message.compiledInstructions.length > 2) {
-    throw new Error('Onboarding transaction has unexpected instruction count');
+  const count = tx.message.compiledInstructions.length;
+  if (count < 1 || count > 2 || tx.signatures.length !== 2 || tx.signatures[1]!.some(b => b !== 0) ||
+      !bytesEqual(rawBytes, tx.serialize())) {
+    throw new Error('Unexpected Phoenix registration wire format or signature count');
   }
-  for (const compiled of tx.message.compiledInstructions) {
-    const program = keys[compiled.programIdIndex]?.toBase58();
-    if (program !== PHOENIX_ETERNAL_PROGRAM_ID) {
-      throw new Error(`Onboarding transaction contains foreign program ${program ?? 'unknown'}`);
-    }
+  const expected = new TransactionMessage({
+    payerKey: new PublicKey(feePayer), recentBlockhash: tx.message.recentBlockhash,
+    instructions: registration(vault, feePayer, maxPositions, count === 2),
+  }).compileToV0Message();
+  if (!bytesEqual(tx.message.serialize(), expected.serialize())) {
+    throw new Error('The signed message differs from the verified Phoenix registration');
   }
 
   const baseUrl = (params.apiUrl ?? PHOENIX_API_URL).replace(/\/+$/, '');
@@ -252,23 +262,55 @@ export function buildOnboardingSubmitRequest(params: {
   };
 }
 
+function signatureText(signature: Uint8Array): string {
+  let n = 0n;
+  for (const b of signature) n = n * 256n + BigInt(b);
+  let text = '';
+  while (n > 0n) {
+    text = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'[Number(n % 58n)]! + text;
+    n /= 58n;
+  }
+  for (const b of signature) {
+    if (b !== 0) break;
+    text = '1' + text;
+  }
+  return text;
+}
+
 /** Submits a previously built onboarding request through an injected fetch transport (for web runtime / tests). */
 export async function submitOnboarding(
   request: OnboardingSubmitRequest,
   fetchFn: OnboardingFetchFn,
   timeoutMs = 30_000,
 ): Promise<OnboardingSubmitReceipt> {
-  const response = await fetchFn(request.url, {
-    method: request.method,
-    headers: { ...request.headers },
-    body: JSON.stringify(request.body),
+  // Capture the exact body before the asynchronous signature check and validate again at
+  // this public boundary. Only Phoenix can fill the second signature slot.
+  const body = { ...request.body };
+  const url = request.url;
+  const headers = { ...request.headers };
+  const canonical = buildOnboardingSubmitRequest({
+    signedTxB64: body.transaction, vault: body.traderAuthority, feePayer: body.txFeePayer, maxPositions: body.maxPositions,
+  }).body;
+  if (body.traderPdaIndex !== 0 || body.traderSubaccountIndex !== 0) throw new Error('Unexpected Phoenix subaccount');
+  const tx = VersionedTransaction.deserialize(decodeBase64Strict(canonical.transaction)!);
+  const payer = await crypto.subtle.importKey('raw', Uint8Array.from(tx.message.staticAccountKeys[0]!.toBytes()),
+    { name: 'Ed25519' }, false, ['verify']);
+  if (!await crypto.subtle.verify('Ed25519', payer, Uint8Array.from(tx.signatures[0]!), Uint8Array.from(tx.message.serialize()))) {
+    throw new Error('The Phoenix registration fee payer signature did not verify');
+  }
+  const signature = signatureText(tx.signatures[0]!);
+  const response = await fetchFn(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(canonical),
     signal: AbortSignal.timeout(timeoutMs),
     redirect: 'error',
   });
   const text = await response.text();
   if (!response.ok) {
-    throw new Error(`Phoenix onboarding submit answered ${response.status}: ${text.slice(0, 200)}`);
+    throw new Error(`Phoenix onboarding submit answered ${response.status}`);
   }
+  if (text.length > 4096) throw new Error('Unexpected Phoenix registration receipt size');
   const parsed = JSON.parse(text) as Partial<OnboardingSubmitReceipt>;
   if (
     typeof parsed.signature !== 'string' || parsed.signature.length === 0
@@ -278,6 +320,12 @@ export async function submitOnboarding(
     || typeof parsed.maxPositions !== 'number'
   ) {
     throw new Error('Phoenix onboarding submit returned an incomplete response');
+  }
+  if (parsed.signature !== signature || parsed.traderPda !== phoenixTraderAddress(canonical.traderAuthority, 0, 0) ||
+      parsed.traderOnboarder !== ONBOARDER || parsed.txFeePayer !== canonical.txFeePayer ||
+      parsed.maxPositions !== canonical.maxPositions ||
+      parsed.includeRegisterTrader !== (tx.message.compiledInstructions.length === 2)) {
+    throw new Error('The Phoenix submission receipt does not match the signed registration');
   }
   return {
     signature: parsed.signature,
@@ -318,8 +366,9 @@ export function createPhoenixOnboarding(options: PhoenixOnboardingOptions = {}):
       });
       const text = await response.text();
       if (!response.ok) {
-        throw new Error(`Phoenix build-register-ixs answered ${response.status}: ${text.slice(0, 200)}`);
+        throw new Error(`Phoenix build-register-ixs answered ${response.status}`);
       }
+      if (text.length > 16_384) throw new Error('Unexpected Phoenix registration response size');
       const payload = JSON.parse(text) as BuildRegisterIxsResponse;
       const instructions = verifyRegisterInstructions(payload, {
         vault: checkedVault,
