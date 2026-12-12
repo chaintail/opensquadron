@@ -517,6 +517,9 @@ public final class TransactionSender: @unchecked Sendable {
         guard !Task.isCancelled && !stopFlag.isStopped else { return }
         let trySecondary = rpc.verificationEndpoint != nil && !isSecondaryUnsupported
 
+        // A status poll can confirm the landing round while its HTTP requests
+        // are in flight. Count the attempt even when confirmation cancels them.
+        statsBox.recordRoundStarted()
         let pair: (primary: Result<String, Error>, secondary: Result<String, Error>?)
         do {
             pair = try await sendToBoth(signedB64: signedB64, trySecondary: trySecondary)
@@ -524,8 +527,6 @@ public final class TransactionSender: @unchecked Sendable {
             // Task cancelled during re-send: exit silently without counting cancellation as an RPC error.
             return
         }
-
-        statsBox.recordRoundStarted()
 
         switch pair.primary {
         case .success:

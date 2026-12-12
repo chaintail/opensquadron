@@ -613,6 +613,68 @@ public final class SolanaRpcClient: Sendable {
         txB64: String,
         options: SimulateOptions
     ) async throws -> RpcSimulationResult {
+        try await simulate(at: primaryURL, txB64: txB64, options: options, minContextSlot: nil)
+    }
+
+    private func independentSecondary() throws -> URL {
+        guard let secondaryURL else { throw RpcError.missingVerificationEndpoint }
+        let domain = try Self.providerDomain(primaryURL)
+        guard try Self.providerDomain(secondaryURL) != domain else {
+            throw RpcError.sameProviderDomain(domain)
+        }
+        return secondaryURL
+    }
+
+    /// The caller validates both simulated effects against its reviewed instructions.
+    /// A newly created proposal's timestamp may legitimately differ across slots.
+    func simulatePair(
+        transaction: UnsignedTransaction, accounts: [String], minContextSlot: UInt64
+    ) async throws -> (RpcSimulationResult, RpcSimulationResult) {
+        let secondary = try independentSecondary()
+        let options = SimulateOptions(
+            sigVerify: false, replaceRecentBlockhash: false, accounts: accounts, commitment: .confirmed
+        )
+        async let first = simulate(at: primaryURL, txB64: transaction.wireB64, options: options, minContextSlot: minContextSlot)
+        async let second = simulate(at: secondary, txB64: transaction.wireB64, options: options, minContextSlot: minContextSlot)
+        let (a, b) = try await (first, second)
+        guard a.err == nil, b.err == nil, a.accounts != nil, b.accounts != nil,
+              max(a.slot, b.slot) - min(a.slot, b.slot) <= Self.maxVerificationSlotGap
+        else { throw RpcError.protocolViolation("Both providers must simulate the exact transaction successfully.") }
+        return (a, b)
+    }
+
+    func verifiedFee(for transaction: UnsignedTransaction, minContextSlot: UInt64) async throws -> UInt64 {
+        let secondary = try independentSecondary()
+        let message = try ByteCodec.hexDecode(transaction.messageHex).base64EncodedString()
+        let config = try requestOptions(commitment: .confirmed, minContextSlot: minContextSlot, base64: false)
+        let params: [JSONValue] = [.string(message), config]
+        async let first = call(url: primaryURL, method: "getFeeForMessage", params: params)
+        async let second = call(url: secondary, method: "getFeeForMessage", params: params)
+        let (a, b) = try await (first, second)
+        let (slotA, feeA) = try parseContext(a, minContextSlot: minContextSlot)
+        let (slotB, feeB) = try parseContext(b, minContextSlot: minContextSlot)
+        guard max(slotA, slotB) - min(slotA, slotB) <= Self.maxVerificationSlotGap,
+              let fee = try UInt64(parseU64(feeA)), try String(fee) == parseU64(feeB)
+        else { throw RpcError.protocolViolation("The transaction fee could not be verified.") }
+        return fee
+    }
+
+    func verifiedRent(byteCount: Int) async throws -> UInt64 {
+        let secondary = try independentSecondary()
+        guard byteCount >= 0 else { throw RpcError.invalidArgument("Invalid account length.") }
+        let params: [JSONValue] = [.int(byteCount), .object(["commitment": .string("confirmed")])]
+        async let first = call(url: primaryURL, method: "getMinimumBalanceForRentExemption", params: params)
+        async let second = call(url: secondary, method: "getMinimumBalanceForRentExemption", params: params)
+        let (a, b) = try await (first, second)
+        guard let rent = try UInt64(parseU64(a)), rent > 0, try String(rent) == parseU64(b) else {
+            throw RpcError.protocolViolation("The account reserve could not be verified.")
+        }
+        return rent
+    }
+
+    private func simulate(
+        at url: URL, txB64: String, options: SimulateOptions, minContextSlot: UInt64?
+    ) async throws -> RpcSimulationResult {
         guard !(options.sigVerify && options.replaceRecentBlockhash) else {
             throw RpcError.invalidArgument("Signature verification cannot replace the recent blockhash")
         }
@@ -626,12 +688,11 @@ public final class SolanaRpcClient: Sendable {
             }
         }
 
-        var config: [String: JSONValue] = [
-            "encoding": .string("base64"),
-            "commitment": .string((options.commitment ?? defaultCommitment).rawValue),
-            "sigVerify": .bool(options.sigVerify),
-            "replaceRecentBlockhash": .bool(options.replaceRecentBlockhash),
-        ]
+        var config = try requestOptionsDict(
+            commitment: options.commitment ?? defaultCommitment, minContextSlot: minContextSlot, base64: true
+        )
+        config["sigVerify"] = .bool(options.sigVerify)
+        config["replaceRecentBlockhash"] = .bool(options.replaceRecentBlockhash)
         if let requested = options.accounts {
             config["accounts"] = .object([
                 "encoding": .string("base64"),
@@ -639,8 +700,8 @@ public final class SolanaRpcClient: Sendable {
             ])
         }
 
-        let result = try await call(url: primaryURL, method: "simulateTransaction", params: [.string(txB64), .object(config)])
-        let (slot, value) = try parseContext(result, minContextSlot: nil)
+        let result = try await call(url: url, method: "simulateTransaction", params: [.string(txB64), .object(config)])
+        let (slot, value) = try parseContext(result, minContextSlot: minContextSlot)
         guard let obj = value.objectValue,
               let errVal = obj["err"],
               let logsVal = obj["logs"]
@@ -1069,7 +1130,7 @@ public final class SolanaRpcClient: Sendable {
         )
     }
 
-    private func sameAccount(_ a: RpcAccountInfo?, _ b: RpcAccountInfo?) -> Bool {
+    func sameAccount(_ a: RpcAccountInfo?, _ b: RpcAccountInfo?) -> Bool {
         switch (a, b) {
         case (nil, nil):
             return true

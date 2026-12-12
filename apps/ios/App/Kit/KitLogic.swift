@@ -2,7 +2,7 @@ import Foundation
 
 /// The verb a hold confirms.
 public enum HoldVerb: String, Sendable {
-    case approve, reject, execute, cancel
+    case approve, reject, execute, cancel, propose
 }
 
 public struct HoldLabels: Equatable, Sendable {

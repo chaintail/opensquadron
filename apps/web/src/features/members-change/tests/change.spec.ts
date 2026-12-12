@@ -13,6 +13,7 @@ import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { ConfigAction } from "@opensquadron/contracts";
 import { tokens } from "@opensquadron/ui-tokens";
 import { walletInit } from "../../send/check/fakeWallet.ts";
+import { openFixture } from "../../members/tests/openFixture.ts";
 import { AGENT, CONTROLLER, DIRECTOR, NEW_KEY, TREASURER } from "./constants.ts";
 
 const PAGE = "/src/features/members-change/tests/harness.html";
@@ -23,15 +24,14 @@ async function open(page: Page, o: { case?: string; wallet?: string | null } = {
   const wallet = o.wallet === undefined ? CONTROLLER : o.wallet;
   // The screen refuses a wallet answer without the fee payer's signature, as the sign sheet does.
   if (wallet) await page.addInitScript(walletInit, { address: wallet, payerMark: true });
-  await page.goto(`${PAGE}?case=${o.case ?? "default"}`);
-  await page.getByTestId("wc").waitFor();
+  await openFixture(page, `${PAGE}?case=${o.case ?? "default"}`, "wc");
   if (wallet) {
     await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
     await page.getByRole("dialog").getByText("Connected").waitFor();
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    await expect(page.getByTestId("wc")).toHaveAttribute("data-state", "ready");
+    await expect(page.getByTestId("wc")).toHaveAttribute("data-state", o.case === "partial" ? "error" : "ready");
   }
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
@@ -180,7 +180,7 @@ test.describe("each change shows its before and after", () => {
     await open(page, { case: "rich" });
     await page.getByTestId("wc-kind-timelock").click();
     await page.getByTestId("wc-timelock-60").click();
-    await expect(page.getByTestId("wc-stale")).toHaveText("Every open proposal goes stale when this runs. Open now: 3.");
+    await expect(page.getByTestId("wc-stale")).toContainText("3 are open now. Approved vault and batch transactions can still execute.");
   });
 });
 
@@ -195,10 +195,10 @@ test.describe("removing a member", () => {
     await expect(page.getByTestId("wc-limits-count")).toHaveText("2");
     // (the chain lists limits by address, so the order is not asserted)
     await expect(page.getByTestId("wc-limits").locator("li")).toHaveCount(2);
-    await expect(page.getByTestId("wc-limits")).toContainText("per month");
-    await expect(page.getByTestId("wc-limits")).toContainText("per week");
+    await expect(page.getByTestId("wc-limits")).toContainText("every 30 days");
+    await expect(page.getByTestId("wc-limits")).toContainText("every 7 days");
     await expect(page.getByTestId("wc-limits")).toContainText("Treasurer, Director");
-    await expect(page.getByTestId("wc-limits")).not.toContainText("per day");
+    await expect(page.getByTestId("wc-limits")).not.toContainText("every 24 hours");
     await expect(page.getByTestId("wc-limits-note")).toHaveText("Removed in the same proposal.");
 
     // the approved proposals: #5 waits (approved by two others), #6 carries the Treasurer's approval and comes first
@@ -217,7 +217,7 @@ test.describe("removing a member", () => {
     await expect(page.getByTestId("wc-action-3")).toHaveCount(0);
     await expect(page.getByTestId("wc-action-0-after")).toContainText("2 spending limits still name this key");
     await expect(page.getByTestId("wc-action-0-before")).toContainText("Treasurer has all permissions");
-    await expect(page.getByTestId("wc-stale")).toContainText("Open now: 3.");
+    await expect(page.getByTestId("wc-stale")).toContainText("3 are open now.");
   });
 
   test("a key no limit names says so", async ({ page }) => {
@@ -255,6 +255,9 @@ test.describe("creating", () => {
     await expect(page.getByTestId("wc-sign")).toContainText("3 changes");
     await expect(page.getByTestId("wc-sign-action-0")).toContainText("Treasurer has all permissions");
     await expect(page.getByTestId("wc-sign-action-2")).toBeVisible();
+    await expect(page.getByTestId("wc-cost")).toContainText("0.002005 SOL");
+    await expect(page.getByTestId("wc-cost")).toContainText(CONTROLLER);
+    await expect(page.getByTestId("wc-sign-action-0")).toContainText(TREASURER);
     await expect(page.getByTestId("wc-hold")).toHaveAccessibleName("Hold to create");
     // A tap is not a signature: nothing is sent until the hold completes.
     await page.getByTestId("wc-hold").click().catch(() => undefined);
@@ -303,6 +306,58 @@ test.describe("creating", () => {
 });
 
 test.describe("stops and states", () => {
+  test("health opens the requested setting and lists its voting consequences", async ({ page }) => {
+    await open(page, { case: "default&edit=threshold" });
+    await expect(page.getByTestId("wc-kind-threshold")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("wc-voting-math")).toContainText("2 rejections");
+    await page.getByTestId("wc-threshold-more").click();
+    await expect(page.getByTestId("wc-voting-math")).toContainText("Losing one voter");
+    await page.getByTestId("wc-kind-timelock").click();
+    await page.getByTestId("wc-timelock-input").fill("7776001");
+    await expect(page.getByTestId("wc")).toContainText("90 days");
+    await expect(page.getByTestId("wc-create")).toBeDisabled();
+  });
+
+  test("missing proposals withhold the removal counts and block creation", async ({ page }) => {
+    await open(page, { case: "partial" });
+    await expect(page.getByTestId("wc-error")).toBeVisible();
+    await expect(page.getByTestId("wc-checks")).toHaveCount(0);
+    await expect(page.getByTestId("wc-stale")).toHaveCount(0);
+    await expect(page.getByTestId("wc-create")).toBeDisabled();
+  });
+
+  test("an agent cannot create a config proposal, even with Initiate permission", async ({ page }) => {
+    await open(page, { wallet: AGENT });
+    await expect(page.getByTestId("wc-stop")).toContainText("cannot propose");
+    await expect(page.getByTestId("wc-create")).toHaveCount(0);
+  });
+
+  test("the keyboard shortcut for an agent grants only Propose", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("wc-propose-only").focus();
+    await page.keyboard.press("Enter");
+    for (const id of ["propose", "vote", "execute"]) {
+      await expect(page.getByTestId(`wc-add-${id}`)).toHaveAttribute("aria-checked", String(id === "propose"));
+    }
+  });
+
+  test("changed spending limits stop a completed hold before the wallet prompt", async ({ page }) => {
+    await open(page, { case: "rich" });
+    await page.getByTestId("wc-kind-remove").click();
+    await page.getByTestId(`wc-remove-${TREASURER}`).click();
+    await page.getByTestId("wc-create").click();
+    await expect(page.getByTestId("wc-cost")).toBeVisible();
+    await page.evaluate(() => {
+      const chains = (window as unknown as { __opensquadronChange: Map<string, { limits: Map<string, unknown> }> }).__opensquadronChange;
+      for (const chain of chains.values()) chain.limits.clear();
+    });
+    await hold(page, "wc-hold");
+    await expect(page.getByTestId("wc-sign-failed")).toContainText("changed");
+    await page.mouse.up();
+    expect(await page.evaluate(() => (window as unknown as { __walletSigned?: number }).__walletSigned ?? 0)).toBe(0);
+    expect(await sentCount(page)).toBe(0);
+  });
+
   test("no wallet: nothing to create", async ({ page }) => {
     await open(page, { wallet: null });
     await expect(page.getByTestId("wc-stop")).toHaveText("Connect a wallet to create a proposal.");
@@ -318,7 +373,7 @@ test.describe("stops and states", () => {
 
   test("a squadron with a config authority offers no create", async ({ page }) => {
     await open(page, { case: "authority" });
-    await expect(page.getByTestId("wc-stop")).toHaveText("A config authority is set. Changes here need none.");
+    await expect(page.getByTestId("wc-stop")).toContainText("The config authority controls changes.");
   });
 
   test("a key that cannot propose is told so", async ({ page }) => {

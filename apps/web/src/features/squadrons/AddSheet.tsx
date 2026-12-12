@@ -1,12 +1,12 @@
 /**
  * Add squadron: paste an address, scan a QR code, paste a link or find squadrons with the
- * connected key. Every route ends in the same preview card, read through `useSquadron`; a
- * squadron that cannot be read is never added.
+ * connected key. Manual entries must pass an independent read before they can be saved.
+ * Discovery already supplies verified list items.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Button, Sheet, ToneTag } from "@opensquadron/ui-web";
+import { Button, Glyph, Sheet, ToneTag } from "@opensquadron/ui-web";
 import type { SquadronListItem } from "@opensquadron/contracts";
-import { Link } from "../../app/index.ts";
+import { Link, readFailure } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useSquadron, useSquadrons } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
@@ -14,6 +14,7 @@ import { Chevron, Field, Line, List } from "../connect/bridge/ui.tsx";
 import { canScan, ScanView } from "../connect/bridge/scan.tsx";
 import { parseSquadronInput } from "./book.ts";
 import { initials } from "./Rows.tsx";
+import { ReadIssue } from "./ReadIssue.tsx";
 import { classifyDiscover, classifyPreview } from "./state.ts";
 
 type Step = "menu" | "address" | "link" | "scan" | "discover";
@@ -24,11 +25,16 @@ function Preview({ multisig, name, listed, onAdd }: { multisig: string; name: st
   const snapshot = useSquadron({ multisig });
   const state = classifyPreview({ isPending: snapshot.isPending, isError: snapshot.isError, error: snapshot.error });
   useBehindRecheck(state.autoRecheck, () => snapshot.refetch());
-  if (state.kind === "loading") {
+  const failure = readFailure(snapshot);
+  if (state.kind === "error" || failure.retrying || (snapshot.data && snapshot.data.multisig !== multisig)) {
+    return <ReadIssue testId="s03-preview-error" error={failure.error} retrying={failure.retrying}
+      retry={() => void snapshot.refetch()} fallback="Couldn’t verify this address. Check the network and try again." />;
+  }
+  if (state.kind === "loading" || snapshot.isFetching) {
     return (
       <div className="os-card ob-preview" aria-busy="true" data-testid="s03-preview-loading">
         <span className="ob-preview__name"><span className="ob-skel ob-skel--tile" /><span className="ob-skel ob-skel--w1" /></span>
-        <span className="ob-skel ob-skel--w2" />
+        <Line live>{state.autoRecheck ? "Waiting for the second endpoint to catch up…" : "Checking the multisig…"}</Line>
         <span className="ob-skel os-btn" style={{ width: "100%" }} />
       </div>
     );
@@ -41,23 +47,26 @@ function Preview({ multisig, name, listed, onAdd }: { multisig: string; name: st
     );
   }
   const s = snapshot.data;
+  const voters = s.members.filter((member) => member.vote).length;
   return (
     <div className="os-card ob-preview" data-testid="s03-preview">
       <span className="ob-preview__name">
         <span className="ob-tile os-t-mono-small" aria-hidden="true">{initials(name, multisig)}</span>
-        <span className={name === undefined ? "os-t-label os-faint" : "os-t-label"}>{name ?? "Unnamed"}</span>
-        <span className="os-t-mono os-faint" style={{ marginInlineStart: "auto" }}>{shortAddress(multisig)}</span>
+        <span className={name === undefined ? "os-t-label os-faint" : "os-t-label"}>{name ?? "Multisig address"}</span>
+        <ToneTag tone="muted">Squads v4</ToneTag>
       </span>
+      <bdi dir="ltr" className="os-t-mono-small s03-address">{multisig}</bdi>
       <span className="ob-preview__facts os-t-caption">
-        <span>{`${s.threshold} of ${s.members.length}`}</span>
+        <span>{`${s.threshold} of ${voters} votes required`}</span>
         <span>{plural(s.members.length, "member", "members")}</span>
         <span>{plural(s.vaults.length, "vault", "vaults")}</span>
       </span>
       <Line tone="pass">Read from 2 endpoints</Line>
+      <Line>Save on this device without signing.</Line>
       {listed ? (
         <ToneTag tone="muted" glyph={null} testId="s03-preview-listed">Already added</ToneTag>
       ) : (
-        <Button tone="primary" wide testId="s03-preview-add" onClick={onAdd}>Add</Button>
+        <Button tone="primary" wide testId="s03-preview-add" onClick={onAdd}>Add squadron</Button>
       )}
     </div>
   );
@@ -67,6 +76,11 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
   const found = useSquadrons();
   const state = classifyDiscover({ isPending: found.isPending, isError: found.isError, error: found.error, count: found.data?.length ?? 0 });
   useBehindRecheck(state.autoRecheck, () => found.refetch());
+  const failure = readFailure(found);
+  if (failure.failed && !state.autoRecheck) {
+    return <ReadIssue testId="s03-discover-error" error={failure.error} retrying={failure.retrying}
+      retry={() => void found.refetch()} fallback="Squadrons did not load. You can still paste a multisig address." />;
+  }
   if (state.kind === "loading") {
     return (
       <ul className="os-card ob-list" aria-busy="true" aria-label="Loading">
@@ -74,14 +88,6 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
           <li key={i}><div className="ob-row ob-row--roster"><span className="ob-skel ob-skel--tile" /><span className="ob-skel ob-skel--w1" /></div></li>
         ))}
       </ul>
-    );
-  }
-  if (state.kind === "error") {
-    return (
-      <div className="ob-stack">
-        <Line tone="stop">Squadrons did not load.</Line>
-        <Button small onClick={() => void found.refetch()}>Try again</Button>
-      </div>
     );
   }
   const items = found.data ?? [];
@@ -96,7 +102,7 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
               <span className="ob-tile os-t-mono-small" aria-hidden="true">{initials(item.name, item.multisig)}</span>
               <span className="ob-row__main">
                 <span className={item.name === undefined ? "os-t-mono ob-row__name" : "os-t-label ob-row__name"}>{item.name ?? shortAddress(item.multisig)}</span>
-                <span className="ob-row__facts os-t-caption"><span>{`${item.threshold} of ${item.memberCount}`}</span></span>
+                <span className="ob-row__facts os-t-caption">{item.name && <span className="os-t-mono-small">{shortAddress(item.multisig)}</span>}<span>{plural(item.threshold, "approval", "approvals")}</span></span>
               </span>
               {added ? <span className="os-t-caption ob-muted-end">Already added</span> : <Button small onClick={() => onAdd(item.multisig)} testId={`s03-discover-${item.multisig}-add`}>Add</Button>}
             </div>
@@ -117,6 +123,10 @@ export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd
 }) {
   const [step, setStep] = useState<Step>("menu");
   const [text, setText] = useState("");
+  const back = () => {
+    setText("");
+    setStep("menu");
+  };
 
   useEffect(() => {
     if (open) {
@@ -132,11 +142,11 @@ export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd
     onClose();
   };
 
-  const options: { step: Step; testId: string; disabled?: boolean; note?: string }[] = [
+  const options: { step: Step; testId: string }[] = [
     { step: "address", testId: "s03-add-paste" },
     ...(canScan() ? [{ step: "scan" as const, testId: "s03-add-scan" }] : []),
     { step: "link", testId: "s03-add-link" },
-    { step: "discover", testId: "s03-add-discover", disabled: !canDiscover, ...(canDiscover ? {} : { note: "Connect a wallet first" }) },
+    ...(canDiscover ? [{ step: "discover" as const, testId: "s03-add-discover" }] : []),
   ];
   const label = (s: Step) => ({ menu: "", address: "Paste address", link: "Paste link", scan: "Scan QR", discover: "Find with my key" })[s];
 
@@ -146,18 +156,31 @@ export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd
         <div className="ob-sheet">
           {step === "menu" ? (
             <>
+              <p className="ob-lede os-t-body-small">Use the Squads v4 multisig address or link. Each vault has a separate address.</p>
               <List label="Add squadron">
                 {options.map((o) => (
                   <li key={o.step}>
-                    <button type="button" className="ob-row ob-row--wallet" disabled={o.disabled} data-testid={o.testId} onClick={() => setStep(o.step)}>
+                    <button type="button" className="ob-row ob-row--wallet" data-testid={o.testId} onClick={() => setStep(o.step)}>
+                      <span className="ob-choice-icon"><Glyph name={o.step === "address" ? "paste" : o.step === "link" ? "share" : o.step === "scan" ? "scan" : "wallet"} /></span>
                       <span className="ob-row__main">
                         <span className="os-t-label">{label(o.step)}</span>
-                        {o.note ? <span className="os-t-caption os-muted">{o.note}</span> : null}
                       </span>
                       <Chevron />
                     </button>
                   </li>
                 ))}
+                {!canDiscover && (
+                  <li>
+                    <Link className="ob-row ob-row--wallet" to="/connect" data-testid="s03-add-discover">
+                      <span className="ob-choice-icon"><Glyph name="wallet" /></span>
+                      <span className="ob-row__main">
+                        <span className="os-t-label">Find with a wallet</span>
+                        <span className="os-t-caption os-muted">Connect or watch a public address</span>
+                      </span>
+                      <Chevron />
+                    </Link>
+                  </li>
+                )}
               </List>
               <Link to="/create" className="os-t-label ob-textbtn" data-testid="s03-create">
                 Create a new squadron
@@ -168,19 +191,20 @@ export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd
           {step === "address" || step === "link" ? (
             <>
               <Field
-                label={step === "address" ? "Address" : "Paste link"}
-                inputProps={{ value: text, onChange: (e) => setText(e.target.value), autoFocus: true, placeholder: step === "address" ? "7xKX…gAsU" : "https://", "aria-label": step === "address" ? "Address" : "Paste link" }}
+                label={step === "address" ? "Address" : "Squadron link"}
+                error={parsed && !parsed.ok ? "Enter a Solana address or an OpenSquadron link." : undefined}
+                errorTestId="s03-invalid"
+                inputProps={{ value: text, onChange: (e) => setText(e.target.value), autoFocus: true, placeholder: step === "address" ? "7xKX…gAsU" : "https://", inputMode: step === "address" ? "text" : "url" }}
                 testId="s03-input"
               />
-              {parsed === null ? null : parsed.ok ? (
-                <Preview multisig={parsed.multisig} name={nameOf(parsed.multisig)} listed={listedKeys.includes(parsed.multisig)} onAdd={() => finish(parsed.multisig)} />
-              ) : (
-                <Line tone="stop" testId="s03-invalid">That is not a Squads multisig.</Line>
-              )}
+              {parsed?.ok ? (
+                <Preview key={parsed.multisig} multisig={parsed.multisig} name={nameOf(parsed.multisig)} listed={listedKeys.includes(parsed.multisig)} onAdd={() => finish(parsed.multisig)} />
+              ) : null}
             </>
           ) : null}
 
-          {step === "discover" ? <Discover listedKeys={listedKeys} onAdd={finish} /> : null}
+          {step === "discover" && canDiscover ? <Discover listedKeys={listedKeys} onAdd={finish} /> : null}
+          {step !== "menu" ? <Button small tone="quiet" onClick={back} testId="s03-back"><Glyph name="back" /> Other ways to add</Button> : null}
         </div>
       </Sheet>
       {open && step === "scan" ? (

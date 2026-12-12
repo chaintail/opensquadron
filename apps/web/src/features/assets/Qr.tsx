@@ -6,7 +6,7 @@ const QUIET = 4;
 
 /**
  * The code for a text, drawn as one path so it stays sharp at any size. Dark modules take the
- * ink colour and the quiet zone the raised surface, so it scans in both palettes.
+ * same dark ink and light quiet zone in both palettes.
  */
 export function Qr({ text, label, testId }: { text: string; label: string; testId?: string }) {
   const { size, path } = useMemo(() => {

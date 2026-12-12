@@ -104,6 +104,7 @@ export interface Scenario {
   hold?: boolean;
   /** Every read fails from the start. */
   fail?: boolean;
+  failure?: { name: DataHookName; error: Error };
   /** Who is acting: a connected wallet (the controller), a watched address, or nobody. */
   who?: Who;
   /** The key for `wallet` and `watch`. */
@@ -112,10 +113,12 @@ export interface Scenario {
 
 export function mountHarness(s: Scenario): void {
   const control: Control = { hold: s.hold ?? false, fail: s.fail ?? false, held: [] };
+  let failure = s.failure;
   const base = createFixtureProvider(s.data);
   const provider: DataProvider = {
     read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
       if (control.fail) return Promise.reject(new Error("Both endpoints failed"));
+      if (failure?.name === name) return Promise.reject(failure.error);
       if (!control.hold) return base.read(name, params, context);
       return new Promise((resolve, reject) => {
         control.held.push(() => base.read(name, params, context).then(resolve, reject));
@@ -135,6 +138,7 @@ export function mountHarness(s: Scenario): void {
     },
     recover() {
       control.fail = false;
+      failure = undefined;
     },
   };
 

@@ -1,0 +1,264 @@
+import { useEffect, useMemo, useState } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { fromRaw } from "@opensquadron/risk";
+import { SolanaRpc } from "@opensquadron/solana";
+import { DEFAULT_SLIPPAGE_BPS } from "@opensquadron/swap";
+import { Button, KitStyles } from "@opensquadron/ui-web";
+import { Link, navigate, shortAddress, useIdentity, useLocation, useOpenIdentity, useParams, usePushedScreen, useSettings } from "../../app/index.ts";
+import { useBalances, useSquadron } from "../../data/api/index.ts";
+import { createBroadcastPair } from "../../data/live/broadcast.ts";
+import { VerdictChip } from "../intel/parts.tsx";
+import { useClock } from "../intel/useChecks.ts";
+import { showToast } from "../send/toast.ts";
+import { amountOf, bpsText, choosePair, choices, quickAmount, QUOTE_LIFETIME, rate, selectionProblem, SLIPPAGES, spl, swapSelection, unit } from "./model.ts";
+import type { Choice, SwapInput } from "./model.ts";
+import { useMarket, useQuote } from "./hooks.ts";
+import { Checks } from "./Checks.tsx";
+import { ReviewSheet } from "./Review.tsx";
+import { problem } from "./quote.ts";
+import type { Quote } from "./quote.ts";
+import { pendingFor, pendingKey, settle } from "./submission.ts";
+import type { Device, Pending } from "./submission.ts";
+import "./swap.css";
+
+function AssetPicker({ label, choice, options, select }: {
+  label: string; choice: Choice; options: Choice[]; select: (mint: string) => void;
+}) {
+  const symbol = unit(choice.asset);
+  return <label className="swap-picker">
+    <span aria-hidden="true" className="swap-asset">
+      {symbol === "SOL" ? <svg viewBox="0 0 24 24"><path d="M5 5h16l-3 3H2zm-3 6h16l3 3H5zm3 6h16l-3 3H2z" /></svg> :
+        symbol === "USDC" ? "$" : symbol[0]}
+    </span>
+    <b>{symbol}</b>
+    <svg className="swap-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+    <select aria-label={label} value={choice.asset.mint} onChange={e => select(e.target.value)}>
+      {options.map(o => <option value={o.asset.mint} key={o.asset.mint}>{unit(o.asset)}</option>)}
+    </select>
+  </label>;
+}
+
+function SwapForm({ multisig, search }: { multisig: string; search: string }) {
+  const selection = useMemo(() => swapSelection(search), [search]);
+  const { settings, pair } = useSettings();
+  const { identity } = useIdentity();
+  const openIdentity = useOpenIdentity();
+  const wallet = useWallet();
+  const queryClient = useQueryClient();
+  const creator = identity.mode === "wallet" ? identity.key : "";
+  const now = useClock(1000);
+  const squad = useSquadron({ multisig });
+  const [index, setIndex] = useState(selection.vault);
+  const vault = index === null ? squad.data?.vaults[0] : squad.data?.vaults.find(v => String(v.index) === index);
+  const vaultIndex = vault?.index ?? 0;
+  const balances = useBalances({ multisig, vaultIndex }, { enabled: !!vault });
+  const list = choices(balances.data ?? [], vaultIndex, vault?.address ?? "");
+  const [from, setFrom] = useState(selection.from);
+  const [to, setTo] = useState(selection.to);
+  const [sell, buy] = choosePair(list, from, to);
+  const invalidSelection = selection.reason ?? (index !== null && !vault && squad.data
+    ? "The selected vault is unavailable in this squad."
+    : balances.data && vault ? selectionProblem(sell, buy, from, to) : null);
+  // A portfolio refresh can reorder assets or remove an account. Never move a typed amount
+  // onto another vault or token when the original selection disappears.
+  const [draft, setDraft] = useState({ source: "", text: "" });
+  const source = vault?.address + "/" + sell.asset.mint;
+  const amount = draft.source === source ? draft.text : "";
+  const setAmount = (text: string) => {
+    if (text) {
+      setIndex(String(vaultIndex));
+      setFrom(sell.asset.mint);
+      setTo(buy.asset.mint);
+    }
+    setDraft({ source, text });
+  };
+  const [slippage, setSlippage] = useState(DEFAULT_SLIPPAGE_BPS);
+  const [reviewing, setReviewing] = useState<Quote>();
+  const [checking, setChecking] = useState(false);
+  const [notice, setNotice] = useState("");
+  const receiptKey = pendingKey(multisig, creator);
+  const [receipt, setReceipt] = useState(() => pendingFor(receiptKey));
+  useEffect(() => {
+    const refresh = () => setReceipt(pendingFor(receiptKey));
+    refresh();
+    window.addEventListener("storage", refresh);
+    return () => window.removeEventListener("storage", refresh);
+  }, [receiptKey]);
+
+  const network = settings.network === "mainnet-beta";
+  const device = useMemo<Device | null>(() => network && pair.ok
+    ? { rpc: new SolanaRpc([...pair.pair]), broadcast: createBroadcastPair(pair.pair) } : null, [network, pair]);
+  const parsed = amountOf(amount, sell);
+  const input: SwapInput | null = !invalidSelection && parsed.raw && vault && !squad.isError && balances.data && !balances.isError
+    ? { multisig, vaultIndex, vault: vault.address, sell: sell.asset, sellBalance: sell.raw, buy: buy.asset, raw: parsed.raw, slippage }
+    : null;
+  const response = useQuote(device?.rpc ?? null, input, !!reviewing);
+  const quote = response.quote;
+  const seconds = quote ? Math.ceil((quote.started + QUOTE_LIFETIME - now) / 1000) : 0;
+  const market = useMarket(multisig, quote, now);
+  const member = quote?.snapshot.members.find(m => m.key === creator);
+  const readFailed = squad.isError || balances.isError;
+  const loading = squad.isLoading || balances.isLoading;
+  const held = fromRaw(sell.raw, sell.asset.decimals);
+  const empty = !loading && !readFailed && !list.some(c => c.raw !== "0");
+  const ready = !!quote && !!input && !response.loading && seconds > 0 && !readFailed && !market.loading;
+  const denied = creator && quote && (!member?.initiate || !wallet.signTransaction);
+  const setPair = (a: string, b: string) => {
+    setAmount("");
+    setFrom(a);
+    setTo(b);
+  };
+  const flip = () => setPair(buy.asset.mint, sell.asset.mint);
+  const choose = (mint: string, sellSide: boolean) => {
+    const chosen = list.find(c => c.asset.mint === mint);
+    if (!chosen) return;
+    if (spl(chosen.asset) === spl(sellSide ? buy.asset : sell.asset)) flip();
+    else if (sellSide) setPair(mint, buy.asset.mint);
+    else setTo(mint);
+  };
+  const created = (n: string) => {
+    showToast(`Proposal #${n} created`);
+    void queryClient.invalidateQueries({ predicate: query => ["useProposals", "useSquadron", "useOverview"].includes(String(query.queryKey[3])) });
+    navigate(`/s/${multisig}/proposals/${n}`);
+  };
+  const pending = (p: Pending | null) => setReceipt(p ?? pendingFor(receiptKey));
+  const checkReceipt = async () => {
+    if (!receipt || !device || checking) return;
+    setChecking(true);
+    setNotice("");
+    try {
+      const n = await settle(device, receiptKey, receipt);
+      if (n) created(n);
+      else setNotice("Confirmation is still pending. Check again before proposing another swap.");
+    } catch (error) {
+      pending(null);
+      setNotice(problem(error));
+    } finally { setChecking(false); }
+  };
+  const pushed = usePushedScreen({ title: "Swap", back: `/s/${multisig}/assets`, backLabel: "Assets" });
+
+  return <div className="swap" data-testid="swap">
+    <KitStyles />
+    <div className="swap-heading">
+      {!pushed && <h1 className="os-t-page-title">Swap</h1>}
+      {vault && !invalidSelection && <label className="swap-vault os-t-label">
+        <span>From</span>
+        <select aria-label="From vault" value={vault.index} onChange={e => {
+          setIndex(e.target.value); setAmount(""); setFrom(null); setTo(null);
+        }}>
+          {squad.data?.vaults.map(v => <option key={v.index} value={v.index}>
+            {v.name || `Vault ${v.index}`} · {shortAddress(v.address)}
+          </option>)}
+        </select>
+      </label>}
+    </div>
+    {receipt && device && <section className="swap-notice" role="status">
+      <strong>Proposal #{receipt.index} is awaiting confirmation.</strong>
+      <p className="os-t-caption">{receipt.signature}</p>
+      <Button onClick={() => void checkReceipt()} disabled={checking}>{checking ? "Checking…" : "Check status"}</Button>
+    </section>}
+    {notice && <p role="status" className="swap-notice">{notice}</p>}
+    {loading ? <p role="status">Reading vault balances…</p> : invalidSelection && !readFailed ?
+      <section className="swap-notice" role="alert" data-testid="swap-selection-error">
+        <strong>{invalidSelection}</strong>
+        <p>Choose a vault and assets to start a new swap.</p>
+        <Button small onClick={() => navigate(`/s/${multisig}/swap`)}>Start a new swap</Button>
+        <Link to={`/s/${multisig}/assets`}>View assets</Link>
+      </section> : readFailed || !vault ?
+      <div className="swap-notice" role="alert">Could not read this vault.
+        <Button small onClick={() => void (squad.isError || !vault ? squad.refetch() : balances.refetch())}>Try again</Button>
+      </div> : empty ? <section className="swap-notice">
+        <p>This vault has no assets to swap.</p><Link to={`/s/${multisig}/assets`}>View assets</Link>
+      </section> :
+      <div className="swap-grid">
+        <section className="swap-form" aria-label="Swap amounts">
+          <div className="swap-amounts">
+            <div className="swap-panel swap-sale">
+              <div className="swap-row">
+                <label className="os-t-label" htmlFor="swap-input">You sell</label>
+                <span className="os-t-caption">Balance {held} {unit(sell.asset)}</span>
+              </div>
+              <div className="swap-row swap-value">
+                <input id="swap-input" type="text" placeholder="0" inputMode="decimal" autoComplete="off" spellCheck={false}
+                  className="os-t-display" aria-invalid={!!parsed.problem} aria-describedby={parsed.problem ? "swap-error" : undefined}
+                  value={amount} onChange={e => setAmount(e.target.value)} />
+                <AssetPicker label="Sell asset" choice={sell} options={list.filter(c => c === sell || c.raw !== "0")}
+                  select={mint => choose(mint, true)} />
+              </div>
+              <div className="swap-quick">
+                {(["25", "50", "100"] as const).map(share => <button type="button" key={share} disabled={sell.raw === "0"}
+                  onClick={() => setAmount(quickAmount(sell, buy, share))}>{share === "100" ? "Max" : share + "%"}</button>)}
+              </div>
+              {parsed.problem && <p className="swap-error os-t-caption" role="alert" id="swap-error">{parsed.problem}</p>}
+            </div>
+            <button type="button" aria-label="Switch assets" className="swap-flip" onClick={flip}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4" /></svg>
+            </button>
+            <div className="swap-panel swap-buy">
+              <p className="os-t-label">You receive</p>
+              <div className="swap-row swap-value">
+                <output className="os-t-display" aria-label="Estimated amount" data-long={quote && quote.action.buy.decimals > 5 ? "" : undefined}>
+                  {quote ? fromRaw(quote.built.quotedOutRaw, buy.asset.decimals) : "—"}
+                </output>
+                <AssetPicker label="Buy asset" choice={buy} options={list.filter(c => spl(c.asset) !== spl(sell.asset))}
+                  select={mint => choose(mint, false)} />
+              </div>
+              <p className="os-t-caption">{quote ? rate(quote.input, quote.built.quotedOutRaw) :
+                response.loading ? "Getting a Jupiter quote…" : "Estimated at the current rate"}</p>
+            </div>
+          </div>
+          <fieldset className="swap-slippage">
+            <legend className="os-t-label">Slippage tolerance</legend>
+            <div>{SLIPPAGES.map(bps => <label key={bps} className="os-t-label">
+              <input type="radio" name="slippage" value={bps} checked={bps === slippage} onChange={() => setSlippage(bps)} />
+              <span>{bpsText(bps)}</span>
+            </label>)}</div>
+          </fieldset>
+          <p className="os-t-caption swap-hint">{slippage > DEFAULT_SLIPPAGE_BPS
+            ? "Higher slippage lowers the minimum your vault can receive."
+            : "If the rate falls below your minimum, the swap will fail at execution."}</p>
+        </section>
+
+        <aside className="swap-panel swap-summary" aria-label="Quote and checks">
+          {!device ? <div className="swap-empty">
+            <h2 className="os-t-heading">{network ? "Two RPC endpoints required" : "Mainnet only"}</h2>
+            <p>{network ? "Add a second independent RPC to verify vault accounts." : "Jupiter swaps are available on Solana mainnet."}</p>
+            <Link to="/settings">Open settings</Link>
+          </div> : response.error ? <div className="swap-empty" role="alert">
+            <h2 className="os-t-heading">Swap unavailable</h2>
+            <p>{response.error}</p>
+            <Button onClick={response.refresh} wide>Refresh quote</Button>
+          </div> : quote ? <Checks quote={quote} checks={market} seconds={seconds} now={now} refresh={response.refresh} loading={response.loading} />
+            : <div className="swap-empty">
+              <h2 className="os-t-heading">Minimum received</h2>
+              <p role="status">{response.loading ? "Checking the route and the minimum…" :
+                "Enter an amount to see the Jupiter route, fees and minimum output."}</p>
+            </div>}
+          {device && !response.error && !receipt && <div className="swap-action">
+            {quote && <div className="swap-dock-min os-t-caption">
+              {market.loading ? <span>Checking…</span> : <VerdictChip verdict={market.verdict} />}
+              <strong>{quote.action.minBuyAmount} {unit(buy.asset)} min</strong>
+            </div>}
+            {denied && <p className="swap-note os-t-caption">{member?.initiate ? "This wallet cannot sign transactions." : "This key cannot propose."}</p>}
+            {!creator || denied ? <Button tone="primary" wide onClick={openIdentity}>
+              {creator ? "Change wallet" : "Connect wallet"}
+            </Button> : <Button tone="primary" wide disabled={!ready} onClick={() => ready && setReviewing(quote)}>
+              Review proposal
+            </Button>}
+            <p className="swap-centre os-t-caption">{identity.mode === "wallet"
+              ? `${identity.walletName} · ${shortAddress(creator)}` : "A member wallet is needed to propose."}</p>
+          </div>}
+        </aside>
+      </div>}
+    {reviewing && device && <ReviewSheet quote={reviewing} active={!!input && reviewing === quote} creator={creator} device={device} checks={market} now={now}
+      close={() => { setReviewing(undefined); void balances.refetch(); response.refresh(); }}
+      pending={pending} created={created} />}
+  </div>;
+}
+
+export function SwapScreen() {
+  const { multisig = "" } = useParams();
+  const { search } = useLocation();
+  return <SwapForm key={multisig + search} multisig={multisig} search={search} />;
+}

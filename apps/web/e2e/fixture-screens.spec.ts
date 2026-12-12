@@ -12,6 +12,7 @@ import {
   assertNoHorizontalOverflow,
   bootFixturePage,
   findSmallTouchTargets,
+  walletSignedCount,
 } from "./support/page.ts";
 import { FIXTURE_ROUTES } from "./support/routes.ts";
 
@@ -70,6 +71,26 @@ test.describe("fixture user flows", () => {
     await assertNoHorizontalOverflow(page);
     harness.assertClean();
   });
+
+  for (const action of ["send", "swap"] as const) {
+    test(`Vault 1 opens ${action} with the selected account and no signature`, async ({ page }) => {
+      const harness = await bootFixturePage(page, { identity: "wallet" });
+      await page.goto(`/s/${FIXTURE_MULTISIG}`);
+      await page.getByTestId("s05-vault-select").click();
+      await page.getByRole("option", { name: /Vault 1/ }).click();
+      const link = page.getByTestId(`s05-${action}`);
+      await expect(link).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}/${action}?vault=1`);
+      await link.click();
+      if (action === "swap") {
+        await expect(page.getByRole("combobox", { name: "From vault" })).toHaveValue("1");
+      } else {
+        await expect(page.getByTestId("s07-vault")).toContainText("Vault 1");
+      }
+      expect(await walletSignedCount(page)).toBe(0);
+      await assertNoHorizontalOverflow(page);
+      harness.assertClean();
+    });
+  }
 
   test("S05 Overview -> S06 Assets -> S07 Send flow", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "wallet" });
@@ -260,4 +281,51 @@ test.describe("fixture user flows", () => {
     }
     harness.assertClean();
   });
+});
+
+for (const mode of ["read", "write"] as const) {
+  test(`settings remain usable after storage ${mode} denial`, async ({ page }) => {
+    const harness = await bootFixturePage(page, { identity: "none" });
+    await page.addInitScript((failure) => {
+      const originalGet = Storage.prototype.getItem;
+      const originalSet = Storage.prototype.setItem;
+      const settingsKey = "opensquadron.settings.v1";
+      Storage.prototype.getItem = function (key: string) {
+        if (failure === "read" && key === settingsKey) throw new DOMException("Private mode", "SecurityError");
+        return originalGet.call(this, key);
+      };
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key === settingsKey) throw new DOMException("Full", "QuotaExceededError");
+        originalSet.call(this, key, value);
+      };
+    }, mode);
+    await page.goto("/more");
+    const warning = page.getByTestId("settings-temporary");
+    const theme = page.getByTestId("more-theme");
+    await expect(theme).toBeVisible();
+    if (mode === "read") await expect(warning).toBeVisible();
+    else await expect(warning).toHaveCount(0);
+    await theme.getByText("Night", { exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
+    await expect(warning).toContainText("this tab only");
+    await theme.getByText("Day", { exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "day");
+    await assertNoHorizontalOverflow(page);
+    expect(await walletSignedCount(page)).toBe(0);
+    harness.assertClean();
+  });
+}
+
+test("a USDC holding opens Swap on its exact vault and token", async ({ page }) => {
+  const harness = await bootFixturePage(page);
+  const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  await page.goto(`/s/${FIXTURE_MULTISIG}/assets?vault=1`);
+  await page.getByTestId("s06-open-" + mint).click();
+  await page.getByTestId("s06-detail-swap-1").click();
+  await expect(page.getByLabel("From vault")).toHaveValue("1");
+  await expect(page.getByLabel("Sell asset")).toHaveValue(mint);
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("");
+  expect(await walletSignedCount(page)).toBe(0);
+  await assertNoHorizontalOverflow(page);
+  harness.assertClean();
 });

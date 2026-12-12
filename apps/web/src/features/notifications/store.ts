@@ -1,8 +1,4 @@
-/**
- * Notification choices kept on this device: which events reach the linked channel, and whether
- * Telegram is linked. The server holds the link itself; this is the copy the screen paints first.
- * Pure; storage is passed in. Tested under `node --test`.
- */
+/** Local event choices, plus a cached channel status for the same wallet and connection. */
 import type { PushType } from "@opensquadron/contracts";
 
 /** The five events of Cut 1, by the push type they subscribe to. Names read from the push wording. */
@@ -24,7 +20,16 @@ export interface Prefs {
   test: { at: number; ok: boolean } | null;
 }
 
-export const PREFS_KEY = "opensquadron.notifications.v1";
+export const LEGACY_PREFS_KEY = "opensquadron.notifications.v1";
+
+/** Never import unscoped channel handles or test results into an account. */
+export function prefsKey(network: string, server: string, mode: string, key?: string): string {
+  return "opensquadron.notifications.v2." + JSON.stringify([network, server, mode, key ?? null]);
+}
+
+export function migrateEvents(raw: string | null): Prefs {
+  return { ...defaultPrefs(), events: parsePrefs(raw).events };
+}
 
 export function defaultPrefs(): Prefs {
   return {
@@ -54,7 +59,7 @@ export function parsePrefs(raw: string | null): Prefs {
   const e = d.events as Record<string, unknown> | undefined;
   if (e && typeof e === "object") for (const { id } of EVENTS) if (typeof e[id] === "boolean") base.events[id] = e[id] as boolean;
   const test = d.test as Record<string, unknown> | null | undefined;
-  if (test && typeof test === "object" && typeof test.at === "number" && Number.isFinite(test.at) && typeof test.ok === "boolean") base.test = { at: test.at, ok: test.ok };
+  if (base.telegram.linked && test && typeof test === "object" && typeof test.at === "number" && Number.isSafeInteger(test.at) && test.at > 0 && test.at <= 8.64e15 && typeof test.ok === "boolean") base.test = { at: test.at, ok: test.ok };
   return base;
 }
 
@@ -62,14 +67,14 @@ export function serializePrefs(p: Prefs): string {
   return JSON.stringify(p);
 }
 
-/** The push types the person wants, in event order; an empty list pauses delivery. */
+/** The local event choices in display order. No server registration is implied. */
 export function subscribed(p: Prefs): PushType[] {
   return EVENTS.filter((e) => p.events[e.id]).map((e) => e.type);
 }
 
 /** What the Settings row shows for this screen. */
 export function summary(p: Prefs): string {
-  return p.telegram.linked ? "Telegram on" : "Not linked";
+  return `${subscribed(p).length} of ${EVENTS.length} selected`;
 }
 
 /** "Test sent 14:02": 24-hour clock in the given zone, the date added when it is not today. */

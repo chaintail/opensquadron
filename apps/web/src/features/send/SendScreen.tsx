@@ -1,53 +1,47 @@
-/**
- * S07 Send SOL and SPL: choose an asset and an amount, name a recipient, read the preview, create
- * the proposal. Data arrives through the hooks of src/data/api; the chain half is engine.ts.
- */
+/** S07 Send. The form is editable. A review and any unconfirmed signature keep their own exact context. */
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
+import { associatedTokenAddress, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
+import { Button, KitStyles, NBSP, SourceChip, Tag, ToneTag, shortKey, usd, Sheet } from "@opensquadron/ui-web";
+import type { AssetRef, ValuedBalance } from "@opensquadron/contracts";
 import { useSquadron, useBalances, useProposals } from "../../data/api/index.ts";
-import { assetLabel, Link, navigate, ReadErrorText, useIdentity, useParams } from "../../app/index.ts";
-import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
-import { Button, IconButton, KitStyles, NBSP, SourceChip, Tag, ToneTag, keepUnits, shortKey, tokenAmount, usd, Sheet } from "@opensquadron/ui-web";
-import { compare, subtract } from "@opensquadron/risk";
-import type { AssetRef, Exact } from "@opensquadron/contracts";
-import "./send.css";
-import { shownAmount } from "./model.ts";
+import {
+  IdentityControl, Link, navigate, ReadErrorText, useIdentity, useLocation, useOpenConnection, useOpenIdentity,
+  useParams, usePushedScreen, useSettings,
+} from "../../app/index.ts";
 import { contactsOf, readAddressBook } from "./addressbook.ts";
 import { useChain } from "./chain.ts";
 import { CreateSheet } from "./CreateSheet.tsx";
+import type { Review } from "./CreateSheet.tsx";
+import { previousSubmission, rememberSubmission, submissionKey } from "./pending.ts";
+import { accountRent, broadcastPreparedTransfer, plannedFor } from "./engine.ts";
 import type { PendingSend, TransferInput } from "./engine.ts";
 import { Caret, PasteIcon, ScanIcon } from "./icons.tsx";
 import {
-  cleanAmount, holdingAmount, holdings, knownRecipients, labelOf, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd,
+  holdingAmount, transferSources, knownRecipients, labelOf, previewOf, quickAmount, readAmount, readRecipient,
+  sendLabel, sendSelection, shownAmount, suggest, valueUsd,
 } from "./model.ts";
-import type { Holding, QuickKey } from "./model.ts";
+import type { QuickKey } from "./model.ts";
 import { canScan, Scanner } from "./Scanner.tsx";
 import { useSimulation } from "./useSimulation.ts";
 import { ADDED, WORDS } from "./words.ts";
+import "./send.css";
 
-/** Prices older than this read "old", as the source chip's rule. */
 const FRESH_MS = 120_000;
-const VAULT_INDEX = 0;
+const NATIVE = { mint: "SOL", decimals: 9 } as const;
 
-/** A bar the size of the value it stands for, so nothing moves when data arrives. */
-function Skel({ wide }: { wide?: boolean }) {
-  return <span className={wide ? "s07-skel s07-skel--wide" : "s07-skel"} aria-hidden />;
+function Skel() {
+  return <span className="s07-skel" aria-hidden />;
 }
 
-/** A label, the control, its validation message `space.1` below the control, then whatever belongs to the field. */
-function Field({ label, htmlFor, message, id, control, children, testId }: { label: string; htmlFor?: string; message?: string | undefined; id?: string; control: ReactNode; children?: ReactNode; testId?: string }) {
-  return (
-    <div className="s07-field" data-testid={testId}>
-      <label className="os-t-placard s07-label" htmlFor={htmlFor}>{label}</label>
-      {control}
-      {message ? <p className="s07-msg os-t-caption" role="alert" id={id}>{message}</p> : null}
-      {children}
-    </div>
-  );
+function AssetDisc({ asset }: { asset: AssetRef }) {
+  return <span className="s07-disc os-t-label" aria-hidden>{sendLabel(asset).slice(0, 1)}</span>;
 }
 
-/** An icon button for glyphs the kit does not draw; same class, same hit area. */
-function ToolButton({ label, onClick, disabled, testId, children }: { label: string; onClick: () => void; disabled?: boolean; testId?: string; children: ReactNode }) {
+function ToolButton({ label, onClick, disabled, testId, children }: {
+  label: string; onClick: () => void; disabled: boolean; testId: string; children: ReactNode;
+}) {
   return (
     <button type="button" className="os-iconbtn" aria-label={label} title={label} onClick={onClick} disabled={disabled} data-testid={testId}>
       {children}
@@ -55,198 +49,293 @@ function ToolButton({ label, onClick, disabled, testId, children }: { label: str
   );
 }
 
-function AssetDisc({ asset }: { asset: AssetRef }) {
-  return <span className="s07-disc os-t-label" aria-hidden>{assetLabel(asset).slice(0, 1)}</span>;
-}
-
 function useAutosize(value: string) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    const resize = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
   }, [value]);
   return ref;
 }
 
+function PriceEstimate({ price, amount }: {
+  price: ValuedBalance["price"];
+  amount: string;
+}) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!price) return;
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [price]);
+  if (!price) return null;
+  const total = valueUsd(amount, price.value);
+  return (
+    <div className="s07-usd os-t-caption" data-numeric="">
+      {total !== null ? <span>≈ {usd(total, "halfEven")}</span> : null}
+      <SourceChip reading={price} now={now} freshMs={FRESH_MS} testId="s07-price" />
+    </div>
+  );
+}
+
+/** The shell owns the back button and tab bar. Never cover tabs with the phone review button. */
 export function SendScreen() {
   const { multisig = "" } = useParams();
-  const { identity } = useIdentity();
-  const squadron = useSquadron({ multisig });
-  const balances = useBalances({ multisig, vaultIndex: VAULT_INDEX });
-  const key = identity.mode === "wallet" ? identity.key : null;
+  const { search } = useLocation();
+  const { settings } = useSettings();
+  const assetsPath = `/s/${encodeURIComponent(multisig)}/assets`;
+  const wallet = useMemo(() => <IdentityControl />, []);
+  usePushedScreen({ title: WORDS.send, back: assetsPath, backLabel: "Assets", trailing: wallet });
+  const selection = sendSelection(search);
+  if (!selection) return (
+    <section className="s07-note s07-note--stop" role="alert" data-testid="s07-invalid-selection">
+      <p>This link has an invalid vault or token. Choose one in Assets.</p>
+      <Link to={assetsPath} className="os-btn os-btn--secondary">{ADDED.openAssets}</Link>
+    </section>
+  );
+  return <TransferForm key={JSON.stringify([multisig, selection, settings.network])} multisig={multisig} assetsPath={assetsPath}
+    vaultIndex={selection.vaultIndex} initialMint={selection.mint} network={settings.network === "devnet" ? "Devnet" : "Mainnet"} />;
+}
 
-  const rows = useMemo<Holding[]>(() => (balances.data ? holdings(balances.data, VAULT_INDEX) : []), [balances.data]);
-  const [mint, setMint] = useState<string | null>(null);
-  const holding = rows.find((r) => r.asset.mint === mint) ?? rows[0];
+function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }: {
+  multisig: string; assetsPath: string; vaultIndex: number; initialMint: string | null; network: string;
+}) {
+  const vault = `Vault ${vaultIndex}`;
+  const { identity } = useIdentity();
+  const wallet = useWallet();
+  const openIdentity = useOpenIdentity();
+  const openConnection = useOpenConnection();
+  const squadron = useSquadron({ multisig });
+  const balances = useBalances({ multisig, vaultIndex });
+  const key = identity.mode === "wallet" ? identity.key : null;
+  const { rows, multiple } = useMemo(() => transferSources(balances.data ?? [], vaultIndex), [balances.data, vaultIndex]);
+  // Pin the first selection. A price refresh may reorder rows, or a balance may disappear.
+  const [mint, setMint] = useState(initialMint);
+  const holding = mint === null ? rows[0] : rows.find(row => row.asset.mint === mint);
   const asset = holding?.asset;
+  useLayoutEffect(() => {
+    if (mint === null && asset) setMint(asset.mint);
+  }, [asset, mint]);
   const held = holding ? holdingAmount(holding) : "0";
-  const symbol = asset ? assetLabel(asset) : "";
+  const symbol = asset ? sendLabel(asset) : "";
 
   const [amountText, setAmountText] = useState("");
   const [recipientText, setRecipientText] = useState("");
   const [memo, setMemo] = useState("");
-  const [touched, setTouched] = useState({ amount: false, recipient: false });
+  const [pasteError, setPasteError] = useState(false);
   const [pickAsset, setPickAsset] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [signing, setSigning] = useState<null | { approve: boolean }>(null);
-  const [pending, setPending] = useState<PendingSend | null>(null);
-  useEffect(() => {
-    setPending(null);
-  }, [multisig, key]);
-
-  const amount = readAmount(amountText, held);
-  const recipient = readRecipient(recipientText);
-  const members = squadron.data?.members ?? [];
-  const me = members.find((m) => m.key === key);
-  const contacts = useMemo(() => contactsOf(readAddressBook(), members, key), [members, key]);
-  const proposals = useProposals({ multisig }, { enabled: recipient.kind === "ok" });
-  const knownTo = useMemo(() => {
-    const prior = (proposals.data ?? []).flatMap((p) => p.actions.flatMap((a) => (a.kind === "transfer" ? [a.to] : [])));
-    return knownRecipients(contacts, prior);
-  }, [contacts, proposals.data]);
-  const isNew = (() => {
-    if (recipient.kind !== "ok" || proposals.isPending) return false;
-    if (knownTo.has(recipient.address)) return false;
-    if (asset && asset.mint !== "SOL" && knownTo.has(associatedTokenAddress(recipient.address, asset.mint, TOKEN_PROGRAM))) return false;
-    return true;
-  })();
-  const label = recipient.kind === "ok" ? labelOf(contacts, recipient.address) : null;
-
-  const chain = useChain({ multisig, snapshot: squadron.data, balances: balances.data, key });
-  const rpc = chain.status === "ready" ? chain.rpc : null;
-  const broadcast = chain.status === "ready" ? chain.broadcast : undefined;
-  const formReady = amount.kind === "ok" && recipient.kind === "ok" && asset !== undefined;
-  const mayPropose = me?.initiate === true;
-  const input: TransferInput | null =
-    formReady && key !== null && mayPropose && chain.status === "ready"
-      ? { multisig: chain.multisig, vaultIndex: VAULT_INDEX, creator: key, asset, amount: amount.value, recipient: recipient.address, memo }
-      : null;
-  const { simulation, again } = useSimulation(rpc, input);
-
-  const preview = previewOf(amount.kind === "ok" ? amount.value : "0", held, asset ?? { mint: "SOL", decimals: 9 });
-  const amountMessage =
-    amount.kind === "over" ? WORDS.overBalance : amount.kind === "zero" && touched.amount ? WORDS.zeroAmount : undefined;
-  const recipientMessage = recipient.kind === "bad" && touched.recipient ? WORDS.badAddress : undefined;
-
-  const price = holding?.balance.price;
-  const usdText = (() => {
-    const v = valueUsd(amount.kind === "ok" || amount.kind === "over" ? amount.value : "0", price?.value);
-    return v === null ? null : usd(v, "halfEven");
-  })();
-
-  const pickQuick = (k: QuickKey) => {
-    if (!asset) return;
-    setAmountText(cleanAmount(quickAmount(k, held, asset), asset.decimals));
-    setTouched((t) => ({ ...t, amount: true }));
-  };
-  const chooseAsset = (m: string) => {
-    setMint(m);
-    setAmountText("");
-    setPickAsset(false);
-  };
-  const setRecipient = useCallback((v: string) => {
-    setRecipientText(v);
-    setTouched((t) => ({ ...t, recipient: true }));
-  }, []);
-  const paste = async () => {
-    try {
-      setRecipient((await navigator.clipboard.readText()).trim());
-    } catch {
-      // The browser refused clipboard access; the field stays as it was.
-    }
-  };
-  const areaRef = useAutosize(recipientText);
+  const [review, setReview] = useState<Review | null>(null);
+  const receiptKey = submissionKey(network, multisig);
+  const [previous, setPrevious] = useState(() => previousSubmission(receiptKey));
+  const [resumeMessage, setResumeMessage] = useState("");
+  const [checking, setChecking] = useState(false);
+  const resumeAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => resumeAbort.current?.abort(), []);
+  const [pending, setPending] = useState<{ review: Review; entry: PendingSend } | null>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const menuItem = useRef<HTMLButtonElement>(null);
   const amountId = useId();
   const recipientId = useId();
   const memoId = useId();
-  const amountMsgId = useId();
-  const recipientMsgId = useId();
-
-  useEffect(() => {
-    if (!menuOpen) return undefined;
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
-      // A press on the button or the item belongs to their own click; only a press elsewhere closes.
-      if (e.target instanceof Element && e.target.closest(".s07-menuwrap")) return;
-      setMenuOpen(false);
-    };
-    const t = setTimeout(() => document.addEventListener("pointerdown", close), 0);
-    document.addEventListener("keydown", close);
-    return () => {
-      clearTimeout(t);
-      document.removeEventListener("pointerdown", close);
-      document.removeEventListener("keydown", close);
-    };
-  }, [menuOpen]);
-
-  // ---- state of the data ----
+  const areaRef = useAutosize(recipientText);
+  const pasteRun = useRef(0);
+  const amount = readAmount(amountText, held, asset);
+  const recipient = readRecipient(recipientText);
+  const members = squadron.data?.members ?? [];
+  const me = members.find(m => m.key === key);
+  const contacts = useMemo(() => contactsOf(readAddressBook(), members, key), [members, key]);
+  const suggestions = suggest(contacts, recipientText);
+  const proposals = useProposals({ multisig }, { enabled: recipient.kind === "ok" });
+  const knownTo = useMemo(() => {
+    // Any member may propose a payment. An unexecuted proposal is not payment history.
+    const prior = (proposals.data ?? []).filter(p => p.status === "executed" && !p.stale)
+      .flatMap(p => p.actions.flatMap(a => (a.kind === "transfer" ? [a.to] : [])));
+    return knownRecipients(contacts, prior);
+  }, [contacts, proposals.data]);
+  const isNew = recipient.kind === "ok" && !knownTo.has(recipient.address) &&
+    (!asset || asset.mint === "SOL" || ![TOKEN_PROGRAM, TOKEN_2022_PROGRAM].some(program =>
+      knownTo.has(associatedTokenAddress(recipient.address, asset.mint, program))));
+  const label = recipient.kind === "ok" ? labelOf(contacts, recipient.address) : null;
   const loading = squadron.isPending || balances.isPending;
   const failed = (squadron.isError && !squadron.data) || (balances.isError && !balances.data);
-  const empty = !loading && !failed && rows.length === 0;
+  const empty = !loading && !failed && rows.length === 0 && multiple.size === 0;
+  const splitSource = mint === null ? multiple.size > 0 && rows.length === 0 : multiple.has(mint);
+  const missing = !empty && !loading && !failed && !holding;
   const refreshFailed = !failed && (squadron.isRefetchError || balances.isRefetchError);
-  const inert = loading || failed || empty;
+  const unavailable = loading || failed || empty || missing;
+  const inert = unavailable || pending !== null || previous !== null;
+  const chain = useChain({ multisig, snapshot: squadron.data, balances: balances.data, key, vaultIndex });
+  const rpc = chain.status === "ready" ? chain.rpc : null;
+  const broadcast = chain.status === "ready" ? chain.broadcast : undefined;
+  const checkPrevious = async () => {
+    if (!previous || !rpc || checking) return;
+    const abort = new AbortController();
+    resumeAbort.current = abort;
+    setChecking(true);
+    setResumeMessage("");
+    try {
+      const result = await broadcastPreparedTransfer({
+        rpc, broadcast, resumeOnly: true, signedB64: "", signature: previous.signature,
+        lastValidBlockHeight: previous.lastValidBlockHeight, signal: abort.signal,
+      });
+      if (abort.signal.aborted) return;
+      if (result.state === "confirmed" || result.state === "failed" || result.state === "expired") {
+        rememberSubmission(receiptKey, null);
+        setPrevious(null);
+        if (result.state === "confirmed") navigate(`/s/${encodeURIComponent(multisig)}/proposals/${previous.index}`);
+        else setResumeMessage("The previous proposal failed or expired. Review the transfer before trying again.");
+      } else setResumeMessage("Confirmation is still pending. Check again before creating another proposal.");
+    } catch {
+      if (!abort.signal.aborted) setResumeMessage("Couldn’t verify the previous proposal. Check again when connected.");
+    } finally {
+      if (!abort.signal.aborted) setChecking(false);
+    }
+  };
+  const vaultAddress = squadron.data?.vaults.find(v => v.index === vaultIndex)?.address;
+  const selfTransfer = recipient.kind === "ok" && (recipient.address === vaultAddress || recipient.address === multisig);
+  const mayPropose = me?.initiate === true && wallet.connected && !!wallet.signTransaction;
+  const input: TransferInput | null =
+    !unavailable && !previous && !refreshFailed && !selfTransfer && !pasteError && amount.kind === "ok" && recipient.kind === "ok" &&
+    asset && holding && key && mayPropose && chain.status === "ready"
+      ? { multisig: chain.multisig, vaultIndex, creator: key, asset, balanceRaw: holding.raw,
+          ...(broadcast ? { reviewedVault: holding.balance.owner } : {}), amount: amount.value, recipient: recipient.address, memo }
+      : null;
+  const { simulation, again } = useSimulation(rpc, input);
+  const checked = simulation.state === "done" ? simulation.check : null;
+  const simulated = checked?.verdict === "confirmed";
+  const checkedInput = !!input && simulated && simulation.state === "done";
+  const ready = checkedInput && !pending;
+  const holdsToApprove = me?.vote === true;
+  const rent = simulation.state === "done" ? accountRent(simulation.planned, simulation.check) : null;
+  const preview = previewOf(amount.kind === "ok" ? amount.value : "0", held, asset ?? NATIVE);
+  const amountMessage =
+    amount.kind === "over" ? WORDS.overBalance(vault)
+    : amount.kind === "zero" ? WORDS.zeroAmount
+    : amount.kind === "invalid" ? "Use digits and a decimal point, without grouping separators."
+    : amount.kind === "precision" ? asset?.decimals ? `Use at most ${asset.decimals} decimal places.` : "This token only allows whole amounts."
+    : amount.kind === "reserve" ? "Leave 0.00089088 SOL for rent. Choose Max to keep the reserve."
+    : undefined;
+  const recipientMessage = pasteError ? "Clipboard unavailable. Paste the address into this field."
+    : selfTransfer ? "Choose a different wallet or vault."
+    : recipient.kind === "bad" && !suggestions.length ? WORDS.badAddress : undefined;
+
   const retry = () => {
     void squadron.refetch();
     void balances.refetch();
+    again();
+  };
+  const setRecipient = useCallback((value: string) => {
+    pasteRun.current++;
+    setPasteError(false);
+    setRecipientText(value);
+  }, []);
+  const scanned = useCallback((address: string) => {
+    setRecipient(address);
+    setScanning(false);
+  }, [setRecipient]);
+  const paste = async () => {
+    const run = ++pasteRun.current;
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (run === pasteRun.current) setRecipient(text);
+    } catch {
+      if (run === pasteRun.current) {
+        setPasteError(true);
+        areaRef.current?.focus();
+      }
+    }
+  };
+  const chooseAsset = (next: string) => {
+    if (next !== mint) setAmountText("");
+    setMint(next);
+    setPickAsset(false);
+  };
+  const pickQuick = (k: QuickKey) => {
+    if (asset) setAmountText(quickAmount(k, held, asset));
+  };
+  const begin = (alsoApprove: boolean) => {
+    setMenuOpen(false);
+    if (!ready || !input || simulation.state !== "done" || !rpc || identity.mode !== "wallet" || (alsoApprove && !holdsToApprove)) return;
+    pasteRun.current++;
+    setReview({ input, rpc, broadcast, planned: simulation.planned, check: simulation.check, alsoApprove,
+      network, walletName: identity.walletName, recipientName: label, newRecipient: isNew, routeMultisig: multisig });
   };
 
-  // ---- the simulation tag ----
-  const checked = simulation.state === "done" ? simulation.check : null;
-  const simulated = checked?.verdict === "confirmed";
-  const tag =
-    simulation.state === "running" ? (
-      <ToneTag tone="muted" glyph={null} testId="s07-sim-tag">{ADDED.simulating}</ToneTag>
-    ) : simulated ? (
-      <span data-testid="s07-sim-tag"><Tag id="simulatedAsVault" /></span>
-    ) : checked?.verdict === "contradicted" ? (
-      <span data-testid="s07-sim-tag"><Tag id="contradicted" /></span>
-    ) : (
-      <span data-testid="s07-sim-tag"><Tag id="notSimulated" /></span>
-    );
-  const canAgain = input !== null && simulation.state !== "running" && !simulated && simulation.state !== "stopped";
+  useEffect(() => {
+    if (!menuOpen) return;
+    if (!ready || !holdsToApprove) { setMenuOpen(false); return; }
+    menuItem.current?.focus({ preventScroll: true });
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== "Escape") return;
+        menuButton.current?.focus();
+      } else if (e.target instanceof Element && e.target.closest(".s07-menuwrap")) return;
+      setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    document.addEventListener("keydown", close);
+    document.addEventListener("focusin", close);
+    return () => {
+      document.removeEventListener("pointerdown", close);
+      document.removeEventListener("keydown", close);
+      document.removeEventListener("focusin", close);
+    };
+  }, [menuOpen, ready, holdsToApprove]);
 
-  // ---- what stands in place of the buttons ----
-  const stop: string | null =
+  const stop =
     identity.mode === "watch" ? `${ADDED.watchOnly} ${ADDED.watchOnlyFix}`
     : identity.mode === "none" ? ADDED.walletNeeded
     : !mayPropose && !loading && !failed ? ADDED.noPermission
     : chain.status === "needsPair" ? ADDED.needSecondEndpoint
-    : simulation.state === "stopped" ? (simulation.reason === "endpoints" ? ADDED.endpointsDisagree : simulation.message)
     : null;
-
-  const ready = simulated && input !== null && simulation.state === "done" && !inert;
-  const walletName = identity.mode === "wallet" ? identity.walletName : "";
-  const holdsToApprove = me?.vote === true;
-
-  const back = () => {
-    if (window.history.length > 1) window.history.back();
-    else navigate(`/s/${encodeURIComponent(multisig)}/assets`);
-  };
+  const simulationError = simulation.state === "stopped"
+    ? simulation.reason === "endpoints" ? ADDED.endpointsDisagree : simulation.message
+    : checked?.verdict === "contradicted" ? "The simulated balances do not match this transfer. Check the token and recipient."
+    : checked?.reason === "insufficientFunds" ? `${vault} needs enough funds for the transfer and any token account rent.`
+    : checked?.verdict === "unconfirmed" || simulation.state === "unavailable" ? "We couldn’t verify the transfer. Check the details and try again."
+    : null;
+  const tag = simulation.state === "running" ? <ToneTag tone="muted" glyph={null}>{ADDED.simulating}</ToneTag>
+    : simulated ? <Tag id="simulatedAsVault" />
+    : checked?.verdict === "contradicted" ? <Tag id="contradicted" />
+    : <Tag id="notSimulated" />;
+  const current = !!review && checkedInput && rpc === review.rpc && !!input && plannedFor(review.planned, input) &&
+    (!review.alsoApprove || holdsToApprove);
 
   return (
-    <div className="s07" data-testid="s07" data-state={loading ? "loading" : failed ? "error" : empty ? "empty" : "ready"}>
+    <div className="s07" data-testid="s07" data-state={loading ? "loading" : failed ? "error" : empty ? "empty" : missing ? "missing" : "ready"}>
       <KitStyles />
-      <header className="s07-head">
-        <IconButton glyph="back" label={ADDED.back} onClick={back} className="s07-back" />
-        <h1 className="os-t-title s07-title">{WORDS.send}</h1>
-      </header>
-
+      <h1 className="os-sr">Send a transfer proposal</h1>
       {failed ? (
         <div className="s07-note s07-note--stop" role="alert" data-testid="s07-error">
-          <p className="os-t-label">{ADDED.loadFailed}</p>
+          <p className="os-t-label">Couldn’t load {vault}.</p>
           <p className="os-t-caption"><ReadErrorText error={squadron.error ?? balances.error} fallback={ADDED.loadFailedFix} /></p>
           <Button small onClick={retry} testId="s07-retry">{ADDED.tryAgain}</Button>
         </div>
       ) : null}
-      {empty ? (
-        <div className="s07-note" role="status" data-testid="s07-empty">
-          <p className="os-t-label">{ADDED.emptyTitle}</p>
-          <p className="os-t-caption">{ADDED.emptyFix}</p>
-          <Link to={`/s/${encodeURIComponent(multisig)}/assets`} className="os-btn os-btn--small os-btn--secondary">{ADDED.openAssets}</Link>
+      {empty || missing ? (
+        <div className="s07-note" role="status" data-testid={empty ? "s07-empty" : "s07-missing"}>
+          <p className="os-t-label">{empty ? `${vault} has no funds to send.` :
+            splitSource ? `This balance is split across multiple token accounts in ${vault}.` :
+            `The selected token is unavailable in ${vault}.`}</p>
+          {splitSource ? <p className="os-t-caption">Send requires one funded source account per token.</p> : null}
+          {empty ? <p className="os-t-caption">Receive funds into {vault} first.</p> : rows.length > 0 ?
+            <Button small onClick={() => setPickAsset(true)}>{ADDED.pickAsset}</Button> : null}
+          <Link to={assetsPath} className="os-btn os-btn--small os-btn--secondary">{ADDED.openAssets}</Link>
         </div>
+      ) : null}
+      {!missing && !loading && !failed && multiple.size > 0 ? (
+        <p className="s07-note s07-note--review os-t-caption" role="status" data-testid="s07-split-accounts">
+          Tokens held across multiple funded accounts are unavailable for this transfer.
+        </p>
       ) : null}
       {refreshFailed ? (
         <div className="s07-note s07-note--review" role="status" data-testid="s07-stale">
@@ -254,186 +343,188 @@ export function SendScreen() {
           <Button small onClick={retry}>{ADDED.tryAgain}</Button>
         </div>
       ) : null}
-
-      <div className="s07-cols">
-        <section className="s07-form os-card" aria-label={WORDS.send} aria-busy={loading}>
-          <div className="s07-pair">
-            <Field label={WORDS.from} testId="s07-vault" control={
-              <div className="s07-box s07-box--static">
-                <span className="os-t-label">{WORDS.vault0}</span>
-                <span className="os-t-caption s07-sub" data-numeric="">
-                  {holding && asset ? tokenAmount(held, symbol, asset.decimals, "towardZero") : <Skel />}
+      {previous || resumeMessage ? (
+        <div role="status" className="s07-note s07-note--review" data-testid="s07-recovery">
+          <p>{resumeMessage || `Check the status of proposal #${previous?.index} before creating another.`}</p>
+          {previous ? <Button small disabled={!rpc || checking} onClick={() => void checkPrevious()}>{checking ? "Checking…" : "Check status"}</Button> : null}
+        </div>
+      ) : null}
+      {pending ? (
+        <div className="s07-note s07-note--review" role="status">
+          <p>Your previous proposal is awaiting confirmation. Check its status before creating another.</p>
+          <Button small onClick={() => setReview(pending.review)} testId="s07-resume">Check status</Button>
+        </div>
+      ) : null}
+      {!failed && !empty && !missing ? (
+        <div className="s07-cols">
+          <section className="s07-form os-card" aria-label="Transfer details" aria-busy={loading}>
+            <div className="s07-source" data-testid="s07-vault">
+              <h2 className="os-t-label">From {vault}</h2>
+              <span className="s07-network os-t-caption">{network}</span>
+            </div>
+            <div className="s07-field" data-testid="s07-amount-field">
+              <div className="s07-topline">
+                <label className="os-t-label" htmlFor={amountId}>{WORDS.amount}</label>
+                <span className="s07-sub os-t-caption" data-numeric="">{asset ? `${shownAmount(held, symbol, asset.decimals)} available` : <Skel />}</span>
+              </div>
+              <div className={`s07-box s07-amountbox${amountMessage ? " has-error" : ""}`}>
+                <input id={amountId} className="s07-amount os-t-display" data-long={amountText.length > 8 || undefined}
+                  data-testid="s07-amount" inputMode="decimal" autoComplete="off" placeholder="0" value={amountText}
+                  disabled={inert} aria-invalid={!!amountMessage} aria-describedby={amountMessage ? `${amountId}-error` : undefined}
+                  onChange={e => setAmountText(e.target.value)}
+                  onPaste={e => {
+                    // A single-line browser input would silently concatenate separate lines.
+                    const value = e.clipboardData.getData("text").trim();
+                    if (/[\r\n]/.test(value)) { e.preventDefault(); setAmountText(value.replace(/[\r\n]+/g, " ")); }
+                  }}
+                />
+                <span data-testid="s07-asset">
+                  <button type="button" className="s07-select os-press" disabled={inert || rows.length < 2}
+                    aria-haspopup="dialog" aria-label={`Choose asset, ${symbol}`} onClick={() => setPickAsset(true)}>
+                    <span className="os-t-label">{asset ? symbol : <Skel />}</span>
+                    {rows.length > 1 ? <Caret /> : null}
+                  </button>
                 </span>
               </div>
-            } />
-            <Field label={WORDS.asset} htmlFor={`${amountId}-asset`} testId="s07-asset" control={
-              <button
-                type="button"
-                id={`${amountId}-asset`}
-                className="s07-box s07-select os-press"
-                disabled={inert || rows.length < 2}
-                aria-haspopup="dialog"
-                onClick={() => setPickAsset(true)}
-              >
-                {asset ? <AssetDisc asset={asset} /> : <span className="s07-disc" aria-hidden />}
-                <span className="os-t-label s07-grow">{asset ? symbol : <Skel />}</span>
-                {rows.length > 1 ? <Caret /> : null}
-              </button>
-            } />
-          </div>
-
-          <Field label={WORDS.amount} htmlFor={amountId} message={amountMessage} id={amountMsgId} testId="s07-amount-field" control={
-            <div className={`s07-box s07-amountbox${amountMessage ? " has-error" : ""}`}>
-              <input
-                id={amountId}
-                className="s07-amount os-t-display"
-                data-testid="s07-amount"
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder="0"
-                value={amountText}
-                disabled={inert}
-                aria-invalid={amountMessage ? true : undefined}
-                aria-describedby={amountMessage ? amountMsgId : undefined}
-                onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                  setAmountText(cleanAmount(e.target.value, asset?.decimals ?? 0));
-                  setTouched((t) => ({ ...t, amount: true }));
-                }}
-              />
-              <span className="os-t-label s07-unit">{symbol}</span>
-            </div>
-          }>
-            <div className="s07-usd os-t-caption" data-numeric="">
-              {loading ? <Skel /> : usdText === null ? NBSP : <span>{usdText}</span>}
-              {price && !loading ? <SourceChip reading={price} now={Date.now()} freshMs={FRESH_MS} testId="s07-price" /> : null}
-            </div>
-            <div className="s07-quick" role="group" aria-label={WORDS.amount}>
-              <Button small className="s07-quickbtn" disabled={inert} onClick={() => pickQuick("25")} testId="s07-quick-25">{WORDS.quick25}</Button>
-              <Button small className="s07-quickbtn" disabled={inert} onClick={() => pickQuick("50")} testId="s07-quick-50">{WORDS.quick50}</Button>
-              <Button small className="s07-quickbtn" disabled={inert} onClick={() => pickQuick("max")} testId="s07-quick-max">{WORDS.quickMax}</Button>
-            </div>
-          </Field>
-
-          <Field label={WORDS.recipient} htmlFor={recipientId} message={recipientMessage} id={recipientMsgId} testId="s07-recipient-field" control={
-            <div className={`s07-box s07-recipientbox${recipientMessage ? " has-error" : ""}`}>
-              <textarea
-                id={recipientId}
-                ref={areaRef}
-                rows={1}
-                className="s07-recipient os-t-mono"
-                data-testid="s07-recipient"
-                spellCheck={false}
-                autoCapitalize="off"
-                autoCorrect="off"
-                autoComplete="off"
-                value={recipientText}
-                disabled={inert}
-                aria-invalid={recipientMessage ? true : undefined}
-                aria-describedby={recipientMessage ? recipientMsgId : undefined}
-                onChange={(e) => setRecipient(e.target.value.replace(/\s+/g, ""))}
-              />
-              <div className="s07-tools">
-                <ToolButton label={WORDS.paste} onClick={() => void paste()} disabled={inert} testId="s07-paste"><PasteIcon /></ToolButton>
-                {canScan() ? <ToolButton label={WORDS.scan} onClick={() => setScanning(true)} disabled={inert} testId="s07-scan"><ScanIcon /></ToolButton> : null}
-              </div>
-            </div>
-          }>
-            {recipient.kind === "ok" ? (
-              <p className="s07-resolved os-t-caption">
-                {label !== null ? <span data-testid="s07-label">{label}</span> : null}
-                {isNew ? <ToneTag tone="review" testId="s07-new">{WORDS.newRecipient}</ToneTag> : null}
-              </p>
-            ) : null}
-            {recipient.kind !== "ok" && contacts.length > 0 && !inert ? (
-              <div className="s07-book" role="group" aria-label={WORDS.addressBook}>
-                <p className="os-t-placard s07-booktitle">{WORDS.addressBook}</p>
-                {suggest(contacts, recipientText).map((c) => (
-                  <button key={c.address} type="button" className="s07-contact os-press" onClick={() => setRecipient(c.address)}>
-                    <span className="os-t-label">{c.label}</span>
-                    <span className="os-t-mono s07-contactkey">{shortKey(c.address)}</span>
-                  </button>
+              {amountMessage ? <p className="s07-msg os-t-caption" role="alert" id={`${amountId}-error`}>{amountMessage}</p> : null}
+              {asset && asset.mint !== "SOL" ? <p className="os-t-mono-small s07-mint">Mint {shortKey(asset.mint)}</p> : null}
+              <PriceEstimate price={holding?.balance.price} amount={amount.kind === "ok" || amount.kind === "over" ? amount.value : "0"} />
+              <div className="s07-quick" role="group" aria-label="Share of available balance">
+                {(["25", "50", "max"] as const).map(k => (
+                  <Button key={k} small className="s07-quickbtn" disabled={inert} onClick={() => pickQuick(k)} testId={`s07-quick-${k}`}>
+                    {k === "max" ? "Max" : `${k}%`}
+                  </Button>
                 ))}
               </div>
-            ) : null}
-          </Field>
-
-          <Field label={WORDS.memo} htmlFor={memoId} control={
-            <div className="s07-box">
-              <input id={memoId} className="s07-memo os-t-body" data-testid="s07-memo" maxLength={64} placeholder={WORDS.optional} value={memo} disabled={inert} onChange={(e) => setMemo(e.target.value)} />
             </div>
-          } />
-        </section>
-
-        <aside className="s07-preview os-card" aria-label={WORDS.preview}>
-          <h2 className="os-t-placard s07-previewtitle">{WORDS.preview}</h2>
-          <dl className="s07-rows">
-            <div className="s07-row" data-testid="s07-preview-fee">
-              <dt className="os-t-body">{WORDS.fee}</dt>
-              <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : `${preview.fee}${NBSP}SOL`}</dd>
-            </div>
-            <div className="s07-row" data-testid="s07-preview-rent">
-              <dt className="os-t-body">{WORDS.rent}<span className="os-t-caption s07-note-line">{WORDS.rentNote}</span></dt>
-              <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : `${preview.rent}${NBSP}SOL`}</dd>
-            </div>
-            <div className="s07-row" data-testid="s07-preview-after">
-              <dt className="os-t-body">{WORDS.after}{preview.keepsReserve !== null ? <span className="os-t-caption s07-note-line">{WORDS.keeps(`${preview.keepsReserve}${NBSP}SOL`)}</span> : null}</dt>
-              <dd className="os-t-body" data-numeric="">
-                {asset ? shownAmount(amount.kind === "ok" ? preview.after : held, symbol, asset.decimals) : <Skel />}
-              </dd>
-            </div>
-            <div className="s07-row" data-testid="s07-preview-gets">
-              <dt className="os-t-body">{WORDS.gets}</dt>
-              <dd className="os-t-body" data-numeric="">
-                {asset ? shownAmount(preview.gets, symbol, asset.decimals) : <Skel />}
-              </dd>
-            </div>
-            <div className="s07-row s07-row--tag">
-              <dt className="s07-tagcell">{loading ? <Skel /> : tag}</dt>
-              <dd>
-                {canAgain ? <Button small onClick={again} testId="s07-simulate-again">{WORDS.simulateAgain}</Button> : null}
-              </dd>
-            </div>
-          </dl>
-
-          <div className="s07-actions">
-            {stop !== null ? (
-              <div className="os-block s07-stop" role="status" data-testid="s07-stop">{stop}</div>
-            ) : (
-              <div className="s07-split">
-                <Button tone="primary" wide disabled={!ready} onClick={() => setSigning({ approve: false })} testId="s07-create">{WORDS.create}</Button>
-                {holdsToApprove ? (
-                  <div className="s07-menuwrap">
-                    <button type="button" className="os-btn os-btn--primary s07-chevron" disabled={!ready} aria-label={ADDED.moreOptions} aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => setMenuOpen((o) => !o)} data-testid="s07-create-menu">
-                      <Caret />
-                    </button>
-                    {menuOpen ? (
-                      <div className="s07-menu" role="menu">
-                        <button type="button" role="menuitem" className="s07-menuitem os-t-label os-press" onClick={() => { setMenuOpen(false); setSigning({ approve: true }); }} data-testid="s07-create-approve">{WORDS.createApprove}</button>
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
+            <div className="s07-field" data-testid="s07-recipient-field">
+              <label className="os-t-label s07-label" htmlFor={recipientId}>{WORDS.recipient}</label>
+              <div className={`s07-box s07-recipientbox${recipientMessage ? " has-error" : ""}`}>
+                <textarea id={recipientId} ref={areaRef} rows={1} className="s07-recipient os-t-mono" data-testid="s07-recipient"
+                  spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" dir="ltr" placeholder="Address or contact"
+                  value={recipientText} disabled={inert} aria-invalid={!!recipientMessage}
+                  aria-describedby={recipientMessage ? `${recipientId}-error` : undefined}
+                  onChange={e => setRecipient(e.target.value)} />
+                <div className="s07-tools">
+                  <ToolButton label={WORDS.paste} onClick={() => void paste()} disabled={inert} testId="s07-paste"><PasteIcon /></ToolButton>
+                  {canScan() ? <ToolButton label={WORDS.scan} onClick={() => setScanning(true)} disabled={inert} testId="s07-scan"><ScanIcon /></ToolButton> : null}
+                </div>
               </div>
-            )}
-          </div>
-          <p className="s07-keyline os-t-mono-small" data-testid="s07-keyline">{identity.mode === "wallet" ? WORDS.signsWith(walletName, shortKey(identity.key)) : NBSP}</p>
-        </aside>
-      </div>
-
-      <Sheet open={pickAsset} onClose={() => setPickAsset(false)} label={ADDED.pickAsset} title={WORDS.asset} testId="s07-asset-sheet">
+              {recipientMessage ? <p className="s07-msg os-t-caption" role="alert" id={`${recipientId}-error`}>{recipientMessage}</p> : null}
+              {recipient.kind === "ok" && !selfTransfer ? (
+                <div className="s07-resolved os-t-caption">
+                  {label !== null ? <bdi data-testid="s07-label">{label}</bdi> : null}
+                  {isNew ? <><ToneTag tone="review" testId="s07-new">{WORDS.newRecipient}</ToneTag> Verify the full address.</> : null}
+                </div>
+              ) : null}
+              {recipient.kind !== "ok" && suggestions.length > 0 && !inert ? (
+                <div className="s07-book" role="group" aria-label={WORDS.addressBook}>
+                  {suggestions.map(c => (
+                    <button key={c.address} type="button" className="s07-contact os-press" onClick={() => setRecipient(c.address)}>
+                      <bdi className="os-t-label">{c.label}</bdi>
+                      <span className="os-t-mono-small s07-contactkey">{shortKey(c.address)}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+            <div className="s07-field">
+              <label className="os-t-label s07-label" htmlFor={memoId}>{WORDS.memo}</label>
+              <div className="s07-box">
+                <input id={memoId} className="s07-memo os-t-body" data-testid="s07-memo" maxLength={64} placeholder={WORDS.optional}
+                  value={memo} disabled={inert} onChange={e => setMemo(e.target.value)} />
+              </div>
+            </div>
+          </section>
+          <aside className="s07-preview os-card" aria-label={WORDS.preview}>
+            <h2 className="os-t-title s07-previewtitle">{WORDS.preview}</h2>
+            <dl className="s07-rows">
+              <div className="s07-row s07-receives" data-testid="s07-preview-gets">
+                <dt className="os-t-body">{WORDS.gets}</dt>
+                <dd className="os-t-label" data-numeric="">{loading ? <Skel /> : asset && amount.kind === "ok" ? shownAmount(preview.gets, symbol, asset.decimals) : "—"}</dd>
+              </div>
+              <div className="s07-row" data-testid="s07-preview-after">
+                <dt className="os-t-body">{WORDS.after(vault)}{preview.keepsReserve ? <span className="os-t-caption s07-note-line">{WORDS.keeps(`${preview.keepsReserve}${NBSP}SOL`)}</span> : null}</dt>
+                <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : asset && amount.kind === "ok" ? shownAmount(preview.after, symbol, asset.decimals) : "—"}</dd>
+              </div>
+              {rent ? (
+                <div className="s07-row" data-testid="s07-preview-account-rent">
+                  <dt className="os-t-body">New token account<span className="os-t-caption s07-note-line">Rent paid by {vault}</span></dt>
+                  <dd className="os-t-body" data-numeric="">{rent}{NBSP}SOL</dd>
+                </div>
+              ) : null}
+              <div className="s07-row" data-testid="s07-preview-fee">
+                <dt className="os-t-body">{WORDS.fee}<span className="os-t-caption s07-note-line">Base fee paid by your wallet</span></dt>
+                <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : `${preview.fee}${NBSP}SOL`}</dd>
+              </div>
+              <div className="s07-row" data-testid="s07-preview-rent">
+                <dt className="os-t-body">{WORDS.rent}<span className="os-t-caption s07-note-line">Estimated wallet deposit</span></dt>
+                <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : `≈${NBSP}${preview.rent}${NBSP}SOL`}</dd>
+              </div>
+              <div className="s07-row s07-row--tag">
+                <dt className="s07-tagcell" data-testid="s07-sim-tag" aria-live="polite">{loading ? <Skel /> : tag}</dt>
+                <dd>
+                  {input && simulationError ? <Button small onClick={retry} testId="s07-simulate-again">{WORDS.simulateAgain}</Button> : null}
+                </dd>
+              </div>
+            </dl>
+            {simulationError ? <p className="s07-msg os-t-caption" role="alert" data-testid="s07-stop">{simulationError}</p> :
+              <p className="os-t-caption s07-help">Members approve the proposal before anyone can execute the transfer.</p>}
+            <div className="s07-actions">
+              {stop ? (
+                <div className="s07-stop" role="status" data-testid="s07-stop">
+                  <p className="os-t-caption">{stop}</p>
+                  <Button small onClick={chain.status === "needsPair" && mayPropose ? openConnection : openIdentity}>
+                    {chain.status === "needsPair" && mayPropose ? "Settings" : identity.mode === "none" ? "Connect" : "Wallet"}
+                  </Button>
+                </div>
+              ) : (
+                <div className="s07-split">
+                  <Button tone="primary" wide disabled={!ready} onClick={() => begin(false)} testId="s07-create">Review proposal</Button>
+                  {holdsToApprove ? (
+                    <div className="s07-menuwrap">
+                      <button type="button" className="os-btn os-btn--primary s07-chevron" disabled={!ready} ref={menuButton}
+                        aria-label={ADDED.moreOptions} aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => setMenuOpen(o => !o)}
+                        onKeyDown={e => { if (e.key === "ArrowDown") { e.preventDefault(); setMenuOpen(true); } }} data-testid="s07-create-menu">
+                        <Caret />
+                      </button>
+                      {menuOpen && ready ? (
+                        <div className="s07-menu" role="menu">
+                          <button type="button" role="menuitem" ref={menuItem} className="s07-menuitem os-t-label os-press"
+                            onClick={() => begin(true)} data-testid="s07-create-approve">{WORDS.createApprove}</button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            </div>
+            {identity.mode === "wallet" ? <p className="s07-keyline os-t-mono-small" data-testid="s07-keyline">{WORDS.signsWith(identity.walletName, shortKey(identity.key))}</p> : null}
+          </aside>
+        </div>
+      ) : null}
+      <Sheet open={pickAsset} onClose={() => setPickAsset(false)} label={ADDED.pickAsset} title={ADDED.pickAsset} testId="s07-asset-sheet">
         <div className="s07-assets" role="listbox" aria-label={WORDS.asset}>
-          {rows.map((r) => (
-            <button key={r.asset.mint} type="button" role="option" aria-selected={r.asset.mint === asset?.mint} className="s07-assetrow os-press" onClick={() => chooseAsset(r.asset.mint)}>
+          {rows.map((r, i) => (
+            <button key={`${r.asset.mint}-${i}`} type="button" role="option" aria-selected={r.asset.mint === asset?.mint}
+              className="s07-assetrow os-press" onClick={() => chooseAsset(r.asset.mint)}>
               <AssetDisc asset={r.asset} />
-              <span className="os-t-label s07-grow">{assetLabel(r.asset)}</span>
-              <span className="os-t-caption" data-numeric="">{tokenAmount(holdingAmount(r), assetLabel(r.asset), r.asset.decimals, "towardZero")}</span>
+              <span className="s07-assetinfo">
+                <span className="os-t-label">{shownAmount(holdingAmount(r), sendLabel(r.asset), r.asset.decimals)}</span>
+                <span className="os-t-mono-small s07-sub">{r.asset.mint === "SOL" ? "Native SOL" : r.asset.mint}</span>
+              </span>
             </button>
           ))}
         </div>
       </Sheet>
-      <Scanner open={scanning} onClose={() => setScanning(false)} onFound={(a) => { setRecipient(a); setScanning(false); }} />
-      {signing && input && simulation.state === "done" && rpc ? (
-        <CreateSheet open onClose={() => setSigning(null)} rpc={rpc} broadcast={broadcast} pending={pending} onPendingChange={setPending} input={input} planned={simulation.planned} alsoApprove={signing.approve} routeMultisig={multisig} />
+      <Scanner open={scanning} onClose={() => setScanning(false)} onFound={scanned} />
+      {review ? (
+        <CreateSheet onClose={() => setReview(null)} onRefresh={() => { setReview(null); retry(); }}
+          current={current} review={review} pending={pending?.entry ?? null}
+          onPendingChange={entry => {
+            rememberSubmission(receiptKey, entry);
+            setPending(entry ? { review, entry } : null);
+          }} />
       ) : null}
     </div>
   );

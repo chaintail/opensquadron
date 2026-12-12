@@ -1,3 +1,4 @@
+import { projectionRequest } from "./projection.ts";
 import type {
   Address, Exact, PerpPosition, ProposalView, Rpc, RpcCompiledInstruction, RpcTransaction, Sig,
   SquadronSnapshot, ValuedBalance, VenueId,
@@ -241,7 +242,7 @@ export function createConfiguredLiveProvider(config: StartupProviderConfig): Dat
       projectionReads: true,
       batchSize: 1,
       signal,
-      fetch: (url, init) => (baseFetch ?? globalThis.fetch)(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }),
+      fetch: (url, init) => (baseFetch ?? globalThis.fetch)(url, projectionRequest(url, init, serverUrl, signal)),
     }),
   });
   const provider: DataProvider = createLiveProvider({

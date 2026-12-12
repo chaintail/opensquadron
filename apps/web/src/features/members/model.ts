@@ -5,7 +5,8 @@
  * stores (`Member.initiate`, `vote`, `execute`); nothing is inferred from the kind.
  */
 import type { Address, Member, SpendingLimitView, SquadronSnapshot } from "@opensquadron/contracts";
-import { NBSP, shortKey, tokenFromRaw } from "@opensquadron/ui-web";
+import { NBSP, shortKey } from "@opensquadron/ui-web";
+import { verifiedToken, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
 import { W } from "./words.ts";
 
 export type PermissionId = "propose" | "vote" | "execute";
@@ -61,7 +62,7 @@ export interface VicEntry {
   you: boolean;
 }
 
-/** Voting members for Garnet's formation at the top of the Squadron screen. */
+/** Only Vote permission counts toward approval or rejection. */
 export function vicMembers(snapshot: SquadronSnapshot, viewerKey: string | null): VicEntry[] {
   return snapshot.members
     .filter((m) => m.vote)
@@ -79,6 +80,7 @@ export function vicCaption(timeLockSec: number): string | undefined {
 
 /** "60 s", "10 min", "2 h": the same units as an age elsewhere in the app. */
 export function timeLockText(sec: number): string {
+  if (sec >= 86_400 && sec % 86_400 === 0) return `${sec / 86_400}${NBSP}d`;
   if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600}${NBSP}h`;
   if (sec >= 120 && sec % 60 === 0) return `${sec / 60}${NBSP}min`;
   return `${sec}${NBSP}s`;
@@ -118,41 +120,64 @@ export function settings(snapshot: SquadronSnapshot): Setting[] {
   ];
 }
 
-/**
- * Mints a limit can name, with their decimals. A mint outside this table shows its raw amount and
- * short key: nothing is guessed. A token metadata read would replace the table (change request).
- */
-const MINTS: Record<string, { symbol: string; decimals: number }> = {
-  SOL: { symbol: "SOL", decimals: 9 },
-  EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v: { symbol: "USDC", decimals: 6 },
-  Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB: { symbol: "USDT", decimals: 6 },
-};
-
+/** A cap is an authorization. Never round off even a single base unit. */
 export function amountText(mint: string, raw: string): string {
-  const t = MINTS[mint];
-  if (t) return tokenFromRaw(raw, t.decimals, t.symbol, "halfEven");
-  return `${raw}${NBSP}${shortKey(mint)}`;
+  const token = verifiedToken(mint);
+  if (!token) return `${raw} base units of ${shortKey(mint)}`;
+  const symbol = mint === WRAPPED_SOL_MINT ? "WSOL" : token.symbol;
+  const base = 10n ** BigInt(token.decimals);
+  const value = BigInt(raw);
+  const whole = (value / base).toLocaleString("en-US");
+  const min = Math.min(token.decimals, symbol === "USDC" || symbol === "USDT" ? 2 : 4);
+  const fraction = (value % base).toString().padStart(token.decimals, "0").replace(/0+$/, "").padEnd(min, "0");
+  return `${whole}${fraction ? "." + fraction : ""}${NBSP}${symbol}`;
+}
+
+/** Only a connected human proposer can start a change to an autonomous multisig. */
+export function canPropose(s: SquadronSnapshot, key: Address | null, canSign: boolean): boolean {
+  return canSign && s.configAuthority === null && s.members.some((m) => m.key === key && m.kind === "human" && m.initiate);
+}
+
+export function policy(s: SquadronSnapshot) {
+  const voters = s.members.filter((m) => m.vote).length;
+  const spares = voters - s.threshold;
+  const executors = s.members.filter((m) => m.execute).length;
+  const proposers = s.members.filter((m) => m.initiate).length;
+  const review: string[] = [];
+  if (s.threshold === 1) review.push("One voter can approve a proposal alone.");
+  if (spares < 0) review.push("Too few voters can approve a proposal.");
+  if (spares === 0) review.push("Every voter is required. Losing one voting key blocks new approvals.");
+  if (executors === 0) review.push("No member can execute an approved proposal.");
+  if (executors === 1) review.push("Only one member can execute approved proposals.");
+  if (proposers === 0) review.push("No member can propose a transaction.");
+  if (proposers === 1) review.push("Only one member can propose transactions.");
+  if (s.timeLockSec === 0) review.push("Approved proposals can execute immediately.");
+  return { voters, reject: Math.max(0, spares + 1), spares, review };
 }
 
 export interface LimitRow {
   address: Address;
+  mint: Address | "SOL";
+  vaultIndex: number;
   amount: string;
   period: string;
   /** Who can spend: a member's label, or the short key of a key that is not a member. */
-  members: { key: Address; label: string }[];
+  members: { key: Address; label: string; warning: string | null }[];
   destinations: Address[];
 }
 
 export function limitRows(snapshot: SquadronSnapshot): LimitRow[] {
-  const label = (key: Address) => {
+  const spender = (key: Address) => {
     const m = snapshot.members.find((x) => x.key === key);
-    return m?.label?.trim() || shortKey(key);
+    return { key, label: m?.label?.trim() || shortKey(key), warning: !m ? "Outside this multisig" : m.kind === "agent" ? "Agent can spend" : null };
   };
   return snapshot.spendingLimits.map((l: SpendingLimitView) => ({
     address: l.address,
+    vaultIndex: l.vaultIndex,
+    mint: l.mint,
     amount: amountText(l.mint, l.amount),
     period: W.per[l.period],
-    members: l.members.map((key) => ({ key, label: label(key) })),
+    members: l.members.map(spender),
     destinations: l.destinations,
   }));
 }

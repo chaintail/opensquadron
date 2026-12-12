@@ -26,7 +26,12 @@ export function ConnectionForm({ onSaved }: { onSaved(): void }) {
   }
   return <form onSubmit={save} className="flex min-w-0 flex-col gap-3">
     <label className="flex flex-col gap-1 text-sm text-text-secondary">Network
-      <select className={input} value={network} onChange={e => setNetwork(e.target.value as Network)}>
+      <select className={input} value={network} onChange={e => {
+        const next = e.target.value as Network;
+        setNetwork(next);
+        setPrimary(next === settings.network ? settings.rpcPrimary ?? "" : "");
+        setSecondary(next === settings.network ? settings.rpcSecondary ?? "" : "");
+      }}>
         {NETWORKS.map(n => <option key={n} value={n}>{NETWORK_NAME[n]}</option>)}
       </select>
     </label>
@@ -39,7 +44,7 @@ export function ConnectionForm({ onSaved }: { onSaved(): void }) {
     <label className="flex flex-col gap-1 text-sm text-text-secondary">Server URL (optional)
       <input className={input} value={server} onChange={e => setServer(e.target.value)} />
     </label>
-    <p className="m-0 text-sm text-text-secondary">Chain accounts are compared across both RPC endpoints. Without a second endpoint, verified reads stop. A server can supply its RPC proxy as the second endpoint.</p>
+    <p className="m-0 text-sm text-text-secondary">{network === "devnet" ? "Devnet uses its public endpoint. Add another independent Devnet provider to sign." : "We check the network and accounts with two independent RPC providers before signing."}</p>
     {error ? <p role="alert" className="m-0 text-sm text-verdict-stop">{error}</p> : null}
     <button type="submit" className={button}>Save connection</button>
   </form>;

@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Segmented as KitSegmented } from "@opensquadron/ui-web";
 
 export interface Segment {
@@ -24,6 +25,17 @@ export function Segmented({
   testId?: string;
   disabled?: boolean;
 }) {
+  const holder = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = holder.current?.querySelector<HTMLElement>(".os-seg");
+    const chosen = bar?.querySelector<HTMLElement>('[aria-checked="true"]');
+    if (!bar || !chosen) return;
+    const gap = bar.clientLeft;
+    const left = chosen.offsetLeft - gap;
+    const right = left + chosen.offsetWidth;
+    if (left < bar.scrollLeft) bar.scrollLeft = left;
+    else if (right > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = right - bar.clientWidth;
+  }, [value, disabled, segments.length]);
   if (disabled) {
     return (
       <div className="os-seg s06-seg is-disabled" role="radiogroup" aria-label={label} aria-disabled="true" data-testid={testId}>
@@ -44,7 +56,7 @@ export function Segmented({
     );
   }
   return (
-    <div className="s06-seg">
+    <div className="s06-seg" ref={holder}>
       <KitSegmented
         label={label}
         testId={testId}

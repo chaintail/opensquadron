@@ -13,7 +13,7 @@ struct SignFeature: Feature {
     var homeTab: String? { "proposals" }
 
     func barTitle(_ args: RouteArgs) -> String {
-        let action = SignSheetAction(slug: args["action"]) ?? .approve
+        guard let action = SignSheetAction(slug: args["action"]), action != .approveAndExecute else { return "Review" }
         return "\(action.placard) #\(args["index"])"
     }
 
@@ -21,7 +21,7 @@ struct SignFeature: Feature {
         SignRouteHost(
             multisig: args["multisig"],
             index: args["index"],
-            action: SignSheetAction(slug: args["action"]) ?? .approve,
+            action: SignSheetAction(slug: args["action"]),
             nav: nav
         )
     }
@@ -30,19 +30,35 @@ struct SignFeature: Feature {
 private struct SignRouteHost: View {
     let multisig: String
     let index: String
-    let action: SignSheetAction
+    let action: SignSheetAction?
     let nav: ShellNavigator
 
     @ObservedObject private var store = ProposalsStore.shared
 
     var body: some View {
-        SignRouteControllerHost(
-            store: store,
-            multisig: multisig,
-            index: index,
-            action: action,
-            nav: nav
-        )
+        if let action, action != .approveAndExecute, store.selectedMultisig == multisig,
+           let number = UInt64(index), number > 0, String(number) == index {
+            SignRouteControllerHost(
+                store: store,
+                multisig: multisig,
+                index: index,
+                action: action,
+                nav: nav
+            )
+            .id(store.scopeID)
+        } else {
+            VStack(spacing: TreasuryStyle.inset) {
+                Label("Review unavailable", systemImage: "exclamationmark.circle")
+                    .font(.headline)
+                Text("Open the proposal in the selected squadron and choose an available action.")
+                    .foregroundStyle(TreasuryStyle.muted)
+                    .multilineTextAlignment(.center)
+                Button("Go back") { nav.back() }
+                    .buttonStyle(.bordered)
+                    .frame(minHeight: TreasuryStyle.target)
+            }
+            .padding(TreasuryStyle.section)
+        }
     }
 }
 
@@ -56,7 +72,7 @@ private struct SignRouteControllerHost: View {
     init(store: ProposalsStore, multisig: String, index: String, action: SignSheetAction, nav: ShellNavigator) {
         self.store = store
         self.nav = nav
-        let proposal = store.proposal(multisig: multisig, index: index) ?? store.proposal(index: index)
+        let proposal = store.proposal(multisig: multisig, index: index)
         _controller = StateObject(
             wrappedValue: store.makeSignController(
                 multisig: multisig,

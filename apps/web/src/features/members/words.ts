@@ -6,7 +6,6 @@
  */
 export const W = {
   title: "Members",
-  squadron: "Squadron",
   afterApproval: (wait: string) => `${wait} wait after approval`,
   readAt: (slot: number) => `Read from chain at slot ${slot.toLocaleString("en-US")}.`,
   propose: "Propose",
@@ -23,14 +22,14 @@ export const W = {
   threshold: "Threshold",
   timeLock: "Time lock",
   configAuthority: "Config authority",
-  noAuthority: "None, changes need a vote",
-  authorityReview: "One key can change the members alone",
+  noAuthority: "Member vote",
+  authorityReview: "This authority can replace members and change the threshold without a vote.",
   rentCollector: "Rent collector",
   vault: (index: number) => `Vault ${index}`,
   none: "None",
   spendingLimits: "Spending limits",
-  per: { day: "per day", week: "per week", month: "per month", oneTime: "once" },
-  readError: "Could not read members from either endpoint.",
+  per: { day: "every 24 hours", week: "every 7 days", month: "every 30 days", oneTime: "one-time cap" },
+  readError: "Could not refresh members and permissions.",
   tryAgain: "Try again",
   // BRIDGE: a limit with no destination pays any address.
   anyAddress: "Any address",

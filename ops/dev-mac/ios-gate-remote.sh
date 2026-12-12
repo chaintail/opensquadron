@@ -77,6 +77,7 @@ cc_ok=0
 [ "$cc_rc" -eq 0 ] && [ "$failed" -eq 0 ] && [ "$passed" -gt 0 ] && cc_ok=1
 
 app=SKIP
+extra=""
 if [ -f "$SRC/apps/ios/project.yml" ]; then
   app=FAIL
   note "app: xcodegen $(xcodegen --version 2>/dev/null | awk '{print $2}')"
@@ -92,7 +93,15 @@ print(p["name"] if p["name"] in s else (s[0] if s else ""))')
     fi
     if [ -n "$proj" ] && [ -n "$scheme" ]; then
       note "app: xcodebuild $(basename "$proj") scheme $scheme for iOS Simulator"
-      if xcodebuild -quiet -project "$proj" -scheme "$scheme" \
+      if [ "${OSQ_IOS_APP_TESTS:-0}" = 1 ]; then
+        counts=$(/bin/bash "$(dirname "$0")/ios-app-tests.sh" "$RUN" "$proj" "$scheme" 2>>"$LOG")
+        rc=$?
+        if [[ "$counts" =~ ^[0-9]+/[0-9]+[[:space:]]failed=[0-9]+[[:space:]]skipped=[0-9]+$ ]]; then
+          extra=" tests=$counts"
+          if [ "$rc" -eq 0 ]; then app=OK; fi
+        fi
+        note "app tests exit=$rc$extra"
+      elif xcodebuild -quiet -project "$proj" -scheme "$scheme" \
           -destination 'generic/platform=iOS Simulator' \
           -derivedDataPath "$RUN/derived" -clonedSourcePackagesDirPath "$RUN/derived/packages" \
           CODE_SIGNING_ALLOWED=NO build >>"$LOG" 2>&1; then
@@ -115,5 +124,5 @@ if [ "$status" = FAIL ]; then
   first=$(grep -n -m1 -E 'error:|error\(|Traceback| failed|FAILED|^STOP:' "$LOG" | cut -d: -f1)
   [ -n "$first" ] && sed -n "$(( first > 10 ? first - 10 : 1 )),$(( first + 30 ))p" "$LOG" >"$FIRST"
 fi
-echo "RESULT chaincore=$passed/$total app=$app reason=$status"
+echo "RESULT chaincore=$passed/$total app=$app$extra reason=$status"
 [ "$status" = PASS ]

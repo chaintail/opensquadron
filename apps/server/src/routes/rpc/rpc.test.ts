@@ -497,3 +497,40 @@ test("PUBLIC-RPC review: the default ceiling keeps one measured web visitor (154
   }
   assert.equal((await s.post(req("getSlot"), { "cf-connecting-ip": "10.2.0.1" })).status, 429);
 });
+
+test("fresh account reads cannot reuse a portfolio query or another signing check", async t => {
+  let revision = 0;
+  const respond = (body: any) => json({ jsonrpc: "2.0", id: body.id, result: ++revision });
+  const s = await serve(t, { "helius.test": respond, "orbitflare.test": respond });
+  const display = { "X-OpenSquadron-Projection": "1" };
+  const get = async (id: number, headers?: Record<string,string>) =>
+    (await s.post(req("getMultipleAccounts", id, [["vault"]]), headers)).body.result;
+  assert.equal(await get(1, display), 1);
+  assert.equal(await get(2, display), 1);
+  assert.equal(await get(3), 2);
+  assert.equal(await get(4), 3);
+  assert.equal(await get(5, { "X-OpenSquadron-Projection": "0" }), 4);
+  assert.equal(await get(6, display), 1);
+});
+
+test("a signing query must not join a pending portfolio request", async t => {
+  const arrived = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let revision = 0;
+  const respond = async (body: any) => {
+    const result = ++revision;
+    if (result === 1) { arrived.resolve(); await release.promise; }
+    return json({ jsonrpc: "2.0", id: body.id, result });
+  };
+  const s = await serve(t, { "helius.test": respond, "orbitflare.test": respond });
+  const read = req("getBalance", 10, ["vault"]);
+  const display = s.post(read, { "X-OpenSquadron-Projection": "1" });
+  await arrived.promise;
+  try {
+    const signing = await s.post({ ...read, id: 11 });
+    assert.equal(signing.body.result, 2);
+  } finally {
+    release.resolve();
+  }
+  assert.equal((await display).body.result, 1);
+});

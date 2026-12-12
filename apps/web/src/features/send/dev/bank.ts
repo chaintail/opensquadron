@@ -104,8 +104,9 @@ export interface BankSeed {
   members: BankMember[];
   rentCollector: Address | null;
   vaultLamports: bigint;
-  /** SPL holdings of vault 0. */
-  tokens: { mint: Address; decimals: number; raw: bigint }[];
+  vaultIndex?: number;
+  /** SPL holdings of the selected vault. */
+  tokens: { mint: Address; decimals: number; raw: bigint; owner?: Address }[];
 }
 
 export interface Bank {
@@ -121,7 +122,7 @@ export interface Bank {
 export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } = {}): Bank {
   const slot = 4_000;
   const multisig = multisigPda(seed.createKey);
-  const vault = vaultPda(multisig, 0);
+  const vault = vaultPda(multisig, seed.vaultIndex ?? 0);
   const state = new Map<Address, Entry>();
   let index = 0n;
   const storeMultisig = () => state.set(multisig, { owner: "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf", lamports: 3_000_000n, data: multisigAccountData({
@@ -130,7 +131,8 @@ export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } 
   state.set(vault, { owner: SYSTEM, lamports: seed.vaultLamports, data: new Uint8Array() });
   for (const t of seed.tokens) {
     state.set(t.mint, { owner: TOKEN_PROGRAM, lamports: 1_461_600n, data: mintData(t.decimals) });
-    state.set(associatedTokenAddress(vault, t.mint), { owner: TOKEN_PROGRAM, lamports: ATA_RENT, data: tokenData(t.mint, vault, t.raw) });
+    const owner = t.owner ?? vault;
+    state.set(associatedTokenAddress(owner, t.mint), { owner: TOKEN_PROGRAM, lamports: ATA_RENT, data: tokenData(t.mint, owner, t.raw) });
   }
   const sent: string[] = [];
 
@@ -178,7 +180,7 @@ export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } 
   }
 
   const rpc: DeviceRpc = {
-    endpoint: "bank:one",
+    endpoint: "https://send-a.test",
     getAccount: async (a) => info(a, state),
     getAccounts: async (list) => list.map((a) => info(a, state)),
     getProgramAccounts: async () => [],
@@ -188,7 +190,7 @@ export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } 
         accounts,
         read: {
           match: true,
-          endpoints: ["bank:one", "bank:two"],
+          endpoints: ["https://send-a.test", "https://send-b.test"],
           // As the real client reports it: an entry per address, hashed with a presence tag.
           accounts: accounts.map((a, j) => {
             const data = a ? Uint8Array.from(atob(a.dataB64), (c) => c.charCodeAt(0)) : new Uint8Array();

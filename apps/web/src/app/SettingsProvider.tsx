@@ -3,26 +3,23 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { applyPatch, defaultSettings, endpointPair, parseStored, readEndpoint, serialize, STORAGE_KEY } from "./settings.ts";
+import { applyPatch, endpointPair, readEndpoint, STORAGE_KEY } from "./settings.ts";
+import { createSettingsStore } from "./settingsStore.ts";
 import type { PairResult, Settings, SettingsEnv, SettingsError, SettingsPatch } from "./settings.ts";
 
 export const SETTINGS_ENV: SettingsEnv = { serverUrl: import.meta.env.VITE_SERVER_URL ?? "" };
 
-function storage(): Storage | null {
-  try {
-    return window.localStorage;
-  } catch {
-    return null;
-  }
-}
+const store = createSettingsStore(() => window.localStorage, SETTINGS_ENV);
 
 /** Settings as stored now; for code that runs before React, such as wallet registration. */
 export function loadSettings(): Settings {
-  return parseStored(storage()?.getItem(STORAGE_KEY) ?? null, SETTINGS_ENV);
+  return store.read().settings;
 }
 
 export interface SettingsApi {
   settings: Settings;
+  /** Browser storage is blocked or full. Settings remain active in this tab. */
+  temporary: boolean;
   /** The two endpoints the signing path compares. */
   pair: PairResult;
   /** The endpoint for read-path calls. */
@@ -34,11 +31,11 @@ export interface SettingsApi {
 const SettingsContext = createContext<SettingsApi | null>(null);
 
 export function SettingsProvider({ children }: { children: ReactNode }) {
-  const [settings, setSettings] = useState<Settings>(loadSettings);
+  const [{ settings, temporary }, setSnapshot] = useState(store.read);
 
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY || e.key === null) setSettings(loadSettings());
+      if (e.key === STORAGE_KEY || e.key === null) setSnapshot(store.read());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -47,19 +44,17 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const update = useCallback<SettingsApi["update"]>((patch) => {
     const result = applyPatch(loadSettings(), patch);
     if (!result.ok) return result;
-    storage()?.setItem(STORAGE_KEY, serialize(result.settings));
-    setSettings(result.settings);
+    setSnapshot(store.save(result.settings));
     return { ok: true };
   }, []);
 
   const reset = useCallback(() => {
-    storage()?.removeItem(STORAGE_KEY);
-    setSettings(defaultSettings(SETTINGS_ENV));
+    setSnapshot(store.save(null));
   }, []);
 
   const value = useMemo<SettingsApi>(
-    () => ({ settings, pair: endpointPair(settings), readEndpoint: readEndpoint(settings), update, reset }),
-    [settings, update, reset],
+    () => ({ settings, temporary, pair: endpointPair(settings), readEndpoint: readEndpoint(settings), update, reset }),
+    [settings, temporary, update, reset],
   );
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }

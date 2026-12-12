@@ -33,20 +33,22 @@ export function useDevice(args: { multisig: Address; snapshot: SquadronSnapshot 
     };
   }, [pair, args.multisig]);
 
-  const [dev, setDev] = useState<DeviceState>({ status: "pending" });
+  const [dev, setDev] = useState<{ snapshot: SquadronSnapshot; key: Address; device: Device } | null>(null);
   const { snapshot, key } = args;
   useEffect(() => {
     if (!import.meta.env.DEV || !snapshot || !key) return;
     let current = true;
     void import("./dev/chain.ts").then((m) => {
-      if (current) setDev({ status: "ready", device: m.createDevChain({ snapshot, key }) });
+      if (current) setDev({ snapshot, key, device: m.createDevChain({ snapshot, key }) });
     });
     return () => {
       current = false;
     };
   }, [snapshot, key]);
 
-  return import.meta.env.DEV ? dev : live;
+  if (!import.meta.env.DEV) return live;
+  return dev && dev.key === key && dev.snapshot === snapshot && snapshot?.multisig === args.multisig
+    ? { status: "ready", device: dev.device } : { status: "pending" };
 }
 
 export type ReadState =
@@ -57,24 +59,24 @@ export type ReadState =
 
 /** The squadron and its spending limits as the device reads them from both endpoints. */
 export function useDeviceRead(device: Device | null, known: Known): { state: ReadState; again: () => void } {
-  const [state, setState] = useState<ReadState>({ status: "pending" });
+  const [result, setResult] = useState<{ device: Device; request: string; state: ReadState } | null>(null);
   const [round, setRound] = useState(0);
-  const agents = known.agentKeys.join(",");
-  const vaults = known.vaultIndexes.join(",");
+  const request = JSON.stringify([round, known.agentKeys, known.vaultIndexes]);
   useEffect(() => {
     if (!device) return;
     let current = true;
-    setState((s) => (s.status === "ready" ? s : { status: "pending" }));
-    readState(device, known).then(
-      (snapshot) => current && setState({ status: "ready", snapshot }),
-      (error: unknown) => current && setState(error instanceof EndpointMismatchError ? { status: "mismatch" } : { status: "error", message: error instanceof Error ? error.message : String(error), error }),
-    );
-    return () => {
-      current = false;
+    const commit = (state: ReadState) => {
+      if (current) setResult({ device, request, state });
     };
-    // `known` is compared by value through the two joined strings.
+    readState(device, known).then(
+      (snapshot) => commit({ status: "ready", snapshot }),
+      (error: unknown) => commit(error instanceof EndpointMismatchError ? { status: "mismatch" } : { status: "error", message: error instanceof Error ? error.message : String(error), error }),
+    );
+    return () => { current = false; };
+    // The request key includes both arrays by value, so callers may pass a fresh Known object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [device, agents, vaults, round]);
+  }, [device, request]);
   const again = useCallback(() => setRound((n) => n + 1), []);
-  return { state: device ? state : { status: "pending" }, again };
+  const ready = result && result.device === device && result.request === request;
+  return { state: ready ? result.state : { status: "pending" }, again };
 }

@@ -20,7 +20,7 @@ export type ChainState =
   | { status: "needsPair" }
   | { status: "ready"; rpc: DeviceRpc; broadcast?: BroadcastPairClients; /** The multisig the device reads and signs against. */ multisig: Address };
 
-export function useChain(args: { multisig: Address; snapshot: SquadronSnapshot | undefined; balances: ValuedBalance[] | undefined; key: Address | null }): ChainState {
+export function useChain(args: { multisig: Address; snapshot: SquadronSnapshot | undefined; balances: ValuedBalance[] | undefined; key: Address | null; vaultIndex?: number }): ChainState {
   const { pair } = useSettings();
   const device = useMemo<ChainState>(() => {
     if (!pair.ok) return { status: "needsPair" };
@@ -33,17 +33,17 @@ export function useChain(args: { multisig: Address; snapshot: SquadronSnapshot |
   }, [pair, args.multisig]);
 
   const [dev, setDev] = useState<ChainState>({ status: "pending" });
-  const { snapshot, balances, key } = args;
+  const { snapshot, balances, key, vaultIndex = 0 } = args;
   useEffect(() => {
     if (!import.meta.env.DEV || !snapshot || !balances || !key) return;
     let live = true;
     void import("./dev/chain.ts").then((m) => {
-      if (live) setDev(m.createDevChain({ snapshot, balances, key }));
+      if (live) setDev(m.createDevChain({ snapshot, balances, key, vaultIndex }));
     });
     return () => {
       live = false;
     };
-  }, [snapshot, balances, key]);
+  }, [snapshot, balances, key, vaultIndex]);
 
   return import.meta.env.DEV ? dev : device;
 }

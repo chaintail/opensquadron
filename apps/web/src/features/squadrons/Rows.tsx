@@ -23,10 +23,10 @@ export interface RowModel {
   /** The name given on this device, else the squadron's own. */
   name: string | undefined;
   threshold: number;
-  memberCount: number;
   navUsd: string | undefined;
   pendingCount: number;
-  health: "ok" | "warn" | "danger";
+  health: "ok" | "warn" | "danger" | "idle";
+  stale?: boolean;
 }
 
 export function toRowModel(item: SquadronListItem, given: string | undefined): RowModel {
@@ -34,10 +34,9 @@ export function toRowModel(item: SquadronListItem, given: string | undefined): R
     multisig: item.multisig,
     name: given ?? item.name,
     threshold: item.threshold,
-    memberCount: item.memberCount,
     navUsd: item.navUsd,
     pendingCount: item.pendingCount,
-    health: item.health === "info" ? "ok" : item.health,
+    health: item.health === "info" ? "idle" : item.health,
   };
 }
 
@@ -53,8 +52,10 @@ export function RowBody({ row, current }: { row: RowModel; current: boolean }) {
           </span>
           {current ? <ToneTag tone="ink" testId={`s03-row-${row.multisig}-current`}>Current</ToneTag> : null}
         </span>
+        {!unnamed ? <bdi dir="ltr" className="os-t-mono-small os-muted">{shortAddress(row.multisig)}</bdi> : null}
         <span className="ob-row__facts os-t-caption">
-          <span>{`${row.threshold} of ${row.memberCount}`}</span>
+          <span>{`${row.threshold} approval${row.threshold === 1 ? "" : "s"}`}</span>
+          {row.stale ? <span>Stale</span> : null}
           {row.navUsd !== undefined ? <span>{usd(row.navUsd, "halfEven")}</span> : null}
         </span>
       </span>
@@ -97,7 +98,7 @@ export function ExtraRow(props: {
   const { multisig, given, current, pending = null, onConfirmed } = props;
   const overview = useOverview({ multisig });
   const health = useHealth({ multisig });
-  const snap = overview.data?.snapshot;
+  const snap = overview.data?.snapshot.multisig === multisig ? overview.data.snapshot : undefined;
   const state = classifyExtraRow({ hasSnap: Boolean(snap), isError: overview.isError, error: overview.error, pending });
   const healthBehind = health.isError && isEndpointBehindError(health.error);
   useBehindRecheck(state.autoRecheck || healthBehind, () => {
@@ -118,27 +119,29 @@ export function ExtraRow(props: {
         data-state={state.kind === "confirming" ? "confirming" : undefined}
         data-signature={state.kind === "confirming" ? pending?.signature : undefined}
       >
-        <div className="ob-row ob-row--roster" aria-busy={checking || undefined}>
+        <Link to={`/s/${multisig}`} onClick={() => props.onOpen(multisig)} className="ob-row ob-row--roster" aria-busy={checking || undefined}>
           <span className="ob-tile ob-tile--muted os-t-mono-small" aria-hidden="true">{initials(given, multisig)}</span>
           <span className="ob-row__main">
             <span className="os-t-mono ob-row__name">{given ?? shortAddress(multisig)}</span>
+            {given && <bdi dir="ltr" className="os-t-mono-small os-muted">{shortAddress(multisig)}</bdi>}
             <span className="ob-row__facts os-t-caption">
               {state.kind === "confirming" ? (
-                <span>Reading squadron from both RPC endpoints…</span>
+                <span>Waiting for both RPC endpoints…</span>
               ) : state.kind === "checking" ? (
-                <span className="ob-skel ob-skel--w2" />
-              ) : null}
+                <span>Loading overview…</span>
+              ) : <span>Overview unavailable</span>}
             </span>
           </span>
           <span className="ob-end">{checking ? <Dots /> : <HealthDot health="idle" />}</span>
-        </div>
+        </Link>
+        {props.onMenu ? <MoreButton label={`More for ${given ?? shortAddress(multisig)}`} onClick={() => props.onMenu?.(multisig)} testId={`s03-row-${multisig}-more`} /> : null}
       </li>
     );
   }
   const worst = (health.data ?? []).some((f) => f.verdict === "stop") ? "danger" : (health.data ?? []).some((f) => f.verdict === "review") ? "warn" : "ok";
   const row: RowModel = {
-    multisig, name: given, threshold: snap.threshold, memberCount: snap.members.length,
-    navUsd: overview.data?.navUsd, pendingCount: overview.data?.pendingCount ?? 0, health: worst,
+    multisig, name: given, threshold: snap.threshold,
+    navUsd: overview.data?.navUsd, pendingCount: overview.data?.pendingCount ?? 0, health: !health.data?.length || health.isError ? "idle" : worst, stale: overview.isError,
   };
   return <Row row={row} current={current} {...(props.archived ? { archived: true } : {})} onOpen={props.onOpen} {...(props.onMenu ? { onMenu: props.onMenu } : {})} />;
 }

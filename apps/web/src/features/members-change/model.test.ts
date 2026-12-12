@@ -61,14 +61,15 @@ test("threshold: only a different number between 1 and the voters is an action",
   assert.deepEqual(buildActions(draft({ kind: "threshold" }), s), { ok: false, message: null });
 });
 
-test("time lock: whole seconds only, exact up to the u32 limit", () => {
+test("time locks use whole seconds up to the Squads v4 maximum of 90 days", () => {
   const s = snapshot();
   assert.deepEqual(buildActions(draft({ kind: "timelock", timeLock: "3600" }), s), { ok: true, actions: [{ op: "setTimeLock", newTimeLock: 3600 }] });
   assert.deepEqual(buildActions(draft({ kind: "timelock", timeLock: "0" }), s), { ok: true, actions: [{ op: "setTimeLock", newTimeLock: 0 }] });
   assert.deepEqual(buildActions(draft({ kind: "timelock", timeLock: "600" }), s), { ok: false, message: C.sameTimeLock });
   assert.deepEqual(buildActions(draft({ kind: "timelock", timeLock: "1.5" }), s), { ok: false, message: C.badSeconds });
   assert.deepEqual(buildActions(draft({ kind: "timelock", timeLock: "4294967296" }), s), { ok: false, message: C.badSeconds });
-  assert.deepEqual(buildActions(draft({ kind: "timelock", timeLock: "4294967295" }), s), { ok: true, actions: [{ op: "setTimeLock", newTimeLock: 4_294_967_295 }] });
+  assert.deepEqual(buildActions(draft({ kind: "timelock", timeLock: "7776000" }), s), { ok: true, actions: [{ op: "setTimeLock", newTimeLock: 7_776_000 }] });
+  assert.deepEqual(buildActions(draft({ kind: "timelock", timeLock: "7776001" }), s), { ok: false, message: C.badSeconds });
 });
 
 test("rent collector: vault 0, none or another key, never the value it already has", () => {

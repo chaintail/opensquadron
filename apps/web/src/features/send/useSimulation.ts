@@ -25,10 +25,10 @@ export function useSimulation(rpc: DeviceRpc | null, input: TransferInput | null
   const key = input === null ? null : JSON.stringify(input);
   // Each result carries the input it was made for. The render that follows a change of input sees
   // "idle" at once, before the effect below runs, so nothing can pair new input with an old plan.
-  const [tagged, setTagged] = useState<{ key: string | null; simulation: Simulation }>({ key, simulation: IDLE });
+  const [tagged, setTagged] = useState<{ key: string | null; rpc: DeviceRpc | null; simulation: Simulation }>({ key, rpc, simulation: IDLE });
   const [round, setRound] = useState(0);
   const serial = useRef(0);
-  const setSimulation = useCallback((s: Simulation) => setTagged({ key, simulation: s }), [key]);
+  const setSimulation = useCallback((s: Simulation) => setTagged({ key, rpc, simulation: s }), [key, rpc]);
 
   useEffect(() => {
     const mine = ++serial.current;
@@ -51,11 +51,11 @@ export function useSimulation(rpc: DeviceRpc | null, input: TransferInput | null
         }
       })();
     }, round === 0 ? PAUSE_MS : 0);
-    return () => clearTimeout(timer);
+    return () => { serial.current += 1; clearTimeout(timer); };
     // `input` is compared through its serialised form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rpc, key, round]);
 
   const again = useCallback(() => setRound((r) => r + 1), []);
-  return { simulation: tagged.key === key ? tagged.simulation : IDLE, again };
+  return { simulation: tagged.key === key && tagged.rpc === rpc ? tagged.simulation : IDLE, again };
 }

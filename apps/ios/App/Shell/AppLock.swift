@@ -1,6 +1,18 @@
 import SwiftUI
 import UIKit
 
+/// Propagates through sheets too. A wallet callback never resumes work under the privacy cover.
+private enum ProposalHandoffKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var proposalHandoffAllowed: Bool {
+        get { self[ProposalHandoffKey.self] }
+        set { self[ProposalHandoffKey.self] = newValue }
+    }
+}
+
 /// A cancelled attempt waits for a tap. An interruption by the authentication prompt is
 /// not a trip to the background. Never accept the result of an earlier foreground session.
 struct AppLockState {
@@ -52,6 +64,7 @@ struct AppLock: ViewModifier {
     func body(content: Content) -> some View {
         let canResume = lock.mayResume(enabled: enabled, active: phase == .active)
         content
+            .environment(\.proposalHandoffAllowed, canResume)
             // Keep navigation, drafts and wallet callbacks alive. Do not put the lock inside a sheet.
             .accessibilityHidden(covered)
             .allowsHitTesting(!covered)

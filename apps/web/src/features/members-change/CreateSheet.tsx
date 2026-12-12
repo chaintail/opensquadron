@@ -14,8 +14,10 @@ import { navigate, readErrorLine } from "../../app/index.ts";
 import { BROADCAST_EXPIRED_MESSAGE, extractSignature } from "../../data/live/broadcast.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { payerSigned } from "../sign/intent.ts";
-import { broadcastPreparedConfig, ChangeStop, EndpointMismatchError, prepareCreate, sameMessage, toBase64, toTransaction } from "./engine.ts";
+import { broadcastPreparedConfig, ChangeStop, EndpointMismatchError, prepareCreate, recheckCreate, sameControlState, sameMessage, toBase64, toTransaction } from "./engine.ts";
 import type { CreateInput, Device, Known, PendingConfig, Prepared } from "./engine.ts";
+import { amountText } from "../members/model.ts";
+import { ActionKeys } from "./ActionKeys.tsx";
 import { shorten } from "./model.ts";
 import { showToast } from "./toast.ts";
 import { C } from "./words.ts";
@@ -24,12 +26,14 @@ type Phase =
   | { at: "preparing" }
   | { at: "ready"; value: Prepared }
   | { at: "stopped"; message: string }
+  | { at: "checking"; value: Prepared }
   | { at: "wallet"; value: Prepared }
   | { at: "sending"; value: Prepared }
   | { at: "failed"; value: Prepared | null; message: string; pending: PendingConfig | null };
 
 export function CreateSheet(props: {
   open: boolean;
+  blocked?: boolean;
   onClose: () => void;
   device: Device;
   known: Known;
@@ -42,14 +46,25 @@ export function CreateSheet(props: {
   /** The multisig the route names, for the proposal link. */
   routeMultisig: string;
 }) {
-  const { open, onClose, routeMultisig, nameOf } = props;
+  const { open, onClose, nameOf } = props;
   const callbacks = useRef({ onClose, onPendingChange: props.onPendingChange });
   callbacks.current = { onClose, onPendingChange: props.onPendingChange };
   // What was shown when the person chose to create is what is built and checked; the form behind may
   // re-render, but a later render never changes what this step signs.
-  const [frozen] = useState(() => ({ device: props.device, known: props.known, input: props.input, snapshot: props.snapshot }));
-  const { device, known, input, snapshot } = frozen;
+  const [frozen] = useState(() => ({ device: props.device, known: props.known, input: props.input, snapshot: props.snapshot, routeMultisig: props.routeMultisig }));
+  const { device, known, input, snapshot, routeMultisig } = frozen;
   const wallet = useWallet();
+  const live = useRef({ props, wallet });
+  live.current = { props, wallet };
+  const initialAdapter = useRef(wallet.wallet?.adapter);
+  const currentContext = useCallback(() => {
+    const { props: p, wallet: w } = live.current;
+    return p.open && !p.blocked && p.device === device && p.routeMultisig === routeMultisig &&
+      w.connected && w.wallet?.adapter === initialAdapter.current &&
+      w.publicKey?.toBase58() === input.creator && w.wallet?.adapter.publicKey?.toBase58() === input.creator &&
+      JSON.stringify(p.input) === JSON.stringify(input) && JSON.stringify(p.known) === JSON.stringify(known) &&
+      sameControlState(p.snapshot, snapshot);
+  }, [device, routeMultisig, input, known, snapshot]);
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const run = useRef(0);
   const initialPending = useRef(props.pending ?? null);
@@ -108,7 +123,7 @@ export function CreateSheet(props: {
     const mine = ++run.current;
     setPhase({ at: "preparing" });
     try {
-      const made = await prepareCreate(device, known, input);
+      const made = await prepareCreate(device, known, input, snapshot);
       if (run.current !== mine) return;
       if (!made.ok) {
         setPhase({ at: "stopped", message: "stop" in made ? made.stop.message : made.refusal.message });
@@ -119,7 +134,7 @@ export function CreateSheet(props: {
       if (run.current !== mine) return;
       setPhase({ at: "stopped", message: error instanceof EndpointMismatchError ? C.endpointsDisagree : error instanceof ChangeStop ? error.message : readErrorLine(error, C.loadFailed) });
     }
-  }, [device, known, input]);
+  }, [device, known, input, snapshot]);
 
   useEffect(() => {
     if (open) {
@@ -132,14 +147,21 @@ export function CreateSheet(props: {
       sendAbort.current?.abort();
     }
     return () => {
+      run.current += 1;
       sendAbort.current?.abort();
     };
   }, [open, prepare, settle]);
 
   const sign = useCallback(
     async (value: Prepared) => {
-      setPhase({ at: "wallet", value });
+      const mine = ++run.current;
+      setPhase({ at: "checking", value });
       try {
+        if (!currentContext()) throw new ChangeStop("changed", C.changedSinceShown);
+        await recheckCreate(device, known, input, value);
+        if (run.current !== mine) return;
+        if (!currentContext()) throw new ChangeStop("changed", C.changedSinceShown);
+        setPhase({ at: "wallet", value });
         let signed;
         try {
           if (!wallet.signTransaction) throw new Error("no signer");
@@ -147,28 +169,36 @@ export function CreateSheet(props: {
         } catch {
           throw new Error(C.walletClosed);
         }
+        if (run.current !== mine) return;
+        if (!currentContext()) throw new ChangeStop("changed", C.changedSinceShown);
         // The same message, and the fee payer's signature in it: the sign sheet's rule.
         if (!sameMessage(value.prepared, signed) || !payerSigned(signed.serialize())) throw new Error(C.walletChanged);
         const signedB64 = toBase64(signed);
+        await recheckCreate(device, known, input, value);
+        if (run.current !== mine) return;
+        if (!currentContext()) throw new ChangeStop("changed", C.changedSinceShown);
         const sig = extractSignature(signedB64);
         if (sig === null && device.broadcast !== undefined) throw new Error(C.walletChanged);
         const entry: PendingConfig = { value, signedB64, signature: sig ?? "" };
         callbacks.current.onPendingChange?.(entry);
         await settle(entry, false);
       } catch (error) {
-        const message = error instanceof Error && error.message !== "" ? error.message : C.notSent;
+        if (run.current !== mine) return;
+        const message = error instanceof EndpointMismatchError ? C.endpointsDisagree
+          : error instanceof ChangeStop || (error instanceof Error && [C.walletClosed, C.walletChanged].some((word) => word === error.message)) ? error.message
+          : readErrorLine(error, C.loadFailed);
         setPhase({ at: "failed", value, message, pending: null });
       }
     },
-    [wallet, device, settle],
+    [wallet, device, known, input, currentContext, settle],
   );
 
-  const busy = phase.at === "wallet" || phase.at === "sending";
+  const busy = phase.at === "checking" || phase.at === "wallet" || phase.at === "sending";
   const walletName = wallet.wallet?.adapter.name ?? "";
   const key = wallet.publicKey?.toBase58() ?? input.creator;
-  const value = phase.at === "ready" || phase.at === "wallet" || phase.at === "sending" || phase.at === "failed" ? phase.value : null;
+  const value = phase.at === "checking" || phase.at === "ready" || phase.at === "wallet" || phase.at === "sending" || phase.at === "failed" ? phase.value : null;
   // What the checked bytes carry, worded by the same table as the screen.
-  const carried = value ? describeConfigActions(value.carried, snapshot) : [];
+  const carried = value ? describeConfigActions(value.carried, value.state) : [];
   const index = value?.intent.transactionIndex ?? null;
   const holdLabel = input.alsoApprove ? C.holdCreateApprove : C.holdCreate;
   const title = input.alsoApprove ? C.createApprove : C.create;
@@ -196,11 +226,23 @@ export function CreateSheet(props: {
                 <dt className="os-t-caption">{C.after}</dt>
                 <dd className="os-t-body">{shorten(a.after, nameOf)}</dd>
               </dl>
+              <ActionKeys action={value.carried[n]!} snapshot={value.state} precision={input.precision} />
             </li>
           ))}
         </ol>
       ) : null}
-      {phase.at === "ready" ? <HoldCreate label={holdLabel} accessible={holdLabel} onConfirm={() => void sign(phase.value)} testId="wc-hold" /> : null}
+      {value ? (
+        <div className="wc-summary os-t-body-small" data-testid="wc-cost">
+          <p>Two endpoints simulated the proposal.</p>
+          <p>Wallet cost including fees and rent <strong>{amountText("SOL", value.debitLamports)}</strong></p>
+          <p className="os-t-caption">Includes {value.checked.computeBudget.priorityFeeLamports} lamports in priority fees. Execution costs are separate.</p>
+          <p className="os-t-caption">Signing wallet</p>
+          <p className="wc-key-full os-t-mono-small">{input.creator}</p>
+        </div>
+      ) : null}
+      {phase.at === "checking" ? <p role="status">Checking account details and cost again…</p> : null}
+      {phase.at === "ready" && !currentContext() ? <p role="alert">{C.changedSinceShown}</p> : null}
+      {phase.at === "ready" && currentContext() ? <HoldCreate label={holdLabel} accessible={holdLabel} onConfirm={() => void sign(phase.value)} testId="wc-hold" /> : null}
       {phase.at === "wallet" ? (
         <div className="os-block" role="status" data-testid="wc-sign-wallet">
           {C.confirmInWallet(walletName)}
@@ -214,11 +256,11 @@ export function CreateSheet(props: {
       {phase.at === "failed" ? (
         <>
           <div className="os-block wc-failed" role="alert" data-testid="wc-sign-failed">
-            <span>{C.notSent}</span>
+            <span>{phase.pending ? "Waiting for confirmation" : C.notSent}</span>
             <span className="os-t-caption">{phase.message}</span>
           </div>
           <button type="button" className="os-btn os-btn--primary os-btn--wide wc-retry" onClick={() => void (phase.pending ? settle(phase.pending, true) : prepare())} data-testid="wc-sign-retry">
-            {C.tryAgain}
+            {phase.pending ? "Check status" : C.tryAgain}
           </button>
         </>
       ) : null}

@@ -28,6 +28,7 @@ export const FIXTURE_ROUTES: readonly FixtureRouteCase[] = [
   { feature: "overview", screen: "S05 Overview", path: `/s/${FIXTURE_MULTISIG}`, rootTestId: "s05", identity: "wallet" },
   { feature: "assets", screen: "S06 Assets", path: `/s/${FIXTURE_MULTISIG}/assets`, rootTestId: "s06", identity: "wallet" },
   { feature: "send", screen: "S07 Send", path: `/s/${FIXTURE_MULTISIG}/send`, rootTestId: "s07", identity: "wallet" },
+  { feature: "swap", screen: "Swap", path: `/s/${FIXTURE_MULTISIG}/swap`, rootTestId: "swap", identity: "wallet" },
   { feature: "proposals", screen: "S09 Proposals", path: `/s/${FIXTURE_MULTISIG}/proposals`, rootTestId: "s09-row-6", identity: "wallet" },
   { feature: "intel", screen: "S18 Checks", path: `/s/${FIXTURE_MULTISIG}/proposals/5/checks`, rootTestId: "s18", identity: "wallet" },
   { feature: "sign", screen: "S11 Sign", path: `/s/${FIXTURE_MULTISIG}/proposals/6/sign`, rootTestId: "sign-strip", identity: "wallet" },

@@ -12,16 +12,18 @@ import { decodeStoredMessage } from "@opensquadron/decode";
 import { encodeVaultMessage, sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { SignIntent } from "@opensquadron/contracts";
 import { READ_AT, RECIPIENT, TREASURER } from "./constants.ts";
+import type { WalletControl } from "./fakeWallet.ts";
+import type { Bank } from "../dev/bank.ts";
 import { walletInit } from "./fakeWallet.ts";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const PAGE = "/src/features/send/check/harness.html";
 const nbsp = (s: string) => s.replace(/ /g, " ");
 
-async function open(page: Page, o: { case?: string; wallet?: boolean } = {}) {
-  if (o.wallet !== false) await page.addInitScript(walletInit, { address: TREASURER });
+async function open(page: Page, o: { case?: string; wallet?: boolean; query?: string } = {}) {
+  if (o.wallet !== false) await page.addInitScript(walletInit, { address: TREASURER, payerMark: true });
   await page.clock.setFixedTime(READ_AT + 4_000);
-  await page.goto(`${PAGE}?case=${o.case ?? "default"}`);
+  await page.goto(`${PAGE}?case=${o.case ?? "default"}&${o.query ?? ""}`);
   await page.getByTestId("s07").waitFor();
   if (o.wallet !== false) {
     await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
@@ -184,16 +186,20 @@ async function created(page: Page): Promise<{ txB64: string; multisig: string; v
   });
 }
 
-function checkSent(sent: { txB64: string; multisig: string; vault: string }, action: SignIntent["action"], hash: string) {
+function checkSent(sent: { txB64: string; multisig: string; vault: string }, action: SignIntent["action"], hash: string, vaultIndex = 0) {
   const tx = VersionedTransaction.deserialize(Buffer.from(sent.txB64, "base64"));
   const ix = TransactionMessage.decompile(tx.message).instructions;
   // The declared limits are read back from the compute budget instructions the transaction carries.
   const budget = ix.find((i) => i.programId.equals(ComputeBudgetProgram.programId) && i.data[0] === 2);
   const heap = ix.find((i) => i.programId.equals(ComputeBudgetProgram.programId) && i.data[0] === 1);
   const names = ["vault_transaction_create", "proposal_create", ...(action === "vault.createAndApprove" ? ["proposal_approve"] : [])];
-  const prepared = { txB64: sent.txB64, purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: TREASURER, requiredSigners: [TREASURER],
+  // The fixture marks the wallet slot. verifyPrepared exclusively accepts the pre-wallet form.
+  expect(tx.signatures).toHaveLength(1);
+  expect(tx.signatures[0]!.every(byte => byte === 1)).toBe(true);
+  tx.signatures[0]!.fill(0);
+  const prepared = { txB64: Buffer.from(tx.serialize()).toString("base64"), purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: TREASURER, requiredSigners: [TREASURER],
     squadsInstructions: names, preludePrograms: [], computeUnitLimit: budget ? budget.data.readUInt32LE(1) : 0, ...(heap ? { heapBytes: heap.data.readUInt32LE(1) } : {}), lastValidBlockHeight: 1 };
-  const result = verifyPrepared(prepared, TREASURER, { action, multisig: sent.multisig, vaultIndex: 0, transactionIndex: "1", payloadHash: hash });
+  const result = verifyPrepared(prepared, TREASURER, { action, multisig: sent.multisig, vaultIndex, transactionIndex: "1", payloadHash: hash });
   expect(result.ok, result.ok ? "" : result.refusal.message).toBe(true);
   if (!result.ok) throw new Error("unreachable");
   const inner = result.tx.squads[0]!.innerMessage!;
@@ -207,6 +213,10 @@ test.describe("creating", () => {
     await expect(page.getByTestId("s07-sim-tag")).toHaveText("Simulated as vault");
     await page.getByTestId("s07-create").click();
     await expect(page.getByTestId("s07-sign")).toContainText("Send 25.00 USDC to 7xKX");
+    await expect(page.getByTestId("s07-review-recipient")).toContainText(RECIPIENT);
+    await expect(page.getByTestId("s07-review-mint")).toHaveText(USDC);
+    await expect(page.getByTestId("s07-review-fee")).toContainText("0.000005 SOL");
+    await expect(page.getByTestId("s07-sign")).toContainText("0.00203928 SOL");
     // A tap is not a signature: nothing is sent until the hold completes.
     await page.getByTestId("s07-hold").click({ trial: false }).catch(() => undefined);
     expect(await page.evaluate(() => [...(window as unknown as { __opensquadronBanks: Map<string, { sent: string[] }> }).__opensquadronBanks.values()][0]!.sent.length)).toBe(0);
@@ -254,4 +264,222 @@ test.describe("creating", () => {
     expect(await page.evaluate(() => [...(window as unknown as { __opensquadronBanks: Map<string, { sent: string[] }> }).__opensquadronBanks.values()][0]!.sent.length)).toBe(0);
     await expect(page.getByTestId("s07-hold")).toHaveAttribute("data-phase", "idle");
   });
+});
+
+interface FixtureWindow extends Window {
+  __sendWallet: WalletControl;
+  __opensquadronBanks: Map<string, Bank>;
+}
+async function counts(page: Page) {
+  return page.evaluate(() => {
+    const w = window as unknown as FixtureWindow;
+    return { requests: w.__sendWallet.calls, submitted: [...w.__opensquadronBanks.values()][0]!.sent.length };
+  });
+}
+
+async function review(page: Page) {
+  await fillForm(page, "25.000001");
+  await expect(page.getByTestId("s07-create")).toBeEnabled();
+  await page.getByTestId("s07-create").click();
+  await expect(page.getByTestId("s07-hold")).toBeEnabled();
+}
+
+test.describe("review and recovery", () => {
+  test("rejects malformed pasted payments and preserves an indivisible token without borrowing its symbol", async ({ page }) => {
+    await open(page, { case: "whole" });
+    await expect(page.getByTestId("s07-asset")).not.toContainText("USDC");
+    await fillForm(page, "1.5");
+    await expect(page.getByTestId("s07-amount")).toHaveValue("1.5");
+    await expect(page.getByText(/only allows whole amounts/)).toBeVisible();
+    for (const text of ["1,000", "1.2.3", "1e3", "-1"]) {
+      await page.getByTestId("s07-amount").fill(text);
+      await expect(page.getByTestId("s07-amount")).toHaveAttribute("aria-invalid", "true");
+      await expect(page.getByTestId("s07-create")).toBeDisabled();
+    }
+    await page.getByTestId("s07-amount").evaluate(el => {
+      const data = new DataTransfer();
+      data.setData("text", "1\n2");
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect(page.getByTestId("s07-amount")).toHaveValue("1 2");
+    await expect(page.getByTestId("s07-create")).toBeDisabled();
+  });
+
+  test("selects the requested mint and vault, and never substitutes for a missing token", async ({ page }) => {
+    await open(page, { query: "vault=1&mint=SOL", wallet: false });
+    await expect(page.getByTestId("s07-missing")).toContainText("Vault 1");
+    await expect(page.getByTestId("s07-create")).toHaveCount(0);
+    await page.goto(`${PAGE}?vault=0&mint=SOL`);
+    await expect(page.getByTestId("s07-asset")).toContainText("SOL");
+    await page.goto(`${PAGE}?vault=0&vault=1`);
+    await expect(page.getByTestId("s07-invalid-selection")).toBeVisible();
+  });
+
+  test("keyboard hold creates the exact transfer from Vault 1", async ({ page }) => {
+    await open(page, { query: `vault=1&mint=${USDC}`, case: "reserve" });
+    await expect(page.getByTestId("s07-vault")).toContainText("Vault 1");
+    await expect(page.getByTestId("s07-amount-field")).toContainText("3,000.00 USDC");
+    await page.getByTestId("s07-memo").fill("Payroll");
+    await review(page);
+    await expect(page.getByTestId("s07-sign")).toContainText("Vault 1");
+    await expect(page.getByTestId("s07-sign")).toContainText("Payroll");
+    await page.getByTestId("s07-hold").focus();
+    await page.keyboard.down("Space");
+    await expect(page.getByTestId("s07-toast")).toHaveText("Proposal #1 created", { timeout: 10_000 });
+    await page.keyboard.up("Space");
+    const sent = await created(page);
+    const { actions } = checkSent(sent, "vault.create", expectedHash(sent.multisig, sent.vault, "usdc", 25_000_001n), 1);
+    expect(actions.find(a => a.kind === "transfer")?.amount).toBe("25.000001");
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+  });
+
+  test("a last-read mismatch after the hold never opens the wallet", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => {
+      const bank = [...(window as unknown as FixtureWindow).__opensquadronBanks.values()][0]!;
+      const original = bank.rpc.readVerified;
+      bank.rpc.readVerified = async (addresses, opts) => {
+        const result = await original(addresses, opts);
+        if (addresses.includes(bank.multisig)) result.read.match = false;
+        return result;
+      };
+    });
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-sign-stopped")).toContainText("Endpoints disagree.");
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+    await page.getByRole("button", { name: "Return to transfer" }).click();
+    await expect(page.getByTestId("s07-stop")).toContainText("Endpoints disagree.");
+    await expect(page.getByTestId("s07-create")).toBeDisabled();
+  });
+
+  test("a wallet disconnect before hold invalidates the review", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.disconnect());
+    await expect(page.getByTestId("s07-sign-stopped")).toContainText("changed");
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("a wallet response after disconnect cannot be broadcast", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => { (window as unknown as FixtureWindow).__sendWallet.next = "delay"; });
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-sign-wallet")).toBeVisible();
+    await page.mouse.up();
+    await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.disconnect());
+    await expect(page.getByTestId("s07-sign-stopped")).toBeVisible();
+    await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.release?.());
+    await page.waitForFunction(() => (window as unknown as { __walletSigned?: number }).__walletSigned === 1);
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 0 });
+  });
+
+  test("a declined or unsigned request always needs a fresh hold", async ({ page }) => {
+    await open(page);
+    await review(page);
+    for (const [index, next] of (["reject", "unsigned"] as const).entries()) {
+      await page.evaluate(mode => { (window as unknown as FixtureWindow).__sendWallet.next = mode; }, next);
+      await hold(page, "s07-hold");
+      await expect(page.getByTestId("s07-sign-failed")).toBeVisible();
+      await page.mouse.up();
+      await page.getByTestId("s07-sign-retry").click();
+      await expect(page.getByTestId("s07-hold")).toHaveAttribute("data-phase", "idle");
+      expect(await counts(page)).toEqual({ requests: index + 1, submitted: 0 });
+    }
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-toast")).toBeVisible();
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ requests: 3, submitted: 1 });
+  });
+
+  test("pending confirmation reopens the same payment without a second wallet request or broadcast", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => {
+      const bank = [...(window as unknown as FixtureWindow).__opensquadronBanks.values()][0]!;
+      const confirm = bank.rpc.confirm;
+      bank.rpc.confirm = async () => {
+        bank.rpc.confirm = confirm;
+        throw new Error("Checking the same signature.");
+      };
+    });
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-sign-failed")).toContainText("Confirmation pending");
+    await page.mouse.up();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("s07-resume")).toBeVisible();
+    await expect(page.getByTestId("s07-amount")).toBeDisabled();
+    await page.getByTestId("s07-resume").click();
+    await expect(page.getByTestId("s07-toast")).toBeVisible();
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+  });
+});
+
+test("reloading a tab with a pending transfer restores only a status check", async ({ page }) => {
+  await open(page);
+  await review(page);
+  await page.evaluate(() => {
+    const bank = [...(window as unknown as FixtureWindow).__opensquadronBanks.values()][0]!;
+    bank.rpc.confirm = async () => { throw new Error("Waiting for confirmation."); };
+  });
+  await hold(page, "s07-hold");
+  await expect(page.getByTestId("s07-sign-failed")).toContainText("Confirmation pending");
+  await page.mouse.up();
+  const persisted = await page.evaluate(() => {
+    const key = Object.keys(sessionStorage).find(k => k.startsWith("opensquadron.send.pending.v1:"))!;
+    return Object.keys(JSON.parse(sessionStorage.getItem(key)!)).sort();
+  });
+  expect(persisted).toEqual(["index", "lastValidBlockHeight", "signature"]);
+  await page.goto(PAGE);
+  await expect(page.getByTestId("s07-recovery")).toContainText("proposal #1");
+  await expect(page.getByTestId("s07-amount")).toBeDisabled();
+  if (await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().isVisible()) {
+    await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
+    await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
+    await page.getByRole("dialog").getByText("Connected").waitFor();
+    await page.keyboard.press("Escape");
+  }
+  await page.getByTestId("s07-recovery").getByRole("button", { name: "Check status" }).click();
+  await expect(page).toHaveURL(/\/proposals\/1$/);
+  expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+});
+
+test("keyboard menu closes with Escape and switching networks discards the old hold", async ({ page }) => {
+  await open(page);
+  await fillForm(page, "2");
+  const menu = page.getByTestId("s07-create-menu");
+  await expect(menu).toBeEnabled();
+  await menu.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("s07-create-approve")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await page.getByTestId("s07-create").click();
+  await expect(page.getByTestId("s07-hold")).toBeEnabled();
+  await page.evaluate(() => {
+    const key = "opensquadron.settings.v1";
+    localStorage.setItem(key, JSON.stringify({ version: 1, network: "devnet" }));
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  });
+  await expect(page.getByTestId("s07-vault")).toContainText("Devnet");
+  await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+  await expect(page.getByTestId("s07-amount")).toHaveValue("");
+  expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+});
+
+test("multiple funded accounts cannot silently resolve to one balance", async ({ page }) => {
+  await open(page, { case: "multiple", query: `vault=0&mint=${USDC}` });
+  await expect(page.getByTestId("s07-missing")).toContainText("multiple token accounts");
+  await expect(page.getByTestId("s07-create")).toHaveCount(0);
+  await page.getByRole("button", { name: "Choose an asset" }).click();
+  const options = page.getByTestId("s07-asset-sheet").getByRole("option");
+  await expect(options).toHaveCount(1);
+  await expect(options).toContainText("Native SOL");
+  await options.click();
+  await expect(page.getByTestId("s07-amount")).toHaveValue("");
+  await expect(page.getByTestId("s07-split-accounts")).toBeVisible();
+  await expect(page.getByTestId("s07-create")).toBeDisabled();
 });

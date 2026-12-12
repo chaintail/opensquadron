@@ -137,7 +137,11 @@ export function createRpcRouter(core: CoreServices, options: RpcRouterOptions = 
         throw new HttpError(400, "INVALID_REQUEST", `A batch holds 1 to ${MAX_BATCH} requests.`);
       }
       charge(req, Array.isArray(body) ? body : [body]);
-      res.json(await proxy.handle(body));
+      // Only explicit display queries may share data. Older clients, native
+      // wallets and every signing check take the fresh path by default.
+      const purpose = req.get("X-OpenSquadron-Projection") === "1" ? "projection" : "fresh";
+      res.set("Cache-Control", "no-store");
+      res.json(await proxy.handle(body, purpose));
     } catch (error) {
       const retry = (error as { retryAfterSeconds?: number }).retryAfterSeconds;
       if (retry) res.setHeader("Retry-After", String(retry));
