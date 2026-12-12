@@ -40,6 +40,7 @@ export const FIXTURE_ROUTES: readonly FixtureRouteCase[] = [
   { feature: "positions", screen: "S19 Positions", path: `/s/${FIXTURE_MULTISIG}/positions`, rootTestId: "s19", identity: "wallet" },
   { feature: "hedge", screen: "S20 Hedge", path: `/s/${FIXTURE_MULTISIG}/hedge`, rootTestId: "s20", identity: "wallet" },
   { feature: "risk", screen: "S21 Risk", path: `/s/${FIXTURE_MULTISIG}/risk`, rootTestId: "s21", identity: "wallet" },
+  { feature: "agents", screen: "S22 Agents", path: `/s/${FIXTURE_MULTISIG}/agents`, rootTestId: "s22", identity: "wallet" },
   { feature: "policy", screen: "S23 Policy", path: `/s/${FIXTURE_MULTISIG}/policy`, rootTestId: "s23", identity: "wallet" },
   { feature: "create", screen: "S04 Create squadron", path: "/create", rootTestId: "s04", identity: "wallet" },
   { feature: "addressbook", screen: "Address book", path: "/addressbook", rootTestId: "ab", identity: "wallet" },
