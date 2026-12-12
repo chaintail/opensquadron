@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { PerpPosition, SquadronSnapshot } from "@opensquadron/contracts";
 import { createVenueRegistry } from "@opensquadron/venues";
-import { add, compare, sum } from "@opensquadron/risk";
+import { add, calculateTreasuryValuation, compare, sum } from "@opensquadron/risk";
 import { createFixtureData, FIXTURE_OBSERVED_AT } from "../fixture/data.ts";
 import { venueAccount, venueTotals } from "./equity.ts";
 import { liveTreasuryProjection, liveVenueBalances } from "./startup.ts";
@@ -81,6 +81,47 @@ function evidenceProvider(input: { sourceAt?: number; failed?: boolean; incomple
     treasury: async input => liveTreasuryProjection(input),
   });
 }
+
+test("raw holdings and a signed margin loss match the shared treasury projection down to the final digit", async () => {
+  const holding = {
+    holder: "vault" as const, owner: LIVE_VAULT, vaultIndex: 0, asset: { mint: "SOL", decimals: 9 }, amount: "1000000001",
+    price: { value: "130.12345678", source: "pyth" as const, observedAt: instant, stale: false }, valueUsd: "130.12345691012345678",
+  };
+  const positions = [open({ symbol: "SOL", accruedFeesUsd: "25.000001", equityUsd: "-0.000001" })];
+  const [loss] = liveVenueBalances(snap, positions, instant, "https://rpc.example");
+  assert.ok(loss);
+  const input = { snapshot: snap, balances: [holding, loss], positions, pendingCount: 0, now: instant };
+  const treasury = liveTreasuryProjection(input);
+  const { overview, risk } = portfolio(input, treasury);
+  const shared = calculateTreasuryValuation(snap, [holding], positions, instant);
+  assert.equal(overview.navUsd, "130.12345591012345678");
+  assert.equal(risk.navUsd, shared.navUsd);
+  assert.equal(risk.heldAtVenuesUsd, shared.heldAtVenuesUsd);
+  assert.deepEqual(overview.exposure, shared.exposure);
+  assert.deepEqual(risk.exposure, shared.exposure);
+  assert.equal(overview.liquidReservesUsd, "0");
+  for (const balances of [
+    [{ ...holding, amount: "1000000000" }, loss],
+    [{ ...holding, owner: LIVE_MULTISIG }, loss],
+    [holding, { ...loss, valueUsd: "0" }],
+    [holding, { ...loss, vaultIndex: 2 }],
+    [holding, loss, loss],
+    [holding],
+  ]) {
+    assert.throws(() => portfolio({ ...input, balances }, treasury), { code: "UNAVAILABLE" });
+  }
+});
+
+test("a quote usable for the price chart can be too old for a treasury valuation", async () => {
+  const { options } = testSource();
+  const provider = createLiveProvider({ ...options, market: { async prices(mints) {
+    const prices = await options.market!.prices(mints);
+    return { ...prices, SOL: { ...prices.SOL!, source: "coingecko", observedAt: instant, sourceAt: instant - 60001 } };
+  } } });
+  assert.equal((await provider.read("useBalances", params, context())).find(b => b.asset.mint === "SOL")?.amount, "1000000001");
+  await assert.rejects(provider.read("useOverview", params, context()), { code: "UNAVAILABLE" });
+  await assert.rejects(provider.read("useRisk", params, context()), { code: "UNAVAILABLE" });
+});
 
 test("verified positions, holdings, exposure and risk agree with and without published mark time", async () => {
   for (const sourceAt of [instant - 40_000, undefined]) {

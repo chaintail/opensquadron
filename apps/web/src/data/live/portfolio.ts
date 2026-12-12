@@ -1,7 +1,8 @@
-import type { Exact, ExposureLine, PerpPosition, RiskReport, SquadronOverview, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
-import { abs, calculateExposure, calculateLiquidReserves, calculateNav, compare, divide, multiply, sum } from "@opensquadron/risk";
+import type { Exact, PerpPosition, RiskReport, SquadronOverview, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
+import { abs, calculateLiquidReserves, calculateTreasuryValuation, compare, divide, multiply, sum } from "@opensquadron/risk";
 import { KEYLESS_ASSETS } from "@opensquadron/market/keyless";
 import { outdated } from "../market/prices.ts";
+import { venueTotals } from "./equity.ts";
 import { unavailable } from "./errors.ts";
 import { LIQUID_STABLE_MINTS, VERIFIED_USDT_MINT, verifiedToken } from "./tokens.ts";
 
@@ -26,7 +27,7 @@ const share = (value: Exact, nav: Exact) => compare(nav, "0") === 0 ? "0" : divi
 
 /** A balance counts toward NAV only with a fresh price and a dollar value. */
 export function isValued(b: ValuedBalance, at: number): boolean {
-  return !!b.price && !outdated(b.price, at) && compare(b.price.value, "0") > 0 && b.valueUsd !== undefined;
+  return !!b.price && !outdated(b.price, at, 60_000) && compare(b.price.value, "0") > 0 && b.valueUsd !== undefined;
 }
 
 /**
@@ -43,26 +44,49 @@ function withoutValue(b: ValuedBalance): ValuedBalance {
   return rest;
 }
 
-/** Margin equity funds the treasury but does not represent another USDC spot position. */
-export function treasuryExposure(balances: ValuedBalance[], positions: PerpPosition[], nav: Exact): ExposureLine[] {
-  if (compare(nav, "0") <= 0) {
-    if (compare(nav, "0") === 0 && !positions.length) return [];
-    unavailable("Exposure ratios require positive treasury equity.");
-  }
+const betaMap: Record<string, { asset: string; beta: Exact }> = Object.fromEntries(
+  KEYLESS_ASSETS.map(a => [a.mint, { asset: a.symbol, beta: "1" }]),
+);
+betaMap.SOL = { asset: "SOL", beta: "1" };
+betaMap[VERIFIED_USDT_MINT] = { asset: "USDT", beta: "1" };
+
+/** Only vault tokens are repriced from raw units. Synthetic venue rows show a signed
+ * account value and must reconcile with the actual positions before any projection. */
+export function treasuryValue({ snapshot, balances, positions, now }: PortfolioInput) {
   const spot = balances.filter(b => b.holder === "vault");
-  const betaMap: Record<string, { asset: string; beta: Exact }> = Object.fromEntries(
-    KEYLESS_ASSETS.map(a => [a.mint, { asset: a.symbol, beta: "1" }]),
-  );
-  betaMap.SOL = { asset: "SOL", beta: "1" };
-  betaMap[VERIFIED_USDT_MINT] = { asset: "USDT", beta: "1" };
-  if (compare(calculateNav(spot), "0") > 0) {
-    return calculateExposure(spot, positions, betaMap, rounding).map(row => ({ ...row, navSharePct: share(row.netUsd, nav) }));
+  const accounts = new Map<string, PerpPosition[]>();
+  for (const p of positions) {
+    const key = p.owner + ":" + p.venue;
+    const rows = accounts.get(key) ?? [];
+    rows.push(p);
+    accounts.set(key, rows);
   }
-  return [...new Set(positions.map(p => p.symbol))].sort().map(asset => {
-    const legs = positions.filter(p => p.symbol === asset);
-    const perpUsd = sum(legs.map(p => p.side === "long" ? p.notionalUsd : multiply(p.notionalUsd, "-1")));
-    return { asset, spotUsd: "0", perpUsd, netUsd: perpUsd, grossUsd: sum(legs.map(p => abs(p.notionalUsd))), navSharePct: share(perpUsd, nav) };
-  });
+  for (const b of balances) {
+    if (!snapshot.vaults.some(v => b.owner === v.address && b.vaultIndex === v.index) || !isValued(b, now)) {
+      unavailable("Fresh values from the squadron’s own vaults are required.");
+    }
+    if (b.holder === "vault") continue;
+    const key = b.owner + ":" + b.holder;
+    const rows = accounts.get(key);
+    const totals = rows && venueTotals(rows);
+    if (!totals || compare(totals.equity, b.valueUsd!) !== 0) {
+      unavailable("A reported venue balance differs from the position evidence.");
+    }
+    accounts.delete(key);
+  }
+  if (accounts.size) unavailable("Missing venue equity for an open position.");
+  // A newly created vault has a zero SOL row and no exposure shares to compute.
+  const empty = !positions.length && spot.every(b => b.amount === "0");
+  let value: ReturnType<typeof calculateTreasuryValuation>;
+  try {
+    value = calculateTreasuryValuation(snapshot, empty ? [] : spot, positions, now, betaMap, rounding);
+  } catch {
+    return unavailable("Treasury equity cannot be reconciled. Check prices, venue positions and fees.");
+  }
+  if (spot.some((b, i) => compare(b.valueUsd!, value.balances[i]?.valueUsd ?? "0"))) {
+    unavailable("Vault holdings changed. Refresh balances before using this valuation.");
+  }
+  return value;
 }
 
 export function portfolio(input: PortfolioInput, treasury?: TreasuryProjection): { overview: SquadronOverview; risk: RiskReport } {
@@ -75,8 +99,7 @@ export function portfolio(input: PortfolioInput, treasury?: TreasuryProjection):
   }
   const balances = input.balances.filter(b => isValued(b, input.now));
   if (positions.length && !treasury) unavailable("Venue margin and liquidity projections are required for treasury risk");
-  const navUsd = calculateNav(balances);
-  const exposure = treasuryExposure(balances, positions, navUsd);
+  const { navUsd, exposure, heldAtVenuesUsd } = treasuryValue({ ...input, balances });
   // Liquid reserves count vault-held verified stablecoins (cash-like assets), never venue equity or unlisted mints.
   const liquidReservesUsd = treasury?.liquidReservesUsd ?? calculateLiquidReserves(balances, LIQUID_STABLE_MINTS);
   if (monthlySpendUsd !== undefined && compare(monthlySpendUsd, "0") < 0) throw new RangeError("Monthly spend cannot be negative");
@@ -88,6 +111,6 @@ export function portfolio(input: PortfolioInput, treasury?: TreasuryProjection):
   return { overview, risk: { navUsd, liquidReservesUsd, ...spend, exposure,
     concentration,
     leverage: compare(navUsd, "0") === 0 ? "0" : divide(sum(exposure.map(e => abs(e.grossUsd))), navUsd, rounding),
-    marginUsePct: treasury?.marginUsePct ?? "0", heldAtVenuesUsd: sum(balances.filter(b => b.holder !== "vault").map(b => b.valueUsd!)),
+    marginUsePct: treasury?.marginUsePct ?? "0", heldAtVenuesUsd,
     stress: treasury?.stress ?? [], observedAt: now } };
 }

@@ -89,6 +89,9 @@ claim expressed in USDC units. It never represents spendable cash. Only vault-he
 stablecoins contribute to liquid reserves. Positions add notional to exposure, without counting
 margin as a second spot holding.
 
+The live reader uses the shared risk package to reprice raw vault units and reconcile signed
+venue totals with the amounts shown in Assets and Positions. Treasury reports require fresh
+evidence within 60 seconds, even if a feed permits older readings for price discovery.
 The live reader accepts explicit equity or derives it from collateral plus unrealised PnL less
 accrued fees across the account. Both must agree when available. A hypothetical close fee is
 excluded. Missing account evidence, unsettled positions and conflicting amounts make the

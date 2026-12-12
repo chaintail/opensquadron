@@ -5,7 +5,7 @@ import type {
 } from "@opensquadron/contracts";
 import { venueTotals } from "./equity.ts";
 import {
-  calculateLiquidReserves, calculateNav, calculateStress, compare, divide, multiply, toRaw,
+  calculateLiquidReserves, calculateStress, compare, divide, multiply, toRaw,
 } from "@opensquadron/risk";
 import { checkProposal } from "@opensquadron/intel";
 import { SolanaRpc } from "@opensquadron/solana";
@@ -13,7 +13,7 @@ import { SQUADS_PROGRAM_ID } from "@opensquadron/squads";
 import type { createVenueRegistry } from "@opensquadron/venues";
 import type { DataProvider } from "../api/index.ts";
 import { LiveDataError, unavailable } from "./errors.ts";
-import { treasuryExposure, type PortfolioInput, type TreasuryProjection } from "./portfolio.ts";
+import { treasuryValue, type PortfolioInput, type TreasuryProjection } from "./portfolio.ts";
 import type { PositionTime } from "./provider.ts";
 import { createLiveProvider, listingEndpointsFor, orderEndpointsForDiscovery } from "./provider.ts";
 import { keySquadrons } from "./discovery.ts";
@@ -100,12 +100,10 @@ export function liveVenueBalances(
 
 /** Exact treasury projection for live risk and overview once venue positions are open. */
 export function liveTreasuryProjection(input: PortfolioInput): TreasuryProjection {
-  const navUsd = calculateNav(input.balances);
+  const { navUsd, exposure, collateralUsd } = treasuryValue(input);
   const liquidReservesUsd = calculateLiquidReserves(input.balances, LIQUID_STABLE_MINTS);
-  const totals = venueTotals(input.positions) ?? unavailable("Venue margin or equity is incomplete.");
   const marginUsePct = compare(navUsd, "0") > 0
-    ? divide(multiply(totals.collateral, "100"), navUsd, ROUNDING) : "0";
-  const exposure = treasuryExposure(input.balances, input.positions, navUsd);
+    ? divide(multiply(collateralUsd, "100"), navUsd, ROUNDING) : "0";
   const stress = compare(navUsd, "0") > 0
     ? calculateStress(navUsd, exposure, DEFAULT_STRESS_SCENARIOS, ROUNDING)
     : [];
