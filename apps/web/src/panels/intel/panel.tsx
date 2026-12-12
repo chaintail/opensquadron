@@ -11,6 +11,7 @@ import { Link } from "../../app/index.ts";
 import { checksHref, bpsText, panelRows, priceSources, usesCoingecko } from "../../features/intel/model.ts";
 import { AttributionRow, Bone, CheckRow, Note, ReadingChip, VerdictChip } from "../../features/intel/parts.tsx";
 import { IntelStyles } from "../../features/intel/styles.ts";
+import { PriceNotice } from "../../features/market/PriceComparison.tsx";
 import { useChecks } from "../../features/intel/useChecks.ts";
 import { W } from "../../features/intel/words.ts";
 
@@ -31,11 +32,11 @@ function Skeleton(): ReactElement {
 }
 
 export default function IntelPanel({ proposal }: DetailPanelInput): ReactElement | null {
-  const c = useChecks(proposal);
-  const open = OPEN.has(proposal.status);
+  return OPEN.has(proposal.status) ? <OpenChecks proposal={proposal} /> : null;
+}
 
-  // Checks describe a decision still open; a decided proposal shows what was decided instead (S10 head).
-  if (!open) return null;
+function OpenChecks({ proposal }: DetailPanelInput): ReactElement | null {
+  const c = useChecks(proposal);
   if (c.state === "ready" && c.views.length === 0) return null;
 
   const rows = panelRows(c.views);
@@ -56,7 +57,7 @@ export default function IntelPanel({ proposal }: DetailPanelInput): ReactElement
     body = (
       <>
         {c.stale ? (
-          <Note testId="s10-intel-stale" action={<Button tone="secondary" small onClick={() => void c.run()}>{W.tryAgain}</Button>}>
+          <Note testId={c.initialError ? "s10-intel-error" : "s10-intel-stale"} action={<Button tone="secondary" small onClick={() => void c.run()}>{W.tryAgain}</Button>}>
             {W.couldNot}
           </Note>
         ) : null}
@@ -65,6 +66,7 @@ export default function IntelPanel({ proposal }: DetailPanelInput): ReactElement
           <p className="ik-verdict__fig os-t-figure" data-testid="s10-intel-figure">{c.summary.headline}</p>
           {market ? <p className="ik-verdict__tol os-t-caption" data-testid="s10-intel-tolerance">{tol}</p> : null}
         </div>
+        <PriceNotice assets={c.assets} checks={c.checks} now={c.now} multisig={proposal.multisig} gapsOnly />
         <ul className="ck-list" aria-label={W.checks}>
           {rows.map((v) => (
             <CheckRow key={v.key} view={v} now={c.now} testId={`s10-intel-row-${v.key}`} />

@@ -20,15 +20,15 @@ export const intelCss = String.raw`
 .ck-verdict[data-tint]::after{content:"";position:absolute;inset:calc(-1 * var(--spacing-1));border-radius:var(--radius-md);background:var(--ck-wash);pointer-events:none;
   animation:ck-tint var(--motion-highlight) ${ease} both}
 @keyframes ck-tint{from{opacity:1}to{opacity:0}}
-.ck-row{display:grid;grid-template-columns:var(--layout-icon-small) minmax(0,1fr) auto;column-gap:var(--spacing-3);row-gap:var(--spacing-1);align-items:center;
+.ck-row{display:grid;grid-template-columns:var(--layout-icon-small) minmax(0,1fr) fit-content(50%);column-gap:var(--spacing-3);row-gap:var(--spacing-1);align-items:center;
   min-height:${rowMin};padding:var(--spacing-3) var(--spacing-4);border-top:${line};box-sizing:border-box}
 .ck-row:first-child{border-top:0}
 .ck-row[data-verdict="stop"]{background:var(--color-verdict-stop-wash)}
 .ck-row__glyph{display:inline-grid;place-items:center;color:var(--color-verdict-pass)}
 .ck-row[data-verdict="review"] .ck-row__glyph,.ck-block[data-verdict="review"] .ck-row__glyph{color:var(--color-verdict-review)}
 .ck-row[data-verdict="stop"] .ck-row__glyph,.ck-block[data-verdict="stop"] .ck-row__glyph{color:var(--color-verdict-stop)}
-.ck-row__title{margin:0;color:var(--color-text-primary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ck-row__fig{text-align:right;color:var(--color-text-primary);white-space:nowrap}
+.ck-row__title{margin:0;color:var(--color-text-primary);overflow-wrap:anywhere;}
+.ck-row__fig{text-align:right;color:var(--color-text-primary);overflow-wrap:anywhere}
 .ck-row[data-verdict="review"] .ck-row__fig,.ck-block[data-verdict="review"] .ck-row__fig{color:var(--color-verdict-review)}
 .ck-row[data-verdict="stop"] .ck-row__fig,.ck-block[data-verdict="stop"] .ck-row__fig{color:var(--color-verdict-stop)}
 .ck-row__sub{grid-column:2 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:var(--spacing-1) var(--spacing-2);color:var(--color-text-secondary)}
@@ -47,7 +47,9 @@ export const intelCss = String.raw`
 .ik{margin-top:var(--spacing-5);scroll-margin-top:var(--spacing-4)}
 .ik-card{padding:0;overflow:hidden}
 .ik-verdict{display:flex;flex-wrap:wrap;align-items:center;gap:var(--spacing-2) var(--spacing-3);padding:var(--spacing-4)}
-.ik-verdict__fig{margin:0;min-width:0;color:var(--color-text-primary)}
+.ck-sec .price-comparison{margin-top:var(--spacing-3)}
+.ik-card .price-warning{margin:0 var(--spacing-3) var(--spacing-2)}
+.ik-verdict__fig{overflow-wrap:anywhere;margin:0;min-width:0;color:var(--color-text-primary)}
 .ik-verdict[data-verdict="review"] .ik-verdict__fig{color:var(--color-verdict-review)}
 .ik-verdict[data-verdict="stop"] .ik-verdict__fig{color:var(--color-verdict-stop)}
 .ik-verdict__tol{flex-basis:100%;margin:0;color:var(--color-text-secondary)}
@@ -106,7 +108,7 @@ export const intelCss = String.raw`
 .ck-block[data-open="true"] .ck-block__in{opacity:1;transition-delay:calc(var(--motion-fast) / 3)}
 .ck-rule{margin:var(--spacing-2) 0 0;color:var(--color-text-secondary)}
 
-.ck-inputs{display:grid;grid-template-columns:minmax(0,1fr) auto}
+.ck-inputs{display:grid;grid-template-columns:minmax(0,1fr) fit-content(60%)}
 .ck-in{display:grid;grid-column:1 / -1;grid-template-columns:subgrid;column-gap:var(--spacing-3);padding:var(--spacing-2) 0;border-top:${line};align-items:baseline}
 .ck-in:first-of-type{border-top:0}
 .ck-in__l{color:var(--color-text-secondary);min-width:0;overflow-wrap:anywhere}
@@ -141,7 +143,7 @@ export const intelCss = String.raw`
   .ck-dock{display:none}
   .ck-row{min-height:var(--layout-touch-target)}
   .ck-block__head{min-height:var(--layout-touch-target)}
-  .ck-inputs{grid-template-columns:minmax(0,1fr) auto auto auto;column-gap:var(--spacing-4)}
+  .ck-inputs{grid-template-columns:minmax(0,1fr) fit-content(40%) auto auto;column-gap:var(--spacing-4)}
   .ck-in{column-gap:var(--spacing-4)}
   .ck-in__r,.ck-in__r--none{display:contents}
   .ck-in--head{display:grid;color:var(--color-text-muted)}
