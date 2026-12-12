@@ -7,6 +7,7 @@ struct AgentsFeature: Feature {
     var placement: Placement { .pushed }
     var screenId: String { "s22" }
     var links: [String] { ["/s/{multisig}/agents", "/s/{multisig}/agents/runs/{runId}"] }
+    var optionalLinkArguments: Set<String> { ["multisig", "runId"] }
     var homeTab: String? { "more" }
 
     func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View {
