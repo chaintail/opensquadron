@@ -9,6 +9,8 @@ export const STAND_IN_ASSET: AssetRow = {
   key: "stand-in",
   symbol: "SOL",
   name: "Solana",
+  amount: "0",
+  sources: [],
   amountText: `0.0000${NBSP}SOL`,
   valueText: "$0.00",
   shareText: "0.0%",
@@ -25,14 +27,19 @@ function Logo({ symbol, unknown }: { symbol: string; unknown?: boolean }) {
   );
 }
 
-export function AssetRowView({ row, now, skeleton }: { row: AssetRow; now: UnixMs; skeleton?: boolean }) {
+export function AssetRowView({ row, now, skeleton, onOpen }: { row: AssetRow; now: UnixMs; skeleton?: boolean; onOpen?: () => void }) {
   const amount = splitUnit(row.amountText);
   const id = `s06-row-${row.key}`;
   return (
-    <li className={skeleton ? "s06-row is-skeleton" : "s06-row"} data-testid={skeleton ? undefined : id} data-unknown={skeleton || !row.unknown ? undefined : "true"} aria-hidden={skeleton ? true : undefined}>
+    <li className={skeleton ? "s06-row is-skeleton" : "s06-row"} data-testid={skeleton ? undefined : id} data-unknown={skeleton || !row.unknown ? undefined : "true"}
+      data-wide={row.amountText.length > 17 || row.valueText.length > 14 || undefined} aria-hidden={skeleton ? true : undefined}>
+      {onOpen ? (
+        <button type="button" className="s06-open" aria-haspopup="dialog" data-testid={`s06-open-${row.key}`}
+          aria-label={`View ${row.symbol} details, ${row.amount} ${row.symbol}`} onClick={onOpen} />
+      ) : null}
       <Logo symbol={row.symbol} unknown={row.unknown} />
       <div className="s06-id">
-        <span className="s06-sym os-t-label">{row.symbol}</span>
+        <span className="s06-sym os-t-label">{row.symbol}<Glyph name="right" /></span>
         {row.name ? <span className="s06-name os-t-caption os-faint">{row.name}</span> : null}
       </div>
       <span className="s06-value os-t-value" data-testid={skeleton ? undefined : `${id}-value`}>
@@ -65,10 +72,10 @@ export function AssetRowView({ row, now, skeleton }: { row: AssetRow; now: UnixM
   );
 }
 
-export function TotalRow({ text, testId }: { text: string; testId?: string }) {
+export function TotalRow({ text, testId, label = "Total" }: { text: string; testId?: string; label?: string }) {
   return (
     <li className="s06-total" data-testid={testId}>
-      <span className="s06-total__label os-t-label">Total</span>
+      <span className="s06-total__label os-t-label">{label}</span>
       <span className="s06-total__value os-t-label">{text}</span>
     </li>
   );
@@ -78,7 +85,7 @@ export const STAND_IN_VENUE: VenueRow = {
   key: "stand-in",
   venue: "jupiter",
   name: "Jupiter Perps",
-  account: "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL",
+  account: "",
   equity: "0",
   equityText: "$0.00",
   pnl: "0",
@@ -99,7 +106,7 @@ export function VenueRowView({ row, href, testId, skeleton }: { row: VenueRow; h
       </span>
       <span className="s06-pnl os-t-body">
         <span className="s06-lbl os-t-caption os-faint">Unrealised PnL</span>
-        <Money value={row.pnl} rounding="halfEven" signed />
+        {row.pnl === undefined ? "—" : <Money value={row.pnl} rounding="halfEven" signed />}
       </span>
       <span className="s06-go" aria-hidden="true">
         <Glyph name="right" />

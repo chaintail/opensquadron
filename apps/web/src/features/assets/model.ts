@@ -4,8 +4,10 @@
  * Nothing here reads a clock, a provider or the DOM.
  */
 import type { Address, Exact, PerpPosition, Reading, Source, SquadronSnapshot, UnixMs, ValuedBalance, VenueId } from "@opensquadron/contracts";
-import { NBSP, compareExact, decimalParts, percent, shareOf, sumExact, tokenFromRaw, usd } from "@opensquadron/ui-web";
-import { verifiedToken } from "../../data/live/tokens.ts";
+import { compare, divide, multiply, sum } from "@opensquadron/risk";
+import { NBSP, decimalParts, percent, rawToExact, tokenFromRaw, tokenPlaces, usd } from "@opensquadron/ui-web";
+import { isAddress, shortAddress } from "../../app/address.ts";
+import { verifiedSymbol, verifiedToken, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
 
 export type Selection = "all" | number;
 
@@ -32,19 +34,39 @@ export interface VaultOption {
   label: string;
 }
 
-/** "Vault 0" until the squadron names it. */
+/** Distinguish duplicate names and the reserved aggregate label, including in the receive sheet. */
 export function vaultOptions(snapshot: Pick<SquadronSnapshot, "vaults">): VaultOption[] {
-  return snapshot.vaults
-    .map((v) => ({ index: v.index, address: v.address, label: v.name?.trim() ? v.name : `Vault${NBSP}${v.index}` }))
-    .sort((a, b) => a.index - b.index);
+  const count = new Map([["all vaults", 1]]);
+  const options = snapshot.vaults.map(({ index, address, name }) => {
+    const label = name?.trim() || `Vault${NBSP}${index}`;
+    const folded = label.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
+    count.set(folded, (count.get(folded) ?? 0) + 1);
+    return { index, address, label, folded };
+  });
+  return options.sort((a, b) => a.index - b.index).map(({ index, address, label, folded }) => ({
+    index, address, label: count.get(folded)! > 1 ? `#${index} · ${label}` : label,
+  }));
 }
 
-/** The selection a link or a stale choice resolves to: a vault that exists, else the first. */
-export function resolveSelection(raw: string | null, vaults: readonly VaultOption[]): Selection {
+/** A missing query opens the first vault. An explicit, unavailable vault never silently changes. */
+export function resolveSelection(raw: string | null, vaults: readonly VaultOption[]): Selection | null {
+  if (raw === null) return vaults[0]?.index ?? null;
   if (raw === "all") return "all";
-  const n = raw === null || !/^[0-9]+$/.test(raw) ? Number.NaN : Number(raw);
-  if (vaults.some((v) => v.index === n)) return n;
-  return vaults[0]?.index ?? "all";
+  if (!/^(0|[1-9][0-9]{0,2})$/.test(raw)) return null;
+  const n = Number(raw);
+  return n <= 255 && vaults.some((v) => v.index === n) ? n : null;
+}
+
+export function validVaults(vaults: readonly VaultOption[]): boolean {
+  return vaults.every((v) => Number.isInteger(v.index) && v.index >= 0 && v.index <= 255 && isAddress(v.address))
+    && new Set(vaults.map((v) => v.index)).size === vaults.length
+    && new Set(vaults.map((v) => v.address)).size === vaults.length;
+}
+
+/** A route gets a vault and mint, never a rounded amount or an untrusted symbol. */
+export function actionUrl(multisig: string, action: "send" | "swap", vault: number, mint: string): string {
+  const query = new URLSearchParams({ vault: String(vault), [action === "send" ? "mint" : "from"]: mint });
+  return `/s/${encodeURIComponent(multisig)}/${action}?${query.toString()}`;
 }
 
 const inSelection = (selection: Selection, vaultIndex: number) => selection === "all" || selection === vaultIndex;
@@ -54,6 +76,8 @@ export interface AssetRow {
   symbol: string;
   name?: string;
   unknown?: boolean;
+  amount: Exact;
+  sources: { index: number; amount: Exact; accounts: number }[];
   /** "1.9976 SOL" with a no-break space. */
   amountText: string;
   reading?: Reading<Exact>;
@@ -66,72 +90,114 @@ export interface AssetRow {
 
 export interface Holdings {
   rows: AssetRow[];
+  unpriced: number;
   total: Exact;
   totalText: string;
 }
 
 function priceText(value: Exact): string {
-  if (compareExact(value, "0") !== 0 && compareExact(value, "0.01") < 0 && compareExact(value, "-0.01") > 0) {
+  if (compare(value, "0") !== 0 && compare(value, "0.01") < 0 && compare(value, "-0.01") > 0) {
     const p = decimalParts(value, 6, "halfEven");
+    if (!p.negative && /^0+$/.test(p.fraction)) return "<$0.000001";
     const fraction = p.fraction.replace(/0+$/, "").padEnd(2, "0");
     return `${p.negative ? "−" : ""}$${p.whole}.${fraction}`;
   }
   return usd(value, "halfEven");
 }
 
-/** Holdings of the selection, one row per asset (an asset in two vaults is one row), sorted by value. */
+/** A stale balance from a different snapshot must not get a transfer or receive link. */
+export function matchingBalances(balances: readonly ValuedBalance[], vaults: readonly VaultOption[]): boolean {
+  const owners = new Map(vaults.map((v) => [v.index, v.address]));
+  const decimals = new Map<string, number>([["SOL", 9]]);
+  return balances.every((b) => {
+    if (b.holder !== "vault") return true;
+    const { mint, decimals: places } = b.asset;
+    if (owners.get(b.vaultIndex) !== b.owner || (mint !== "SOL" && !isAddress(mint))) return false;
+    if (!Number.isInteger(places) || places < 0 || places > 255 || (decimals.has(mint) && decimals.get(mint) !== places)) return false;
+    decimals.set(mint, places);
+    return /^(0|[1-9][0-9]{0,19})$/.test(b.amount) && BigInt(b.amount) <= 0xffff_ffff_ffff_ffffn;
+  });
+}
+
+/** Preserve positive dust even when display rounding would hide it. */
+function shownAmount(raw: string, decimals: number, symbol: string): string {
+  // Match Overview for native SOL and retain conservative SPL quantity displays.
+  const text = tokenFromRaw(raw, decimals, symbol, symbol === "SOL" ? "halfEven" : "towardZero");
+  if (raw === "0" || !/^0(\.0+)?$/.test(splitUnit(text).number)) return text;
+  const places = tokenPlaces(symbol, decimals);
+  return `<${places ? "0." + "0".repeat(places - 1) + "1" : "1"}${NBSP}${symbol}`;
+}
+
+export function moneyText(value: Exact): string {
+  const text = usd(value, "halfEven");
+  return text === "$0.00" && compare(value, "0") > 0 ? "<$0.01" : text;
+}
+
+/** Group token accounts per mint, then per vault. Every contributor must be priced to show a value. */
 export function holdings(balances: readonly ValuedBalance[], selection: Selection): Holdings {
-  const byAsset = new Map<string, { list: ValuedBalance[]; raw: bigint }>();
+  const byAsset = new Map<string, ValuedBalance[]>();
   for (const b of balances) {
-    if (b.holder !== "vault" || !inSelection(selection, b.vaultIndex)) continue;
-    const entry = byAsset.get(b.asset.mint) ?? { list: [], raw: 0n };
-    entry.list.push(b);
-    entry.raw += BigInt(b.amount);
-    byAsset.set(b.asset.mint, entry);
+    if (b.holder !== "vault" || !inSelection(selection, b.vaultIndex) || b.amount === "0") continue;
+    const list = byAsset.get(b.asset.mint) ?? [];
+    list.push(b);
+    byAsset.set(b.asset.mint, list);
   }
 
-  const drafts = [...byAsset.entries()].map(([mint, { list, raw }]) => {
-    const first = list[0] as ValuedBalance;
-    const symbol = first.asset.symbol ?? `${mint.slice(0, 4)}…${mint.slice(-4)}`;
-    // The newest reading speaks for the asset.
-    const reading = list
-      .map((b) => b.price)
-      .filter((p): p is Reading<Exact> => p !== undefined)
-      .sort((a, b) => b.observedAt - a.observedAt)[0];
-    const values = list.map((b) => b.valueUsd);
-    const priced = reading !== undefined && values.every((v): v is Exact => v !== undefined);
-    const valueUsd = priced ? sumExact(values as Exact[]) : undefined;
-    const reported = list.map((b) => b.sharePct);
-    return { mint, symbol, first, raw, reading: priced ? reading : undefined, valueUsd, reported };
+  const drafts = [...byAsset.entries()].map(([mint, list]) => {
+    const { decimals } = list[0]!.asset;
+    const verified = verifiedSymbol(mint, decimals);
+    const symbol = verified ? mint === WRAPPED_SOL_MINT ? "wSOL" : verified : shortAddress(mint);
+    const name = verified ? verifiedToken(mint)?.name : "Unknown token";
+    const byVault = new Map<number, { raw: bigint; accounts: number }>();
+    let raw = 0n;
+    for (const b of list) {
+      const amount = BigInt(b.amount);
+      raw += amount;
+      const source = byVault.get(b.vaultIndex) ?? { raw: 0n, accounts: 0 };
+      source.raw += amount;
+      source.accounts++;
+      byVault.set(b.vaultIndex, source);
+    }
+    const sources = [...byVault.entries()].sort(([a], [b]) => a - b)
+      .map(([index, source]) => ({ index, amount: rawToExact(source.raw.toString(), decimals), accounts: source.accounts }));
+    const quoted = list.every((b) => b.price !== undefined && b.valueUsd !== undefined);
+    // Never hide a stale constituent behind a newer quote when aggregating.
+    const reading = quoted ? list.map((b) => b.price!).sort((a, b) => {
+      if (a.stale !== b.stale) return a.stale ? -1 : 1;
+      return (a.sourceAt ?? a.observedAt) + FRESH_MS[a.source] - ((b.sourceAt ?? b.observedAt) + FRESH_MS[b.source]);
+    })[0] : undefined;
+    const valueUsd = quoted ? sum(list.map((b) => b.valueUsd!)) : undefined;
+    return { mint, symbol, name, verified, raw: raw.toString(), decimals, sources, reading, valueUsd };
   });
 
   drafts.sort((a, b) => {
     if (a.valueUsd === undefined || b.valueUsd === undefined) return a.valueUsd === b.valueUsd ? 0 : a.valueUsd === undefined ? 1 : -1;
-    return compareExact(b.valueUsd, a.valueUsd);
+    return compare(b.valueUsd, a.valueUsd);
   });
 
-  const total = sumExact(drafts.flatMap((d) => (d.valueUsd === undefined ? [] : [d.valueUsd])));
-  // Shares as the server reports them when every priced row has one; otherwise of this list's total.
-  const reportedAll = drafts.every((d) => d.valueUsd === undefined || d.reported.every((r) => r !== undefined));
+  const values = drafts.flatMap((d) => (d.valueUsd === undefined ? [] : [d.valueUsd]));
+  const total = sum(values);
+  const unpriced = drafts.length - values.length;
   const rows = drafts.map((d): AssetRow => {
-    const share = d.valueUsd === undefined ? undefined : reportedAll ? sumExact(d.reported as Exact[]) : shareOf(d.valueUsd, total);
-    const unknown = d.first.asset.symbol === undefined;
-    const knownName = verifiedToken(d.mint)?.name;
-    const name = unknown ? "Unknown token" : knownName;
+    // A portfolio-wide share from the API has a different denominator.
+    const share = unpriced || d.valueUsd === undefined || compare(total, "0") <= 0 ? undefined
+      : divide(multiply(d.valueUsd, "100"), total, { places: 1, rounding: "halfEven" });
     return {
       key: d.mint,
       symbol: d.symbol,
-      ...(name === undefined ? {} : { name }),
-      ...(unknown ? { unknown: true } : {}),
-      amountText: tokenFromRaw(d.raw.toString(), d.first.asset.decimals, d.symbol, "towardZero"),
+      name: d.name,
+      unknown: !d.verified,
+      amount: rawToExact(d.raw, d.decimals),
+      sources: d.sources,
+      amountText: shownAmount(d.raw, d.decimals, d.symbol),
       ...(d.reading === undefined ? {} : { reading: d.reading, priceText: priceText(d.reading.value) }),
       ...(d.valueUsd === undefined ? {} : { valueUsd: d.valueUsd }),
-      valueText: d.valueUsd === undefined ? "—" : usd(d.valueUsd, "halfEven"),
+      valueText: d.valueUsd === undefined ? "—" : moneyText(d.valueUsd),
       ...(share === undefined ? {} : { share }),
       shareText: share === undefined ? "—" : percent(share, 1, "halfEven"),
     };
   });
-  return { rows, total, totalText: usd(total, "halfEven") };
+  return { rows, total, unpriced, totalText: values.length === 0 && unpriced > 0 ? "—" : moneyText(total) };
 }
 
 export interface VenueRow {
@@ -140,9 +206,9 @@ export interface VenueRow {
   name: string;
   /** The key the venue knows the vault by. */
   account: Address;
-  equity: Exact;
+  equity: Exact | undefined;
   equityText: string;
-  pnl: Exact;
+  pnl: Exact | undefined;
   pnlText: string;
   /** −1, 0 or 1, for the colour. */
   pnlSign: -1 | 0 | 1;
@@ -150,7 +216,7 @@ export interface VenueRow {
 
 export interface VenueRows {
   rows: VenueRow[];
-  total: Exact;
+  total: Exact | undefined;
   totalText: string;
 }
 
@@ -165,7 +231,7 @@ export function venueRows(
   selection: Selection,
 ): VenueRows {
   const vaultOf = (owner: Address) => snapshot.vaults.find((v) => v.address === owner)?.index;
-  const accounts = new Map<string, { venue: VenueId; owner: Address; equity: Exact[]; held: Exact[]; pnl: Exact[] }>();
+  const accounts = new Map<string, { venue: VenueId; owner: Address; equity: Exact[]; held: (Exact | undefined)[]; pnl: Exact[] }>();
   const entry = (venue: VenueId, owner: Address) => {
     const key = `${venue}:${owner}`;
     const e = accounts.get(key) ?? { venue, owner, equity: [], held: [], pnl: [] };
@@ -173,35 +239,41 @@ export function venueRows(
     return e;
   };
   for (const b of balances) {
-    if (b.holder === "vault" || !inSelection(selection, b.vaultIndex) || b.valueUsd === undefined) continue;
+    if (b.holder === "vault" || !inSelection(selection, b.vaultIndex)) continue;
     entry(b.holder, b.owner).held.push(b.valueUsd);
   }
   for (const p of positions) {
     const vaultIndex = vaultOf(p.owner);
     if (vaultIndex === undefined || !inSelection(selection, vaultIndex)) continue;
     const e = entry(p.venue, p.owner);
-    e.equity.push(sumExact([p.collateralUsd, p.unrealizedPnlUsd]));
+    e.equity.push(sum([p.collateralUsd, p.unrealizedPnlUsd]));
     e.pnl.push(p.unrealizedPnlUsd);
   }
   const rows = [...accounts.entries()]
     .map(([key, e]): VenueRow => {
-      const equity = e.held.length > 0 ? sumExact(e.held) : sumExact(e.equity);
-      const pnl = sumExact(e.pnl);
+      const equity = e.held.length > 0 && e.held.every((v): v is Exact => v !== undefined)
+        ? sum(e.held)
+        : e.equity.length > 0 ? sum(e.equity) : undefined;
+      const pnl = e.pnl.length > 0 ? sum(e.pnl) : undefined;
       return {
         key,
         venue: e.venue,
         name: VENUE_NAMES[e.venue],
         account: e.owner,
         equity,
-        equityText: usd(equity, "halfEven"),
+        equityText: equity === undefined ? "—" : moneyText(equity),
         pnl,
-        pnlText: usd(pnl, "halfEven", "always"),
-        pnlSign: compareExact(pnl, "0"),
+        pnlText: pnl === undefined ? "—" : usd(pnl, "halfEven", "always"),
+        pnlSign: pnl === undefined ? 0 : compare(pnl, "0"),
       };
     })
-    .sort((a, b) => compareExact(b.equity, a.equity));
-  const total = sumExact(rows.map((r) => r.equity));
-  return { rows, total, totalText: usd(total, "halfEven") };
+    .sort((a, b) => {
+      if (a.equity === undefined || b.equity === undefined) return a.equity === b.equity ? 0 : a.equity === undefined ? 1 : -1;
+      return compare(b.equity, a.equity);
+    });
+  const values = rows.map((r) => r.equity);
+  const total = values.every((v): v is Exact => v !== undefined) ? sum(values) : undefined;
+  return { rows, total, totalText: total === undefined ? "—" : moneyText(total) };
 }
 
 /** Whether a reading is old: marked stale, or past its source's freshness limit. */
