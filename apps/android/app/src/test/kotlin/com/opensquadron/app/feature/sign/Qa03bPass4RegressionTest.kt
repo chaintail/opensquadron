@@ -130,7 +130,7 @@ class Qa03bPass4RegressionTest {
                 cancelled = emptyList(),
                 creator = voters.first(),
                 vaultIndex = 0L,
-                actions = emptyList(),
+                actions = listOf(opensquadron.chaincore.model.DecodedActionMemo(detail = "Persistence test")),
                 flags = emptyList(),
                 read = VerifiedRead(emptyList(), listOf(primaryUrl, secondaryUrl), true),
                 pdas = ProposalViewPdas(txPda, proposalPda),

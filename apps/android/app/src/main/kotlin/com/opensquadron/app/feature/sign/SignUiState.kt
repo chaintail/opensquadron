@@ -1,5 +1,7 @@
 package com.opensquadron.app.feature.sign
 
+import com.opensquadron.app.ui.kit.KitMotion
+
 import opensquadron.chaincore.decode.core.Description
 import opensquadron.chaincore.decode.core.WordingRenderer
 import opensquadron.chaincore.model.Address
@@ -349,6 +351,7 @@ sealed interface SignResultOutcome {
         val proposalAfter: DecodedProposalSummary?,
         val unlockRemainingMs: Long?,
         val settlement: SettlementUiState?,
+        val executionCandidate: VerifiedProposalSnapshot? = null,
     ) : SignResultOutcome
 
     data class Failed(
@@ -389,7 +392,7 @@ sealed interface SignPhase {
 /**
  * The single immutable UI state exposed by [SignFlowStateHolder].
  *
- * A future Material 3 composable screen renders directly from this state and dispatches user
+ * The Material 3 sign sheet renders directly from this state and dispatches user
  * gestures through the holder's intent functions.
  */
 data class SignUiState(
@@ -405,6 +408,7 @@ data class SignUiState(
     val dismissible: Boolean = true,
     val sessionActive: Boolean = false,
     val walletSessionsCompleted: Int = 0,
+    val feePreview: FeePreview? = null,
 ) {
     /** Convenience view of the active keeper settlement state when confirmed. */
     val settlement: SettlementUiState?
@@ -414,10 +418,10 @@ data class SignUiState(
 /** Pure signing-flow rules shared across state holder, use-cases and tests. */
 object SignRules {
     /** Normal hold duration (`motion.holdToConfirmMs`). */
-    const val HOLD_DURATION_NORMAL_MS: Long = 1_100L
+    val HOLD_DURATION_NORMAL_MS: Long = KitMotion.HOLD_MS.toLong()
 
     /** Long hold duration (`motion.holdToConfirmLongMs`) for reject and after an acknowledgement. */
-    const val HOLD_DURATION_LONG_MS: Long = 2_400L
+    val HOLD_DURATION_LONG_MS: Long = KitMotion.HOLD_LONG_MS.toLong()
 
     /** Prepared transactions older than this are re-read and rebuilt before opening the wallet. */
     const val PREPARED_FRESH_MS: Long = 20_000L
@@ -484,7 +488,7 @@ object SignRules {
         if (view.status == ProposalStatus.V_rejected || view.status == ProposalStatus.V_cancelled) {
             return SignBlock.ActionUnavailable(
                 ActionUnavailableReason.AlreadyEnded,
-                "Rejected. Nothing moved.",
+                if (view.status == ProposalStatus.V_cancelled) "Proposal cancelled." else "Proposal rejected.",
             )
         }
 
@@ -649,7 +653,7 @@ object SignRules {
         hasIncompleteDecode(snapshot.proposal)
 
     fun hasIncompleteDecode(proposal: ProposalView): Boolean =
-        proposal.actions.any { it is DecodedActionUnknown } ||
+        proposal.actions.isEmpty() || proposal.actions.any { it is DecodedActionUnknown } ||
             proposal.flags.any { it.code == RiskCode.V_UNKNOWN_PROGRAM }
 
     fun incompleteDecodeBlock(snapshot: VerifiedProposalSnapshot): SignBlock.IncompleteDecode {
@@ -779,20 +783,27 @@ object SignRules {
         )
     }
 
-    /** True when two verified reads show the exact same bytes, decode, warnings and status. */
-    fun sameShown(a: VerifiedProposalSnapshot, b: VerifiedProposalSnapshot): Boolean =
-        a.payload.contentEquals(b.payload) &&
+    /** Slots can advance, but no message, vote, role, lookup address or verified account may drift. */
+    fun sameShown(a: VerifiedProposalSnapshot, b: VerifiedProposalSnapshot): Boolean {
+        val original = a.proposal.read
+        val fresh = b.proposal.read
+        if (!original.match || !fresh.match || original.endpoints != fresh.endpoints ||
+            original.endpoints.distinct().size != 2 || fresh.accounts.size != original.accounts.size
+        ) return false
+        val accounts = fresh.accounts.associateBy { it.address }
+        if (accounts.size != fresh.accounts.size || original.accounts.distinctBy { it.address }.size != accounts.size) {
+            return false
+        }
+        return original.accounts.all { first ->
+            val latest = accounts[first.address]
+            latest != null && latest.dataHash == first.dataHash && latest.slot >= first.slot
+        } && a.proposal.copy(read = fresh) == b.proposal &&
+            a.payload.contentEquals(b.payload) &&
             a.transactionAccountBytes.contentEquals(b.transactionAccountBytes) &&
-            a.proposal.multisig == b.proposal.multisig &&
-            a.proposal.index == b.proposal.index &&
-            a.proposal.kind == b.proposal.kind &&
-            a.proposal.vaultIndex == b.proposal.vaultIndex &&
-            a.proposal.status == b.proposal.status &&
-            a.proposal.stale == b.proposal.stale &&
-            a.proposal.threshold == b.proposal.threshold &&
-            a.timeLockSec == b.timeLockSec &&
-            a.proposal.actions == b.proposal.actions &&
-            a.proposal.flags == b.proposal.flags
+            a.voters == b.voters && a.executors == b.executors &&
+            a.timeLockSec == b.timeLockSec && a.configActions == b.configActions &&
+            a.lookupTables.map { it.key to it.addresses } == b.lookupTables.map { it.key to it.addresses }
+    }
 
     /** Computes the three S11 keeper settlement step rows from the contract [Settlement]. */
     fun buildSettlementUi(

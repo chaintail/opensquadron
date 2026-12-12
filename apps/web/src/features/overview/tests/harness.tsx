@@ -17,7 +17,8 @@ import type { FixtureData } from "../../../data/fixture/index.ts";
 import { DataProviderRoot } from "../../../data/api/index.ts";
 import type { DataProvider, DataReadContext } from "../../../data/api/index.ts";
 import { SettingsProvider } from "../../../app/SettingsProvider.tsx";
-import { IdentityProvider } from "../../../app/identity.tsx";
+import { IdentityProvider, WATCH_STORAGE_KEY } from "../../../app/identity.tsx";
+import { LiveDataError } from "../../../data/live/errors.ts";
 import { RouterProvider } from "../../../app/router.tsx";
 import { routes } from "../../../app/discover.ts";
 import { Shell } from "../../../app/Shell.tsx";
@@ -29,7 +30,7 @@ const WALLET_NAME = "Browser wallet";
 
 const q = new URLSearchParams(location.search);
 const state = q.get("state") ?? "default";
-const wallet = state === "watch" ? null : (q.get("wallet") ?? CONTROLLER);
+const wallet = state === "watch" || state === "watch-key" ? null : (q.get("wallet") ?? CONTROLLER);
 
 /** The offline data set, moved to the present so ages read as they would live. */
 function dataFor(name: string): FixtureData {
@@ -52,7 +53,25 @@ function dataFor(name: string): FixtureData {
     executableAt: p.index === "5" ? now - 30_000 : p.executableAt === undefined ? undefined : p.executableAt + shift,
   }));
   Object.assign(d.overview, { dayChangeUsd: "-212.40", dayChangePct: "-1.26", monthlySpendUsd: "2000", runwayMonths: "7.615" });
-  if (name === "empty") d.proposals = d.proposals.filter((p) => p.status !== "active" && p.status !== "approved");
+  if (["empty", "unfunded", "health-error"].includes(name)) d.proposals = d.proposals.filter((p) => p.status !== "active" && p.status !== "approved");
+  if (name === "unfunded" || name === "unpriced") {
+    d.snapshot.vaults = d.snapshot.vaults.slice(0, 1);
+    const b = d.overview.balances[0]!;
+    d.overview = {
+      snapshot: d.snapshot, navUsd: "0", exposure: [], liquidReservesUsd: "0", pendingCount: 0, observedAt: now,
+      balances: name === "unfunded" ? [] : [{ ...b, asset: { ...b.asset, mint: CONTROLLER }, price: undefined, valueUsd: undefined }],
+    };
+    d.positions = [];
+  }
+  if (name === "partial") {
+    const b = d.overview.balances[0]!;
+    d.overview.balances.push({ ...b, asset: { ...b.asset, mint: CONTROLLER }, price: undefined, valueUsd: undefined });
+  }
+  if (name === "known-spend") {
+    delete d.overview.dayChangeUsd;
+    delete d.overview.dayChangePct;
+    localStorage.setItem(`opensquadron.risk.spend.${d.snapshot.multisig}`, "2200");
+  }
   if (name === "long") Object.assign(d.overview, { navUsd: "12480915.27", liquidReservesUsd: "9480915.27" });
   if (name === "many") {
     const six = d.proposals.find((p) => p.index === "6")!;
@@ -65,14 +84,23 @@ function dataFor(name: string): FixtureData {
 interface Control {
   hold: boolean;
   fail: boolean;
+  recovered: boolean;
   held: (() => void)[];
 }
-const control: Control = { hold: state === "loading", fail: state === "unread", held: [] };
+const control: Control = { hold: state === "loading", fail: state === "unread", recovered: false, held: [] };
 
 function controlled(base: DataProvider): DataProvider {
   return {
     read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
       if (control.fail) return Promise.reject(new Error("Both endpoints failed"));
+      if (!control.recovered) {
+        if (state === "rate" || state === "retrying") return Promise.reject(new LiveDataError("RATE_LIMITED", "Server read failed (429)"));
+        if (state === "behind") return Promise.reject(new LiveDataError("ENDPOINT_BEHIND", "Waiting for chain"));
+        if ((state === "balance-error" && name === "useOverview") ||
+            (state === "proposals-error" && name === "useProposals") ||
+            (state === "health-error" && name === "useHealth") ||
+            (state === "positions-error" && name === "usePositions")) return Promise.reject(new Error("Unavailable"));
+      }
       if (!control.hold) return base.read(name, params, context);
       return new Promise((resolve, reject) => {
         control.held.push(() => base.read(name, params, context).then(resolve, reject));
@@ -81,15 +109,16 @@ function controlled(base: DataProvider): DataProvider {
   };
 }
 
-const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: false, refetchOnWindowFocus: false } } });
+const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: state === "retrying" ? 1 : false, retryDelay: 1500, refetchOnWindowFocus: false } } });
 
 declare global {
   interface Window {
-    __s05: { release(): void; failNow(): Promise<void>; recover(): void; client: QueryClient };
+    __s05: { release(): void; failNow(): Promise<void>; recover(): void; client: QueryClient; swapRegistered: boolean };
   }
 }
 window.__s05 = {
   client,
+  swapRegistered: routes.some((r) => r.path === "/s/:multisig/swap"),
   release() {
     control.hold = false;
     for (const go of control.held.splice(0)) go();
@@ -100,6 +129,7 @@ window.__s05 = {
   },
   recover() {
     control.fail = false;
+    control.recovered = true;
   },
 };
 
@@ -157,6 +187,7 @@ function registerWallet(address: string): void {
 }
 
 const data = dataFor(state);
+if (state === "watch-key") localStorage.setItem(WATCH_STORAGE_KEY, CONTROLLER);
 if (wallet) {
   localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify(WALLET_NAME));
   registerWallet(wallet);
