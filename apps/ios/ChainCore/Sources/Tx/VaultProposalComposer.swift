@@ -204,8 +204,16 @@ public struct VaultProposalComposer: Sendable {
         let (rent, networkFee, creation, effects) = try await (reserve, fee, outer, inner)
         try Task.checkCancellation()
         let rents = try await verifyCreation(
-            built, multisig: multisig, wallet: wallet, fee: networkFee, reserve: rent, pair: creation
-        )
+            address: request.multisig, index: built.transactionIndex, multisig: multisig,
+            wallet: wallet, fee: networkFee, reserve: rent, pair: creation
+        ) { tx in
+            let stored = try SquadsAccounts.decodeVerifiedVaultTransaction(
+                tx, multisig: request.multisig, index: built.transactionIndex
+            )
+            guard stored.creator == wallet.address, stored.vaultIndex == request.vaultIndex,
+                  stored.ephemeralSignerBumps.isEmpty, stored.message == built.message
+            else { throw VaultProposalError.simulation }
+        }
         guard let a = effects.0.accounts, let b = effects.1.accounts,
               a.count == innerKeys.count, b.count == a.count else { throw VaultProposalError.simulation }
         let changes = try innerKeys.enumerated().map { i, key -> VaultAccountChange in
@@ -220,12 +228,7 @@ public struct VaultProposalComposer: Sendable {
                 details, built: built, before: before, after: indexed(a), slot: slot
             )
         }
-        let expiry = try await rpc.checkBlockhashExpiry(lastValidBlockHeight: hash.lastValidBlockHeight, commitment: .confirmed)
-        guard case .valid(let height, _, _, _, _, _) = expiry.decision,
-              height < hash.lastValidBlockHeight,
-              hash.lastValidBlockHeight - height <= BlockhashExpiry.protocolBlockhashValidityBlocks + BlockhashExpiry.blockhashHeightJitter
-        else { throw VaultProposalError.expired }
-        try Task.checkCancellation()
+        try await verifyExpiry(hash)
         return ReviewedVaultProposal(
             built: built, transfer: transfer, blockhash: hash, threshold: multisig.threshold, timeLock: multisig.timeLock,
             feeLamports: networkFee, transactionRentLamports: rents.0, proposalRentLamports: rents.1,
@@ -233,22 +236,27 @@ public struct VaultProposalComposer: Sendable {
         )
     }
 
-    private func verifyCreation(
-        _ built: BuiltVaultProposal, multisig: MultisigAccount, wallet: RpcAccountInfo,
-        fee: UInt64, reserve: UInt64, pair: (RpcSimulationResult, RpcSimulationResult)
+    func verifyExpiry(_ hash: VerifiedBlockhash) async throws {
+        let expiry = try await rpc.checkBlockhashExpiry(lastValidBlockHeight: hash.lastValidBlockHeight, commitment: .confirmed)
+        guard case .valid(let height, _, _, _, _, _) = expiry.decision,
+              height < hash.lastValidBlockHeight,
+              hash.lastValidBlockHeight - height <= BlockhashExpiry.protocolBlockhashValidityBlocks + BlockhashExpiry.blockhashHeightJitter
+        else { throw VaultProposalError.expired }
+        try Task.checkCancellation()
+    }
+
+    func verifyCreation(
+        address: String, index: String, multisig: MultisigAccount, wallet: RpcAccountInfo,
+        fee: UInt64, reserve: UInt64, pair: (RpcSimulationResult, RpcSimulationResult),
+        checkTransaction: (RpcAccountInfo) throws -> Void
     ) async throws -> (UInt64, UInt64) {
-        let index = built.transactionIndex
-        let address = built.request.multisig
         guard let a = pair.0.accounts, let b = pair.1.accounts, a.count == 4, b.count == 4,
               let payer = a[0], let tx = a[1], let proposal = a[2], let squad = a[3],
               let secondProposal = b[2], rpc.sameAccount(payer, b[0]), rpc.sameAccount(tx, b[1]),
               rpc.sameAccount(squad, b[3]), VaultTransferPlanner.system(payer),
               proposal.lamports == secondProposal.lamports
         else { throw VaultProposalError.simulation }
-        let stored = try SquadsAccounts.decodeVerifiedVaultTransaction(tx, multisig: address, index: index)
-        guard stored.creator == wallet.address, stored.vaultIndex == built.request.vaultIndex,
-              stored.ephemeralSignerBumps.isEmpty, stored.message == built.message
-        else { throw VaultProposalError.simulation }
+        try checkTransaction(tx)
         for entry in [proposal, secondProposal] {
             let record = try SquadsAccounts.decodeVerifiedProposal(entry, multisig: address, index: index)
             guard case .active = record.status, record.approved.isEmpty,
@@ -260,7 +268,8 @@ public struct VaultProposalComposer: Sendable {
         guard one.count >= 57, one.count == two.count, one.prefix(49) == two.prefix(49),
               one.dropFirst(57) == two.dropFirst(57) else { throw VaultProposalError.simulation }
         let updated = try SquadsAccounts.decodeVerifiedMultisig(squad)
-        guard updated.transactionIndex == index, updated.members == multisig.members,
+        guard squad.address == address, updated.createKey == multisig.createKey, updated.bump == multisig.bump,
+              updated.transactionIndex == index, updated.members == multisig.members,
               updated.staleTransactionIndex == multisig.staleTransactionIndex,
               updated.threshold == multisig.threshold, updated.timeLock == multisig.timeLock,
               updated.configAuthority == multisig.configAuthority, updated.rentCollector == multisig.rentCollector

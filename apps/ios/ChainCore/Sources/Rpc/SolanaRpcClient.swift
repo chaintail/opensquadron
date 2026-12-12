@@ -244,6 +244,42 @@ public final class SolanaRpcClient: Sendable {
         commitment: Commitment? = nil,
         minContextSlot: UInt64? = nil
     ) async throws -> [RpcAccountInfo] {
+        try await fetchProgramAccounts(
+            at: primaryURL, programId: programId, filters: filters, commitment: commitment,
+            minContextSlot: minContextSlot
+        ).accounts
+    }
+
+    /// Some providers disable program scans. Preserve which listings succeeded,
+    /// including their context slots even when both lists are empty.
+    func spendingLimitListings(
+        multisig: String, minContextSlot: UInt64
+    ) async throws -> (ProgramListing?, ProgramListing?) {
+        let other = try independentSecondary()
+        let discriminator = try ByteCodec.hexDecode("0ac91ba0dac3de98")
+        let filters: [ProgramAccountFilter] = [
+            .memcmp(offset: 0, bytesB58: Base58.encode(discriminator)),
+            .memcmp(offset: 8, bytesB58: multisig)
+        ]
+        async let first = try? fetchProgramAccounts(
+            at: primaryURL, programId: SquadsPda.programId, filters: filters,
+            commitment: .confirmed, minContextSlot: minContextSlot
+        )
+        async let second = try? fetchProgramAccounts(
+            at: other, programId: SquadsPda.programId, filters: filters,
+            commitment: .confirmed, minContextSlot: minContextSlot
+        )
+        let result = await (first, second)
+        try Task.checkCancellation()
+        return result
+    }
+
+    typealias ProgramListing = (slot: UInt64, accounts: [RpcAccountInfo])
+
+    private func fetchProgramAccounts(
+        at url: URL, programId: String, filters: [ProgramAccountFilter],
+        commitment: Commitment?, minContextSlot: UInt64?
+    ) async throws -> ProgramListing {
         try validateAddress(programId)
         var rpcFilters: [JSONValue] = []
         rpcFilters.reserveCapacity(filters.count)
@@ -280,7 +316,7 @@ public final class SolanaRpcClient: Sendable {
         configDict["withContext"] = .bool(true)
         configDict["filters"] = .array(rpcFilters)
 
-        let result = try await call(url: primaryURL, method: "getProgramAccounts", params: [.string(programId), .object(configDict)])
+        let result = try await call(url: url, method: "getProgramAccounts", params: [.string(programId), .object(configDict)])
         let (slot, value) = try parseContext(result, minContextSlot: minContextSlot)
         guard let rows = value.arrayValue else {
             throw RpcError.protocolViolation("Expected array for getProgramAccounts value")
@@ -308,7 +344,18 @@ public final class SolanaRpcClient: Sendable {
             }
             accounts.append(info)
         }
-        return accounts
+        return (slot, accounts)
+    }
+
+    enum HistoryMethod: String {
+        case getSignaturesForAddress, getTransaction
+    }
+
+    func historyPair(_ method: HistoryMethod, params: [JSONValue]) async throws -> (JSONValue, JSONValue) {
+        let other = try independentSecondary()
+        async let first = call(url: primaryURL, method: method.rawValue, params: params)
+        async let second = call(url: other, method: method.rawValue, params: params)
+        return try await (first, second)
     }
 
     public func getLatestBlockhash(
