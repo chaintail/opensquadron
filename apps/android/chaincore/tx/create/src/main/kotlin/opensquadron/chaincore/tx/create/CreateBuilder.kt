@@ -98,9 +98,7 @@ object CreateBuilder {
             "Expected distinct members"
         }
         require(threshold in 1..65535 && threshold <= members.count { it.vote }) { "Invalid voting threshold" }
-        val sorted = members.sortedWith { a, b ->
-            java.util.Arrays.compareUnsigned(Base58.publicKey(a.key.value), Base58.publicKey(b.key.value))
-        }
+        val sorted = members.canonicalOrder()
         val memberBytes = sorted.fold(byteArrayOf()) { bytes, member ->
             val mask = (if (member.initiate) 1 else 0) or (if (member.vote) 2 else 0) or (if (member.execute) 4 else 0)
             require(mask != 0) { "A member needs a permission" }
@@ -138,8 +136,8 @@ internal fun phoneTransaction(member: String, blockhash: String, instructions: L
     }
 
 private fun unsignedAmount(bytes: ByteArray): String = BigInteger(1, bytes.reversedArray()).toString()
-private fun optionKey(key: String?): ByteArray = if (key == null) byteArrayOf(0) else byteArrayOf(1) + Base58.publicKey(key)
-private fun optionMemo(memo: String?): ByteArray {
+internal fun optionKey(key: String?): ByteArray = if (key == null) byteArrayOf(0) else byteArrayOf(1) + Base58.publicKey(key)
+internal fun optionMemo(memo: String?): ByteArray {
     if (memo == null) return byteArrayOf(0)
     val bytes = memo.toByteArray(Charsets.UTF_8)
     require(bytes.size <= 1232) { "Memo exceeds the packet limit" }
