@@ -16,6 +16,7 @@ import {
   FIXTURE_MULTISIG,
   assertNoHorizontalOverflow,
   bootFixturePage,
+  openFixturePage,
   holdToConfirm,
 } from "./support/page.ts";
 import type { LocalSignScenario } from "./support/page.ts";
@@ -65,7 +66,7 @@ async function steerSignChain(page: Page, scenario: SignFlowScenario): Promise<v
 }
 
 async function approveThenExecute(page: Page, signedCount: () => number): Promise<void> {
-  await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
+  await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
   await expect(page.getByTestId("sign-strip")).toBeVisible({ timeout: 30_000 });
   // Time lock is 600 s, so Approve and execute is not offered.
   await expect(page.getByTestId("sign-approve-execute")).toHaveCount(0);
@@ -126,7 +127,7 @@ test.describe("S11 signing flows with injected wallet", () => {
 
   test("endpoint reads that disagree keep hold locked and sign nothing", async ({ page }) => {
     const { harness, wallet } = await bootSignPage(page, { mismatch: true });
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
     await expect(page.getByTestId("s11-blocked")).toContainText("Endpoints disagree", { timeout: 30_000 });
     await expect(page.getByTestId("s11-hold")).toHaveCount(0);
     expect(wallet.signedSignatures).toHaveLength(0);
@@ -135,7 +136,7 @@ test.describe("S11 signing flows with injected wallet", () => {
 
   test("mid-hold endpoint disagreement past re-check age blocks wallet", async ({ page }) => {
     const { harness, wallet } = await bootSignPage(page, {});
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
     await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 30_000 });
     await steerSignChain(page, { mismatch: true });
     await page.clock.fastForward("00:25");
@@ -148,7 +149,7 @@ test.describe("S11 signing flows with injected wallet", () => {
 
   test("failed execute simulation keeps execute blocked", async ({ page }) => {
     const { harness } = await bootSignPage(page, { executeFails: true });
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
     await page.getByTestId("sign-approve").click({ timeout: 30_000 });
     await holdToConfirm(page);
     await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
@@ -162,7 +163,7 @@ test.describe("S11 signing flows with injected wallet", () => {
 
   test("reject with wallet closed recovers on retry", async ({ page }) => {
     const { harness, wallet } = await bootSignPage(page, {});
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
     await page.getByTestId("sign-reject").click({ timeout: 30_000 });
     await expect(page.getByTestId("s11-hold")).toContainText("Hold to reject", { timeout: 15_000 });
     wallet.setReject(true);
@@ -178,14 +179,14 @@ test.describe("S11 signing flows with injected wallet", () => {
 
   test("unknown instruction hard-blocks approve with no acknowledgement path while reject stays open", async ({ page }) => {
     const { harness, wallet } = await bootSignPage(page, {});
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/7/sign/approve`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/7/sign/approve`);
     await expect(page.getByTestId("s11-blocked")).toContainText("Unknown instruction. Cannot approve or execute.", { timeout: 30_000 });
     await expect(page.getByTestId("s11-hold")).toHaveCount(0);
     await expect(page.getByTestId("s11-ack")).toHaveCount(0);
     await expect(page.getByTestId("s11-raw")).toBeVisible();
     expect(wallet.signedSignatures).toHaveLength(0);
 
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/7/sign/reject`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/7/sign/reject`);
     await expect(page.getByTestId("s11-hold")).toContainText("Hold to reject", { timeout: 15_000 });
     await expect(page.getByTestId("s11-hold")).toBeEnabled();
     harness.assertClean();
@@ -193,7 +194,7 @@ test.describe("S11 signing flows with injected wallet", () => {
 
   test("known danger flag holds approve behind explicit acknowledgement", async ({ page }) => {
     const { harness } = await bootSignPage(page, { changed: true });
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
     await expect(page.getByTestId("s11-hold")).toContainText("anyway", { timeout: 30_000 });
     await expect(page.getByTestId("s11-hold")).toBeDisabled();
     await page.getByTestId("s11-ack").check();
@@ -203,7 +204,7 @@ test.describe("S11 signing flows with injected wallet", () => {
 
   test("watch-only mode blocks voting with no hold offered", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "watch" });
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
     await expect(page.getByTestId("s11-blocked")).toContainText("Connect a wallet to vote", { timeout: 30_000 });
     await expect(page.getByTestId("s11-hold")).toHaveCount(0);
     harness.assertClean();
@@ -212,7 +213,7 @@ test.describe("S11 signing flows with injected wallet", () => {
 
 test("an RPC on another network blocks the wallet after the approval hold", async ({ page }) => {
   const { harness, wallet, networkChecks } = await bootSignPage(page, {}, true);
-  await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+  await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
   await expect(page.getByTestId("s11-hold")).toContainText("Hold to approve", { timeout: 20_000 });
   await holdToConfirm(page);
   await expect(page.getByTestId("signing-network")).toContainText("different network");

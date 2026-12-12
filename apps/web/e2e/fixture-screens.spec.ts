@@ -11,6 +11,7 @@ import {
   FIXTURE_MULTISIG,
   assertNoHorizontalOverflow,
   bootFixturePage,
+  openFixturePage,
   findSmallTouchTargets,
   walletSignedCount,
 } from "./support/page.ts";
@@ -22,7 +23,7 @@ test.describe("all merged screens on fixtures", () => {
   for (const route of FIXTURE_ROUTES) {
     test(`${route.screen} (${route.feature}) renders without errors or overflow`, async ({ page }) => {
       const harness = await bootFixturePage(page, { identity: route.identity ?? "wallet" });
-      await page.goto(route.path);
+      await openFixturePage(page, route.path);
       const root = page.getByTestId(route.rootTestId);
       await expect(root).toBeVisible({ timeout: 30_000 });
       await expect(root).not.toHaveAttribute("aria-busy", "true");
@@ -36,7 +37,7 @@ test.describe("all merged screens on fixtures", () => {
 test.describe("fixture user flows", () => {
   test("Landing and Proof: public treasury view links to Proof signatures", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "none" });
-    await page.goto("/");
+    await openFixturePage(page, "/");
     await expect(page.getByTestId("landing-hero")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("landing-nav")).toHaveAttribute("aria-label", "$16,587.43");
     await expect(page.getByTestId("landing-watch-only")).toContainText("Watch only");
@@ -50,22 +51,22 @@ test.describe("fixture user flows", () => {
 
   test("S01 Connect, S03 Squadrons, S02 Settings, S26 Notifications", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "wallet", autoConnect: false });
-    await page.goto("/connect");
+    await openFixturePage(page, "/connect");
     await expect(page.getByTestId("s01")).toBeVisible();
     await page.getByTestId("s01-wallet-squadron-wallet").click();
     await expect(page.getByRole("heading", { name: "Connected" })).toBeVisible();
     await expect(page.getByTestId("s01-key")).toContainText("4KDr");
 
-    await page.goto("/squadrons");
+    await openFixturePage(page, "/squadrons");
     await expect(page.getByTestId("s03-list")).toBeVisible();
     await page.getByTestId("s03-add").click();
     await expect(page.getByTestId("s03-add-sheet")).toBeVisible();
 
-    await page.goto("/settings");
+    await openFixturePage(page, "/settings");
     await expect(page.getByTestId("s02-network")).toBeVisible();
     await expect(page.getByTestId("s02-explorer")).toBeVisible();
 
-    await page.goto("/notifications");
+    await openFixturePage(page, "/notifications");
     await expect(page.getByTestId("s26")).toBeVisible();
     await expect(page.getByTestId("s26-telegram")).toBeVisible();
     await assertNoHorizontalOverflow(page);
@@ -75,7 +76,7 @@ test.describe("fixture user flows", () => {
   for (const action of ["send", "swap"] as const) {
     test(`Vault 1 opens ${action} with the selected account and no signature`, async ({ page }) => {
       const harness = await bootFixturePage(page, { identity: "wallet" });
-      await page.goto(`/s/${FIXTURE_MULTISIG}`);
+      await openFixturePage(page, `/s/${FIXTURE_MULTISIG}`);
       await page.getByTestId("s05-vault-select").click();
       await page.getByRole("option", { name: /Vault 1/ }).click();
       const link = page.getByTestId(`s05-${action}`);
@@ -94,7 +95,7 @@ test.describe("fixture user flows", () => {
 
   test("S05 Overview -> S06 Assets -> S07 Send flow", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "wallet" });
-    await page.goto(`/s/${FIXTURE_MULTISIG}`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}`);
     await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$16,587.43");
     await expect(page.getByTestId("s05-metric-threshold")).toContainText("2 of 3");
 
@@ -106,14 +107,14 @@ test.describe("fixture user flows", () => {
     await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$3,004.98");
 
     // Assets screen shows vault holdings, venue equity, and receive sheet.
-    await page.goto(`/s/${FIXTURE_MULTISIG}/assets`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/assets`);
     await expect(page.getByTestId("s06")).toBeVisible();
     await expect(page.getByTestId("s06-in-vaults")).toBeVisible();
     await page.getByTestId("s06-receive").click();
     await expect(page.getByTestId("s06-receive-sheet")).toBeVisible();
 
     // Send screen accepts an amount and a valid recipient address.
-    await page.goto(`/s/${FIXTURE_MULTISIG}/send`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/send`);
     await expect(page.getByTestId("s07")).toBeVisible();
     await page.getByTestId("s07-amount").fill("1");
     await page.getByTestId("s07-recipient").fill(CONTROLLER_KEY);
@@ -124,7 +125,7 @@ test.describe("fixture user flows", () => {
 
   test("S09 Proposals, S10 Proposal Detail with venue/intel/why panels, and S18 Checks", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "wallet" });
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals`);
     await expect(page.getByTestId("s09-row-7")).toBeVisible();
     await expect(page.getByTestId("s09-row-6")).toBeVisible();
 
@@ -135,7 +136,7 @@ test.describe("fixture user flows", () => {
     await expect(page.getByTestId("s09-row-4")).toBeVisible();
 
     // Proposal #6 renders S10 with the venue and why panels registered by folder.
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6`);
     await expect(page.getByTestId("s10")).toBeVisible();
     await expect(page.getByTestId("s10-endpoints")).toContainText("Accounts match");
     await expect(page.getByTestId("s10-panel-venue")).toBeVisible();
@@ -143,7 +144,7 @@ test.describe("fixture user flows", () => {
 
     // Proposal #7 renders the danger flag, intel panel and raw view; its unknown instruction blocks
     // approval in the dock, which offers reject only.
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/7`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/7`);
     await expect(page.getByTestId("s10-flag-VAULT_TAKEOVER")).toBeVisible();
     await expect(page.getByTestId("s10-panel-intel")).toBeVisible();
     await expect(page.getByTestId("s10-unknown")).toContainText("Unknown instruction. Cannot approve or execute.");
@@ -154,7 +155,7 @@ test.describe("fixture user flows", () => {
     await expect(page.getByTestId("s10-raw")).toContainText("e445a52e51cb9a1d40420f0000000000");
 
     // S18 Intelligence Checks screen for Proposal #5.
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/5/checks`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/5/checks`);
     await expect(page.getByTestId("s18")).toBeVisible();
     await expect(page.getByTestId("s18-verdict")).toBeVisible();
     await assertNoHorizontalOverflow(page);
@@ -165,13 +166,13 @@ test.describe("fixture user flows", () => {
     const harness = await bootFixturePage(page, { identity: "wallet" });
 
     // S19 Positions
-    await page.goto(`/s/${FIXTURE_MULTISIG}/positions`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/positions`);
     await expect(page.getByTestId("s19")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("s19-venue-jupiter")).toBeVisible();
     await expect(page.getByTestId("s19-venue-percolator")).toBeVisible();
 
     // S20 Hedge Planner reacts to ratio input
-    await page.goto(`/s/${FIXTURE_MULTISIG}/hedge`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/hedge`);
     await expect(page.getByTestId("s20")).toBeVisible();
     const beforeNotional = await page.getByTestId("s20-result-notional").textContent();
     await page.getByTestId("s20-ratio-input").fill("75");
@@ -181,19 +182,19 @@ test.describe("fixture user flows", () => {
     expect(afterNotional).not.toBe(beforeNotional);
 
     // S21 Risk
-    await page.goto(`/s/${FIXTURE_MULTISIG}/risk`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/risk`);
     await expect(page.getByTestId("s21")).toBeVisible();
     await expect(page.getByTestId("s21-nav")).toBeVisible();
     await expect(page.getByTestId("s21-stress")).toBeVisible();
 
     // S12 Members shows agent with Initiate-only permissions
-    await page.goto(`/s/${FIXTURE_MULTISIG}/members`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/members`);
     await expect(page.getByTestId("s12")).toBeVisible();
     await expect(page.getByTestId(`s12-member-${AGENT_KEY}-agent`)).toBeVisible();
     await expect(page.getByTestId("s12-settings")).toBeVisible();
 
     // S13 Health
-    await page.goto(`/s/${FIXTURE_MULTISIG}/health`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/health`);
     await expect(page.getByTestId("s13")).toBeVisible();
     await expect(page.getByTestId("s13-summary")).toBeVisible();
 
@@ -201,7 +202,7 @@ test.describe("fixture user flows", () => {
     // one), so the screen shows its no-policy state; a member starts one and edits the policy
     // group. The signed-policy view, with the on-chain group, is the policy suite's (it seeds a
     // policy signed by a member of its own data set).
-    await page.goto(`/s/${FIXTURE_MULTISIG}/policy`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/policy`);
     await expect(page.getByTestId("s23")).toBeVisible();
     await expect(page.getByTestId("s23-empty")).toBeVisible();
     await page.getByTestId("s23-edit").click();
@@ -219,7 +220,7 @@ test.describe("fixture user flows", () => {
       const harness = await bootFixturePage(page, { identity });
       const header = page.getByTestId("app-header");
       for (const path of ["/", "/create"]) {
-        await page.goto(path);
+        await openFixturePage(page, path);
         const start = header.locator(".os-top__start.os-only-p > *").first();
         const end = header.locator(".os-top__end > *").first();
         await expect(start).toBeVisible();
@@ -245,7 +246,7 @@ test.describe("fixture user flows", () => {
 
   test("the header member count line shows under the squadron name", async ({ page }, info) => {
     const harness = await bootFixturePage(page, { identity: "wallet" });
-    await page.goto(`/s/${FIXTURE_MULTISIG}`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}`);
     const line = page.getByTestId("shell-member-line").filter({ visible: true }).first();
     await expect(line).toBeVisible();
     await expect(line).toContainText(/\d+ of \d+/);
@@ -256,7 +257,7 @@ test.describe("fixture user flows", () => {
 
   test("the header over the sign sheet names the proposal's squadron with its member count line", async ({ page }, info) => {
     const harness = await bootFixturePage(page, { identity: "wallet" });
-    await page.goto(`/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+    await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
     await expect(page.getByTestId("s11-hold")).toBeVisible();
     // Development builds sign for the squadron at its derived address; the header follows the page there.
     const multisig = new URL(page.url()).pathname.split("/")[2]!;
@@ -273,7 +274,7 @@ test.describe("fixture user flows", () => {
     test.skip(!isPhone(info), "Phone-width layout check");
     const harness = await bootFixturePage(page, { identity: "wallet" });
     for (const path of [`/s/${FIXTURE_MULTISIG}`, `/s/${FIXTURE_MULTISIG}/proposals`, `/s/${FIXTURE_MULTISIG}/proposals/6/sign`]) {
-      await page.goto(path);
+      await openFixturePage(page, path);
       await expect(page.locator("main")).toBeVisible();
       await assertNoHorizontalOverflow(page);
       const small = await findSmallTouchTargets(page, 44);
@@ -299,7 +300,7 @@ for (const mode of ["read", "write"] as const) {
         originalSet.call(this, key, value);
       };
     }, mode);
-    await page.goto("/more");
+    await openFixturePage(page, "/more");
     const warning = page.getByTestId("settings-temporary");
     const theme = page.getByTestId("more-theme");
     await expect(theme).toBeVisible();
@@ -319,7 +320,7 @@ for (const mode of ["read", "write"] as const) {
 test("a USDC holding opens Swap on its exact vault and token", async ({ page }) => {
   const harness = await bootFixturePage(page);
   const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-  await page.goto(`/s/${FIXTURE_MULTISIG}/assets?vault=1`);
+  await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/assets?vault=1`);
   await page.getByTestId("s06-open-" + mint).click();
   await page.getByTestId("s06-detail-swap-1").click();
   await expect(page.getByLabel("From vault")).toHaveValue("1");
