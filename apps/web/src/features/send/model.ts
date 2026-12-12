@@ -3,9 +3,11 @@
  * goes through the exact helpers of @opensquadron/risk; rounding is named at each call.
  */
 import type { Address, AssetRef, Exact, U64, ValuedBalance } from "@opensquadron/contracts";
+import { U64_MAX } from "@opensquadron/contracts";
 import { add, compare, divide, fromRaw, multiply, normalize, quantize, subtract, toRaw } from "@opensquadron/risk";
 import { NBSP, tokenAmount } from "@opensquadron/ui-web";
-import { isAddress } from "../../app/address.ts";
+import { verifiedSymbol, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
+import { assetLabel, isAddress } from "../../app/address.ts";
 
 /** Lamports a system account must keep to stay open: 128 bytes of account overhead at 6,960 lamports per byte. */
 export const VAULT_RESERVE_LAMPORTS: U64 = "890880";
@@ -43,39 +45,61 @@ export function reserveOf(asset: AssetRef): Exact {
   return asset.mint === "SOL" ? fromRaw(VAULT_RESERVE_LAMPORTS, 9) : "0";
 }
 
-/** What a typed character may add: digits and one point, no more places than the asset has. */
-export function cleanAmount(text: string, decimals: number): string {
-  let out = "";
-  let seenPoint = false;
-  let places = 0;
-  for (const ch of text.replace(",", ".")) {
-    if (ch >= "0" && ch <= "9") {
-      if (seenPoint) {
-        if (places >= decimals) continue;
-        places += 1;
-      }
-      out += ch;
-    } else if (ch === "." && !seenPoint && decimals > 0) {
-      seenPoint = true;
-      out += out === "" ? "0." : ".";
-    }
-  }
-  return out.replace(/^0+(?=\d)/, "");
+/** A link names exactly one vault and, optionally, a mint. Invalid links never fall back to Vault 0. */
+export function sendSelection(search: string): { vaultIndex: number; mint: string | null } | null {
+  const params = new URLSearchParams(search);
+  const vault = params.get("vault") ?? "0";
+  const mint = params.get("mint");
+  if (params.getAll("vault").length > 1 || params.getAll("mint").length > 1 ||
+      !/^(?:0|[1-9]\d{0,2})$/.test(vault) || Number(vault) > 255 ||
+      (mint !== null && mint !== "SOL" && !isAddress(mint))) return null;
+  return { vaultIndex: Number(vault), mint };
+}
+
+/** A token name is metadata. Never let it impersonate native SOL or hide the mint with control characters. */
+export function sendLabel(asset: AssetRef): string {
+  if (asset.mint === "SOL") return "SOL";
+  const symbol = verifiedSymbol(asset.mint, asset.decimals);
+  if (asset.mint === WRAPPED_SOL_MINT && asset.decimals === 9) return "wSOL";
+  return symbol ?? assetLabel({ mint: asset.mint });
 }
 
 export type Amount =
   | { kind: "empty" }
+  | { kind: "invalid" }
+  | { kind: "precision" }
   | { kind: "zero" }
+  | { kind: "reserve" }
   | { kind: "over"; value: Exact }
   | { kind: "ok"; value: Exact };
 
-/** The typed text against what the vault holds. */
-export function readAmount(text: string, held: Exact): Amount {
-  if (text === "" || text === "0.") return { kind: "empty" };
-  const value = normalize(text.endsWith(".") ? text.slice(0, -1) : text);
+/**
+ * Preserve an invalid entry so the person can fix it. Stripping signs/grouping or truncating
+ * fractional digits can silently create a different payment, especially for zero-decimal mints.
+ */
+export function readAmount(text: string, held: Exact, asset?: AssetRef): Amount {
+  const entered = text.trim();
+  if (entered === "" || entered === "." || entered === "0.") return { kind: "empty" };
+  if (entered.length > 276 || !/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(entered)) return { kind: "invalid" };
+  const [integer, fraction] = entered.split(".");
+  if (asset && fraction !== undefined && (!asset.decimals || fraction.length > asset.decimals)) return { kind: "precision" };
+  const whole = integer?.replace(/^0+(?=\d)/, "") || "0";
+  const value = normalize(fraction ? whole + "." + fraction : whole);
   if (compare(value, "0") <= 0) return { kind: "zero" };
   if (compare(value, held) > 0) return { kind: "over", value };
+  if (asset?.mint === "SOL" && compare(add(value, reserveOf(asset)), held) > 0) return { kind: "reserve" };
   return { kind: "ok", value };
+}
+
+/** The wire integer must round-trip exactly and fit its eight bytes. */
+export function rawOf(amount: Exact, asset: AssetRef): U64 {
+  if (!Number.isInteger(asset.decimals) || asset.decimals < 0 || asset.decimals > 255 ||
+      !/^(?:0|[1-9]\d{0,19})(?:\.\d{1,255})?$/.test(amount) ||
+      (amount.split(".")[1]?.length ?? 0) > asset.decimals) throw new RangeError("Invalid token precision.");
+  const raw = toRaw(amount, asset.decimals, "towardZero");
+  if (BigInt(raw) <= 0n || BigInt(raw) > U64_MAX || compare(fromRaw(raw, asset.decimals), amount) !== 0)
+    throw new RangeError("Invalid token amount.");
+  return raw;
 }
 
 /** 25%, 50% of the balance, or all of it less the reserve. Rounds down to the asset's own places. */
@@ -100,7 +124,7 @@ export type RecipientCheck = { kind: "empty" } | { kind: "bad" } | { kind: "ok";
 export function readRecipient(text: string): RecipientCheck {
   const t = text.trim();
   if (t === "") return { kind: "empty" };
-  return isAddress(t) ? { kind: "ok", address: t } : { kind: "bad" };
+  return t !== "11111111111111111111111111111111" && isAddress(t) ? { kind: "ok", address: t } : { kind: "bad" };
 }
 
 export interface Contact {
@@ -113,7 +137,7 @@ export interface Contact {
 /** Contacts whose label or key starts with what was typed; all of them when nothing is typed. */
 export function suggest(contacts: readonly Contact[], typed: string, limit = 4): Contact[] {
   const t = typed.trim().toLowerCase();
-  const rows = t === "" ? [...contacts] : contacts.filter((c) => c.label.toLowerCase().includes(t) || c.address.toLowerCase().startsWith(t));
+  const rows = t === "" ? [...contacts] : contacts.filter((c) => c.label.toLowerCase().includes(t) || c.address.startsWith(typed.trim()));
   return rows.slice(0, limit);
 }
 
@@ -121,7 +145,7 @@ export function labelOf(contacts: readonly Contact[], address: Address): string 
   return contacts.find((c) => c.address === address)?.label ?? null;
 }
 
-/** Transfers already proposed in this squadron name their recipient: those are not new. */
+/** Only completed payments and local contacts establish a known recipient. */
 export function knownRecipients(contacts: readonly Contact[], priorTo: readonly Address[]): Set<Address> {
   return new Set([...contacts.map((c) => c.address), ...priorTo]);
 }
@@ -154,10 +178,6 @@ export function previewOf(amount: Exact, held: Exact, asset: AssetRef, priorityL
 export function valueUsd(amount: Exact, price: Exact | undefined): Exact | null {
   if (price === undefined) return null;
   return quantize(multiply(amount, price), { places: 2, rounding: "halfEven" });
-}
-
-export function rawOf(amount: Exact, asset: AssetRef): U64 {
-  return toRaw(amount, asset.decimals, "towardZero");
 }
 
 /** The exact amount, at least as many places as the asset shows: "25.00 USDC". */

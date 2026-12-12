@@ -13,6 +13,13 @@ export interface FakeWalletOptions {
   payerMark?: boolean;
 }
 
+export interface WalletControl {
+  calls: number;
+  disconnect: () => Promise<void>;
+  next: "accept" | "reject" | "delay" | "unsigned" | "changed";
+  release?: () => void;
+}
+
 /** Runs in the page. Self-contained: it is serialised by Playwright. */
 export function walletInit(options: FakeWalletOptions): void {
   const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -56,20 +63,27 @@ export function walletInit(options: FakeWalletOptions): void {
         version: "1.0.0",
         supportedTransactionVersions: ["legacy", 0],
         signTransaction: async (...inputs: { transaction: Uint8Array }[]) => {
-          if (options.refuse) throw new Error("User rejected the request.");
+          control.calls++;
+          const next = control.next;
+          control.next = "accept";
+          if (next === "delay") await new Promise<void>(resolve => { control.release = resolve; });
+          if (options.refuse || next === "reject") throw new Error("User rejected the request.");
           (window as unknown as { __walletSigned?: number }).__walletSigned = ((window as unknown as { __walletSigned?: number }).__walletSigned ?? 0) + 1;
-          if (!options.payerMark) return inputs.map((i) => ({ signedTransaction: i.transaction }));
+          if (!options.payerMark || next === "unsigned") return inputs.map((i) => ({ signedTransaction: i.transaction }));
           return inputs.map((i) => {
             const signed = i.transaction.slice();
             let at = 0;
             while ((signed[at] ?? 0) & 0x80) at++;
             signed.fill(1, at + 1, at + 65);
+            if (next === "changed") signed[signed.length - 1] = 1;
             return { signedTransaction: signed };
           });
         },
       },
     },
   };
+  const control: WalletControl = { calls: 0, next: "accept", disconnect: wallet.features["standard:disconnect"].disconnect };
+  (window as unknown as { __sendWallet: WalletControl }).__sendWallet = control;
   let connected = false;
   const register = (api: { register(w: unknown): void }) => api.register(wallet);
   window.addEventListener("wallet-standard:app-ready", ((e: CustomEvent) => register(e.detail)) as EventListener);

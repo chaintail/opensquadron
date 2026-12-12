@@ -1,20 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ValuedBalance } from "@opensquadron/contracts";
-import { atReserve, cleanAmount, holdings, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd } from "./model.ts";
+import { atReserve, rawOf, sendLabel, sendSelection, holdings, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd } from "./model.ts";
 
 const SOL = { mint: "SOL", symbol: "SOL", decimals: 9 } as const;
 const USDC = { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", decimals: 6 } as const;
 const vault = "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL";
 
-test("typed text keeps digits, one point, and the asset's places", () => {
-  assert.equal(cleanAmount("12,5", 6), "12.5");
-  assert.equal(cleanAmount("1.2.3", 6), "1.23");
-  assert.equal(cleanAmount(".5", 6), "0.5");
-  assert.equal(cleanAmount("0012", 6), "12");
-  assert.equal(cleanAmount("1.1234567", 6), "1.123456");
-  assert.equal(cleanAmount("1.5", 0), "15");
-  assert.equal(cleanAmount("abc", 6), "");
+test("never rewrite malformed or over-precise payments", () => {
+  for (const text of ["12,5", "1,234.56", "1.234,56", "1 234", "12\n3", "1,000", "-4", "+4", "$5", "1e3", "1.2.3", "abc"]) {
+    assert.deepEqual(readAmount(text, "10000", USDC), { kind: "invalid" }, text);
+  }
+  assert.deepEqual(readAmount(".5", "10", USDC), { kind: "ok", value: "0.5" });
+  assert.deepEqual(readAmount("0012", "15", USDC), { kind: "ok", value: "12" });
+  assert.deepEqual(readAmount("1.1234567", "10", USDC), { kind: "precision" });
+  assert.deepEqual(readAmount("1.5", "20", { ...USDC, decimals: 0 }), { kind: "precision" });
+  assert.deepEqual(readAmount("7", "7", SOL), { kind: "reserve" });
+  assert.deepEqual(readAmount("6.99910912", "7", SOL), { kind: "ok", value: "6.99910912" });
+  for (const amount of ["0", "1.0000001", "1e3", "18446744073709.551616"]) assert.throws(() => rawOf(amount, USDC));
+  assert.equal(rawOf("18446744073709.551615", USDC), "18446744073709551615");
+  assert.equal(rawOf("0.000000001", SOL), "1");
+});
+
+test("send links preserve a specific vault and mint or fail closed", () => {
+  assert.deepEqual(sendSelection(""), { vaultIndex: 0, mint: null });
+  assert.deepEqual(sendSelection("?vault=255&mint=SOL"), { vaultIndex: 255, mint: "SOL" });
+  assert.deepEqual(sendSelection("?vault=1&mint=" + USDC.mint), { vaultIndex: 1, mint: USDC.mint });
+  for (const text of ["?vault=01", "?vault=256", "?vault=-1", "?vault=1&vault=0", "?mint=", "?mint=SOL&mint=SOL", "?mint=USDC"]) {
+    assert.equal(sendSelection(text), null);
+  }
+  assert.equal(sendLabel({ ...USDC, symbol: "SOL" }), "USDC");
+  assert.notEqual(sendLabel({ ...USDC, mint: vault }), "USDC");
 });
 
 test("an amount is empty, zero, over, or ok against the balance", () => {

@@ -9,7 +9,7 @@ import { encodeVaultMessage, verifyPrepared } from "@opensquadron/txcheck";
 import { extractSignature } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { createBank } from "./dev/bank.ts";
-import { broadcastPreparedTransfer, carriedTransfer, EndpointMismatchError, planTransfer, prepareCreate, SendStop, simulatePlanned, sameMessage, toBase64, toTransaction } from "./engine.ts";
+import { accountRent, broadcastPreparedTransfer, carriedTransfer, EndpointMismatchError, recheckForWallet, planTransfer, prepareCreate, SendStop, simulatePlanned, sameMessage, toBase64, toTransaction } from "./engine.ts";
 import type { TransferInput } from "./engine.ts";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -27,7 +27,7 @@ function bank() {
     members: [{ key: creator, mask: 7 }, { key: other, mask: 6 }],
     rentCollector: null,
     vaultLamports: 7_000_000_000n,
-    tokens: [{ mint: USDC, decimals: 6, raw: 12_230_000_000n }],
+    tokens: [{ mint: USDC, decimals: 6, raw: 12_230_000_000n }, { mint: USDC, decimals: 6, raw: 20n, owner: other }],
   });
 }
 
@@ -51,6 +51,7 @@ test("an SPL transfer to a new recipient: plan, simulate, build, check, decode",
   assert.equal(sim.verdict, "confirmed", JSON.stringify(sim));
   const source = associatedTokenAddress(b.vault, USDC);
   assert.equal(sim.diffs.find((d) => d.account === source)?.after, "12205000000");
+  assert.equal(accountRent(planned, sim), "0.00203928");
 
   const made = await prepareCreate(b.rpc, i, planned, false);
   assert.ok(made.ok, String("ok" in made && !made.ok ? ("refusal" in made ? made.refusal.code + " " + made.refusal.message : made.stop.message) : ""));
@@ -76,8 +77,7 @@ test("an SPL transfer to an existing token account carries no account create", a
   const first = input(b, {});
   const p1 = await planTransfer(b.rpc, first);
   assert.equal(p1.actions.some((a) => a.kind === "token.account.create"), true);
-  // Seed the recipient's account by sending to the vault itself, which has one already.
-  const p2 = await planTransfer(b.rpc, input(b, { recipient: b.vault }));
+  const p2 = await planTransfer(b.rpc, input(b, { recipient: other }));
   assert.equal(p2.createsAccount, false);
   assert.deepEqual(p2.actions.map((a) => a.kind), ["transfer"]);
 });
@@ -276,7 +276,75 @@ test("FIX-SEND2: send proposal broadcasts through the shared broadcaster, watche
 
   // If proposal #1 landed on chain, a fresh prepareCreate rebuilds on index #2 (never collides with #1).
   await broadcastPreparedTransfer({ rpc: b.rpc, signedB64, signature: sig, lastValidBlockHeight: made.value.prepared.lastValidBlockHeight });
-  const rebuilt = await prepareCreate(b.rpc, i, planned, true);
+  await assert.rejects(prepareCreate(b.rpc, i, planned, true), /changed/);
+  const fresh = await planTransfer(b.rpc, i);
+  const rebuilt = await prepareCreate(b.rpc, i, fresh, true);
   assert.equal(rebuilt.ok, true);
   if (rebuilt.ok) assert.equal(rebuilt.value.intent.transactionIndex, "2");
+});
+
+test("no rounding, u64 wrap, wrong mint precision, self-transfer or token account as recipient", async () => {
+  const b = bank();
+  for (const over of [
+    { amount: "18446744073709.551616" }, { amount: "0.0000001" }, { amount: "0" }, { amount: "-1" },
+    { asset: { ...sol, decimals: 6 } }, { asset: { ...usdc, decimals: 5 } },
+    { reviewedVault: other }, { recipient: b.vault }, { recipient: b.multisig }, { recipient: associatedTokenAddress(other, USDC) },
+    { recipient: "11111111111111111111111111111111" }, { balanceRaw: "1" },
+  ]) await assert.rejects(planTransfer(b.rpc, input(b, over)), SendStop);
+});
+
+test("an existing ATA under another authority or mint cannot receive this transfer", async () => {
+  for (const offset of [0, 32, 108]) {
+    const b = bank();
+    const data = b.read(associatedTokenAddress(other, USDC))!.data;
+    data[offset] = offset === 108 ? 2 : data[offset]! ^ 1;
+    await assert.rejects(planTransfer(b.rpc, input(b, { recipient: other })), /token account/);
+  }
+});
+
+test("a proposal memo cannot differ from the displayed memo", async () => {
+  const b = bank();
+  const i = input(b, { memo: "Payroll" });
+  const planned = await planTransfer(b.rpc, i);
+  const made = await prepareCreate(b.rpc, i, planned, false);
+  assert.ok(made.ok);
+  const different = { ...i, memo: "Other" };
+  assert.equal(carriedTransfer(made.value.checked, different, { ...planned, input: different }), null);
+});
+
+test("after the hold, only an unchanged confirmed simulation and fresh two-endpoint snapshot authorize the reviewed bytes", async () => {
+  const b = bank();
+  const i = input(b, { recipient: other });
+  const plan = await planTransfer(b.rpc, i);
+  const sim = await simulatePlanned(b.rpc, plan, creator);
+  const made = await prepareCreate(b.rpc, i, plan, true);
+  assert.ok(made.ok);
+  const verify = (rpc: Rpc) => recheckForWallet(rpc, i, plan, true, sim, made.value);
+  await verify(b.rpc);
+  await assert.rejects(verify({ ...b.rpc, simulate: async () => { throw new Error("down"); } }), /simulation/);
+  await assert.rejects(verify({ ...b.rpc, readVerified: async (list, options) => {
+    const result = await b.rpc.readVerified(list, options);
+    if (list.includes(b.multisig)) result.read.match = false;
+    return result;
+  } }), EndpointMismatchError);
+
+  for (const [address, offset] of [
+    [b.multisig, 78], // Next proposal index
+    [b.multisig, 72], // Threshold
+    [b.multisig, 132], // Creator vote permission
+    [USDC, 44],
+    [associatedTokenAddress(other, USDC), 32], // Destination owner
+    [associatedTokenAddress(b.vault, USDC), 32], // Source owner
+  ] as const) {
+    const data = b.read(address)!.data;
+    const before = data[offset]!;
+    data[offset] = offset === 72 ? 1 : before ^ 2;
+    if (offset === 132) data[72] = 1;
+    await assert.rejects(verify(b.rpc), SendStop, address);
+    data[offset] = before;
+    if (offset === 132) data[72] = 2;
+  }
+  b.read(b.vault)!.lamports -= 1n;
+  await assert.rejects(verify(b.rpc), /changed/);
+  assert.equal(b.sent.length, 0);
 });
