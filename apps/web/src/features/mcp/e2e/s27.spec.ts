@@ -87,12 +87,12 @@ test.describe("S27 AI apps", () => {
     // Mode segments: 2.
     await expect(page.getByTestId("s27-mode").getByRole("radio")).toHaveCount(2);
     await expect(page.getByTestId("s27-mode-wallet")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("s27-steps").locator("li")).toHaveText(["1 Add the address in ChatGPT", "2 Sign in with your wallet", "3 Pick Read or Read and write"]);
+    await expect(page.getByTestId("s27-steps").locator("li")).toHaveText(["1 Copy the server address", "2 Add it to your AI app", "3 Review wallet access"]);
     for (const n of [1, 2, 3]) expect(await lines(page, `[data-testid="s27-steps"] li:nth-child(${n})`)).toBe(1);
     // The paired app: name, tags, times, a hold button.
     const row = page.getByTestId("s27-client-client-chatgpt");
     await expect(row).toContainText("ChatGPT");
-    await expect(row.locator(".os-tag")).toHaveText(["Read", "Write"]);
+    await expect(row.locator(".os-tag")).toHaveText(["Read", "Propose"]);
     await expect(row).toContainText("Paired 3 Dec 14:02");
     await expect(row).toContainText(/Last call 2\smin/);
     expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(phone(info) ? 64 : 56);
@@ -223,43 +223,30 @@ test.describe("S27 AI apps", () => {
     await expect(page.getByTestId("s27-client-client-chatgpt")).toHaveCount(0, { timeout: 3000 });
   });
 
-  test("access code: made once, shown once, then hidden with a Revoke", async ({ page, context }, info) => {
+  test("a local preview copies only the start command and never requests a hosted token", async ({ page, context }) => {
+    const calls: string[] = [];
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    page.on("request", request => {
+      if (request.url().includes("/v1/mcp/") || request.url().includes(":8787/")) calls.push(request.url());
+    });
     await member(page);
     await page.getByTestId("s27-mode-code").click();
-    await expect(page.getByTestId("s27-mode-code")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("s27-steps")).toHaveCount(0);
-    await expect(page.getByTestId("s27-code")).toHaveCount(0);
-    await expect(page.locator("main .os-btn--primary")).toHaveCount(1);
-    await page.getByTestId("s27-code-create").click();
-    await expect(page.getByTestId("s27-code")).toHaveText("K7Q2-M9XD-4TPB");
-    await expect(page.getByTestId("s27-code-once")).toHaveText("Shown once");
-    await expect(page.getByTestId("s27-code-made")).toHaveText(/^Code made \d{2}:\d{2}Revoke$/);
-    await page.getByTestId("s27-code-copy").click();
-    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("K7Q2-M9XD-4TPB");
-    await shot(page, `S27-${frame(info)}-day-code-shown`);
-    // The code is on the page and nowhere else: not in storage, not in the address bar.
-    const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]));
-    expect(kept).not.toContain("K7Q2");
-    // Leaving the screen and coming back hides it; the made code and its Revoke stay.
-    await go(page, "/settings");
-    await go(page, "/ai-apps");
-    await page.getByTestId("s27-mode-code").click();
-    await expect(page.getByTestId("s27-code")).toHaveCount(0);
-    await expect(page.getByTestId("s27-code-made")).toContainText("Code made");
-    await expect(page.getByTestId("s27-code-create")).toHaveCount(0);
-    await shot(page, `S27-${frame(info)}-day-code-made`);
-    await page.getByTestId("s27-code-revoke").click();
-    await expect(page.getByTestId("s27-code-create")).toBeVisible();
-    await expect(page.getByTestId("s27-code-made")).toHaveCount(0);
+    const panel = page.getByTestId("s27-local");
+    await expect(panel).toContainText("offline snapshot");
+    await expect(panel).toContainText("cannot make proposals");
+    await expect(panel).toContainText("http://127.0.0.1:8787/mcp");
+    await page.getByTestId("s27-copy-command").click();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("node packages/mcp/src/local/cli.ts --http --port 8787");
+    expect(calls).toEqual([]);
+    expect(await noSideways(page)).toBe(true);
   });
 
-  test("access code: a refusal says so", async ({ page }) => {
-    await member(page, { createFails: true });
-    await page.getByTestId("s27-mode-code").click();
-    await page.getByTestId("s27-code-create").click();
-    await expect(page.getByTestId("s27-code-failed")).toHaveText("Could not make a code.");
-    await expect(page.getByTestId("s27-code-create")).toBeEnabled();
+  test("an untrusted client label wraps and the id distinguishes connections with the same name", async ({ page }) => {
+    const name = "Example".repeat(60);
+    await member(page, { clients: [app("alpha-123456", name, ["read"], null), app("bravo-123456", name, ["read"], null)] });
+    await expect(page.getByTestId("s27-client-alpha-123456")).toContainText("ID alpha…23456");
+    await expect(page.getByTestId("s27-client-bravo-123456")).toContainText("ID bravo…23456");
+    expect(await noSideways(page)).toBe(true);
   });
 
   test("mode: arrow keys move the choice", async ({ page }) => {
@@ -276,7 +263,7 @@ test.describe("S27 AI apps", () => {
     await member(page, { clients: [] });
     const empty = page.getByTestId("s27-clients-empty");
     await expect(empty).toContainText("No AI apps yet");
-    await expect(empty).toContainText("Add the address in ChatGPT.");
+    await expect(empty).toContainText("Connected apps will appear here after you approve access.");
     await empty.getByRole("button", { name: "Copy" }).click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(ADDRESS);
     await expect(page.locator("main .os-btn--primary")).toHaveCount(1);
@@ -326,7 +313,7 @@ test.describe("S27 AI apps", () => {
     await expect(page.getByTestId("s27-connect")).toHaveAttribute("href", "/connect");
     await expect(page.getByTestId("s27-clients")).toHaveCount(0);
     await page.getByTestId("s27-mode-code").click();
-    await expect(page.getByTestId("s27-code-create")).toBeDisabled();
+    await expect(page.getByTestId("s27-local")).toContainText("needs no wallet");
     await shot(page, `S27-${frame(info)}-day-watch-only`);
   });
 
