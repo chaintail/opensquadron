@@ -51,11 +51,17 @@ function dataFor(name: string): FixtureData {
     if (name === "mixed-clocks") d.overview.balances[1]!.price!.sourceAt = now + 1;
   }
   d.prices = Object.fromEntries(Object.entries(d.prices).map(([k, r]) => [k, restamp(r)]));
-  d.proposals = d.proposals.map((p) => ({
-    ...p,
-    statusAt: p.statusAt + shift,
-    executableAt: p.index === "5" ? now - 30_000 : p.executableAt === undefined ? undefined : p.executableAt + shift,
-  }));
+  d.proposals = d.proposals.map((p) => {
+    if (p.index === "5") {
+      const executableAt = now - 30_000;
+      const refreshed = { ...p, executableAt, statusAt: executableAt - d.snapshot.timeLockSec * 1000 };
+      if (name !== "locked") delete refreshed.executeCheck;
+      if (name === "blocked") refreshed.read = { ...p.read, match: false };
+      return refreshed;
+    }
+    return { ...p, statusAt: p.statusAt + shift, executableAt: p.executableAt === undefined ? undefined : p.executableAt + shift };
+  });
+  if (name === "blocked" || name === "locked") d.proposals = d.proposals.filter(p => p.index === "5");
   Object.assign(d.overview, { dayChangeUsd: "-212.40", dayChangePct: "-1.26", monthlySpendUsd: "2000", runwayMonths: "7.615" });
   if (["empty", "unfunded", "health-error"].includes(name)) d.proposals = d.proposals.filter((p) => p.status !== "active" && p.status !== "approved");
   if (name === "unfunded" || name === "unpriced") {

@@ -232,6 +232,18 @@ test("a connected nonmember can switch wallets, never sees personal votes or a p
   await expect(queue).not.toContainText("Needs you");
 });
 
+for (const state of ["blocked", "locked"]) {
+  test(`${state} shows an honest review and no request to sign`, async ({ page }) => {
+    await open(page, state);
+    const queue = page.getByTestId("s05-needs");
+    await expect(queue.getByRole("heading", { name: "For review" })).toBeVisible();
+    await expect(queue).toContainText(state === "blocked" ? "Execution blocked" : "Check unlock");
+    await expect(queue).not.toContainText("Review to execute");
+    await expect(page.getByTestId("s05-needs-row-0")).toHaveAttribute("href", /proposals\/5\?tab=active$/);
+    expect(await noSideScroll(page)).toBe(true);
+  });
+}
+
 test("a failed refresh keeps values with a dated warning and a working retry", async ({ page }) => {
   await open(page, "default");
   await page.evaluate(() => window.__s05.failNow());
@@ -240,6 +252,8 @@ test("a failed refresh keeps values with a dated warning and a working retry", a
   await expect(row).toContainText("Couldn’t refresh this squadron");
   await expect(row).toContainText(/Showing saved balances from \d{2}:\d{2}\./);
   await expect(page.getByTestId("s05-needs")).toContainText("Saved proposals");
+  await expect(page.getByTestId("s05-needs")).toContainText("Earlier simulation");
+  await expect(page.getByTestId("s05-needs")).not.toContainText("Request simulated");
   await expect(page.getByTestId("s05-needs")).not.toContainText("Review to execute");
   await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$16,587.43");
   await page.evaluate(() => window.__s05.recover());
