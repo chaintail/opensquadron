@@ -96,6 +96,7 @@ export function injectWatch(key: string): void {
 }
 
 export type Scenario =
+  | "payments" | "paymentRepeat" | "paymentMixed"
   | "default" | "needs4" | "needsEmpty" | "loading" | "error" | "stale" | "mismatch" | "ready" | "execFailed"
   | "repropose" | "keeperWait" | "approveExecute" | "staleStrip"
   | "search" | "cancelVote" | "staleApproved" | "missingUnlock" | "cachedDetail";

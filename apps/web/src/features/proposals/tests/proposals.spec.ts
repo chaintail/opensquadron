@@ -455,3 +455,32 @@ test.describe("Inbox and execution", () => {
     });
   }
 });
+
+for (const scenario of ["payments", "paymentRepeat", "paymentMixed"] as const) {
+  test("payment summary and every decoded destination · " + scenario, async ({ page }) => {
+    await open(page, listPath("active"), { scenario });
+    const row = page.getByTestId("s09-row-6");
+    const heading = scenario === "paymentRepeat" ? "2 transfers to 1 account" : "Send to 2 accounts";
+    await expect(row).toContainText(heading);
+    await expect(row).not.toContainText("Arbitrary");
+    if (scenario === "paymentRepeat") await expect(row).toContainText("Repeated destination");
+    if (scenario === "paymentMixed") await expect(row).not.toContainText("100 USDC");
+    else await expect(row).toContainText(/100\.000001\sUSDC/);
+    await row.click();
+    await expect(page.getByTestId("s10-title")).toHaveText(heading);
+    const notes = page.getByTestId("s10-payment-notes");
+    await expect(notes).toContainText("rent");
+    if (scenario === "paymentMixed") {
+      await expect(notes).toContainText("different tokens");
+      await expect(page.getByTestId("s10-amount")).toHaveCount(0);
+    } else {
+      await expect(page.getByTestId("s10-amount")).toContainText(/Transfer total.*100\.000001\sUSDC/);
+    }
+    if (scenario === "paymentRepeat") await expect(notes).toContainText("more than once");
+    const actions = page.getByTestId("s10-actions");
+    await expect(actions).toContainText("To token account " + KEYS.director);
+    await expect(actions).toContainText(scenario === "paymentRepeat" ? KEYS.director : KEYS.treasurer);
+    await expect(actions).not.toContainText("Arbitrary");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  });
+}
