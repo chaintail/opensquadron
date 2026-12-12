@@ -111,3 +111,11 @@ test("S03 list, ExtraRow, AddSheet preview and discovery treat EndpointBehindErr
     { kind: "error", autoRecheck: false },
   );
 });
+
+test("an unavailable read cannot rule out a valid squadron", () => {
+  const preview = (error: Error) => classifyPreview({ isPending: false, isError: true, error });
+  assert.equal(preview(new Error("Offline")).kind, "error");
+  assert.equal(preview(new LiveDataError("RATE_LIMITED", "Busy")).kind, "error");
+  assert.equal(preview(new Error(`Invalid Squads owner: ${A}`)).kind, "invalid");
+  assert.equal(preview(new Error(`Invalid Multisig discriminator: ${A}`)).kind, "invalid");
+});

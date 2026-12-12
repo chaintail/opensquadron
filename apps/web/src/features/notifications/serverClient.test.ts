@@ -40,3 +40,35 @@ test("a server without the Telegram route reads as alerts off, other refusals st
   assert.deepEqual(await serverClient("https://api.example.org", async () => json({}, 404)).status(), { linked: false, off: true });
   await assert.rejects(serverClient("https://api.example.org", async () => json({}, 502)).status());
 });
+
+test("a session for a different or unspecified wallet cannot expose a channel", async () => {
+  for (const wallet of [undefined, "another"]) {
+    const client = serverClient("https://api.example.org", async () => json({ linked: true, handle: "@crew", wallet }), {
+      wallet: "current", signal: new AbortController().signal,
+    });
+    assert.deepEqual(await client.status(), { linked: false, off: true });
+  }
+});
+
+test("invalid handles and links outside the Telegram bot are rejected", async () => {
+  await assert.rejects(serverClient("https://api.example.org", async () => json({ linked: true, handle: "crew" })).status());
+  for (const botUrl of ["https://example.org", "https://t.me.example.org/bot", "https://me@t.me/bot", "https://t.me/a/b", "https://t.me/bot?redirect=other"]) {
+    const client = serverClient("https://api.example.org", async () => json({ code: "A234", botUrl }));
+    await assert.rejects(client.startLink());
+  }
+});
+
+test("a wallet switch cancels its transport before a later action can start", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const client = serverClient("https://api.example.org", async (_url, init) => {
+    calls++;
+    assert.equal(init?.redirect, "error");
+    assert.equal(init?.cache, "no-store");
+    return json({ linked: false, wallet: "current" });
+  }, { wallet: "current", signal: controller.signal });
+  assert.deepEqual(await client.status(), { linked: false });
+  controller.abort();
+  await assert.rejects(client.unlink());
+  assert.equal(calls, 1);
+});

@@ -21,14 +21,22 @@ export function canScan(): boolean {
 
 export function ScanView({ hint, closeLabel, onRead, onClose }: { hint: string; closeLabel: string; onRead: (text: string) => void; onClose: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
+  const view = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const read = useRef(onRead);
   read.current = onRead;
 
   useEffect(() => {
+    view.current?.querySelector("button")?.focus();
     const Ctor = detectorCtor();
-    if (!Ctor) return undefined;
-    const detector = new Ctor({ formats: ["qr_code"] });
+    let detector: Detector;
+    try {
+      if (!Ctor) throw new Error("No QR support");
+      detector = new Ctor({ formats: ["qr_code"] });
+    } catch {
+      setFailed(true);
+      return;
+    }
     let stream: MediaStream | undefined;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -48,7 +56,7 @@ export function ScanView({ hint, closeLabel, onRead, onClose }: { hint: string; 
       } catch {
         // A frame the detector cannot read is skipped.
       }
-      timer = setTimeout(() => void loop(), 120);
+      if (!stopped) timer = setTimeout(() => void loop(), 120);
     };
     navigator.mediaDevices
       .getUserMedia({ video: { facingMode: "environment" }, audio: false })
@@ -61,11 +69,16 @@ export function ScanView({ hint, closeLabel, onRead, onClose }: { hint: string; 
         const el = video.current;
         if (el) {
           el.srcObject = s;
-          void el.play().catch(() => undefined);
+          void el.play().catch(() => {
+            if (stopped) return;
+            stopped = true;
+            s.getTracks().forEach((track) => track.stop());
+            setFailed(true);
+          });
         }
         void loop();
       })
-      .catch(() => setFailed(true));
+      .catch(() => { if (!stopped) setFailed(true); });
     return () => {
       stopped = true;
       if (timer) clearTimeout(timer);
@@ -76,13 +89,17 @@ export function ScanView({ hint, closeLabel, onRead, onClose }: { hint: string; 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
+      if (e.key === "Tab") {
+        e.preventDefault();
+        view.current?.querySelector("button")?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
   return (
-    <div className="ob-scan" role="dialog" aria-modal="true" aria-label={hint} data-testid="scan-view">
+    <div ref={view} className="ob-scan" role="dialog" aria-modal="true" aria-label={hint} data-testid="scan-view">
       <div className="ob-scan__bar">
         <span />
         <IconButton glyph="close" label={closeLabel} onClick={onClose} />

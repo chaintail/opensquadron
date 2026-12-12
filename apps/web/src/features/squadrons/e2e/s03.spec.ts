@@ -37,7 +37,8 @@ test.describe("S03 squadrons", () => {
     const facts = row(page, SECOND_MULTISIG).locator(".ob-row__facts");
     expect(await facts.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))).toBe(1);
     expect(await facts.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await expect(facts).toHaveText("2 of 3$4,210.55");
+    await expect(facts).toHaveText("2 approvals$4,210.55");
+    await expect(row(page, SECOND_MULTISIG)).toContainText("4Nd1…C6dQ");
     expect(await facts.innerText()).not.toMatch(/[·•|]/);
     expect(await page.getByTestId(`s03-row-${SECOND_MULTISIG}-name`).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     // Pending badge: at least 18 px wide, in the "you" colour; names are not cut.
@@ -80,7 +81,10 @@ test.describe("S03 squadrons", () => {
     await open(page, "/squadrons", { scenario: { list: "empty" } });
     const empty = page.getByTestId("s03-empty");
     await expect(empty).toContainText("No squadrons yet");
-    await expect(empty).toContainText("Add one by address, QR code or link.");
+    await expect(empty).toContainText("without signing");
+    await expect(page.getByTestId("s03-empty-create")).toHaveAttribute("href", "/create");
+    await expect(page.getByTestId("s03-empty-connect")).toHaveAttribute("href", "/connect");
+    await expect(page.locator("main .os-btn--primary")).toHaveCount(1);
     await expect(page.getByTestId("s03-add")).toHaveCount(1);
     await shot(page, `S03-${frame(info)}-day-empty`);
     await page.getByTestId("s03-add").click();
@@ -132,13 +136,15 @@ test.describe("S03 squadrons", () => {
     await expect(page.getByTestId("s03-add-paste")).toContainText("Paste address");
     await expect(page.getByTestId("s03-add-link")).toContainText("Paste link");
     await expect(page.getByTestId("s03-add-scan")).toHaveCount(0);
-    await expect(page.getByTestId("s03-add-discover")).toBeDisabled();
-    await expect(page.getByTestId("s03-add-discover")).toContainText("Connect a wallet first");
+    await expect(page.getByTestId("s03-add-discover")).toHaveAttribute("href", "/connect");
+    await expect(page.getByTestId("s03-add-discover")).toContainText("Connect or watch");
     await expect(page.getByTestId("s03-create")).toHaveText("Create a new squadron");
     await expect(page.getByTestId("s03-create")).toHaveAttribute("href", "/create");
     await page.waitForTimeout(450);
     await shot(page, `S03-${frame(info)}-day-add`);
     if (phone(info)) expect(await smallTargets(page, '[data-testid="s03-add-sheet"]')).toEqual([]);
+    await page.getByTestId("s03-add-discover").press("Enter");
+    await expect(page.getByTestId("s01-watch")).toBeVisible();
   });
 
   test("paste an address: a preview read from both endpoints, then Add", async ({ page }, info) => {
@@ -148,8 +154,8 @@ test.describe("S03 squadrons", () => {
     await page.getByTestId("s03-input").fill(SECOND_MULTISIG);
     const preview = page.getByTestId("s03-preview");
     await expect(preview).toBeVisible();
-    await expect(preview).toContainText("Unnamed");
-    await expect(preview).toContainText("2 of 3");
+    await expect(preview).toContainText("Multisig address");
+    await expect(preview).toContainText("2 of 3 votes required");
     await expect(preview).toContainText("3 members");
     await expect(preview).toContainText("1 vault");
     await expect(preview).toContainText("Read from 2 endpoints");
@@ -165,8 +171,8 @@ test.describe("S03 squadrons", () => {
     await expect(row(page, SECOND_MULTISIG)).toBeVisible();
   });
 
-  test("a squadron already on the list says so instead of offering Add", async ({ page }) => {
-    await open(page, "/squadrons");
+  test("a squadron already saved says so instead of offering Add", async ({ page }) => {
+    await open(page, "/squadrons", { storage: { [BOOK]: book({ added: [FIXTURE_MULTISIG] }) } });
     await page.getByTestId("s03-add").click();
     await page.getByTestId("s03-add-paste").click();
     await page.getByTestId("s03-input").fill(FIXTURE_MULTISIG);
@@ -189,7 +195,8 @@ test.describe("S03 squadrons", () => {
     await page.getByTestId("s03-add").click();
     await page.getByTestId("s03-add-paste").click();
     await page.getByTestId("s03-input").fill("hello");
-    await expect(page.getByTestId("s03-invalid")).toHaveText("That is not a Squads multisig.");
+    await expect(page.getByTestId("s03-invalid")).toHaveText("Enter a Solana address or an OpenSquadron link.");
+    await expect(page.getByTestId("s03-input")).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByTestId("s03-preview-add")).toHaveCount(0);
     await shot(page, `S03-${frame(info)}-day-invalid`);
     await page.getByTestId("s03-input").fill("11111111111111111111111111111111");
@@ -218,6 +225,33 @@ test.describe("S03 squadrons", () => {
     await shot(page, `S03-${frame(info)}-day-discover`);
     await page.getByTestId(`s03-discover-${SECOND_MULTISIG}-add`).click();
     await expect(row(page, SECOND_MULTISIG)).toBeVisible();
+  });
+
+  test("an address discovered by wallet is saved only when chosen", async ({ page }) => {
+    await open(page, "/squadrons", { storage: { "opensquadron.watch.v1": WALLET_KEY } });
+    await expect(row(page, SECOND_MULTISIG)).toBeVisible();
+    expect(await page.evaluate((key) => localStorage.getItem(key), BOOK)).toBeNull();
+    await page.getByTestId("s03-add").click();
+    await page.getByTestId("s03-add-discover").click();
+    await page.getByTestId(`s03-discover-${SECOND_MULTISIG}-add`).click();
+    expect(JSON.parse(await page.evaluate((key) => localStorage.getItem(key)!, BOOK)).added).toEqual([SECOND_MULTISIG]);
+  });
+
+  test("a blocked storage write keeps an address for this session and warns the user", async ({ page }) => {
+    await page.addInitScript((key) => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, value) {
+        if (k === key) throw new DOMException("Full", "QuotaExceededError");
+        write.call(this, k, value);
+      };
+    }, BOOK);
+    await open(page, "/squadrons", { scenario: { list: "empty" } });
+    await page.getByTestId("s03-add").click();
+    await page.getByTestId("s03-add-paste").click();
+    await page.getByTestId("s03-input").fill(SECOND_MULTISIG);
+    await page.getByTestId("s03-preview-add").click();
+    await expect(row(page, SECOND_MULTISIG)).toBeVisible();
+    await expect(page.getByTestId("s03")).toContainText("Changes last until you reload");
   });
 
   test("a watched address can find squadrons too (watch only)", async ({ page }) => {
@@ -294,4 +328,52 @@ test.describe("S03 squadrons", () => {
     expect(await lines(page, `[data-testid="s03-row-${SECOND_MULTISIG}-name"]`)).toBe(1);
     await shot(page, "S03-320-day-default");
   });
+});
+
+
+for (const list of ["never", "error", "limited"] as const) {
+  test(`manual import stays available when discovery is ${list}`, async ({ page }) => {
+    await open(page, "/squadrons", { scenario: { list } });
+    if (list === "limited") await expect(page.getByTestId("s03-error")).toContainText("Too many requests");
+    if (list === "error") await expect(page.getByTestId("s03-error")).toContainText("still add", { timeout: 10_000 });
+    await page.getByTestId("s03-add").focus();
+    await page.keyboard.press("Enter");
+    await page.getByTestId("s03-add-link").click();
+    await page.getByTestId("s03-input").fill(`https://example.test/s/${FIXTURE_MULTISIG}`);
+    await expect(page.getByTestId("s03-preview")).toContainText(FIXTURE_MULTISIG);
+    await page.getByTestId("s03-preview-add").click();
+    await expect(row(page, FIXTURE_MULTISIG).getByRole("link")).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}`);
+  });
+}
+
+test("an unavailable preview can recover without invalidating the address", async ({ page }) => {
+  await open(page, "/squadrons", { scenario: { list: "empty" } });
+  await page.getByTestId("s03-add").click();
+  await page.getByTestId("s03-add-paste").click();
+  await page.evaluate(() => void (window.__scenario!.failReads = true));
+  await page.getByTestId("s03-input").fill(FIXTURE_MULTISIG);
+  const error = page.getByTestId("s03-preview-error");
+  await expect(error).toBeVisible({timeout: 10_000});
+  await expect(error.getByRole("link")).toHaveAttribute("href", "/settings");
+  await expect(page.getByTestId("s03-invalid")).toHaveCount(0);
+  await expect(page.getByTestId("s03-preview-add")).toHaveCount(0);
+  await page.evaluate(() => void (window.__scenario!.failReads = false));
+  await error.getByRole("button").click();
+  await expect(page.getByTestId("s03-preview-add")).toBeEnabled();
+  await page.getByTestId("s03-back").click();
+  await expect(page.getByTestId("s03-add-link")).toBeVisible();
+});
+
+test("a saved address stays accessible when RPC setup is incomplete", async ({ page }) => {
+  await open(page, "/squadrons", {
+    scenario: { list: "missing" },
+    storage: { [BOOK]: book({ added: [SECOND_MULTISIG] }) },
+  });
+  const saved = row(page, SECOND_MULTISIG);
+  await expect(saved.getByRole("link")).toHaveAttribute("href", `/s/${SECOND_MULTISIG}`);
+  const error = page.getByTestId("s03-error");
+  await expect(error).toContainText("Add a second RPC provider", { timeout: 10_000 });
+  await expect(saved).toContainText("Overview unavailable");
+  await error.getByRole("link", { name: "Check endpoints" }).click();
+  await expect(page.getByTestId("s02-rpc-setup")).toBeVisible();
 });
