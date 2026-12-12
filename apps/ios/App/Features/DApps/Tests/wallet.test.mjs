@@ -89,6 +89,7 @@ for (const platform of ["apple", "android"]) {
     const connect = wallet.features["standard:connect"].connect;
     const ongoing = connect();
     await assert.rejects(connect(), /current request/);
+    await assert.rejects(wallet.features["standard:disconnect"].disconnect(), /current request/);
     window.dispatchEvent(new Event("pagehide"));
     release(approved);
     await assert.rejects(ongoing, /no longer connected/);
@@ -98,6 +99,27 @@ for (const platform of ["apple", "android"]) {
     respond(() => approved);
     await connect();
     window.dispatchEvent(new Event("opensquadron:disconnect"));
+    assert.equal(wallet.accounts.length, 0);
+  });
+  test(platform + " · a competing disconnect cannot strand a pending vault request", async () => {
+    const { wallet, requests, respond } = makeBrowser(platform);
+    let release;
+    const connect = wallet.features["standard:connect"].connect;
+    const disconnect = wallet.features["standard:disconnect"].disconnect;
+    const { accounts: [account] } = await connect();
+    respond(() => new Promise(resolve => { release = resolve; }));
+    const pending = wallet.features["opensquadron:proposeTransaction"].proposeTransaction({
+      account, transaction: Uint8Array.of(1, 2, 3),
+    });
+    await assert.rejects(disconnect(), /current request/);
+    assert.equal(wallet.accounts[0], account);
+    assert.equal(requests.length, 2);
+    release(receipt);
+    assert.equal((await pending).index, receipt.index);
+    respond(() => ({}));
+    await disconnect();
+    assert.equal(requests.length, 3);
+    assert.deepEqual(requests[2], { action: "disconnect", session });
     assert.equal(wallet.accounts.length, 0);
   });
 }
