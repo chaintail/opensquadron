@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
+import { build } from "esbuild";
 import { expect } from "@playwright/test";
 import { ComputeBudgetProgram, Keypair, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import { multisigPda, vaultPda, squadsInstructionName, SQUADS_PROGRAM_ID } from "@opensquadron/txcheck";
@@ -88,7 +89,32 @@ async function reviewSite(app) {
   await expect(app.getByTestId("apps-connect")).toBeVisible({ timeout: 10_000 });
 }
 
-async function shared(browser, app, vault = address) {
+// Bundle the documented adapter with the actual Wallet Standard registry for
+// the isolated test page. Registration can occur after the page is already open.
+async function mountExample(site) {
+  const { outputFiles } = await build({
+    bundle: true, write: false, platform: "browser", format: "iife",
+    stdin: {
+      resolveDir: fileURLToPath(new URL("../../../docs/integrations/", import.meta.url)),
+      contents: `
+        import { getWallets } from "@wallet-standard/app";
+        import * as adapter from "./vault-app.mjs";
+        // Inspect the page-visible bridge response before the adapter filters fields.
+        window.receipts = [];
+        window.addEventListener("message", ({ data, source }) => {
+          if (source === window && data?.channel === "opensquadron.from-companion.v1" &&
+              data.kind === "response" && data.result?.status) window.receipts.push(data.result);
+        });
+        window.example = adapter;
+        window.unmount = adapter.watchVaults(getWallets(), choices => { window.choices = choices; });
+      `,
+    },
+  });
+  await site.addScriptTag({ content: outputFiles[0].text });
+  assert.deepEqual(await site.evaluate(() => window.choices), []);
+}
+
+async function shared(browser, app, vault = address, example = false) {
   await reviewSite(app);
   const next = browser.waitForEvent("page", { predicate: p => !p.url().startsWith("chrome-extension:") });
   await app.getByTestId("apps-connect").click();
@@ -97,18 +123,42 @@ async function shared(browser, app, vault = address) {
   assert.equal(site.url(), origin + "/");
   assert.equal(await site.evaluate(() => Boolean(window.wallet)), false);
   await expect(app.getByTestId("apps-session")).toHaveAttribute("data-stage", "permission");
+  if (example) {
+    await mountExample(site);
+    await expect(app.getByTestId("apps-session")).toContainText("Share vault address");
+    await expect(app.getByTestId("apps-end")).toHaveText("Cancel");
+  }
   const popup = await action(browser, site);
   await popup.locator("#approve").waitFor();
   assert.equal(await popup.locator("#site").textContent(), origin);
   assert.equal(await popup.locator("#address").textContent(), vault);
   await popup.locator("#approve").evaluate(el => el.click());
   await site.waitForFunction(() => Boolean(window.wallet));
+  if (example) {
+    await site.waitForFunction(() => window.choices.length === 1);
+    assert.equal(await site.evaluate(() => {
+      const choice = window.choices[0];
+      return choice.account === null && choice.wallet === window.wallet;
+    }), true);
+  }
   const publicKey = await site.evaluate(async () => {
+    if (window.example) {
+      const account = await window.example.connectVault(window.choices[0].wallet);
+      return window.choices[0].account === account && account.address;
+    }
     const { accounts } = await window.wallet.features["standard:connect"].connect();
     return accounts[0].address;
   });
   assert.equal(publicKey, vault);
   await expect(app.getByTestId("apps-session")).toHaveAttribute("data-stage", "connected");
+  if (example) {
+    const help = app.getByTestId("apps-session-help");
+    await help.locator("summary").press("Enter");
+    await expect(help).toContainText("check Proposals");
+    await expect(help).toContainText("Disconnect");
+    await expect(app.getByTestId("apps-end")).toHaveText("Disconnect");
+    await help.locator("summary").press("Space");
+  }
   return site;
 }
 
@@ -121,6 +171,10 @@ function sendRequest(site, wire) {
   const pending = site.evaluate(async bytes => {
     const { accounts, features } = window.wallet;
     try {
+      if (window.example) {
+        const { wallet, account } = window.choices[0];
+        return await window.example.requestProposal(wallet, account, Uint8Array.from(bytes));
+      }
       return await features["opensquadron:proposeTransaction"].proposeTransaction({
         account: accounts[0], transaction: Uint8Array.from(bytes),
       });
@@ -173,6 +227,26 @@ for (const version of ["legacy", "v0"]) test("Apps rejects another vault, declin
   assert.deepEqual(failures, []);
 });
 
+test("Disconnect in Apps clears the site adapter and refuses a stale account before review", { timeout: 90000 }, async t => {
+  const { browser, app, signed, failures } = await localReview(t);
+  const site = await shared(browser, app, address, true);
+  await site.evaluate(() => { window.previous = window.choices[0]; });
+  await app.getByTestId("apps-end").press("Enter");
+  await expect(app.getByTestId("apps-notice")).toHaveText("Disconnected from the site.");
+  await site.waitForFunction(() => window.choices[0].account === null && !window.wallet.accounts.length);
+  const wire = transferBytes({ vault: address, to: RECIPIENT, lamports: 1234n, version: "v0" });
+  await assert.rejects(site.evaluate(bytes => {
+    const { wallet, account } = window.previous;
+    return window.example.requestProposal(wallet, account, Uint8Array.from(bytes));
+  }, [...wire]), /connected mainnet vault/);
+  await site.evaluate(() => window.unmount());
+  await expect(app.getByTestId("apps-session")).toHaveCount(0);
+  // A transfer review is the first operation that would create the fixture bank.
+  assert.equal(await app.evaluate(() => window.__opensquadronBanks === undefined), true);
+  assert.equal(signed.length, 0);
+  assert.deepEqual(failures, []);
+});
+
 test("a disconnected member revokes a pending website request without sending anything", { timeout: 90000 }, async t => {
   const { browser, app, signed, failures } = await localReview(t);
   const site = await shared(browser, app);
@@ -214,7 +288,7 @@ async function openSwap(t, budget = false) {
   const { request } = sample;
   const context = await localReview(t, request);
   const { browser, app } = context;
-  const site = await shared(browser, app, request.vaultAddress);
+  const site = await shared(browser, app, request.vaultAddress, true);
   const response = sendRequest(site, Buffer.from(request.transaction, "base64"));
   const screen = app.getByTestId("site-swap");
   await expect(screen).toContainText(origin);
@@ -258,8 +332,10 @@ for (const status of ["submitted", "pending"]) {
     await reviewSwap(app);
     try { await app.waitForURL(path + (status === "submitted" ? "/proposals/1" : "/swap")); }
     finally { await app.keyboard.up("Space"); }
-    assert.deepEqual(await response, [{ status, index: "1" }]);
-    await site.waitForFunction(() => window.wallet.accounts.length === 0);
+    assert.deepEqual(await response, { status, index: "1" });
+    assert.deepEqual(await site.evaluate(() => window.receipts), [{ status, index: "1" }]);
+    await site.waitForFunction(() => window.wallet.accounts.length === 0 && window.choices[0].account === null);
+    await site.evaluate(() => window.unmount());
     if (status === "pending") {
       await app.evaluate(() => { window.swapFixture.splitStatus = false; });
       await app.getByRole("button", { name: "Check status" }).click();
@@ -293,6 +369,7 @@ test("a budget request is declined and disconnected before a separate editable s
   await app.getByRole("button", { name: "Decline and start separate swap" }).click();
   await expect(app.getByTestId("swap-draft")).toContainText("2 USDC");
   assert.match(await response, /declined/);
+  assert.deepEqual(await site.evaluate(() => window.receipts), []);
   await site.waitForFunction(() => window.wallet.accounts.length === 0);
   assert.ok(!app.url().includes(sample.request.transaction));
   assert.equal(await app.evaluate(() => window.swapFixture.quotes), 0);
@@ -312,8 +389,9 @@ test("a site withdrawing mid-wallet cannot release a valid signed swap to the ba
   await reviewSwap(app);
   await app.waitForFunction(() => !!window.__sendWallet.release);
   await app.keyboard.up("Space");
-  await site.evaluate(() => window.wallet.features["standard:disconnect"].disconnect());
+  await site.evaluate(() => window.example.disconnectVault(window.choices[0].wallet));
   assert.match(await response, /connection ended/);
+  assert.deepEqual(await site.evaluate(() => window.receipts), []);
   await expect(app.getByTestId("site-swap")).toHaveCount(0);
   await app.evaluate(() => window.__sendWallet.release());
   await app.waitForFunction(() => window.__walletSigned === 1);

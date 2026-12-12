@@ -1,0 +1,92 @@
+# Connect a vault to another app
+
+Open **Apps** in a squadron and check the vault number and address. Sharing the address reveals public balances and activity. Only a member with **Propose** permission can create a proposal. Review the decoded instructions, amounts, recipients and simulation in OpenSquadron before confirming with your member wallet. Voting and execution are separate.
+
+**If a site reports an error after confirmation, check Proposals first.** A site expecting a signature can show an error even when a proposal exists. Check pending status in OpenSquadron before deciding whether to try again.
+
+## Which path works?
+
+| Surface | How to connect | What can reach review |
+| --- | --- | --- |
+| Desktop Chrome with the companion | Choose **Open with companion**, then allow the site from the toolbar | Supported transfers and Jupiter swaps |
+| Web without the companion | Visit separately. Use **Import transaction** if the site can export unsigned bytes | SOL and checked token transfers. The site gets no connection or receipt |
+| Android or iPhone | Use the built-in **Apps** tab, then the site’s wallet menu | Supported transfers and Jupiter swaps on builds with site swap review. Older iPhone builds support transfers only |
+
+Jupiter, Kamino and Orca are shortcuts. Our tests use local documents. Live site compatibility is unverified. A fixed wallet list, login signature or instant settlement requirement can block a site. Lending, liquidity provision, arbitrary program calls and batches are unsupported.
+
+### Desktop installation and first connection
+
+1. Use Chrome 116 or later. This build has no store listing. Use the [reviewed folder](../../apps/extension/companion/) or verify an archive’s SHA-256 against a trusted digest before extracting it. Never install a copy offered by the requesting site.
+2. In `chrome://extensions`, enable Developer mode, choose **Load unpacked** and select the folder containing `manifest.json`. Keep it in place. The development ID `bchnjafljcaeaampbhabfhmgknfhflmp` alone cannot authenticate a build. [Chrome installation guide](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world)
+3. Open **Apps** at `https://app.opensquadron.com` in its own tab. Only that origin works. Choose mainnet, two independent RPC providers and a member wallet with **Propose**. Check the vault. Choose a shortcut or enter a public HTTPS domain without a path, port or sign-in link.
+4. Choose **Open with companion**. In the new site tab, open **OpenSquadron Companion** from Chrome’s Extensions menu. Compare the full origin and vault address, then choose **Share vault address**. The toolbar action grants [temporary tab access](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab).
+5. Choose **OpenSquadron** in the site’s wallet list. Reopen the list if needed. Sites that only scan wallets on startup may miss the new entry. Return to Apps to review each request.
+
+**Disconnect** from Apps or the toolbar. Use **Cancel** before sharing. The grant ends within 15 minutes, or sooner if either tab closes, the site reloads, you leave Apps, the member changes or the background worker stops. Reconnect after a redirect to a different origin.
+
+**Upgrade or remove** after disconnecting and checking pending proposals. Replace unpacked files with a verified matching build and press **Reload** on the extension card, or choose **Remove**. Refresh Apps and close old site tabs. Missing **Open with companion**? Check the profile, enabled extension, origin and version. Self-hosting requires [matching configuration](../../apps/extension/README.md).
+
+### Android and iPhone
+
+Use the native **Apps** tab without a browser extension. Select a verified vault and open an HTTPS site. Choose **OpenSquadron** in its wallet list, check the site and address, then tap **Connect vault** on Android or **Connect this vault** on iPhone. Viewers can share the public address. Connect an eligible member in OpenSquadron to propose.
+
+Use **Disconnect** in the browser controls or close the website. On iPhone, tap the vault control for permissions. Finish or cancel an active review before reconnecting. Reloading the document ends its grant. Update the native app for new review features. On Android, update the system WebView provider if the browser is unavailable. The app checks [WebView support](https://developer.android.com/reference/androidx/webkit/WebViewFeature) for document-start scripts, web messages and separate profiles.
+
+Revoking access cannot erase information already shared or undo a submitted proposal. The bridge never supplies the member’s wallet connection, signing keys or a transaction signature to the site. Public chain activity can still reveal who proposed an action. Never enter recovery words into a website.
+
+## Build a compatible request
+
+- Supply one fully unsigned legacy or v0 mainnet transaction, at most 1,232 bytes, with the selected vault as fee payer and only required signer. Include the zeroed signature slot. For broad transfer compatibility, use one SOL transfer or a checked token transfer between canonical token accounts. Avoid lookup tables for transfers.
+- Site swaps require a verified Jupiter ExactIn route. Only selected 1DEX, Byreal and Raydium CLMM layouts qualify. A matching venue name is insufficient. Use at most four address lookup tables and 64 total accounts. The route, accounts, amounts and minimum must pass fresh checks. On desktop, **Check route** sends the vault and quote inputs to Jupiter. Allow up to 90 seconds to sign from the request, with a 30-second price check.
+- An extra compute budget instruction or route mismatch can lead to a separate swap offer. Declining and disconnecting ends the original request. An editable swap needs a new quote and review and gives the original site no receipt. If the site cannot export a supported request, use **Send** or **Swap** in OpenSquadron directly.
+
+### Why an ordinary signing call fails
+
+The [Wallet Standard registry](https://github.com/wallet-standard/wallet-standard/blob/master/packages/core/app/src/wallets.ts) can discover a vault. A [Solana PDA](https://solana.com/docs/core/pda) has no private key to produce the signatures a typical [adapter](https://github.com/solana-labs/wallet-standard/blob/master/packages/wallet-adapter/base/src/adapter.ts) expects.
+
+| Call | Ordinary contract | OpenSquadron |
+| --- | --- | --- |
+| `standard:connect` | Connected accounts | One public vault account after consent. Silent connect returns none before consent |
+| `solana:signTransaction` | [Signed bytes](https://github.com/solana-labs/wallet-standard/blob/master/packages/core/features/src/signTransaction.ts) | Can open proposal review. Rejects even after proposal creation |
+| `solana:signAndSendTransaction` | [Transaction signature](https://github.com/solana-labs/wallet-standard/blob/master/packages/core/features/src/signAndSendTransaction.ts) | Same review and rejection. Never returns a signature |
+| Multiple inputs, message signing or wallet sign-in | Batch or proof of control | Multiple transaction inputs refused. Message and sign-in features absent |
+
+### Get a proposal receipt
+
+Subscribe before the wallet menu opens to catch late registration. Use the [site adapter](vault-app.mjs) with `@wallet-standard/app`. Render the `{ wallet, account }` choices, discard drafts on account change and disable repeat actions while waiting.
+
+```js
+import { getWallets } from "@wallet-standard/app"
+import { watchVaults, connectVault, requestProposal, disconnectVault } from "./vault-app.mjs"
+
+// Bind these handlers to separate UI actions. Save the original account object.
+export function mount(renderChoices) {
+  return watchVaults(getWallets(), renderChoices) // call the returned function on unmount
+}
+
+export const onConnect = wallet => connectVault(wallet)
+export const onDisconnect = wallet => disconnectVault(wallet)
+
+export async function onReview(wallet, account, unsignedBytes) {
+  const { status, index } = await requestProposal(wallet, account, unsignedBytes)
+  return status === "pending" ? `Check proposal #${index}` : `Proposal #${index} created`
+}
+```
+
+Pass a serialized `Uint8Array`. The adapter calls `opensquadron:proposeTransaction` once. Desktop returns a one-element array containing `{ status, index }`. Mobile returns one object with an additional `proposal` address. The adapter exposes the two shared fields. Keep `index` as a decimal string. `submitted` means proposal creation was confirmed. `pending` means confirmation remains uncertain. Neither proves execution or payment. Catch rejection and direct the user to proposal history. Never retry automatically or fall back to signing.
+
+### Reproduce without a wallet or live website
+
+From the repository root with Node 24, Python 3, OpenSSL, development dependencies (`npm ci`) and Playwright Chromium (`npx playwright install chromium`) available, run the following locally.
+
+```sh
+work=$(mktemp -d)
+python3 apps/extension/package.py "$work/companion.zip"
+python3 -m zipfile -e "$work/companion.zip" "$work/unpacked"
+node --test --test-concurrency=1 docs/integrations/vault-app.test.mjs
+OSQ_COMPANION_DIRECTORY="$work/unpacked" node --test --test-concurrency=1 \
+  --test-name-pattern='proposal receipt for the exact two-lookup swap' \
+  apps/extension/tests/review.test.mjs
+```
+
+Mobile JavaScript tests simulate native replies. Chromium tests compare every unpacked file to source and exercise the adapter through toolbar consent and Apps review. Local fixtures replace the website, wallet and network. Tests verify pending and confirmed receipts, exact proposed instructions and no execution.

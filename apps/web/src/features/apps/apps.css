@@ -110,12 +110,19 @@
 }
 .os-apps-address input::placeholder { color: var(--color-text-secondary); }
 .os-apps-error { grid-column: 1 / -1; color: var(--color-verdict-stop); }
-.os-apps-guide { color: var(--color-text-secondary); padding-inline: var(--spacing-1); max-width: 70ch; }
+.os-apps-help { display: grid; gap: var(--spacing-1); min-width: 0; }
+.os-apps-guide { color: var(--color-text-secondary); min-width: 0; max-width: 70ch; overflow-wrap: anywhere; }
+.os-apps-guide ol { display: grid; gap: var(--spacing-2); padding-inline-start: var(--spacing-5); margin: var(--spacing-3) 0 0; list-style: decimal; }
+.os-apps-guide li::marker { color: var(--color-you-base); }
+.os-apps-guide strong { color: var(--color-text-primary); }
+.os-apps-guide code { white-space: normal; user-select: all; }
+.os-apps-session .os-apps-guide { margin-top: var(--spacing-2); }
 .os-apps-guide > summary {
   display: flex;
   gap: var(--spacing-2);
   align-items: center;
   list-style: none;
+  color: var(--color-you-base);
   cursor: pointer;
   border-radius: var(--radius-inner);
   min-height: var(--layout-touch-target-ios);
@@ -123,7 +130,11 @@
 .os-apps-guide summary::-webkit-details-marker { display: none; }
 .os-apps-guide summary svg { flex: none; }
 .os-apps-guide[open] summary svg:last-child { transform: rotate(180deg); }
-.os-apps .os-apps-guide p, .os-apps .os-apps-session p { margin-top: var(--spacing-3); text-wrap: pretty; }
+.os-apps .os-apps-guide p, .os-apps-review .os-apps-guide p, .os-apps .os-apps-session p {
+  margin-top: var(--spacing-3);
+  text-wrap: pretty;
+}
+.os-apps-help .os-apps-guide[open] { padding-bottom: var(--spacing-3); }
 .os-apps-review { overflow-wrap: anywhere; color: var(--color-text-primary); }
 .os-apps-review-site { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--spacing-3); align-items: center; }
 .os-apps-review-site p { color: var(--color-text-secondary); }
