@@ -1,12 +1,13 @@
 import { assetKey } from "@opensquadron/agent";
 import { FindingSchema, PerpPositionSchema, ProposalViewSchema, SquadronSnapshotSchema, ValuedBalanceSchema } from "@opensquadron/contracts";
-import type { Address, Exact, PerpPosition, ProposalView, Reading, SquadronListItem, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
+import type { Address, Exact, PerpPosition, ProposalView, SquadronListItem, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
 import type { AgentView, Policy, TreasuryCard } from "@opensquadron/contracts/agentic";
 import { HostToolRefusal } from "@opensquadron/mcp";
 import type { ToolContext } from "@opensquadron/mcp";
 import { breaches, checkPolicyThreshold, evaluate, evaluateOnChain } from "@opensquadron/policy";
 import type { PolicySignature } from "@opensquadron/policy";
-import { add, compare, divide, multiply, subtract } from "@opensquadron/risk";
+import { add, compare, divide, multiply } from "@opensquadron/risk";
+import { checkedTime, type PositionRead } from "../routes/read/evidence.ts";
 import type { ReadSource } from "../routes/read/index.ts";
 import { projectTreasury } from "../routes/read/projections.ts";
 
@@ -27,11 +28,9 @@ export async function read<T>(load: () => Promise<T>): Promise<T> {
   }
 }
 
-export function requireCurrent(reading: Pick<Reading<unknown>, "sourceAt" | "observedAt" | "stale">, now: number) {
-  const times = [reading.observedAt, reading.sourceAt ?? reading.observedAt];
-  if (reading.stale || times.some(at => !Number.isSafeInteger(at) || at > now + 5_000 || now - at > 60_000)) {
-    throw new HostToolRefusal("stale");
-  }
+export function requireCurrent(reading: Parameters<typeof checkedTime>[0], now: number) {
+  try { return checkedTime(reading, now); }
+  catch { throw new HostToolRefusal("stale"); }
 }
 
 export function beforeRead(context: ToolContext, multisig: Address) {
@@ -93,17 +92,34 @@ export async function squadronSummary(reader: SquadronReader, snapshot: Squadron
   };
 }
 
-export async function positionsFor(reader: SquadronReader, snapshot: SquadronSnapshot) {
-  const positions = PerpPositionSchema.array().parse(await reader.source.positions(snapshot));
-  const seen = new Set<Address>();
+async function positionRead(reader: SquadronReader, snapshot: SquadronSnapshot, started: number): Promise<PositionRead> {
+  const source = reader.source;
+  const result = source.positionsWithEvidence
+    ? await source.positionsWithEvidence(snapshot)
+    : { positions: await source.positions(snapshot), observedAt: started };
+  const positions = PerpPositionSchema.array().parse(result.positions);
+  const seen = new Map<Address, PerpPosition[]>();
   for (const position of positions) {
-    if (!snapshot.vaults.some(v => v.address === position.owner) || seen.has(position.account)
+    const prior = seen.get(position.account) ?? [];
+    // Different Phoenix markets can share one margin account and its collateral.
+    if (!snapshot.vaults.some(v => v.address === position.owner)
+      || prior.some(p => position.venue !== "phoenix" || p.venue !== position.venue || p.symbol === position.symbol
+        || p.owner !== position.owner || compare(p.collateralUsd, position.collateralUsd) !== 0)
       || compare(position.markPrice, "0") <= 0 || compare(position.notionalUsd, "0") <= 0) {
       throw new HostToolRefusal("incomplete");
     }
-    seen.add(position.account);
+    prior.push(position);
+    seen.set(position.account, prior);
   }
-  return positions;
+  return { ...result, positions };
+}
+
+export async function positionsFor(reader: SquadronReader, snapshot: SquadronSnapshot, started = reader.now()) {
+  const result = await positionRead(reader, snapshot, started);
+  const finished = reader.now();
+  requireCurrent({ observedAt: started }, finished);
+  requireCurrent(result, finished);
+  return result.positions;
 }
 
 export function currentBalances(snapshot: SquadronSnapshot, rows: ValuedBalance[], now: number) {
@@ -118,17 +134,6 @@ export function currentBalances(snapshot: SquadronSnapshot, rows: ValuedBalance[
   return balances;
 }
 
-/** projectTreasury adds collateral to P&L. Deduct accrued fees once when a venue reports them. */
-function afterFees(p: PerpPosition): PerpPosition {
-  if (p.accruedFeesUsd === undefined && p.equityUsd === undefined) return p;
-  const net = p.accruedFeesUsd === undefined
-    ? subtract(p.equityUsd!, p.collateralUsd) : subtract(p.unrealizedPnlUsd, p.accruedFeesUsd);
-  if (p.equityUsd !== undefined && compare(p.equityUsd, add(p.collateralUsd, net)) !== 0) {
-    throw new HostToolRefusal("incomplete");
-  }
-  return { ...p, unrealizedPnlUsd: net };
-}
-
 /** Never substitute a pending policy or an old quorum after a member or threshold change. */
 async function verifiedPolicy(reader: SquadronReader, snapshot: SquadronSnapshot) {
   const multisig = snapshot.multisig;
@@ -139,41 +144,54 @@ async function verifiedPolicy(reader: SquadronReader, snapshot: SquadronSnapshot
   return approval.policy;
 }
 
-async function project(reader: SquadronReader, snapshot: SquadronSnapshot, observedAt: number, policy?: Policy) {
-  const [holdings, positions, rows] = await Promise.all([
-    reader.source.balances(snapshot), positionsFor(reader, snapshot), reader.source.proposals(snapshot),
+async function project(reader: SquadronReader, snapshot: SquadronSnapshot, started: number, policy?: Policy) {
+  const source = reader.source;
+  const [holdings, venue, rows] = await Promise.all([
+    source.balancesWithEvidence ? source.balancesWithEvidence(snapshot)
+      : source.balances(snapshot).then(balances => ({ balances, observedAt: started })),
+    positionRead(reader, snapshot, started), source.proposals(snapshot),
   ]);
-  requireCurrent({ observedAt, stale: false }, reader.now());
-  const balances = currentBalances(snapshot, holdings, reader.now());
+  // Prices can arrive after the snapshot. Check all contributing observations
+  // together once the last dependency has returned, including zero balances.
+  const observedAt = reader.now();
+  const oldestRead = Math.min(requireCurrent({ observedAt: started }, observedAt),
+    requireCurrent(holdings, observedAt), requireCurrent(venue, observedAt));
+  const balances = currentBalances(snapshot, holdings.balances, observedAt);
+  const oldestAt = balances.reduce((at, b) => Math.min(at, b.price!.observedAt, b.price!.sourceAt ?? at), oldestRead);
   const count = pendingCount(proposalsFor(snapshot, rows));
-  const { overview, risk } = projectTreasury(snapshot, balances, positions.map(afterFees), count, observedAt, policy?.monthlySpendUsd);
+  const { positions } = venue;
+  const { overview, risk } = projectTreasury(snapshot, balances, positions, count, observedAt, policy?.monthlySpendUsd);
   const evaluations = policy ? evaluate(policy, { snapshot, risk }) : evaluateOnChain(snapshot);
-  return { snapshot, overview, risk, evaluations, positions, policy, observedAt };
+  return { snapshot, overview, risk, evaluations, positions, policy, observedAt, oldestAt };
 }
 
 export async function valuation(reader: SquadronReader, multisig: Address, context: ToolContext) {
-  const observedAt = reader.now();
+  const started = reader.now();
   const snapshot = await withAgent(reader, await memberSnapshot(reader, multisig, context));
   const policy = await verifiedPolicy(reader, snapshot);
-  const view = await project(reader, snapshot, observedAt, policy);
+  const view = await project(reader, snapshot, started, policy);
   if (reader.activePolicy(multisig)?.policy.hash !== policy?.hash) throw new HostToolRefusal("stale");
   return view;
 }
 
 export async function exposure(reader: SquadronReader, multisig: Address, context: ToolContext) {
-  const observedAt = reader.now();
+  const started = reader.now();
   const snapshot = await memberSnapshot(reader, multisig, context);
-  const { risk } = await project(reader, snapshot, observedAt);
+  const { risk, observedAt } = await project(reader, snapshot, started);
   return { multisig, navUsd: risk.navUsd, exposure: risk.exposure, observedAt };
 }
 
 export async function policies(reader: SquadronReader, multisig: Address, context: ToolContext) {
-  const observedAt = reader.now();
+  const started = reader.now();
   const snapshot = await withAgent(reader, await memberSnapshot(reader, multisig, context));
   const policy = await verifiedPolicy(reader, snapshot);
   // The on-chain checks need no prices, venue accounts or proposal history.
-  if (!policy) return { multisig, evaluations: evaluateOnChain(snapshot), observedAt };
-  const { evaluations } = await project(reader, snapshot, observedAt, policy);
+  if (!policy) {
+    const observedAt = reader.now();
+    requireCurrent({ observedAt: started }, observedAt);
+    return { multisig, evaluations: evaluateOnChain(snapshot), observedAt };
+  }
+  const { evaluations, observedAt } = await project(reader, snapshot, started, policy);
   if (reader.activePolicy(multisig)?.policy.hash !== policy.hash) throw new HostToolRefusal("stale");
   return { multisig, policy, evaluations, observedAt };
 }

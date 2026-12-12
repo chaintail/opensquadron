@@ -3,7 +3,7 @@ import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { USDC_MINT } from "@opensquadron/agent";
-import { PerpPositionSchema, ProposalViewSchema, SquadronSnapshotSchema, TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
+import { PerpPositionSchema, ProposalViewSchema, RiskReportSchema, SquadronSnapshotSchema, TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
 import type { Finding, PerpPosition, ProposalView, Reading, RpcClient, ValuedBalance } from "@opensquadron/contracts";
 import {
   DraftCardSchema, PoliciesResultSchema, PolicySchema, ProposalCardSchema, RiskCardSchema, TreasuryCardSchema,
@@ -21,6 +21,8 @@ import { associatedTokenAddress, SolanaRpc } from "@opensquadron/solana";
 import { buildSwapPlanFromQuote, parseSwapGate } from "@opensquadron/swap";
 import { vaultPda } from "@opensquadron/txcheck";
 import { UnsupportedProposal } from "../routes/intel/index.ts";
+import { withReadHttp } from "../routes/read/http-proof.ts";
+import { createReadRouter } from "../routes/read/router.ts";
 import { encodeBase58 } from "./base58.ts";
 import { createHostedTools } from "./mcpServices.ts";
 import type { HostedTools } from "./mcpServices.ts";
@@ -243,6 +245,117 @@ test("venue equity deducts accrued fees once and retains the original position i
   assert.equal((await f.tools.get_positions(input, f.context)).structuredContent.positions[0]?.unrealizedPnlUsd, "5");
   f.leg.equityUsd = "104";
   await assert.rejects(f.tools.get_exposure(input, f.context), refusal("incomplete"));
+});
+
+test("venue NAV accepts either exact fees or reported equity and refuses unknown equity", async () => {
+  const f = fixture();
+  const input = { multisig: f.multisig };
+  const read = async () => TreasuryCardSchema.parse((await f.tools.get_treasury(input, f.context)).structuredContent);
+  const leg = { ...f.leg, accruedFeesUsd: undefined, equityUsd: undefined, closeFeeUsd: "11" };
+  f.positions.push({ ...leg, accruedFeesUsd: "2.00000001" });
+  assert.equal((await read()).navUsd, "1602.99999999");
+  f.positions[0] = { ...leg, equityUsd: "102.99999999" };
+  assert.equal((await read()).navUsd, "1602.99999999");
+  f.positions[0] = leg;
+  await assert.rejects(read(), refusal("incomplete"));
+  await assert.rejects(f.tools.get_exposure(input, f.context), refusal("incomplete"));
+  await assert.rejects(f.tools.check_compliance(input, f.context), refusal("incomplete"));
+  assert.equal((await f.tools.get_positions(input, f.context)).structuredContent.positions.length, 1);
+});
+
+test("hosted exposure and the HTTP risk route agree on signed equity and unresolved settlement", async () => {
+  const f = fixture();
+  const exposure = () => f.tools.get_exposure({ multisig: f.multisig }, f.context);
+  await withReadHttp(createReadRouter(f.reader.source, f.reader.now), async get => {
+    const risk = () => get(`/v1/squadrons/${f.multisig}/risk`);
+    f.positions.push({ ...f.leg, accruedFeesUsd: "108", equityUsd: "-3" });
+    const report = RiskReportSchema.parse((await risk()).body);
+    const hosted = (await exposure()).structuredContent;
+    assert.equal(report.heldAtVenuesUsd, "-3");
+    assert.equal(hosted.navUsd, "1497");
+    assert.equal(hosted.navUsd, report.navUsd);
+    assert.deepEqual(hosted.exposure, report.exposure);
+    f.positions[0]!.pending = PerpPositionSchema.parse(positionFixtures[1]).pending;
+    assert.equal((await risk()).status, 503);
+    await assert.rejects(exposure(), refusal("incomplete"));
+  });
+});
+
+test("Phoenix markets share collateral once, include signed funding and reject conflicting accounts", async () => {
+  const f = fixture();
+  const input = { multisig: f.multisig };
+  const primary: PerpPosition = { ...f.leg, venue: "phoenix", accruedFeesUsd: "-2", equityUsd: "108" };
+  const other = { ...primary, symbol: "BTC", unrealizedPnlUsd: "2", accruedFeesUsd: "1" };
+  f.positions.push(primary, other);
+  const card = TreasuryCardSchema.parse((await f.tools.get_treasury(input, f.context)).structuredContent);
+  assert.equal(card.navUsd, "1608");
+  assert.equal(card.allocation.find(a => a.asset === "Held at venues")?.valueUsd, "108");
+  const exposure = (await f.tools.get_exposure(input, f.context)).structuredContent;
+  assert.equal(exposure.navUsd, card.navUsd);
+  assert.equal(exposure.exposure.find(row => row.asset === "SOL")?.perpUsd, "-200");
+  assert.equal(exposure.exposure.find(row => row.asset === "BTC")?.perpUsd, "-200");
+  assert.equal((await f.tools.get_positions(input, f.context)).structuredContent.positions.length, 2);
+  for (const bad of [primary, { ...other, collateralUsd: "101" }, { ...other, equityUsd: "109" }, f.leg]) {
+    f.positions[1] = bad;
+    await assert.rejects(f.tools.get_treasury(input, f.context), refusal("incomplete"));
+  }
+});
+
+test("every valuation uses completion time even when a price arrives during the request", async () => {
+  const f = fixture();
+  const input = { multisig: f.multisig };
+  await signedPolicy(f);
+  let clock = now;
+  f.reader.now = () => clock;
+  f.reader.source.balancesWithEvidence = async () => {
+    const observedAt = ++clock;
+    for (const balance of f.balances) balance.price!.observedAt = observedAt;
+    return { balances: f.balances, observedAt };
+  };
+  const services = [f.tools.get_treasury, f.tools.get_exposure, f.tools.get_policies, f.tools.check_compliance];
+  for (const method of services) {
+    const value = (await method(input, f.context)).structuredContent;
+    assert.equal(value.observedAt, clock);
+  }
+  assert.equal(clock, now + services.length);
+  assert.equal(f.calls.includes("balances"), false);
+});
+
+test("account, mark and balance evidence must remain current through the last read", async () => {
+  const f = fixture();
+  const input = { multisig: f.multisig };
+  const treasury = () => f.tools.get_treasury(input, f.context);
+  const positions = () => f.tools.get_positions(input, f.context);
+  let clock = now;
+  f.reader.now = () => clock;
+  let venue = { positions: [f.leg], observedAt: now, sourceAt: now - 60_000 };
+  f.reader.source.positionsWithEvidence = async () => venue;
+  f.reader.source.balancesWithEvidence = async () => ({ balances: [], observedAt: now });
+  assert.equal((await treasury()).structuredContent.navUsd, "103");
+  assert.equal(f.calls.includes("positions"), false);
+  f.reader.source.proposals = async () => { clock = now + 1; return []; };
+  await assert.rejects(treasury(), refusal("stale"));
+  await assert.rejects(positions(), refusal("stale"));
+  venue = { ...venue, sourceAt: now, observedAt: now + 2 };
+  await assert.rejects(positions(), refusal("stale"));
+  venue = { ...venue, observedAt: now };
+  f.reader.source.balancesWithEvidence = async () => ({ balances: [], observedAt: now - 60_000 });
+  await assert.rejects(treasury(), refusal("stale"));
+  f.reader.source.balancesWithEvidence = async () => ({ balances: [], observedAt: now });
+  f.reader.source.proposals = async () => { clock += 60_001; return []; };
+  await assert.rejects(treasury(), refusal("stale"));
+});
+
+test("a fresh hedge quote cannot revive an expired treasury price", async () => {
+  const f = fixture();
+  let clock = now;
+  f.reader.now = () => clock;
+  f.balances[0]!.price!.sourceAt = now - 60_000;
+  const quote = f.reader.quote;
+  f.reader.quote = async request => ({ ...await quote(request), observedAt: ++clock });
+  const simulation = f.tools.simulate_hedge({ multisig: f.multisig, symbol: "SOL", targetHedgePct: "25" }, f.context);
+  await assert.rejects(simulation, refusal("stale"));
+  assert(f.calls.includes("quote"));
 });
 test("proposal provenance requires a verified creator and a matching host run, never a copied memo", async () => {
   const f = fixture();

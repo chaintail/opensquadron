@@ -119,8 +119,9 @@ export function createHostedTools(reader: HostedTools): McpServices {
       structuredContent: treasuryCard(reader.appOrigin, await valuation(reader, multisig, context)),
     })),
     get_positions: ({ multisig }, context) => read(async () => {
+      const started = reader.now();
       const snapshot = await memberSnapshot(reader, multisig, context);
-      const positions = await positionsFor(reader, snapshot);
+      const positions = await positionsFor(reader, snapshot, started);
       return { structuredContent: { multisig, positions, observedAt: reader.now() } };
     }),
     get_exposure: ({ multisig }, context) => read(async () => ({
