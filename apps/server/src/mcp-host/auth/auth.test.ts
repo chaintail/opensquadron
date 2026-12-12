@@ -136,7 +136,7 @@ async function rig(t: TestContext) {
     assert.equal(response.status, 200, response.text);
     return { ...flow, token: OAuthTokenResponseSchema.parse(response.json) };
   }
-  return { host, coreStore, state, call, client, registered, start, authorized, tokens };
+  return { app, readMember, host, coreStore, state, call, client, registered, start, authorized, tokens };
 }
 
 test("OAuth acceptance: discovery, wallet login, PKCE, member-bound access, rotation and revocation", async t => {
@@ -486,4 +486,39 @@ test("legacy OAuth grants without activity metadata remain manageable and stop a
   r.coreStore.db.prepare("UPDATE mcp_oauth SET expires_at = 1 WHERE model = 'Grant'").run();
   assert.deepEqual((await list()).json, []);
   assert.throws(() => connection.binding.recordCall(), /Connect your wallet/);
+});
+
+test("real OAuth, remote tool transport and the member management API agree on one grant", async t => {
+  const r = await rig(t);
+  const { createAuthenticatedMcpEndpoint } = await import("../endpoint/index.ts");
+  const { proofHandlers } = await import("../endpoint/test-support.ts");
+  const localRow = { multisig, threshold: 2, memberCount: 3, pendingCount: 1, health: "ok" as const };
+  const unused = async (): Promise<never> => { throw new Error("Unexpected draft"); };
+  const services = {
+    ...proofHandlers(),
+    list_squadrons: async () => ({ structuredContent: { squadrons: [localRow, { ...localRow, multisig: otherSquadron }] } }),
+    draft_transfer: unused, draft_swap: unused, draft_perp_order: unused, submitProposal: unused,
+  };
+  r.app.use(createAuthenticatedMcpEndpoint({ auth: r.host, services, readMember: r.readMember, origin: issuer }));
+  const auth = await r.tokens("read");
+  const session = r.coreStore.issueSession(key, "manage", Date.now() + 60_000, Date.now() + 60_000)!;
+  const headers = { authorization: "Bearer " + session.token };
+  const clients = () => r.call("/v1/mcp/clients", "GET", undefined, headers);
+  const send = (request: unknown) => r.call("/mcp", "POST", request, {
+    accept: "application/json, text/event-stream", authorization: "Bearer " + auth.token.access_token,
+  });
+  const list = await send({ id: 1, jsonrpc: "2.0", method: "tools/list" });
+  assert.equal(list.status, 200);
+  assert.equal(list.json.result.tools.length, 13);
+  assert.equal((await clients()).json[0].lastCallAt, null);
+  const query = { id: 2, jsonrpc: "2.0", method: "tools/call", params: { name: "list_squadrons", arguments: {} } };
+  const result = await send(query);
+  assert.deepEqual(result.json.result.structuredContent, { squadrons: [localRow] });
+  assert(!result.text.includes(otherSquadron));
+  assert((await clients()).json[0].lastCallAt > 0);
+  r.state.member = false;
+  assert.equal((await send(query)).json.result.isError, true);
+  assert.equal((await r.call("/v1/mcp/clients/" + auth.registration.client_id, "DELETE", undefined, headers)).status, 204);
+  assert.equal((await send(query)).status, 401);
+  assert.deepEqual((await clients()).json, []);
 });
