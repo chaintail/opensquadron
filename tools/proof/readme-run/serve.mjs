@@ -37,7 +37,7 @@ function ready(name, args, match, env) {
 try {
   await Promise.all([
     ready("server", ["-w", "@opensquadron/server", "start"], /server listening/, {
-      HOST: "127.0.0.1", PORT: "4321", SIWS_ORIGIN: "http://127.0.0.1:5173", DATABASE_PATH: "/tmp/opensquadron.sqlite",
+      HOST: "127.0.0.1", PORT: "4321", SIWS_ORIGIN: "http://127.0.0.1:5173", DATABASE_PATH: ":memory:",
       RPC_URL: "http://127.0.0.1:4322",
     }),
     ready("web", ["-w", "@opensquadron/web", "run", "dev", "--", "--strictPort", "--host", "127.0.0.1", "--port", "5173"],
