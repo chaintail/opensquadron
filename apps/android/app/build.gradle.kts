@@ -92,6 +92,7 @@ android {
             // PushService's base class: FirebaseMessagingService with Firebase config, a plain Service without.
             kotlin.srcDir(if (pushEnabled) "src/push-firebase/kotlin" else "src/push-off/kotlin")
             res.srcDir(brandRes)
+            assets.srcDir("src/main/kotlin/com/opensquadron/app/feature/dapps/assets")
         }
         getByName("debug") {
             // The debug manifest sits with the fixture server it registers.
@@ -152,6 +153,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.zxing.core)
