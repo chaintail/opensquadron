@@ -22,7 +22,7 @@ internal const val MEMO_PROGRAM = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr"
 private fun key(value: String, writable: Boolean = false, signer: Boolean = false) =
     IxKey(Address(value), signer, writable)
 
-private fun TransactionInstruction.model() = Ix(Address(programId),
+internal fun TransactionInstruction.model() = Ix(Address(programId),
     accounts.map { key(it.pubkey, it.isWritable, it.isSigner) }, Base64.getEncoder().encodeToString(data))
 
 private fun associated(owner: String, mint: String) =
@@ -130,21 +130,31 @@ private fun SwapQuote.route(): TransactionInstruction {
         swap.keys.map { AccountMeta(it.pubkey.value, it.isSigner, it.isWritable) }, canonical)
 }
 
-internal fun checkedInstructions(quote: SwapQuote): List<TransactionInstruction> {
-    val order = quote.order
-    val vault = order.scope.vault
-    val setup = buildList {
+internal fun SwapOrder.setupInstructions(count: Int): List<TransactionInstruction> {
+    val order = this
+    val vault = scope.vault
+    return buildList {
         if (order.sell.mint == "SOL") {
             add(createAccount(vault, order.sell.token()))
             add(CreateBuilder.solTransfer(vault, order.source, order.amount))
             add(TransactionInstruction(Programs.TOKEN, listOf(AccountMeta(order.source, isWritable = true)),
                 byteArrayOf(17)))
         }
-        if (order.buy.mint == "SOL" || quote.setup.size > size) add(createAccount(vault, order.buy.token()))
+        if (order.buy.mint == "SOL" || count > size) add(createAccount(vault, order.buy.token()))
     }
-    val close = if (!order.native) null else TransactionInstruction(Programs.TOKEN,
+}
+
+internal fun SwapOrder.closeInstruction(): TransactionInstruction? {
+    val order = this
+    val vault = scope.vault
+    return if (!order.native) null else TransactionInstruction(Programs.TOKEN,
         listOf(AccountMeta(if (order.sell.mint == "SOL") order.source else order.destination, isWritable = true),
             AccountMeta(vault, isWritable = true), AccountMeta(vault, isSigner = true)), byteArrayOf(9))
+}
+
+internal fun checkedInstructions(quote: SwapQuote): List<TransactionInstruction> {
+    val setup = quote.order.setupInstructions(quote.setup.size)
+    val close = quote.order.closeInstruction()
     ensureTransfer(quote.setup == setup.map { it.model() } && quote.cleanup == close?.model(), NO_ROUTE)
     return setup + quote.route() + listOfNotNull(close)
 }

@@ -124,6 +124,7 @@ internal fun SwapReviewPage(
     reference: ReferencePair?,
     edit: () -> Unit,
     refresh: () -> Unit,
+    fromSite: Boolean = false,
     submit: () -> Unit,
 ) {
     val quote = review.quote
@@ -194,8 +195,8 @@ internal fun SwapReviewPage(
             Modifier.fillMaxWidth().testTag("s08-create"))
         Note("$seconds seconds left to sign this quote.")
     } else Message(STALE_ROUTE)
-    OsButton("Refresh quote", refresh, wide = true)
-    OsButton("Edit swap", edit, wide = true)
+    OsButton(if (fromSite) "Recheck site request" else "Refresh quote", refresh, wide = true)
+    OsButton(if (fromSite) "Decline request" else "Edit swap", edit, wide = true)
 }
 
 @Composable

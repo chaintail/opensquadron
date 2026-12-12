@@ -48,8 +48,20 @@ internal data class SwapQuote(
     /** A refresh tests market drift. It never supplies replacement signing bytes. */
     fun checkRefresh(next: SwapQuote, elapsed: Long) {
         ensureTransfer(fresh(elapsed) && next.fresh(elapsed) && next.requestedAt >= requestedAt &&
-            next.order == order && next.legs == legs && BigInteger(next.outRaw) >= BigInteger(minimum) &&
+            sameRoute(next) && BigInteger(next.outRaw) >= BigInteger(minimum) &&
             (next.slot == null || slot == null || next.slot >= slot), STALE_ROUTE)
+    }
+
+    /** Allow only a changed output quote. Route bytes, roles and every account remain bound. */
+    fun sameRoute(next: SwapQuote): Boolean {
+        if (next.order != order || next.legs != legs || next.setup != setup || next.cleanup != cleanup ||
+            next.swap.keys != swap.keys || next.swap.programId != swap.programId) return false
+        val original = Base64.getDecoder().decode(swap.dataB64)
+        val refreshed = Base64.getDecoder().decode(next.swap.dataB64)
+        val outAt = if (original.first() == 0xd1.toByte()) 17 else 16
+        return original.size == refreshed.size && original.indices.all {
+            it in outAt until outAt + 8 || original[it] == refreshed[it]
+        }
     }
 
     fun instructions(): List<TransactionInstruction> = checkedInstructions(this)

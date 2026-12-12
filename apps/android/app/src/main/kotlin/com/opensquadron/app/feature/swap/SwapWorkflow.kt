@@ -198,11 +198,12 @@ internal class SwapWorkflow(
         val live = if (refresh) async { quote(review.quote.order) } else null
         rpc.mainnet()
         val state = review.state
-        if (beforeWallet) ensureTransfer(rpc.swapCost(state, review.block) == review.cost, CHANGED)
-        rpc.checkHash(review.block, minSlot)
-        live?.await()?.let { review.quote.checkRefresh(it, now()) }
         val current = rpc.swapEvidence(review.quote, minSlot, review.proposal)
         state.checkUnchanged(current)
+        // Do not submit using a pre-wallet fee estimate or stale execution effects.
+        if (beforeWallet || refresh) ensureTransfer(rpc.swapCost(current, review.block) == review.cost, CHANGED)
+        rpc.checkHash(review.block, current.pinned.slot)
+        live?.await()?.let { review.quote.checkRefresh(it, now()) }
         requireScope(review.quote.order.scope)
         ensureTransfer(review.current(now()), STALE_ROUTE)
         current.pinned.slot
@@ -273,10 +274,18 @@ internal class SwapWorkflow(
             signing.ensureActive()
             progress("Submitting proposal #${signed.proposal.index}…")
             ensureTransfer(canRelease(), STALE_ROUTE)
-            val sent = submitter.sendSigned(result.transaction())
-            if (sent !is SendResult.Sent || sent.signature != signed.signature) return SwapResult.Pending(signed)
-            progress("Checking confirmation…")
-            return check(signed)
+            try {
+                val sent = submitter.sendSigned(result.transaction())
+                if (sent !is SendResult.Sent || sent.signature != signed.signature) return SwapResult.Pending(signed)
+                progress("Checking confirmation…")
+                return check(signed)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                // The submission may have escaped. Keep the exact signed receipt until reconciliation.
+                if (pending() == signed) return SwapResult.Pending(signed)
+                throw failure
+            }
         } finally {
             ProposalReservations.release(key)
         }
