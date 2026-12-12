@@ -7,6 +7,7 @@ import {
   AGENTIC_SCHEMAS, McpPrincipalSchema, TOOL_CONTRACT, compileToolContract,
 } from '@opensquadron/contracts/agentic';
 import type { AgenticSchemaName, McpPrincipal, ToolIO, ToolName } from '@opensquadron/contracts/agentic';
+import { HostToolRefusal } from './index.ts';
 import type { ToolAuthorization, ToolBinding, ToolContext, ToolHandlers } from './index.ts';
 
 export interface McpToolOptions extends ToolAuthorization {
@@ -70,9 +71,9 @@ export function createMcpToolRegistry(options: McpToolOptions) {
           structuredContent: output.data,
           ...(meta?.valid ? { _meta: meta.data } : {}),
         };
-      } catch {
+      } catch (error) {
         // Provider and authorization exceptions may contain RPC credentials, tokens or confirm codes.
-        return { isError: true, content: [{ type: 'text', text: 'This tool call could not be completed. Check your permissions and try again.' }] };
+        return { isError: true, content: [{ type: 'text', text: HostToolRefusal.safeText(error) ?? 'This tool call could not be completed. Check your permissions and try again.' }] };
       }
     });
     return server;
