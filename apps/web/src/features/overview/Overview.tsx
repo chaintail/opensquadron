@@ -1,141 +1,195 @@
-/**
- * S05 Overview: what the treasury is worth now, and what waits for you.
- *
- * Reads only through the data hooks. The hero, the strips and the metric grid render from the
- * same components while loading (words hidden), with cached values after a failed read, and
- * with a source chip on every market value.
- */
+/** The balance read is independent of membership, proposal review and the receive address. */
 import { useEffect, useMemo, useState } from "react";
-import type { Exact, Reading, SquadronOverview } from "@opensquadron/contracts";
-import { KitStyles, clock } from "@opensquadron/ui-web";
-import { useHealth, useOverview, usePositions, usePrices, useProposals } from "../../data/api/index.ts";
+import type { ProposalView } from "@opensquadron/contracts";
+import { clock } from "@opensquadron/ui-web";
+import { routes } from "../../app/discover.ts";
+import { rateLimit, readWait, useIdentity, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
+import { useHealth, useOverview, usePositions, useProposals, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
-import { readFailure, useIdentity, useParams } from "../../app/index.ts";
+import { WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
+import { ReceiveSheet } from "../assets/Receive.tsx";
+import { vaultOptions } from "../assets/model.ts";
+import { useSpend } from "../risk/spend.ts";
 import { confirmPendingSquadron, pendingSquadronOf } from "../squadrons/book.ts";
 import { useBook } from "../squadrons/useBook.ts";
-import { STRIPS_PHONE, classifyOverviewReads, hero, links, metrics, needs, positionRows, vaultRows } from "./model.ts";
-import type { HeroModel, MetricsModel, Viewer } from "./model.ts";
-import { ErrorRow, Hero, Metrics, NeedsYou, Positions, VaultSheet, useNow } from "./parts.tsx";
+import { classifyOverviewReads, hero, links, metrics, needs, positionRows, sources, vaultRows } from "./model.ts";
+import { ErrorRow, Hero, HeroSkeleton, Metrics, NeedsYou, Positions, VaultSheet } from "./parts.tsx";
 
-/** Stand-in figures for the skeleton: the same lines the data fills. */
-const SKELETON_HERO: HeroModel = {
-  navUsd: "0",
-  day: { dir: 0, pct: "+0.00%", usd: "+$0.00 today" },
-  solPrice: "SOL $0.00",
-  priceReading: null,
-  allocation: [
-    { key: "a", label: "USDC", valueUsd: "3", share: "0.0%", pattern: "solid" },
-    { key: "b", label: "SOL", valueUsd: "1", share: "0.0%", pattern: "hatch" },
-  ],
-  allocationLabel: "",
-};
-const SKELETON_METRICS: MetricsModel = {
-  reserves: { value: "$0.00", caption: "USDC in vaults" },
-  runway: { value: "0.0 months", caption: "at $0.00 a month" },
-  netSol: { value: "0.0000 SOL", caption: "0% of NAV" },
-  threshold: { value: "0 of 0", caption: "0 signers" },
-};
-
-/** Opens the shell's identity dialog, where a wallet connects. */
-function openIdentity(): void {
-  document.querySelector<HTMLElement>('[data-testid="identity-button"]')?.click();
+/** Update relative ages every minute and the queue exactly when an approved proposal unlocks. */
+function useQueueTime(proposals: readonly ProposalView[] | undefined) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    let next = now + 60_000;
+    for (const p of proposals ?? []) {
+      if (p.status === "approved" && p.executableAt && p.executableAt > now) next = Math.min(next, p.executableAt);
+    }
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()));
+    return () => clearTimeout(timer);
+  }, [proposals, now]);
+  return now;
 }
 
 export function Overview() {
   const { multisig = "" } = useParams();
-  const { identity, canSign } = useIdentity();
-  const viewer: Viewer = { key: identity.mode === "none" ? null : identity.key, canSign };
-  const [vault, setVault] = useState<number | null>(null);
-  const [sheet, setSheet] = useState(false);
-  const now = useNow(15_000);
+  const { settings } = useSettings();
+  // Never transfer a chosen vault or an open address sheet to another account or network.
+  return <Home key={`${settings.network}:${multisig}`} multisig={multisig} />;
+}
 
+function Home({ multisig }: { multisig: string }) {
+  const { identity, canSign } = useIdentity();
+  const viewerKey = identity.mode === "none" ? null : identity.key;
+  const openIdentity = useOpenIdentity();
+  const [selected, setSelected] = useState<number | null>(null);
+  const [sheet, setSheet] = useState<"vaults" | "receive" | null>(null);
   const overview = useOverview({ multisig });
+  const squadron = useSquadron({ multisig });
   const proposals = useProposals({ multisig });
   const health = useHealth({ multisig });
   const positions = usePositions({ multisig });
-  const prices = usePrices({ mints: ["SOL"] });
   const { book, change } = useBook();
   const pendingCreated = pendingSquadronOf(book, multisig) !== null;
-
-  const ov: SquadronOverview | undefined = overview.data;
+  const ov = overview.data;
+  const snapshot = ov && (!squadron.data || ov.snapshot.slot > squadron.data.slot) ? ov.snapshot : squadron.data;
+  const { spend } = useSpend(multisig, ov?.monthlySpendUsd);
+  const now = useQueueTime(proposals.data);
   useEffect(() => {
     if (ov && pendingCreated) change((b) => confirmPendingSquadron(b, multisig));
   }, [ov, pendingCreated, change, multisig]);
-  const sol: Reading<Exact> | null = prices.data?.SOL ?? ov?.balances.find((b) => b.asset.mint === "SOL")?.price ?? null;
 
-  const heroModel = useMemo(() => (ov ? hero(ov, sol, vault) : null), [ov, sol, vault]);
-  const metricModel = useMemo(() => (ov ? metrics(ov, ov.snapshot, sol, multisig) : null), [ov, sol, multisig]);
-  const { key: viewerKey } = viewer;
+  const choices = useMemo(() => snapshot ? vaultOptions(snapshot) : [], [snapshot]);
+  const current = choices.find((v) => v.index === selected) ?? (choices.length === 1 ? choices[0] : undefined);
+  const vault = current?.index ?? null;
+  const summary = useMemo(() => ov ? hero(ov, choices.length === 1 ? null : vault) : null, [ov, choices.length, vault]);
+  const allSources = useMemo(() => ov ? sources(ov.balances) : [], [ov]);
+  const metricModel = useMemo(() => {
+    if (!ov || !snapshot) return null;
+    // Convert net exposure at the price underlying the valuation, never a separately polled ticker.
+    const sol = ov.balances.find((b) => (b.asset.mint === "SOL" || b.asset.mint === WRAPPED_SOL_MINT) && b.price && b.valueUsd !== undefined)?.price;
+    return metrics(ov, snapshot, sol ?? null, multisig, spend);
+  }, [ov, snapshot, multisig, spend]);
   const needsModel = useMemo(
-    () => (ov && proposals.data ? needs(proposals.data, health.data ?? [], ov.snapshot, { key: viewerKey, canSign }, now) : null),
-    [ov, proposals.data, health.data, viewerKey, canSign, now],
+    () => snapshot ? needs(proposals.data ?? [], health.data ?? [], snapshot, { key: viewerKey, canSign }, now) : null,
+    [snapshot, proposals.data, health.data, viewerKey, canSign, now],
   );
-  const posRows = useMemo(() => (positions.data ? positionRows(positions.data) : null), [positions.data]);
+  const myMembership = canSign ? snapshot?.members.find((m) => m.key === viewerKey) : undefined;
+  const posRows = useMemo(() => {
+    if (!positions.data) return null;
+    return positionRows(current ? positions.data.filter((p) => p.owner === current.address) : positions.data);
+  }, [positions.data, current]);
 
-  // A rate-limited read waiting for its automatic retry shows the error row with the wait.
-  const overviewFailure = readFailure(overview);
-  const proposalsFailure = readFailure(proposals);
-  const readState = classifyOverviewReads({
-    overview: { hasData: Boolean(ov), isError: overviewFailure.failed, error: overviewFailure.error },
-    proposals: { hasData: Boolean(proposals.data), isError: proposalsFailure.failed, error: proposalsFailure.error },
-    health: { hasData: Boolean(health.data), isError: health.isError, error: health.error },
-    positions: { hasData: Boolean(positions.data), isPending: positions.isPending, isError: positions.isError, error: positions.error },
-    pendingCreated,
-  });
-  useBehindRecheck(readState.autoRecheck, () => {
-    const jobs: Promise<unknown>[] = [];
-    if (readState.overviewBehind) jobs.push(overview.refetch());
-    if (readState.proposalsBehind) jobs.push(proposals.refetch());
-    if (readState.healthBehind) jobs.push(health.refetch());
-    if (readState.positionsBehind) jobs.push(positions.refetch());
-    return Promise.all(jobs);
-  });
-  const retry = () => {
-    for (const q of [overview, proposals, health, positions, prices]) if (q.isError) void q.refetch();
+  const queries = { overview, proposals, health, positions, squadron };
+  const labels = { overview: "balances", proposals: "proposals", health: "health checks", positions: "positions", squadron: "members" };
+  const status = (key: keyof typeof queries) => {
+    const q = queries[key];
+    const failure = readWait(q);
+    return { ...failure, key, hasData: q.data !== undefined, isError: failure.failed, isPending: q.isPending, paused: q.fetchStatus === "paused" };
   };
-  const at = ov ? clock(ov.observedAt, Date.now()) : null;
-  const shownFailure = readState.overviewError ? overviewFailure : proposalsFailure;
-  const errorRow = readState.overviewError || readState.proposalsError
-    ? <ErrorRow at={at} onRetry={retry} error={shownFailure.error} retrying={shownFailure.retrying} />
-    : null;
-
-  const vaultLabel = vault === null ? "All vaults" : `Vault ${vault}`;
-  const voters = ov ? ov.snapshot.members.filter((m) => m.vote).length : 2;
-  const loading = !ov;
-  const needsLoading = !needsModel && readState.needsLoading;
+  const reads = {
+    overview: status("overview"), proposals: status("proposals"), health: status("health"),
+    positions: status("positions"), squadron: status("squadron"),
+  };
+  const state = classifyOverviewReads({ ...reads, pendingCreated });
+  const behind = {
+    overview: state.overviewBehind, proposals: state.proposalsBehind, health: state.healthBehind,
+    positions: state.positionsBehind, squadron: state.squadronBehind,
+  };
+  const all = Object.values(reads);
+  const waiting = all.filter((r) => behind[r.key]);
+  const failed = all.filter((r) => !behind[r.key] && (r.failed || r.paused));
+  const retry = () => {
+    for (const { key } of failed) if (!queries[key].isFetching) void queries[key].refetch();
+  };
+  useBehindRecheck(state.autoRecheck, () => Promise.all(
+    waiting.filter(({ key }) => !queries[key].isFetching).map(({ key }) => queries[key].refetch()),
+  ));
+  const unavailable = (r: typeof reads.overview) => !r.hasData && !behind[r.key] && (r.failed || r.paused);
+  const queueFailed = unavailable(reads.proposals) || (!snapshot && unavailable(reads.squadron) && unavailable(reads.overview));
+  const queueBusy = !queueFailed && (!snapshot || !proposals.data);
+  const loading = !ov && !unavailable(reads.overview);
+  const problem = failed.find(({ error }) => error && typeof error === "object" && "code" in error && error.code === "ENDPOINT_MISMATCH")
+    ?? failed.find((r) => rateLimit(r.error)) ?? failed[0];
+  const stale = failed.some((r) => r.hasData);
+  const at = ov && reads.overview.failed ? clock(ov.observedAt, Date.now()) : null;
+  const canRetry = failed.some(({ key, paused }) => !queries[key].isFetching && !paused);
+  const cachedQueue = [reads.proposals, reads.squadron].some((r) => r.hasData && (r.failed || r.paused));
+  const receiving = current ?? choices[0];
+  const receiveOpen = sheet === "receive" && (selected === null || selected === receiving?.index);
 
   return (
     <div className="s05" data-testid="s05">
-      <KitStyles />
       <h1 className="os-sr">Overview</h1>
-
-      <div className="s05-grid" data-phone-strips={STRIPS_PHONE}>
-        <div className="s05-cover">
-          <Hero model={heroModel ?? SKELETON_HERO} vaultLabel={vaultLabel} onVault={() => setSheet(true)} skeleton={loading} />
-          {readState.overviewError ? <div className="s05-cover__error">{errorRow}</div> : null}
-          <Metrics model={metricModel ?? SKELETON_METRICS} skeleton={loading} />
-        </div>
-
-        <NeedsYou
-          model={needsModel}
-          proposalsHref={links.proposals(multisig)}
-          skeleton={needsLoading}
-          onConnect={openIdentity}
-          error={!readState.overviewError && readState.proposalsError ? errorRow : undefined}
+      {problem ? (
+        <ErrorRow
+          names={failed.map((r) => labels[r.key])}
+          stale={stale}
+          at={at}
+          onRetry={canRetry ? retry : undefined}
+          error={problem.error}
+          retrying={problem.retrying}
+          paused={problem.paused}
         />
-
-        <Positions rows={posRows} voters={voters} href={links.positions(multisig)} skeleton={readState.positionsLoading} />
+      ) : null}
+      {waiting.length > 0 ? (
+        <p className="s05-wait os-t-body-small" role="status">
+          {pendingCreated ? "Checking your new squadron." : "An endpoint is catching up."}
+          {waiting.some((r) => r.hasData) ? " Showing saved data." : ""} Retrying automatically.
+        </p>
+      ) : null}
+      <div className="s05-grid">
+        <div className="s05-cover">
+          {loading ? <HeroSkeleton /> : null}
+          {snapshot && !loading ? (
+            <Hero
+              model={summary}
+              multisig={multisig}
+              vault={current}
+              vaultCount={choices.length}
+              canPropose={Boolean(myMembership?.initiate)}
+              swapRegistered={routes.some((r) => r.path === "/s/:multisig/swap")}
+              onVault={() => setSheet("vaults")}
+              onReceive={() => setSheet("receive")}
+              refresh={reads.overview.failed || reads.overview.paused ? undefined : () => void overview.refetch()}
+              fetching={overview.isFetching}
+            />
+          ) : null}
+          {metricModel && ov && summary ? (
+            <Metrics
+              model={metricModel}
+              priced={summary.priced}
+              readings={allSources}
+              riskHref={links.risk(multisig)}
+              selected={vault !== null && choices.length > 1}
+              hasExposure={ov.exposure.some((e) => e.asset === "SOL")}
+            />
+          ) : null}
+          {posRows && posRows.length > 0 ? <Positions rows={posRows} href={links.positions(multisig)} /> : null}
+        </div>
+        {!queueFailed || needsModel?.strips.length ? (
+          <NeedsYou
+            model={needsModel}
+            multisig={multisig}
+            skeleton={queueBusy}
+            connected={canSign}
+            cached={cachedQueue}
+            onConnect={openIdentity}
+            uncertain={reads.proposals.failed || reads.health.failed || !health.data || reads.proposals.paused || reads.health.paused}
+          />
+        ) : null}
       </div>
-
-      {ov ? (
+      {ov && choices.length > 1 ? (
         <VaultSheet
-          open={sheet}
-          onClose={() => setSheet(false)}
+          open={sheet === "vaults"}
+          onClose={() => setSheet(null)}
           vaults={vaultRows(ov)}
+          readings={allSources}
           total={ov.navUsd}
           selected={vault}
-          onSelect={setVault}
+          onSelect={setSelected}
         />
+      ) : null}
+      {receiving ? (
+        <ReceiveSheet key={receiving.address} open={receiveOpen} vaults={choices} initial={receiving.index} onClose={() => setSheet(null)} />
       ) : null}
     </div>
   );

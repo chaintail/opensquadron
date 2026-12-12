@@ -21,9 +21,9 @@ export default defineConfig({
   outputDir: join(tmpdir(), "opensquadron-s05-results"),
   timeout: 60_000,
   fullyParallel: true,
-  workers: 4,
+  workers: 1,
   reporter: [["list"]],
-  use: { baseURL: `http://localhost:${PORT}` },
+  use: { baseURL: `http://localhost:${PORT}`, launchOptions: { executablePath: process.env.CHROME } },
   webServer: {
     command: `"${process.execPath}" "${VITE}" --port ${PORT} --strictPort --bypass-lock`,
     cwd: WEB,
