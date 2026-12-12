@@ -109,9 +109,9 @@ export function createClosePort(_deps: ClosePortDeps): ClosePort {
   if (testSource) return testSource(_deps);
   return {
     venues: ["jupiter"],
-    async build(position: PerpPosition, snapshot: SquadronSnapshot) {
+    async build(position: PerpPosition, snapshot: SquadronSnapshot, maxSlippageBps?: number) {
       const ctx: Ctx = { rpc: localRpcFor(position), now: Date.now() };
-      return buildCloseDraft({ position, snapshot, ctx, venue: { id: "jupiter", programId: JUPITER_PROGRAM_ID, buildClose, decode } });
+      return buildCloseDraft({ position, snapshot, ctx, ...(maxSlippageBps === undefined ? {} : { maxSlippageBps }), venue: { id: "jupiter", programId: JUPITER_PROGRAM_ID, buildClose, decode } });
     },
     async submit() {
       // The browser check steers how the close stops, to render each stop the sheet can show.

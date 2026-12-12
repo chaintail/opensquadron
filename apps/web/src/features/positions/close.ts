@@ -16,6 +16,7 @@
  */
 import type { Address, BuildEnv, Ctx, DecodedAction, InnerPlan, Ix, PerpPosition, PerpsVenue, Rpc, Sig, SquadronSnapshot, VenueId } from "@opensquadron/contracts";
 import { createDecoderRegistry, decodeInstructions, decompileStoredMessage, describe } from "@opensquadron/decode";
+import { compare, multiply } from "@opensquadron/risk";
 import { transactionPda } from "@opensquadron/squads";
 import type { VersionedTransaction } from "@solana/web3.js";
 import type { BroadcastPairClients, BroadcasterConfig } from "../../data/live/broadcast.ts";
@@ -23,6 +24,11 @@ import { checkCloseActions } from "./model.ts";
 
 /** Upper bound on the close price move the request accepts: 1%. */
 export const CLOSE_SLIPPAGE_BPS = 100;
+export function checkCloseSlippage(value: number) {
+  if (!Number.isSafeInteger(value) || value < 0 || value > CLOSE_SLIPPAGE_BPS) {
+    throw new Error("Close slippage must be between 0 and 100 basis points.");
+  }
+}
 /** A whole close; partial closes are P1. */
 export const CLOSE_FRACTION = "1";
 
@@ -34,6 +40,7 @@ export interface CloseVenue {
 }
 
 export interface CloseDraft {
+  readonly maxSlippageBps: number;
   position: PerpPosition;
   env: BuildEnv;
   plan: InnerPlan;
@@ -130,16 +137,23 @@ export function checkCarriedClose(message: Uint8Array, draft: CloseDraft, venue:
   }
 }
 
-export async function buildCloseDraft(input: { position: PerpPosition; snapshot: SquadronSnapshot; venue: CloseVenue; ctx: Ctx; env?: BuildEnv }): Promise<CloseDraft> {
+export async function buildCloseDraft(input: { position: PerpPosition; snapshot: SquadronSnapshot; venue: CloseVenue; ctx: Ctx; env?: BuildEnv; maxSlippageBps?: number }): Promise<CloseDraft> {
   const { position, venue, ctx } = input;
   if (position.venue !== venue.id) throw new Error("No close builder for this venue");
   const env = input.env ?? closeEnv(input.snapshot, position);
-  const plan = await venue.buildClose(ctx, position, CLOSE_FRACTION, CLOSE_SLIPPAGE_BPS, env);
+  const maxSlippageBps = input.maxSlippageBps ?? CLOSE_SLIPPAGE_BPS;
+  checkCloseSlippage(maxSlippageBps);
+  const plan = await venue.buildClose(ctx, position, CLOSE_FRACTION, maxSlippageBps, env);
   if (plan.vaultIndex !== env.vaultIndex) throw new Error("Close runs as another vault");
   const actions = decodePlan(plan, venue);
   const close = checkCloseActions(actions, position);
+  const short = position.side === "short";
+  if (!close.limitPrice || compare(close.limitPrice, "0") <= 0 ||
+      compare(multiply(close.limitPrice, "10000"), multiply(position.markPrice, String(10000 + (short ? 1 : -1) * maxSlippageBps))) * (short ? 1 : -1) > 0) {
+    throw new Error("The proposed limit price exceeds the reviewed slippage. Refresh before closing.");
+  }
   const d = describe(close);
-  return { position, env, plan, actions, close, words: { title: d.title, lines: [...d.lines] } };
+  return { maxSlippageBps, position, env, plan, actions, close, words: { title: d.title, lines: [...d.lines] } };
 }
 
 /**
@@ -155,6 +169,8 @@ export function checkDraftUnchanged(plan: InnerPlan, draft: CloseDraft, venue: P
 }
 
 export interface CloseSubmitOptions {
+  /** For a linked draft, each fresh venue read must still match its full USD close. */
+  readonly acceptsPosition?: (current: PerpPosition) => boolean;
   /** True while the exact sheet, connection and wallet that opened it remain active. */
   readonly current?: () => boolean;
   /** Cancellation signal when the Close sheet closes or unmounts. */
@@ -168,7 +184,7 @@ export interface ClosePort {
   venues: readonly VenueId[];
   /** Read-only signature status recovery, even after leaving the screen. */
   source?: import("../hedge/engine/receipt.ts").ReceiptSource;
-  build(position: PerpPosition, snapshot: SquadronSnapshot): Promise<CloseDraft>;
+  build(position: PerpPosition, snapshot: SquadronSnapshot, maxSlippageBps?: number): Promise<CloseDraft>;
   /** Creates one proposal. Approval and execution are separate actions. */
   submit(draft: CloseDraft, creator: Address, options?: CloseSubmitOptions): Promise<{ index: string }>;
   /** Keeps watching an already-signed undecided close without re-signing or sending a second proposal. */

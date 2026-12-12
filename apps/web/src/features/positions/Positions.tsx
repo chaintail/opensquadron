@@ -13,13 +13,15 @@ import {
   Button, DESKTOP, EmptyState, Gauge, Glyph, KeyText, KitStyles, LiveValue, Money, NothingToSign, SettlementChip, Sheet, SourceChip, Tag, ToneTag,
 } from "@opensquadron/ui-web";
 import { useWallet } from "@solana/wallet-adapter-react";
-import { IdentityControl, Link, ReadErrorText, explorerUrl, isRpcFailure, readFailure, useIdentity, useParams, useSettings } from "../../app/index.ts";
+import { IdentityControl, Link, ReadErrorText, explorerUrl, isRpcFailure, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { usePositions, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
 import { compare, divide } from "@opensquadron/risk";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { ProposalNotice, useReceipt } from "../hedge/Outcome.tsx";
 import type { Receipt } from "../hedge/engine/receipt.ts";
-import { closeFailure } from "./close.ts";
+import { currentSuggestion, INVALID_SUGGESTION, perpSuggestion } from "../hedge/perpDraft.ts";
+import { findFullClose, matchesFullClose } from "./draft.ts";
+import { closeFailure, CLOSE_SLIPPAGE_BPS } from "./close.ts";
 import type { CloseDraft, CloseFailure, ClosePort, ClosePortDeps } from "./close.ts";
 import { buildVenues, closePathOpen, MARK_FRESH_MS, positionKey, VENUE_NAMES } from "./model.ts";
 import type { Metric, RowView, VenueView } from "./model.ts";
@@ -196,7 +198,7 @@ function CloseSheet({
               "A Jupiter keeper handles the full position after execution. The size may change before execution. Check for a fill or refund." :
               "The Phoenix order can only reduce this position. Its collateral remains in the shared trading account."}
           </p>
-          <p className="os-t-caption os-muted">The price limit allows up to 1% slippage. Fees can change. Your wallet pays proposal rent and fees. Approval and execution are separate. The position stays at risk until the close fills.</p>
+          <p className="os-t-caption os-muted">The price limit allows up to {s.draft.maxSlippageBps} basis points of slippage. Fees can change. Your wallet pays proposal rent and fees. Approval and execution are separate. The position stays at risk until the close fills.</p>
           <span className="os-tags">
             <Tag id="notSimulated" />
             {p.venue === "jupiter" && <Tag id="fillByKeeper" />}
@@ -470,6 +472,8 @@ function Empty({ multisig }: { multisig: string }) {
 
 export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const multisig = useParams().multisig ?? "";
+  const location = useLocation();
+  const handoff = Boolean(location.hash);
   const wide = useWide();
   const { identity, canSign } = useIdentity();
   const { pair, settings } = useSettings();
@@ -518,6 +522,14 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const submitAbort = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const snapshot = squadron.data;
+  const suggestion = handoff ? perpSuggestion(location.hash, multisig, "close", now) : null;
+  const args = suggestion?.args;
+  const vault = snapshot?.vaults.find(v => v.index === 0)?.address;
+  const slippage = args?.maxSlippageBps ?? CLOSE_SLIPPAGE_BPS;
+  const selected = args ? findFullClose(args, vault, venues?.flatMap(v => v.rows)) : null;
+  const target = selected?.row;
+  const accepts = (position: PerpPosition) => Boolean(args && vault && target && target.key === positionKey(position) &&
+    matchesFullClose(args, vault, position));
   const creator = identity.mode === "wallet" ? identity.key : null;
   const adapter = wallet.wallet?.adapter;
   const eligible = Boolean(creator && pair.ok && signTransaction && wallet.connected && adapter?.publicKey?.toBase58() === creator &&
@@ -533,19 +545,28 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   useLayoutEffect(() => {
     setClose(null);
     return invalidate;
-  }, [invalidate, multisig, creator, eligible, adapter, settings.network, settings.serverUrl, settings.rpcPrimary, settings.rpcSecondary]);
+  }, [invalidate, multisig, creator, eligible, adapter, settings.network, settings.serverUrl, settings.rpcPrimary, settings.rpcSecondary,
+    location.hash, location.pathname, location.search, suggestion?.expiresAt, target?.key, vault]);
   const start = (row: RowView) => {
-    if (!port || !snapshot || !row.canClose || close?.phase === "building" || !receipt.active()) return;
+    if (!port || !snapshot || !row.canClose || close?.phase === "building" || !receipt.active() ||
+        !currentSuggestion(location, multisig, "close") || (handoff && (!eligible || !accepts(row.position)))) return;
     const mine = ++generation.current;
     setClose({ account: row.key, phase: "building" });
-    port.build(row.position, snapshot).then(draft => {
-      if (mine === generation.current) setClose({ account: row.key, phase: "ready", draft, attempt: mine });
-    }, error => {
+    port.build(row.position, snapshot, slippage).then(draft => {
+      if (mine !== generation.current) return;
+      if (!currentSuggestion(location, multisig, "close") || draft.maxSlippageBps !== slippage ||
+          (handoff && (draft.env.vaultIndex !== 0 || !accepts(draft.position)))) {
+        throw new Error("The linked order no longer matches this position. Request a fresh draft.");
+      }
+      setClose({ account: row.key, phase: "ready", draft, attempt: mine });
+    }).catch(error => {
       if (mine === generation.current) setClose({ account: row.key, phase: "failed", failure: closeFailure(error) });
     });
   };
   const confirm = async (draft: CloseDraft) => {
-    if (!port || !creator || !eligible || !receipt.active() || close?.phase !== "ready" || close.draft !== draft) return;
+    if (!port || !creator || !eligible || !receipt.active() || close?.phase !== "ready" || close.draft !== draft ||
+        !currentSuggestion(location, multisig, "close") || draft.maxSlippageBps !== slippage ||
+        (handoff && !accepts(draft.position))) return;
     const account = positionKey(draft.position);
     const mine = ++generation.current;
     const abort = new AbortController();
@@ -556,7 +577,8 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
       await receipt.lock(async () => {
         const result = await port.submit(draft, creator, {
           signal: abort.signal,
-          current: () => Boolean(mine === generation.current && adapter?.connected && adapter.publicKey?.toBase58() === creator && receipt.active()),
+          ...(handoff ? { acceptsPosition: accepts } : {}),
+          current: () => Boolean(currentSuggestion(location, multisig, "close") && mine === generation.current && adapter?.connected && adapter.publicKey?.toBase58() === creator && receipt.active()),
           onSigned: ({ signature, lastValidBlockHeight }) => {
             const entry: Receipt = { signature, lastValidBlockHeight, index: draft.env.transactionIndex, step: "close",
               venue: draft.position.venue === "phoenix" ? "phoenix" : "jupiter" };
@@ -583,10 +605,16 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const api: CloseApi = {
     multisig, state: close, pending: !!receipt.pending, canPropose: eligible,
     refresh: () => { void positions.refetch(); void markets.refetch(); },
-    start: identity.mode === "watch" || !port || !snapshot || positions.isError ||
+    start: handoff || identity.mode === "watch" || !port || !snapshot || positions.isError ||
       proposals.isError || !proposals.data || squadron.isError ? null : start,
   };
 
+  const draftStop = !suggestion ? INVALID_SUGGESTION :
+    positions.isError || proposals.isError || squadron.isError || markets.isError ||
+      (target && (target.venue === "jupiter" ? jupiter : phoenix).isError) ? "Refresh the unavailable readings before review." :
+    selected?.reason ?? (!port || !proposals.data ? "Checking pending proposals…" :
+      !eligible ? "Connect a member wallet with proposal permission on mainnet." :
+      receipt.pending ? "Check the previous submission before reviewing this draft." : null);
   let body: ReactNode;
   const failure = readFailure(positions);
   if (positions.isPending && !failure.retrying) body = <Skeleton wide={wide} />;
@@ -618,6 +646,31 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
           <Button onClick={() => [squadron, markets, proposals, jupiter, phoenix].forEach(q => { if (q.isError) void q.refetch(); })}>Refresh details</Button>
         </div>
       ) : null}
+      {handoff && <section className="os-card s19-note" aria-label="Draft terms" data-testid="close-draft">
+        <h2 className="os-t-heading">Review close draft</h2>
+        {args && suggestion && <>
+          <p className="os-t-body">Anyone can create a draft link. Check the position and every amount before proposing a full close.</p>
+          <dl className="s19-detail os-t-body">
+            <dt>Requested close</dt><dd>{args.symbol} {args.side} · vault {args.vaultIndex ?? 0}</dd>
+            <dt>Venue</dt><dd>{args.venue ? VENUE_NAMES[args.venue] : target ? VENUE_NAMES[target.venue] + " (matched)" : "Unspecified"}</dd>
+            <dt>Requested notional</dt><dd>{args.notionalUsd} USD</dd>
+            {args.collateralUsd !== undefined && <><dt>Current collateral requested</dt><dd>{args.collateralUsd} USD</dd></>}
+            <dt>Max slippage</dt><dd>{slippage} bps{args.maxSlippageBps === undefined && " (default)"}</dd>
+            {target && <>
+              <dt>Position</dt><dd>{target.position.account}</dd>
+              <dt>Full size</dt><dd>{target.position.sizeBase} {target.position.symbol}</dd>
+            </>}
+            <dt>Link expires in</dt><dd>{Math.ceil((suggestion.expiresAt - now) / 1000)} s</dd>
+          </dl>
+          <p className="os-t-caption">Signing proposes a full close. Approval and execution are separate. The position stays at risk until the order fills.</p>
+        </>}
+        {draftStop && <p role="status" className="os-t-body">{draftStop}</p>}
+        {close?.phase === "failed" && <FailureNote failure={close.failure} testId="close-draft-failure" />}
+        {args && <Button tone="primary" disabled={Boolean(draftStop || !target || (close && close.phase !== "failed"))}
+          onClick={() => { if (target) start(target); }}>{close?.phase === "building" ? "Checking…" : "Review close"}</Button>}
+        {args && draftStop && <Button onClick={api.refresh}>Refresh positions</Button>}
+        <Link replace to={`/s/${multisig}/positions`}>Discard draft and view positions</Link>
+      </section>}
       {body}
       <CloseSheet api={api} onDismiss={dismiss} onConfirm={draft => void confirm(draft)} />
     </div>
