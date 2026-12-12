@@ -84,6 +84,17 @@ test("default: the vault, its holdings sorted by value, each price with source a
   }
 });
 
+test("venue summaries subtract accrued charges and disclose an unpriced account", async ({ page }) => {
+  await open(page, "venue-fees");
+  await expect(page.getByTestId("s06-venue-jupiter")).toContainText("$263.00");
+  await expect(page.getByTestId("s06-at-venues-total")).toContainText("$263.00");
+  await expect(page.getByTestId("s06-venue-note")).toHaveCount(0);
+  await open(page, "venue-unknown");
+  await expect(page.getByTestId("s06-venue-note")).toContainText("Net equity is unavailable");
+  await expect(page.getByTestId("s06-at-venues-total")).toContainText("—");
+  await expect(page.getByTestId("s06-venue-jupiter")).not.toContainText("$265.05");
+});
+
 test("desktop columns share their right edges", async ({ page }, info) => {
   test.skip(phone(info), "columns are the desktop layout");
   await open(page);

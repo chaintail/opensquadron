@@ -43,6 +43,12 @@ function bend(data: FixtureData, name: string): FixtureData {
   const balances = data.overview.balances;
   const vault0 = data.snapshot.vaults[0]?.address;
   switch (name) {
+    case "venue-unknown":
+    case "venue-fees":
+      data.overview.balances = balances.filter(b => b.holder === "vault");
+      data.positions = [data.positions[0]!];
+      if (name === "venue-fees") data.positions[0]!.accruedFeesUsd = "2.05";
+      break;
     case "unpriced":
       balances.push({ holder: "vault", vaultIndex: 0, owner: vault0 as string, asset: { mint: "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin", symbol: "SBR", decimals: 6 }, amount: "1500000" });
       break;

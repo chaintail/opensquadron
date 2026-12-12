@@ -76,9 +76,32 @@ test("venue rows: equity from the venue's balance, profit from its positions", (
   assert.equal(all.rows[1]?.pnlSign, -1);
 });
 
-test("venue equity falls back to collateral plus profit without a venue balance", () => {
-  const none = venueRows([], data.positions, data.snapshot, 0);
-  assert.equal(none.rows[0]?.equity, "385.05");
+test("missing net equity, an unfilled order or partial venue coverage is not a zero-fee estimate", () => {
+  assert.equal(venueRows([], data.positions, data.snapshot, 0).total, undefined);
+  const p = data.positions[0]!;
+  assert.equal(venueRows([], [p], data.snapshot, 0).total, undefined);
+  const held = balances.find(b => b.holder === "jupiter")!;
+  assert.equal(venueRows([held, { ...held, valueUsd: undefined }], [{ ...p, equityUsd: "200" }], data.snapshot, 0).total, undefined);
+  assert.equal(venueRows([], [data.positions[1]!], data.snapshot, 0).rows[0]!.pnl, undefined);
+});
+
+test("a shared trader's net equity and signed funding are counted once, excluding future close fees", () => {
+  const a = { ...data.positions[0]!, venue: "phoenix" as const, accruedFeesUsd: "-1", closeFeeUsd: "4" };
+  const b = { ...a, symbol: "BTC", unrealizedPnlUsd: "-5", accruedFeesUsd: "3" };
+  assert.equal(venueRows([], [a, b], data.snapshot, 0).total, "258.05");
+  assert.equal(venueRows([], [{ ...a, equityUsd: "250" }, b], data.snapshot, 0).total, undefined);
+  assert.equal(venueRows([], [{ ...data.positions[0]!, equityUsd: "-0.01" }], data.snapshot, 0).total, "-0.01");
+});
+
+test("stale and future venue rows keep their labels without reporting a current value", () => {
+  const held = balances.find(b => b.holder === "jupiter")!;
+  const at = held.price!.observedAt;
+  const covered = [{ ...data.positions[0]!, equityUsd: "250" }];
+  for (const now of [at - 1, at + 60_001]) {
+    assert.equal(venueRows([held], covered, data.snapshot, 0, now, at).total, undefined);
+    assert.equal(venueRows([], covered, data.snapshot, 0, now, at).total, undefined);
+  }
+  assert.equal(venueRows([], covered, data.snapshot, 0, at, at).total, "250");
 });
 
 test("old readings: marked stale or past the source's limit", () => {
