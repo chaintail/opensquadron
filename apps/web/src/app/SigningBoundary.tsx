@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { useWallet, WalletContext } from "@solana/wallet-adapter-react";
 import type { WalletContextState } from "@solana/wallet-adapter-react";
 import { loadSettings, useSettings } from "./SettingsProvider.tsx";
+import { walletBatchHandoff, walletHandoff } from "./transactionGuard.ts";
 import { requestVerifiedSignature, sameConnection, SigningNetworkError } from "./cluster.ts";
 
 /** One boundary for all web transaction features, including old callbacks in an open sheet. */
@@ -41,12 +42,12 @@ export function SigningBoundary({ children }: { children: ReactNode }) {
   }, [session, settings, key, adapter, connected]);
   const { signTransaction, signAllTransactions, sendTransaction } = wallet;
   const guarded = useMemo<Pick<WalletContextState, "signTransaction" | "signAllTransactions" | "sendTransaction">>(() => ({
-    signTransaction: signTransaction && ((tx) => run(() => signTransaction(tx))),
-    signAllTransactions: signAllTransactions && ((txs) => run(() => signAllTransactions(txs))),
-    sendTransaction: (tx, connection, opts) => run(() => {
+    signTransaction: signTransaction && ((tx) => run(walletHandoff(tx, exact => signTransaction(exact)))),
+    signAllTransactions: signAllTransactions && ((txs) => run(walletBatchHandoff(txs, exact => signAllTransactions(exact)))),
+    sendTransaction: (tx, connection, opts) => run(walletHandoff(tx, exact => {
       if (connection.rpcEndpoint !== readEndpoint) throw new SigningNetworkError("session", settings.network);
-      return sendTransaction(tx, connection, opts);
-    }),
+      return sendTransaction(exact, connection, opts);
+    })),
   }), [signTransaction, signAllTransactions, sendTransaction, run, readEndpoint, settings.network]);
   const value = useMemo<WalletContextState>(() => ({ ...wallet, ...guarded }), [wallet, guarded]);
   return <WalletContext.Provider value={value}>
