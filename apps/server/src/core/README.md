@@ -138,7 +138,14 @@ chain. The server checks active policy signatures against current voting members
 and the threshold. With no approved policy, `get_policies` still returns the on-chain
 settings checks. A missing price, stale feed or obsolete approval cannot yield a clean
 compliance result. A memo alone cannot identify an agent. A run link requires a matching
-agent creator, squadron, proposal index and stored proposal record.
+agent creator, squadron, proposal index and stored proposal record. The hosted service
+reports this association for review. OpenSquadron separately verifies the creation
+transaction, run memo and stored plan.
+
+`analyze_proposal` uses the same payment share as the proposal review route and agent
+auditor. It includes net equity at the venues covered by the read service and checks
+the age of all observations after market lookups. Missing or stale account evidence
+leaves a payment share unavailable and the card requests review.
 
 `simulate_hedge` estimates the change to short exposure on Jupiter using the actual spot
 balance and existing short positions. The preview rounds size toward zero at USD6 precision.
