@@ -45,6 +45,8 @@ function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snap
         <span className="os-t-placard">{kindWord(p)}</span>
         {p.vaultIndex === undefined ? null : <span className="os-t-placard">{W.vault(p.vaultIndex)}</span>}
         <time className="os-t-mono-small">{createdAt(p, now)}</time>
+        {status ? <ToneTag tone={status.tone} glyph={null} testId="s10-status">{status.word}</ToneTag> : null}
+        {p.status === "approved" && !p.stale ? <CountdownChip executableAt={p.executableAt ?? 0} testId="s10-countdown" /> : null}
       </div>
       <h1 className="os-t-title" data-testid="s10-title">{proposalTitle(p)}</h1>
       {amount ? <p className="pd-amount os-t-body" data-testid="s10-amount">{keepNames(amount)}</p> : null}
@@ -64,12 +66,6 @@ function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snap
           ))}
         </span>
       </div>
-      {status ? (
-        <div className="pd-tagrow">
-          <ToneTag tone={status.tone} glyph={null} testId="s10-status">{status.word}</ToneTag>
-          {p.status === "approved" && !p.stale ? <CountdownChip executableAt={p.executableAt ?? 0} testId="s10-countdown" /> : null}
-        </div>
-      ) : null}
     </header>
   );
 }
@@ -100,11 +96,8 @@ function VerdictBar({ p }: { p: ProposalView }) {
           <span className="os-t-caption">{sim.lines.join(" ")}</span>
         </p>
       </div>
-      <div className="pd-tagrow">
-        {sim.tags.map((id) => (
-          <Tag key={id} id={id} />
-        ))}
-      </div>
+      {/* The verdict title already names the simulation. Keep the separate keeper warning. */}
+      {sim.tags.includes("fillByKeeper") ? <div className="pd-tagrow"><Tag id="fillByKeeper" /></div> : null}
     </>
   );
 }

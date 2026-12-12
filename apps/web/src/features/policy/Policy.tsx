@@ -16,6 +16,7 @@ import { DEFAULT_STABLE_ASSETS, evaluate } from "@opensquadron/policy";
 import { Button, KitStyles, clock, shortKey, sumExact } from "@opensquadron/ui-web";
 import { useOverview, usePools, usePrices, useRisk, useSquadron } from "../../data/api/index.ts";
 import { useIdentity, useParams } from "../../app/index.ts";
+import { PolicyUnavailable } from "./client.ts";
 import { agentReadsKey, policyKey, useAgentReads, usePolicy, useVerified } from "./usePolicy.ts";
 import { DEFAULT_POLICY, bodyOf, breachCount, deepestPoolUsd, draftFrom, exportName, exportText, isHumanMember, memberLabel, onChainRows, policyRows, tailValue, validateDraft } from "./model.ts";
 import type { Draft, RuleRow } from "./model.ts";
@@ -280,6 +281,19 @@ export function Policy() {
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+
+  const unavailable = [policyQ.error, agentQ.error].find((error) => error instanceof PolicyUnavailable);
+  if (unavailable) {
+    return (
+      <div className="s23" data-testid="s23">
+        <KitStyles />
+        <header className="pl-head">
+          <h1 className="os-t-title pl-title">{W.title}</h1>
+        </header>
+        <ErrorRow onRetry={retry} fallback={unavailable.notOffered ? W.notOffered : W.unavailable} />
+      </div>
+    );
+  }
 
   // ---- the actions: in the head on desktop, in the dock on phones ----
   const editing = mode === "edit";

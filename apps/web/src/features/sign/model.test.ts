@@ -130,11 +130,14 @@ test("amounts are exact and always name the token (QA-03a HIGH-4b)", () => {
 test("a fresh read shows the same thing only with the same bytes, actions, flags and state (QA-03a HIGH-3)", () => {
   const shown = (over: Partial<SigningRead>) => readOf({ transactionAccount: new Uint8Array([9, 9]), ...over });
   const a = shown({ actions: [{ kind: "config", op: "setTimeLock", before: "no wait", after: "1 minute" } as DecodedAction] });
-  assert.equal(sameShown(a, shown({ actions: a.actions })), true);
-  assert.equal(sameShown(a, shown({ actions: [{ kind: "config", op: "setTimeLock", before: "1 hour", after: "1 minute" } as DecodedAction] })), false);
-  assert.equal(sameShown(a, shown({ actions: a.actions, flags: [{ code: "AGENT_CONFIG_PROPOSAL", severity: "danger", enforcement: "advisory", evidence: {} }] })), false);
-  assert.equal(sameShown(a, shown({ actions: a.actions, payload: new Uint8Array([1, 2, 4]) })), false);
-  assert.equal(sameShown(a, shown({ actions: a.actions, status: "approved" })), false);
+  assert.equal(sameShown("reject", a, { ...a, rejectCutoff: 3 }), false);
+  assert.equal(sameShown("approveAndExecute", a, { ...a, approved: [] }), false);
+  assert.equal(sameShown("approve", a, { ...a, rejected: [DIRECTOR] }), true);
+  assert.equal(sameShown("approve", a, shown({ actions: a.actions })), true);
+  assert.equal(sameShown("approve", a, shown({ actions: [{ kind: "config", op: "setTimeLock", before: "1 hour", after: "1 minute" } as DecodedAction] })), false);
+  assert.equal(sameShown("approve", a, shown({ actions: a.actions, flags: [{ code: "AGENT_CONFIG_PROPOSAL", severity: "danger", enforcement: "advisory", evidence: {} }] })), false);
+  assert.equal(sameShown("approve", a, shown({ actions: a.actions, payload: new Uint8Array([1, 2, 4]) })), false);
+  assert.equal(sameShown("approve", a, shown({ actions: a.actions, status: "approved" })), false);
 });
 
 test("unknown instructions hard-block approve, approveAndExecute and execute with no ack path, while reject and cancel stay open (AND-01)", () => {

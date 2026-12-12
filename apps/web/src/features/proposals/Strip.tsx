@@ -4,7 +4,7 @@
 import type { ReactNode } from "react";
 import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
-import { CheckChip, CountdownChip, FlightStrip, Formation, Tag, ToneTag } from "@opensquadron/ui-web";
+import { CheckChip, CountdownChip, FlightStrip, Formation, Glyph, Tag, ToneTag } from "@opensquadron/ui-web";
 import { FLAG_TITLES, W } from "./words.ts";
 import { formationInput, isFinished, kindWord, leadAction, memberOf, simView, stripAge, stripAmount, stripState, warningFlag } from "./model.ts";
 
@@ -67,7 +67,15 @@ export function ProposalStrip({ p, snapshot, needs, now, href, selected }: { p: 
       title={proposalTitle(p)}
       amount={stripAmount(p)}
       checks={checks(p, snapshot)}
-      end={end(p, snapshot, needs)}
+      end={
+        <>
+          {end(p, snapshot, needs)}
+          <span className="pp-open os-t-label">
+            {needs ? W.needs : null}
+            <Glyph name="right" />
+          </span>
+        </>
+      }
       href={href}
       selected={selected}
       testId={`s09-row-${p.index}`}

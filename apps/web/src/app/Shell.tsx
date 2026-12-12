@@ -231,15 +231,25 @@ function SideNav({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
           <MemberLine squad={squad} />
         </Link>
       ) : null}
-      <nav aria-label="Main" style={{ display: "contents" }}>
-        {groups.map((g) => (
-          <div key={g.title} style={{ display: "contents" }}>
-            <div className="os-side__grp">{g.title}</div>
-            {g.items.map((item) => (
-              <NavLink key={item.route.path} item={item} current={item.feature === current} badge={item.feature === "proposals" ? squad?.needsYou : undefined} />
-            ))}
-          </div>
-        ))}
+      <nav aria-label="Main" className="os-side__nav">
+        {groups.map((g) => {
+          const links = g.items.map((item) => (
+            <NavLink key={item.route.path} item={item} current={item.feature === current} badge={item.feature === "proposals" ? squad?.needsYou : undefined} />
+          ));
+          // Keep everyday vault actions visible. Opening a deep link reveals its group, too.
+          if (!squad || g.title === "Treasury") {
+            return <div key={g.title} aria-label={g.title} role="group">{links}</div>;
+          }
+          return (
+            <details key={g.title} open={g.items.some((item) => item.feature === current)}>
+              <summary className="os-side__grp">
+                {g.title === "App" ? "Tools" : g.title}
+                <Glyph name="right" />
+              </summary>
+              {links}
+            </details>
+          );
+        })}
         <div className="os-side__foot">
           {foot.map((item) => (
             <NavLink key={item.route.path} item={item} current={item.feature === current} />
