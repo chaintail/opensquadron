@@ -265,7 +265,7 @@ export function CreateSheet(props: {
               <dt>Token</dt><dd data-testid="s07-review-identity">{assetIdentity(input.asset)}</dd>
               <dt>Token mint</dt><dd className="os-t-mono-small" data-testid="s07-review-mint">{input.asset.mint}</dd>
             </>}
-            {input.memo.trim() ? <><dt>{WORDS.memo}</dt><dd><bdi>{input.memo.trim()}</bdi></dd></> : null}
+            {input.memo.trim() ? <><dt>{WORDS.memo}</dt><dd><bdi className="s07-memotext">{input.memo.trim()}</bdi></dd></> : null}
             {rent ? <><dt>Vault pays for new token account</dt><dd>{rent}{NBSP}SOL</dd></> : null}
             <dt>Wallet fee</dt>
             <dd data-testid="s07-review-fee">{networkFee(value.checked.computeBudget.priorityFeeLamports)}{NBSP}SOL</dd>
