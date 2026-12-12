@@ -24,6 +24,7 @@ import opensquadron.chaincore.model.SimulationCheck
 import opensquadron.chaincore.model.SimulationCheckVerdict
 import opensquadron.chaincore.model.U64
 import opensquadron.chaincore.rpc.Base58
+import opensquadron.chaincore.tx.wire.SquadsPda
 
 /** A fully verified, built and locally checked transaction ready for hold-to-confirm. */
 data class PreparedSignContext(
@@ -237,6 +238,9 @@ sealed interface SubmitSignOutcome {
         val proposalAfter: VerifiedProposalSnapshot?,
         val settlementBaseline: SettlementBaseline?,
         val initialSettlement: Settlement?,
+        // A related pending submission can appear between preparing the review and holding.
+        val confirmedAction: SignFlowAction = context.action,
+        val walletSessionOccurred: Boolean = true,
     ) : SubmitSignOutcome
 
     /** Fresh pre-wallet read showed a changed proposal; wallet stayed closed. */
@@ -373,6 +377,8 @@ class SubmitSignedActionUseCase(
                             proposalAfter = reconciled.proposalAfter,
                             settlementBaseline = null,
                             initialSettlement = reconciled.initialSettlement,
+                            confirmedAction = reconciled.action,
+                            walletSessionOccurred = false,
                         )
                         is ReconcilePendingOutcome.Failed -> SubmitSignOutcome.Failed(
                             headline = reconciled.headline,
@@ -432,6 +438,8 @@ class SubmitSignedActionUseCase(
                         proposalAfter = reconciled.proposalAfter,
                         settlementBaseline = null,
                         initialSettlement = reconciled.initialSettlement,
+                        confirmedAction = reconciled.action,
+                        walletSessionOccurred = false,
                     )
                     is ReconcileUnreadableOutcome.FailedOnChain -> SubmitSignOutcome.Failed(
                         headline = "Failed",
@@ -933,7 +941,13 @@ class SubmitSignedActionUseCase(
             SignatureCheckResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
         }
 
-        val proposalAfter = rereadProposalBestEffort(pending.multisig, pending.index)
+        val minimumSlot = when (checked) {
+            is SignatureCheckResult.Landed -> checked.status.slot
+            is SignatureCheckResult.FailedOnChain -> checked.status.slot
+            is SignatureCheckResult.StaleAsymmetric -> checked.observedStatus.slot
+            else -> 0L
+        }
+        val proposalAfter = rereadProposalBestEffort(pending.multisig, pending.index, minimumSlot)
 
         return when (checked) {
             is SignatureCheckResult.Landed -> {
@@ -1088,7 +1102,7 @@ class SubmitSignedActionUseCase(
                 if (!cleared) {
                     return ReconcileUnreadableOutcome.StillBlocked(block)
                 }
-                val proposalAfter = rereadProposalBestEffort(multisig, index)
+                val proposalAfter = rereadProposalBestEffort(multisig, index, checked.status.slot)
                 val pendingAction = conflict.pendingAction
                 if (conflict.pendingSigner == currentSigner && pendingAction != null) {
                     val confirmedAtMs = nowMsProvider()
@@ -1136,7 +1150,7 @@ class SubmitSignedActionUseCase(
                 if (!cleared) {
                     return ReconcileUnreadableOutcome.StillBlocked(block)
                 }
-                val proposalAfter = rereadProposalBestEffort(multisig, index)
+                val proposalAfter = rereadProposalBestEffort(multisig, index, checked.status.slot)
                 if (conflict.pendingSigner == currentSigner) {
                     ReconcileUnreadableOutcome.FailedOnChain(
                         message = checked.message,
@@ -1281,6 +1295,8 @@ class SubmitSignedActionUseCase(
         val proposalAfter = rereadProposalBestEffort(
             active.snapshot.proposal.multisig,
             active.snapshot.proposal.index,
+            maxOf(status.slot, active.snapshot.slot),
+            active.snapshot,
         )
 
         val initialSettlement = if (isKeeperExecute) {
@@ -1363,9 +1379,23 @@ class SubmitSignedActionUseCase(
     private suspend fun rereadProposalBestEffort(
         multisig: Address,
         index: U64,
+        minimumSlot: Long,
+        expected: VerifiedProposalSnapshot? = null,
     ): VerifiedProposalSnapshot? = try {
-        when (val reread = gateway.readVerifiedProposal(multisig, index)) {
-            is SignReadResult.Success -> reread.snapshot.takeIf { it.proposal.read.match }
+        when (val reread = gateway.readVerifiedProposalAfter(multisig, index, minimumSlot)) {
+            is SignReadResult.Success -> reread.snapshot.takeIf { fresh ->
+                val view = fresh.proposal
+                val read = view.read
+                val tx = SquadsPda.transaction(multisig.value, index.value).pubkey
+                val proposal = SquadsPda.proposal(multisig.value, index.value).pubkey
+                fresh.slot >= minimumSlot && view.multisig == multisig && view.index == index &&
+                    view.pdas.transaction.value == tx && view.pdas.proposal.value == proposal &&
+                    read.match && read.endpoints.size == 2 && read.endpoints[0] != read.endpoints[1] &&
+                    read.accounts.map { it.address.value }.containsAll(listOf(multisig.value, tx, proposal)) &&
+                    (expected == null || (expected.proposal.read.endpoints == read.endpoints &&
+                        expected.proposal.kind == view.kind && expected.proposal.vaultIndex == view.vaultIndex &&
+                        expected.payloadHashHex == fresh.payloadHashHex))
+            }
             else -> null
         }
     } catch (cancelled: CancellationException) {

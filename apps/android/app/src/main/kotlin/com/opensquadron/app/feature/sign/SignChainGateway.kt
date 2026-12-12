@@ -232,6 +232,12 @@ fun interface PreludeProvider {
 /** Signing-path chain boundary: verified reads, local tx building, execute simulation and confirmation. */
 interface SignChainGateway {
     suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult
+
+    /** A signature can land before account replicas catch up. The caller also checks the returned
+     * snapshot slot so an unavailable or lagging read cannot become a terminal proposal result. */
+    suspend fun readVerifiedProposalAfter(multisig: Address, index: U64, minimumSlot: Long): SignReadResult =
+        readVerifiedProposal(multisig, index)
+
     suspend fun prepareTransaction(
         action: SignFlowAction,
         snapshot: VerifiedProposalSnapshot,
@@ -479,7 +485,14 @@ class LiveSignChainGateway(
         false
     }
 
-    override suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult {
+    override suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult =
+        readVerifiedProposalAfter(multisig, index, 0L)
+
+    override suspend fun readVerifiedProposalAfter(
+        multisig: Address,
+        index: U64,
+        minimumSlot: Long,
+    ): SignReadResult {
         if (!mainnet(verifiedRpc)) {
             return SignReadResult.Failure("NETWORK_UNVERIFIED", "Both RPC providers must verify Solana mainnet. Check your endpoints.")
         }
@@ -503,7 +516,7 @@ class LiveSignChainGateway(
         }
 
         val receiptByAddress = proposalView.read.accounts.associateBy { it.address.value }
-        val maxSlot = proposalView.read.accounts.maxOfOrNull { it.slot } ?: 0L
+        val maxSlot = maxOf(minimumSlot, proposalView.read.accounts.maxOfOrNull { it.slot } ?: 0L)
 
         // Bind permissions, votes and the stored transaction to one verified receipt. A multisig
         // can change between the initial decode and this read even if the transaction is unchanged.
@@ -534,7 +547,8 @@ class LiveSignChainGateway(
         val proposalInfo = rawResult.accounts[2] ?: return SignReadResult.NotFound("proposal")
         val proposalBytes = SignCrypto.decodeCanonicalBase64(proposalInfo.dataB64)
             ?: return SignReadResult.Failure("RPC_PROTOCOL", "Noncanonical proposal account base64.")
-        if (proposalInfo.owner.value != SquadsAccounts.PROGRAM_ID ||
+        if (minOf(multisigInfo.slot, txInfo.slot, proposalInfo.slot) < minimumSlot ||
+            proposalInfo.owner.value != SquadsAccounts.PROGRAM_ID ||
             SignCrypto.sha256Hex(multisigBytes) != receiptByAddress[multisig.value]?.dataHash ||
             SignCrypto.sha256Hex(txBytes) != receiptByAddress[proposalView.pdas.transaction.value]?.dataHash ||
             SignCrypto.sha256Hex(proposalBytes) != receiptByAddress[proposalView.pdas.proposal.value]?.dataHash
@@ -611,6 +625,7 @@ class LiveSignChainGateway(
             proposal = proposalView,
             voters = voters,
             executors = executors,
+            members = multisigAccount.members.map { Address(it.key) },
             timeLockSec = multisigAccount.timeLock,
             slot = maxOf(maxSlot, multisigInfo.slot, txInfo.slot),
             payload = extracted.payload,

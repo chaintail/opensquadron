@@ -46,7 +46,13 @@ class VerifiedProposalSnapshot(
     val configActions: List<StoredConfigAction> = emptyList(),
     val chainNowMs: Long,
     val readAtLocalMs: Long,
+    members: List<Address> = voters + executors,
 ) {
+    /** Squads drops departed members’ cancellation votes on the next cancellation ballot.
+     * A continuing member's prior ballot remains even when their Vote permission changed. */
+    val members = members.toSet()
+    val cancellationVotes get() = proposal.cancelled.distinct().count { it in members }
+
     private val payloadBytes: ByteArray = payload.copyOf()
     private val accountBytes: ByteArray = transactionAccountBytes.copyOf()
 
