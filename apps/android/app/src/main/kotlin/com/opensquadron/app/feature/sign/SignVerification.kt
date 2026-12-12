@@ -62,6 +62,15 @@ class VerifiedProposalSnapshot(
     fun localTimeFor(chainInstantMs: Long): Long = chainInstantMs - chainNowMs + readAtLocalMs
 }
 
+/** The base fee is an estimate. The priority component is fixed by the signed wire bytes. */
+data class FeePreview(
+    val signatures: Int,
+    val priorityLamports: BigInteger,
+    val computeUnits: Long,
+) {
+    val estimatedLamports: BigInteger get() = priorityLamports + BigInteger.valueOf(5_000L * signatures)
+}
+
 /** Builds a contract [SignIntent] exclusively from what this device verified and decoded. */
 object SignIntentFactory {
     fun intentFor(action: SignFlowAction, snapshot: VerifiedProposalSnapshot): SignIntent {
@@ -500,11 +509,27 @@ class SignTransactionVerifier(
         return wireBytes
     }
 
+    /** Use the exact budget parser and ceiling used by the verifier for the displayed fee.
+     * Never accept a server-supplied fee or convert an unsigned quantity through floating point. */
+    internal fun feePreview(prepared: PreparedTx): FeePreview {
+        val bytes = requireNotNull(SignCrypto.decodeCanonicalBase64(prepared.txB64))
+        val parsed = parseCanonicalTransaction(bytes)
+        val budget = parsed.instructions.indices.filter {
+            parsed.staticKeys[parsed.instructions[it].programIdIndex] == ComputeBudget.PROGRAM_ID
+        }
+        val priority = checkComputeBudget(prepared, parsed, budget)
+        return FeePreview(
+            signatures = parsed.numRequiredSignatures,
+            priorityLamports = priority,
+            computeUnits = prepared.computeUnitLimit,
+        )
+    }
+
     private fun checkComputeBudget(
         prepared: PreparedTx,
         parsed: ParsedWireTx,
         budgetIndexes: List<Int>,
-    ) {
+    ): BigInteger {
         val declaredLimit = prepared.computeUnitLimit
         if (declaredLimit < 0L || declaredLimit > MAX_COMPUTE_UNITS) {
             refuse("computeBudgetMismatch", "declared computeUnitLimit $declaredLimit out of range")
@@ -578,6 +603,7 @@ class SignTransactionVerifier(
         if (priorityFeeLamports > maxPriorityFeeLamports) {
             refuse("priorityFeeTooHigh", "priority fee $priorityFeeLamports exceeds ceiling $maxPriorityFeeLamports")
         }
+        return priorityFeeLamports
     }
 
     private fun expectedSquadsSequence(action: SignAction, kind: ProposalViewKind): List<String> {
