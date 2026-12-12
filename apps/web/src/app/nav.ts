@@ -1,7 +1,7 @@
 /**
  * Where each screen sits in the frame (Onyx's NAVITEMS, extended to every screen that exists).
  * The sidebar groups: Treasury, Hedging, Squadron, then the app's own screens. The foot holds
- * Settings and Proof. The tab bar holds Overview, Assets, Proposals, Risk and More once a squadron
+ * Settings and Proof. The tab bar holds Overview, Assets, Proposals, Apps and More once a squadron
  * is open; before that, the first three app screens and More. More lists every other screen.
  * Pure: tested under `node --test`.
  */
@@ -20,9 +20,9 @@ export interface NavGroup<T extends Placed = Placed> {
 
 /** Sidebar and More groups, by feature folder; a feature not listed falls into the last group. */
 export const GROUPS: readonly { title: string; features: readonly string[] }[] = [
-  { title: "Treasury", features: ["overview", "assets", "proposals", "activity"] },
+  { title: "Treasury", features: ["overview", "assets", "proposals", "apps", "activity"] },
   { title: "Hedging", features: ["positions", "hedge", "risk", "market"] },
-  { title: "Squadron", features: ["members", "health", "policy", "import"] },
+  { title: "Squadron", features: ["members", "limits", "health", "policy", "agents", "import"] },
   { title: "App", features: ["squadrons", "addressbook", "notifications", "mcp", "connect"] },
 ];
 
@@ -30,7 +30,7 @@ export const GROUPS: readonly { title: string; features: readonly string[] }[] =
 export const FOOT: readonly string[] = ["settings", "proof"];
 
 /** The tab bar's squadron tabs, in order; More is always last. */
-export const SQUADRON_TABS: readonly string[] = ["overview", "assets", "proposals", "risk"];
+export const SQUADRON_TABS: readonly string[] = ["overview", "assets", "proposals", "apps"];
 
 export const TAB_LIMIT = 5;
 
@@ -38,15 +38,18 @@ export const ICONS: Readonly<Record<string, GlyphName>> = {
   overview: "overview",
   assets: "assets",
   proposals: "proposals",
+  apps: "apps",
   activity: "clock",
   positions: "positions",
   hedge: "hedge",
   risk: "risk",
   market: "share",
   members: "members",
+  limits: "sliders",
+  agents: "spark",
   health: "health",
   policy: "check",
-  import: "plus",
+  import: "paste",
   squadrons: "cube",
   addressbook: "copy",
   notifications: "bang",
@@ -82,7 +85,10 @@ export function sideGroups<T extends Placed>(items: readonly T[]): { groups: Nav
  * More takes the last place whenever anything is left over.
  */
 export function tabItems<T extends Placed>(items: readonly T[]): { tabs: T[]; rest: T[] } {
-  const squadron = SQUADRON_TABS.map((f) => items.find((i) => i.feature === f)).filter((i): i is T => i !== undefined);
+  const squadron = SQUADRON_TABS.map((feature) =>
+    items.find((i) => i.feature === feature) ??
+      (feature === "apps" ? items.find((i) => i.feature === "risk") : undefined),
+  ).filter((item): item is T => item !== undefined);
   // Before a squadron is open the labels are long ("Notifications"): three tabs and More, so each
   // label keeps a quarter of a 390 px phone.
   const tabs = squadron.length > 0 ? squadron.slice(0, TAB_LIMIT - 1) : items.length <= TAB_LIMIT ? [...items] : items.slice(0, 3);
