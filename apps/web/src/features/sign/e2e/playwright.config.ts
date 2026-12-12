@@ -6,7 +6,7 @@
  */
 import { defineConfig } from "@playwright/test";
 
-const PORT = 5207;
+const PORT = Number(process.env.S11_PORT ?? 5207);
 
 export default defineConfig({
   testDir: ".",
@@ -17,15 +17,15 @@ export default defineConfig({
   workers: 1,
   reporter: [["list"]],
   use: {
-    baseURL: `http://localhost:${PORT}`,
+    baseURL: `http://127.0.0.1:${PORT}`,
     launchOptions: { executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] },
     serviceWorkers: "block",
   },
   webServer: {
-    command: `npx vite --port ${PORT} --strictPort`,
+    command: `npx --no-install vite --host 127.0.0.1 --port ${PORT} --strictPort --bypass-lock`,
     cwd: "../../../..",
-    url: `http://localhost:${PORT}/`,
-    reuseExistingServer: true,
+    url: `http://127.0.0.1:${PORT}/`,
+    reuseExistingServer: false,
     timeout: 120_000,
   },
   projects: [

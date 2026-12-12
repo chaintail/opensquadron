@@ -3,7 +3,7 @@
  * connected key. Opening an action raises S11 over it; the proposal stays visible behind the scrim.
  * The strip and the actions read through the data hooks; the sheet reads both endpoints itself.
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { forgetSharedReads } from "@opensquadron/solana";
@@ -15,8 +15,11 @@ import type { StripState } from "@opensquadron/ui-web";
 import { errorMessage, explorerUrl, IdentityControl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposal, useSettlement, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
-import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, classifySignPageReads, settlesByKeeper, summaryOf } from "./model.ts";
-import type { SheetAction } from "./engine.ts";
+import { needsPriceAck, samePriceRisk } from "../intel/priceGate.ts";
+import type { PriceGate } from "../intel/priceGate.ts";
+import { usePriceGate } from "../intel/usePriceGate.ts";
+import { ACTION_SLUG, sameShown, needsAck, actionFromSlug, amountOf, approveRunsNow, classifySignPageReads, settlesByKeeper, summaryOf } from "./model.ts";
+import type { SheetAction, SigningRead } from "./engine.ts";
 import { SignStyles, Skeleton, StatusBlock } from "./parts.tsx";
 import { SignSheet } from "./SignSheet.tsx";
 import { loadSignStack } from "./stack.ts";
@@ -26,6 +29,8 @@ import type { SignTransaction } from "./useSignFlow.ts";
 
 /** Read-path data older than this shows its age in the review colour. */
 const FRESH_MS = 60_000;
+/** A paused price refresh must never carry a hold across a delayed reconnect. */
+const PRICE_REVIEW_MS = 15_000;
 
 export function basePath(multisig: string, index: string): string {
   return `/s/${multisig}/proposals/${index}/sign`;
@@ -352,6 +357,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
         : undefined,
     [hasSignOnly, signTransaction, adapter],
   );
+  const guard = useRef<((read: SigningRead) => boolean) | null>(null);
   const { phase, confirm, retry, continueMemoryOnly } = useSignFlow({
     engine: open ? stack.engine : null,
     multisig,
@@ -359,8 +365,69 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
     action,
     signer: signer?.key ?? null,
     signTransaction: sign,
+    beforeWallet: read => guard.current?.(read) ?? false,
     onSettled: () => { forgetSharedReads(); void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] }); },
   });
+  // Only a signing read may supply the trade being reviewed. Reject and cancel stay available.
+  const reviewRead = open && phase.p === "ready" ? phase.read : null;
+  const positiveAction = action !== "reject" && action !== "cancel";
+  const prices = usePriceGate(multisig, positiveAction && reviewRead ? reviewRead.actions : []);
+  const [checkingPrice, setCheckingPrice] = useState(false);
+  const [priceIssue, setPriceIssue] = useState<"expired" | "changed" | null>(null);
+  const inProgress = useRef(false);
+  const accepted = useRef<{ read: SigningRead; gate: PriceGate; acknowledged: boolean; scope: object; until: number } | null>(null);
+  const warnings = JSON.stringify([projection.flags, projection.simulation?.verdict]);
+  const scope = useMemo(() => ({}), [stack.engine, multisig, index, action, signer?.key, settings, sign, open, warnings]);
+  const active = useRef<{ scope: object; read: SigningRead | null } | null>(null);
+  useLayoutEffect(() => {
+    active.current = { scope, read: reviewRead };
+    guard.current = (read) => {
+      const permit = accepted.current;
+      if (!permit || permit.scope !== scope || permit.read !== reviewRead || !sameShown(action, permit.read, read)) return false;
+      if (Date.now() >= permit.until) return false;
+      const latest = prices.current();
+      if (!samePriceRisk(permit.gate, latest)) return false;
+      return permit.acknowledged || (!needsPriceAck(latest) && !needsAck(action, read, projection));
+    };
+    return () => { active.current = null; guard.current = null; };
+  });
+  useEffect(() => { setPriceIssue(null); }, [reviewRead, scope]);
+
+  async function confirmReviewed(acknowledged: boolean) {
+    if (!reviewRead || inProgress.current || prices.gate.state === "pending") return;
+    if ((needsPriceAck(prices.gate) || needsAck(action, reviewRead, projection)) && !acknowledged) return;
+    inProgress.current = true;
+    const until = prices.gate.state === "none" ? Infinity : Date.now() + PRICE_REVIEW_MS;
+    try {
+      if (prices.gate.state !== "none") {
+        setPriceIssue(null);
+        setCheckingPrice(true);
+        // The query is shared with other readers. Expire this hold without cancelling their request.
+        let timer: number | undefined;
+        const expired = new Promise<null>(resolve => {
+          timer = window.setTimeout(() => resolve(null), PRICE_REVIEW_MS);
+        });
+        const refreshed = await Promise.race([prices.refresh(), expired]).catch(() => null)
+          .finally(() => window.clearTimeout(timer));
+        if (active.current?.scope !== scope || active.current.read !== reviewRead) return;
+        if (!refreshed || Date.now() >= until) {
+          setPriceIssue("expired");
+          return;
+        }
+        if (!samePriceRisk(prices.gate, refreshed)) {
+          setPriceIssue("changed");
+          return;
+        }
+      }
+      accepted.current = { read: reviewRead, gate: prices.gate, acknowledged, scope, until };
+      await confirm();
+    } finally {
+      accepted.current = null;
+      inProgress.current = false;
+      if (active.current) setCheckingPrice(false);
+    }
+  }
+
   return (
     <SignSheet
       open={open}
@@ -371,7 +438,10 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
       signer={signer}
       settlement={settlement}
       explorer={(kind, value) => explorerUrl(settings, kind, value)}
-      onConfirm={() => void confirm()}
+      price={prices.gate}
+      checkingPrice={checkingPrice}
+      priceIssue={priceIssue ?? (phase.p === "ready" && phase.priceChanged ? "changed" : null)}
+      onConfirm={(acknowledged) => void confirmReviewed(acknowledged)}
       onRetry={retry}
       onContinueMemoryOnly={continueMemoryOnly}
       onClose={onClose}

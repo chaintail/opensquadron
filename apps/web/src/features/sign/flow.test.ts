@@ -2648,3 +2648,25 @@ for (const [action, field] of [["approve", "approved"], ["reject", "rejected"], 
     });
   }
 }
+
+test("a late price warning after re-reading the chain returns to review without any wallet request", async () => {
+  const env = makeEnv();
+  let calls = 0;
+  let checked = false;
+  const ctrl = createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action: "approve",
+    signer: env.member.publicKey.toBase58(), signTransaction: realSigner(env.member, () => calls++),
+    beforeWallet: () => { checked = true; return false; },
+    store: new PendingStore(), now: () => Number(NOW_S) * 1000,
+    onPhase: () => {},
+  });
+  await ctrl.start();
+  const before = env.readCalls();
+  await ctrl.confirm();
+  assert.ok(checked && env.readCalls() > before);
+  const phase = ctrl.phase();
+  assert.ok(phase.p === "ready" && phase.priceChanged);
+  assert.equal(calls, 0);
+  assert.equal(env.sendCalls(), 0);
+  ctrl.dispose();
+});

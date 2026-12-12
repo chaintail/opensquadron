@@ -61,6 +61,18 @@ function overlay(base: DataProvider, chain: LocalChain): DataProvider {
       const s = chain.scenario();
       if (s.down) throw new Error("Neither endpoint answered.");
       const result = await base.read(name, params, context);
+      if (name === "useVenueMarkets" && s.market) {
+        const order = chain.proposal("6")?.actions.find(a => a.kind === "perp.open" || a.kind === "perp.close");
+        if (!order || (order.kind !== "perp.open" && order.kind !== "perp.close") || s.market === "missing") {
+          return [] as unknown as DataHookResult<N>;
+        }
+        const buy = (order.kind === "perp.open") === (order.side === "long");
+        const value = s.market === "pass" ? order.limitPrice : buy ? "1" : "10000";
+        const markets = result as DataHookResult<"useVenueMarkets">;
+        return markets.map(m => m.venue === order.venue && m.symbol === order.market.replace(/-PERP$/, "")
+          ? { ...m, mark: { source: m.mark.source, value, stale: false, observedAt: Date.now() } }
+          : m) as DataHookResult<N>;
+      }
       if (name === "useProposal") {
         const p = result as DataHookResult<"useProposal">;
         const view = chain.proposal(p.index) ?? p;

@@ -118,7 +118,7 @@ type BasePhase =
   | { p: "error"; message: string }
   | { p: "blocked"; read?: SigningRead; block: Block }
   /** `changed`: a fresh read before the wallet differed from what was shown; it is shown now instead. */
-  | { p: "ready"; read: SigningRead; changed?: boolean }
+  | { p: "ready"; read: SigningRead; changed?: boolean; priceChanged?: boolean }
   | { p: "wallet"; read: SigningRead }
   | { p: "sending"; read?: SigningRead; signature: Sig; otherSigner?: Address }
   | { p: "unsettled"; read?: SigningRead; signature: Sig; message: string; otherSigner?: Address }
@@ -154,6 +154,8 @@ export interface FlowInput {
   /** The connected key, or null when watching or not connected. */
   signer: Address | null;
   signTransaction: SignTransaction | undefined;
+  /** Synchronous, local check after the final signing read and immediately before the wallet handoff. */
+  beforeWallet?: (read: SigningRead) => boolean;
   onSettled?: () => void;
 }
 
@@ -816,6 +818,13 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
                 });
                 return { kind: "none" };
               }
+            }
+
+            // A changed price warning must be reviewed again. This check never supplies transaction bytes.
+            if (options.beforeWallet && !options.beforeWallet(read)) {
+              ready = r;
+              setPhase({ p: "ready", read, priceChanged: true });
+              return { kind: "none" };
             }
 
             // 4. Open wallet while holding the exclusive cross-tab lock.

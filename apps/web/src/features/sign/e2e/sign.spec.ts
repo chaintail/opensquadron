@@ -3,9 +3,8 @@
  * the local chain and the fixture squadron. Walks approve, the time lock countdown, execute and
  * the three keeper settlement outcomes; verifies endpoint disagreement, unknown-instruction hard
  * refusal (AND-01), sign-and-send-only wallet and bogus-signature refusal (AND-02), and known
- * danger-flag acknowledgement. Captures go to SHOTS (default /tmp/claude-1000/opensquadron-shots/WEB-07).
+ * danger-flag acknowledgement. Set SHOTS to opt into captures.
  */
-import { mkdirSync } from "node:fs";
 import { Keypair } from "@solana/web3.js";
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
@@ -14,9 +13,10 @@ import { attachTestEd25519Wallet } from "./wallet.ts";
 const RECORDED = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
 const SHOTS = process.env.SHOTS ?? "/tmp/claude-1000/opensquadron-shots/WEB-07";
-mkdirSync(SHOTS, { recursive: true });
+
 
 type Scenario = {
+  market?: "pass" | "stop" | "missing";
   mismatch?: boolean;
   executeFails?: boolean;
   settlement?: "filled" | "refunded" | "failed";
@@ -31,13 +31,13 @@ async function boot(
   scenario: Scenario = {},
   wallet: "wallet" | "signAndSendOnly" | "watch" | "none" = "wallet",
 ) {
-  await page.context().route("**/*", (r) => (new URL(r.request().url()).hostname === "localhost" ? r.continue() : r.abort()));
+  await page.context().route("**/*", (r) => (new URL(r.request().url()).hostname === "127.0.0.1" ? r.continue() : r.abort()));
   await page.clock.install();
   const kp = wallet === "wallet" || wallet === "signAndSendOnly" ? Keypair.generate() : null;
   const fullScenario: Scenario = kp ? { ...scenario, signer: kp.publicKey.toBase58() } : scenario;
   await page.addInitScript((s) => {
     (globalThis as { __opensquadronLocalChain?: unknown }).__opensquadronLocalChain = s;
-  }, fullScenario);
+  }, { market: "pass" as const, ...fullScenario });
   if (kp) {
     await attachTestEd25519Wallet(page, kp, {
       name: "Test wallet",
@@ -47,7 +47,12 @@ async function boot(
   if (wallet === "watch") await page.addInitScript((k) => window.localStorage.setItem("opensquadron.watch.v1", k), CONTROLLER);
 }
 
+async function visit(page: Page, path: string) {
+  await page.goto("/src/features/sign/e2e/harness.html?at=" + encodeURIComponent(path));
+}
+
 async function shot(page: Page, info: TestInfo, name: string) {
+  if (!process.env.SHOTS) return;
   await page.waitForTimeout(350);
   await page.screenshot({ path: `${SHOTS}/${info.project.name === "phone" ? 390 : 1280}-${name}.png` });
 }
@@ -56,7 +61,7 @@ async function steer(page: Page, scenario: Scenario) {
   await page.evaluate((s) => {
     const g = globalThis as { __opensquadronLocalChain?: Scenario };
     const prev = g.__opensquadronLocalChain;
-    g.__opensquadronLocalChain = prev?.signer ? { signer: prev.signer, ...s } : s;
+    g.__opensquadronLocalChain = prev?.signer ? { signer: prev.signer, market: prev.market, ...s } : s;
   }, scenario);
 }
 
@@ -77,7 +82,7 @@ async function signed(page: Page): Promise<number> {
 }
 
 async function approveThenExecute(page: Page, info: TestInfo, tag: string) {
-  await page.goto(`/s/${RECORDED}/proposals/6/sign`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign`);
   await expect(page.getByTestId("sign-strip")).toBeVisible({ timeout: 30_000 });
   // Time lock is 600 s, so the plain approve is offered, never approve-and-execute.
   await expect(page.getByTestId("sign-approve-execute")).toHaveCount(0);
@@ -145,7 +150,7 @@ test("execute, failed", async ({ page }, info) => {
 
 test("endpoint reads that disagree keep the hold locked", async ({ page }, info) => {
   await boot(page, { mismatch: true });
-  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
   await expect(page.getByTestId("s11-blocked")).toContainText("Endpoints disagree", { timeout: 30_000 });
   await expect(page.getByTestId("s11-hold")).toHaveCount(0);
   await shot(page, info, "s11-endpoints-disagree");
@@ -157,7 +162,7 @@ test("endpoint reads that disagree keep the hold locked", async ({ page }, info)
 
 test("a disagreement found while the hold is offered locks it", async ({ page }) => {
   await boot(page, {});
-  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
   await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 30_000 });
   await steer(page, { mismatch: true });
   // Past the re-check age, the hold reads both endpoints again before the wallet opens.
@@ -170,7 +175,7 @@ test("a disagreement found while the hold is offered locks it", async ({ page })
 
 test("a failed execute simulation blocks execute", async ({ page }, info) => {
   await boot(page, { executeFails: true });
-  await page.goto(`/s/${RECORDED}/proposals/6/sign`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign`);
   await page.getByTestId("sign-approve").click({ timeout: 30_000 });
   await hold(page);
   await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
@@ -184,7 +189,7 @@ test("a failed execute simulation blocks execute", async ({ page }, info) => {
 
 test("reject, the wallet closing, and try again", async ({ page }, info) => {
   await boot(page, {});
-  await page.goto(`/s/${RECORDED}/proposals/6/sign`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign`);
   await page.getByTestId("sign-reject").click({ timeout: 30_000 });
   await expect(page.getByTestId("s11-hold")).toContainText("Hold to reject", { timeout: 15_000 });
   await shot(page, info, "s11-reject-ready");
@@ -205,21 +210,21 @@ test("reject, the wallet closing, and try again", async ({ page }, info) => {
 
 test("states: checking, empty, error, stale, watch only", async ({ page }, info) => {
   await boot(page, { stale: true });
-  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
   await expect(page.getByTestId("s11")).toBeVisible({ timeout: 30_000 });
-  await page.screenshot({ path: `${SHOTS}/${info.project.name === "phone" ? 390 : 1280}-s11-checking.png` });
+  if (process.env.SHOTS) await page.screenshot({ path: `${SHOTS}/${info.project.name === "phone" ? 390 : 1280}-s11-checking.png` });
   await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 15_000 });
   await expect(page.getByTestId("s11")).toContainText("Stale");
   await shot(page, info, "s11-stale");
 
-  await page.goto(`/s/${RECORDED}/proposals/99/sign`);
+  await visit(page, `/s/${RECORDED}/proposals/99/sign`);
   await expect(page.getByTestId("sign-empty")).toBeVisible({ timeout: 30_000 });
   await shot(page, info, "sign-empty");
 });
 
 test("states: error with retry", async ({ page }, info) => {
   await boot(page, { down: true });
-  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
   await expect(page.getByTestId("sign-error")).toBeVisible({ timeout: 30_000 });
   await shot(page, info, "sign-error");
   await steer(page, {});
@@ -229,15 +234,75 @@ test("states: error with retry", async ({ page }, info) => {
 
 test("states: watch only", async ({ page }, info) => {
   await boot(page, {}, "watch");
-  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
   await expect(page.getByTestId("s11-blocked")).toContainText("Connect a wallet to vote", { timeout: 30_000 });
   await expect(page.getByTestId("s11-hold")).toHaveCount(0);
   await shot(page, info, "s11-watch-only");
 });
 
+test("the direct approve route checks current prices and a new Stop requires acknowledgement", async ({ page }) => {
+  await boot(page, { market: "stop" });
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11-price")).toContainText("outside your 0.50% price tolerance", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-hold")).toBeDisabled();
+  await page.getByTestId("s11-ack").check();
+  await expect(page.getByTestId("s11-hold")).toBeEnabled();
+  expect(await signed(page)).toBe(0);
+  await hold(page);
+  await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
+  expect(await signed(page)).toBe(1);
+});
+
+test("a price moving beyond tolerance while holding stops the wallet handoff", async ({ page }) => {
+  await boot(page);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
+  const button = page.getByTestId("s11-hold");
+  await expect(button).toBeEnabled({ timeout: 15_000 });
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await steer(page, { market: "stop" });
+  await expect(page.getByTestId("s11-price-changed")).toBeVisible({ timeout: 15_000 });
+  await page.mouse.up();
+  await expect(page.getByTestId("s11-ack")).not.toBeChecked();
+  await expect(button).toBeDisabled();
+  expect(await signed(page)).toBe(0);
+});
+
+test("a price refresh paused offline cannot open the wallet on reconnect", async ({ page }) => {
+  await boot(page);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
+  const button = page.getByTestId("s11-hold");
+  await expect(button).toBeEnabled({ timeout: 15_000 });
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(page.getByTestId("s11-price")).toContainText("Checking prices again");
+  await page.mouse.up();
+  await page.clock.fastForward(16_000);
+  await expect(page.getByTestId("s11-price-changed")).toContainText("Check your connection");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(button).toBeEnabled();
+  expect(await signed(page)).toBe(0);
+  await hold(page);
+  await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
+  expect(await signed(page)).toBe(1);
+});
+
+test("missing market prices remain explicit and cannot use an unchecked hold", async ({ page }) => {
+  await boot(page, { market: "missing" });
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
+  await expect(page.getByTestId("s11-price")).toContainText("could not be verified", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-hold")).toBeDisabled();
+  expect(await signed(page)).toBe(0);
+});
+
 test("a known danger flag holds the approve behind the acknowledgement", async ({ page }, info) => {
   await boot(page, { changed: true });
-  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
   await expect(page.getByTestId("s11-flag-AUTHORITY_CHANGE")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("s11-hold")).toContainText("anyway");
   await expect(page.getByTestId("s11-hold")).toBeDisabled();
@@ -248,7 +313,7 @@ test("a known danger flag holds the approve behind the acknowledgement", async (
 
 test("an unknown instruction hard-blocks approve with every action and warning visible, while reject stays open (AND-01, QA-03a BLOCKER-4a)", async ({ page }, info) => {
   await boot(page, {});
-  await page.goto(`/s/${RECORDED}/proposals/7/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/7/sign/approve`);
   await expect(page.getByTestId("s11-blocked")).toContainText("Unknown instruction. Cannot approve or execute.", { timeout: 30_000 });
   await expect(page.getByTestId("s11-hold")).toHaveCount(0);
   await expect(page.getByTestId("s11-ack")).toHaveCount(0);
@@ -266,7 +331,7 @@ test("an unknown instruction hard-blocks approve with every action and warning v
   await shot(page, info, "s11-warnings");
 
   // Reject stays available for an unknown-instruction proposal.
-  await page.goto(`/s/${RECORDED}/proposals/7/sign/reject`);
+  await visit(page, `/s/${RECORDED}/proposals/7/sign/reject`);
   await expect(page.getByTestId("s11-hold")).toContainText("Hold to reject", { timeout: 15_000 });
   await hold(page);
   await expect(page.getByTestId("s11-result")).toContainText("Rejected", { timeout: 15_000 });
@@ -275,14 +340,14 @@ test("an unknown instruction hard-blocks approve with every action and warning v
 
 test("a sign-and-send-only wallet is refused for approve with no hold offered (AND-02)", async ({ page }) => {
   await boot(page, {}, "signAndSendOnly");
-  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
   await expect(page.getByTestId("s11-blocked")).toContainText("Wallet cannot sign without sending.", { timeout: 30_000 });
   await expect(page.getByTestId("s11-hold")).toHaveCount(0);
 });
 
 test("a bogus wallet signature is rejected before send (AND-02)", async ({ page }) => {
   await boot(page, {});
-  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
   await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 30_000 });
   await page.evaluate(() => {
     (window as unknown as { __testWallet: { bogus: boolean } }).__testWallet.bogus = true;
@@ -293,7 +358,7 @@ test("a bogus wallet signature is rejected before send (AND-02)", async ({ page 
 
 test("a proposal that changed before the wallet is shown again and the wallet stays closed (QA-03a HIGH-3)", async ({ page }, info) => {
   await boot(page, {});
-  await page.goto(`/s/${RECORDED}/proposals/6/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
   const button = page.getByTestId("s11-hold");
   await expect(button).toBeEnabled({ timeout: 30_000 });
   await expect(page.getByTestId("s11-ack")).toHaveCount(0);
@@ -315,7 +380,7 @@ test("a proposal that changed before the wallet is shown again and the wallet st
 
 test("an instruction no decoder words shows raw above the unknown-instruction block (AND-01, fix review R4)", async ({ page }, info) => {
   await boot(page, {});
-  await page.goto(`/s/${RECORDED}/proposals/7/sign/approve`);
+  await visit(page, `/s/${RECORDED}/proposals/7/sign/approve`);
   await expect(page.getByTestId("s11-blocked")).toContainText("Unknown instruction. Cannot approve or execute.", { timeout: 30_000 });
   await expect(page.getByTestId("s11-hold")).toHaveCount(0);
   await expect(page.getByTestId("s11-ack")).toHaveCount(0);
