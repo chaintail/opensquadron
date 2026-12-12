@@ -91,7 +91,7 @@ export type CloseFailure =
   | { kind: "refused"; message: string }
   | { kind: "undecided"; pending: PendingClose; message: string }
   | { kind: "cancelled" }
-  | { kind: "error"; message: string };
+  | { kind: "error"; message: string; definitive?: boolean };
 
 export class CloseError extends Error {
   readonly failure: CloseFailure;
@@ -155,6 +155,8 @@ export function checkDraftUnchanged(plan: InnerPlan, draft: CloseDraft, venue: P
 }
 
 export interface CloseSubmitOptions {
+  /** True while the exact sheet, connection and wallet that opened it remain active. */
+  readonly current?: () => boolean;
   /** Cancellation signal when the Close sheet closes or unmounts. */
   readonly signal?: AbortSignal;
   /** Called immediately after the wallet returns verified signed bytes, before broadcast completes. */
@@ -164,8 +166,10 @@ export interface CloseSubmitOptions {
 /** What the screen needs from a close source: the venues it can build at, build, and submit. */
 export interface ClosePort {
   venues: readonly VenueId[];
+  /** Read-only signature status recovery, even after leaving the screen. */
+  source?: import("../hedge/engine/receipt.ts").ReceiptSource;
   build(position: PerpPosition, snapshot: SquadronSnapshot): Promise<CloseDraft>;
-  /** Creates and approves the proposal with the connected wallet; resolves with its index. */
+  /** Creates one proposal. Approval and execution are separate actions. */
   submit(draft: CloseDraft, creator: Address, options?: CloseSubmitOptions): Promise<{ index: string }>;
   /** Keeps watching an already-signed undecided close without re-signing or sending a second proposal. */
   watchPending?(pending: PendingClose, signal?: AbortSignal): Promise<{ index: string }>;
@@ -174,6 +178,8 @@ export interface ClosePort {
 export interface ClosePortDeps {
   /** The two endpoints the signing path compares, from settings. */
   pair: { ok: true; pair: readonly [string, string] } | { ok: false };
+  /** Fixed for pinned local recordings only. Release builds use the current clock. */
+  now?: () => number;
   /** The device's two-endpoint client; built from `pair` when absent. */
   rpc?: Rpc;
   /** Optional two-endpoint broadcaster pair; built from `pair` when absent. */

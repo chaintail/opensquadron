@@ -32,7 +32,7 @@ export const positionsCss = String.raw`
 .s19{display:flex;flex-direction:column;gap:${v("space.4")};padding-bottom:${v("space.6")};max-width:${v("layout.contentMax")};min-width:0}
 .s19-head{display:flex;flex-direction:column;gap:${v("space.1")}}
 .s19-head h1,.s19-head p{margin:0}
-.s19-head p{text-wrap:pretty}
+.s19-head p{display:none;text-wrap:pretty}
 .s19-venue+.s19-venue{margin-top:${v("space.5")}}
 .s19-venue{display:flex;flex-direction:column;gap:${v("space.3")};min-width:0}
 .s19-vh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:${v("space.2")}}
@@ -43,13 +43,18 @@ export const positionsCss = String.raw`
 .s19-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:${v("space.3")} ${v("space.4")};margin:0}
 .s19-metric{display:flex;flex-direction:column;gap:${v("space.1")};min-width:0;padding:${v("space.1")} 0}
 .s19-metric dt{color:${v("color.text.secondary")}}
-.s19-metric dd{margin:0;white-space:nowrap}
+.s19-metric dd{margin:0;overflow-wrap:anywhere}
+.s19-metric .os-t-figure{font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+.s19-coverage{display:grid;gap:${v("space.2")};min-width:0}
+.s19-explain{color:${v("color.text.secondary")};display:grid;gap:${v("space.1")};text-wrap:pretty}
+.s19-explain p,.s19-sheet p{margin:0}
+.s19-review{display:inline-flex;justify-content:center;align-items:center;min-height:var(--layout-touch-target);color:${v("color.you.text")};font-weight:var(--font-weight-semibold)}
 .s19-metric .s19-cap{color:${v("color.text.muted")};text-wrap:balance}
 .s19-dash{color:${v("color.text.muted")}}
 
 /* desktop table: owner and explorer folded under market, mark under entry (ONYX-DELTA (e)) */
 .s19-table{display:none;min-width:0;max-width:100%;overflow:hidden}
-.s19-table .os-table th,.s19-table .os-table td{padding-inline:${v("space.2")}}
+.s19-table .os-table th,.s19-table .os-table td{padding-inline:calc(${v("space.3")} / 2)}
 .s19-table .os-table th:first-child,.s19-table .os-table td:first-child{padding-left:${v("space.3")};width:100%}
 .s19-table .os-table th:last-child,.s19-table .os-table td:last-child{padding-right:${v("space.3")}}
 .s19-table .os-table td{vertical-align:middle}
@@ -72,14 +77,14 @@ export const positionsCss = String.raw`
 /* phone card */
 .s19-cards{display:flex;flex-direction:column;gap:${v("space.3")}}
 .s19-card{display:flex;flex-direction:column;gap:${v("space.3")};padding:${v("space.4")}}
-.s19-card__top{display:flex;justify-content:space-between;align-items:flex-start;gap:${v("space.3")}}
+.s19-card__top{display:flex;flex-wrap:wrap;overflow-wrap:anywhere;justify-content:space-between;align-items:flex-start;gap:${v("space.3")}}
 .s19-card__mkt{display:flex;flex-direction:column;gap:${v("space.1")};min-width:0}
 .s19-card__mkt .os-t-placard{color:${v("color.text.primary")}}
 .s19-card__end{display:flex;flex-direction:column;align-items:flex-end;gap:${v("space.1")}}
-.s19-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(${v("space.7")} * 2),1fr));gap:${v("space.3")} ${v("space.2")};margin:0}
+.s19-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11ch),1fr));gap:${v("space.3")} ${v("space.2")};margin:0}
 .s19-facts div{display:flex;flex-direction:column;gap:${v("space.1")};min-width:0}
 .s19-facts dt{color:${v("color.text.muted")}}
-.s19-facts dd{margin:0;white-space:nowrap}
+.s19-facts dd{margin:0;overflow-wrap:anywhere}
 .s19-facts small{display:block;color:${v("color.text.muted")}}
 .s19-card .os-gauge__track{min-width:0}
 .s19-owner{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 ${v("space.2")};min-width:0;color:${v("color.text.secondary")}}
@@ -93,8 +98,14 @@ export const positionsCss = String.raw`
 .s19-failed{display:flex;flex-direction:column;align-items:stretch;gap:${v("space.2")}}
 .s19-sheet .s19-fail{justify-content:flex-start;flex-wrap:wrap}
 .s19-sheet{display:flex;flex-direction:column;gap:${v("space.4")}}
-.s19-sheet ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:${v("space.1")};color:${v("color.text.secondary")}}
-.s19-sheet li{overflow-wrap:anywhere}
+.s19-detail{display:grid;grid-template-columns:minmax(0,40fr) minmax(0,60fr);gap:${v("space.3")} ${v("space.2")};margin:0;overflow-wrap:anywhere}
+.s19-detail dt{color:${v("color.text.secondary")}}
+.s19-detail dd{margin:0;text-align:end;font-variant-numeric:tabular-nums;font-weight:var(--font-weight-semibold)}
+@media (max-width:359px){
+  .s19-detail{grid-template-columns:minmax(0,1fr);gap:${v("space.1")}}
+  .s19-detail dd{text-align:start;margin-bottom:${v("space.2")}}
+}
+@media (forced-colors:active){.s19-review{outline:1px solid LinkText}}
 
 /* empty and error: next to where the positions go */
 .s19-note{display:flex;flex-direction:column;align-items:flex-start;gap:${v("space.3")};padding:${v("space.5")} ${v("space.4")}}
@@ -111,6 +122,7 @@ export const positionsCss = String.raw`
 .s19-skel :is(.s19-v,small),.s19-skel :is(.s19-v,small) *{color:transparent !important;user-select:none}
 
 @media ${DESKTOP}{
+  .s19-head p{display:block}
   .s19-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:0 ${v("space.5")}}
   .s19-table{display:block;padding:0}
   .s19-cards{display:none}

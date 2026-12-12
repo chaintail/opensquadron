@@ -49,6 +49,7 @@ async function serve(): Promise<() => void> {
 
 async function open(browser: Browser, state: StateName, width: number, height: number, opts: { scale?: number; ageMs?: number; close?: string; wallet?: string } = {}): Promise<Page> {
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
+  await page.route("**/*", route => new URL(route.request().url()).hostname === "localhost" ? route.continue() : route.abort());
   if (opts.wallet) await injectWallet(page, opts.wallet);
   await page.clock.setFixedTime(new Date(FIXTURE_OBSERVED_AT + (opts.ageMs ?? 4000)));
   await page.goto(`http://localhost:${PORT}/src/features/positions/check/index.html?state=${state}${opts.close ? `&close=${opts.close}` : ""}`);
@@ -155,7 +156,7 @@ try {
       await page.waitForTimeout(600);
       await hold.hover();
       await page.mouse.down();
-      await page.clock.runFor(1500);
+      await page.waitForTimeout(1500);
       await page.mouse.up();
       const note = sheet.getByTestId("s19-close-failure");
       await note.waitFor({ timeout: 10000 });
@@ -163,7 +164,7 @@ try {
       const holds = await sheet.getByTestId("s19-close-hold").count();
       if (stopKind === "refused") check(`${w} a refused close says why and offers nothing to sign`, text.includes("different transaction index") && text.includes("Nothing to sign.") && holds === 0, text);
       if (stopKind === "endpoints") check(`${w} endpoints that disagree stop the close`, text.includes("Endpoints disagree. Nothing to sign.") && holds === 0, text);
-      if (stopKind === "error") check(`${w} a failed close says what failed and keeps the hold`, text.includes("cannot sign") && holds === 1, text);
+      if (stopKind === "error") check(`${w} a failed close requires a fresh review`, text.includes("cannot sign") && holds === 0, text);
       check(`${w} ${stopKind} no sideways scroll`, (await overflowX(page)) <= 0);
       await shot(page, `S19-${w}-day-close-${stopKind}.png`);
       await page.close();

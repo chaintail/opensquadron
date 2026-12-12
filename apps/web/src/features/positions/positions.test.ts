@@ -11,21 +11,33 @@ import { jupiterPositionAccount, localRpcFor, withVaultAccounts } from "./testda
 
 const data = createFixtureData();
 const input = (over: Partial<Parameters<typeof buildVenues>[0]> = {}) => ({
-  positions: data.positions, markets: data.markets, snapshot: data.snapshot, proposals: data.proposals, closable: () => true, ...over,
+  now: data.overview.observedAt, positions: data.positions, markets: data.markets, snapshot: data.snapshot, proposals: data.proposals, closable: () => true, ...over,
 });
 
-test("health thresholds: pass from 50%, review from 20%, stop below", () => {
-  assert.equal(healthTone("50"), "pass");
-  assert.equal(healthTone("49.99"), "review");
-  assert.equal(healthTone("20"), "review");
-  assert.equal(healthTone("19.9"), "stop");
+test("health scores apply cushion thresholds above required maintenance", () => {
+  assert.equal(healthTone("150"), "pass");
+  assert.equal(healthTone("149.99"), "review");
+  assert.equal(healthTone("120"), "review");
+  assert.equal(healthTone("119.9"), "stop");
 });
 
 test("carry is signed for the position's side", () => {
   const m = data.markets;
-  assert.equal(carryFor({ venue: "jupiter", symbol: "SOL", side: "short" }, m), "-4.2");
-  assert.equal(carryFor({ venue: "jupiter", symbol: "SOL", side: "long" }, m), "4.2");
-  assert.equal(carryFor({ venue: "phoenix", symbol: "BTC", side: "short" }, m), null);
+  assert.equal(carryFor({ venue: "jupiter", symbol: "SOL", side: "short" }, m, data.overview.observedAt), "-4.2");
+  assert.equal(carryFor({ venue: "jupiter", symbol: "SOL", side: "long" }, m, data.overview.observedAt), "4.2");
+  assert.equal(carryFor({ venue: "phoenix", symbol: "BTC", side: "short" }, m, data.overview.observedAt), null);
+});
+
+test("carry expires on the earlier clock and never promotes a chain fallback to zero cost", () => {
+  const now = data.overview.observedAt;
+  const m = data.markets.find(m => m.venue === "phoenix")!;
+  const p = { venue: "phoenix", symbol: "SOL", side: "short" } as const;
+  for (const patch of [{ stale: true }, { observedAt: now + 1 }, { sourceAt: now - 60_000 }, { observedAt: now - 60_000 }, { sourceAt: now + 1 }]) {
+    assert.equal(carryFor(p, [{ ...m, mark: { ...m.mark, ...patch } }], now), null);
+    assert.equal(carryFor(p, [{ ...m, carryAprPct: { ...m.carryAprPct, ...patch } }], now), null);
+  }
+  assert.equal(carryFor(p, [{ ...m, carryAprPct: { ...m.carryAprPct, source: "chain", value: "0" } }], now), null);
+  assert.equal(carryFor(p, [m], now), "2.4");
 });
 
 test("liquidation distance is signed percent of the mark", () => {
@@ -53,7 +65,7 @@ test("venues with positions only, by gross notional; a pending open is not open"
   assert.equal(jup.metrics[3]!.value, "1.82x");
   const sol = jup.rows[0]!;
   assert.equal(sol.healthText, "81%");
-  assert.equal(sol.healthTone, "pass");
+  assert.equal(sol.healthTone, "stop");
   assert.equal(sol.ownerLabel, "Vault 0");
   assert.equal(sol.carry, "−4.2% yearly");
   assert.equal(sol.canClose, true);
@@ -106,4 +118,22 @@ test("a plan that decodes to anything but one perp.close stops the close", async
   const other = { ...p, account: jupiterPositionAccount(p.owner, "SOL", "long") };
   assert.throws(() => checkCloseActions(decodePlan(plan, { programId: JUPITER_PROGRAM_ID, decode }), other), /another position/);
   await assert.rejects(buildCloseDraft({ position: { ...p, venue: "percolator" }, snapshot: data.snapshot, ctx, venue: { id: "jupiter", programId: JUPITER_PROGRAM_ID, buildClose, decode } }), /No close builder/);
+});
+
+test("shared Phoenix collateral is counted once across markets and identity includes both market and side", () => {
+  const a: PerpPosition = { ...data.positions[0]!, venue: "phoenix", collateralUsd: "100", equityUsd: "103",
+    unrealizedPnlUsd: "2", accruedFeesUsd: "1", symbol: "SOL", side: "short", liquidationPrice: "0" };
+  const b = { ...a, symbol: "BTC", unrealizedPnlUsd: "3" };
+  const action = { kind: "perp.close", market: "SOL", side: "short", account: a.account, venue: a.venue } as const;
+  const proposal = { ...data.proposals[0]!, index: "120", status: "active", stale: false, actions: [action] } as ProposalView;
+  const [view] = buildVenues(input({ positions: [a, b], proposals: [proposal] }));
+  assert.equal(view?.metrics[0]!.exact, "103");
+  assert.equal(view?.metrics[1]!.exact, "5");
+  assert.equal(new Set(view!.rows.map(r => r.key)).size, 2);
+  assert.equal(view?.rows.find(r => r.position.symbol === "BTC")?.reviewIndex, null);
+  const sol = view?.rows.find(r => r.position.symbol === "SOL");
+  assert.equal(sol?.reviewIndex, "120");
+  assert.equal(sol?.liquidation, null);
+  assert.equal(sol?.canClose, false);
+  assert.equal(requestDirection(b.account, [{ ...proposal, status: "executed" }], b), null);
 });

@@ -16,26 +16,36 @@ export const VENUE_NAMES: Record<VenueId, string> = {
   percolator: "Percolator",
 };
 
-/** Health thresholds of the spec: pass at 50% and above, review from 20%, stop below 20%. */
+/** Jupiter and Phoenix return equity divided by maintenance. The first 100% covers
+ * maintenance. Apply the 50% and 20% cushion thresholds to the surplus only. */
 export type HealthTone = "pass" | "review" | "stop";
 
 export function healthTone(pct: Exact): HealthTone {
-  if (compare(pct, "50") >= 0) return "pass";
-  if (compare(pct, "20") >= 0) return "review";
+  if (compare(pct, "150") >= 0) return "pass";
+  if (compare(pct, "120") >= 0) return "review";
   return "stop";
 }
 
-/** The venue reports health as a fraction ("0.81"); the screen shows percent. */
+/** Show the actual collateral coverage ratio as a percentage. */
 export function healthPercent(health: Exact): Exact {
   return multiply(health, "100");
 }
 
+export const MARK_FRESH_MS = 60_000;
+export function freshReading(reading: PerpMarket["mark"], now: number) {
+  const times = [reading.observedAt, reading.sourceAt ?? reading.observedAt];
+  return !reading.stale && times.every(at => Number.isSafeInteger(at) && at <= now && now - at < MARK_FRESH_MS);
+}
+
 /** Signed yearly carry for this position's side: positive means the position earns. */
-export function carryFor(p: Pick<PerpPosition, "venue" | "symbol" | "side">, markets: readonly PerpMarket[]): Exact | null {
+export function carryFor(p: Pick<PerpPosition, "venue" | "symbol" | "side">, markets: readonly PerpMarket[], now = Date.now()): Exact | null {
   const m = markets.find((x) => x.venue === p.venue && x.symbol === p.symbol);
-  if (!m) return null;
+  if (!m || !freshReading(m.mark, now)) return null;
   const side = m.sides?.find((s) => s.side === p.side);
-  if (side) return side.carryAprPct.value;
+  const reading = side?.carryAprPct ?? m.carryAprPct;
+  // The Phoenix chain-only adapter has no API funding history. Its zero is a fallback.
+  if (!freshReading(reading, now) || (m.venue === "phoenix" && reading.source === "chain" && compare(reading.value, "0") === 0)) return null;
+  if (side) return reading.value;
   // Top-level carry is signed for a short: positive means a short earns.
   return p.side === "short" ? m.carryAprPct.value : negate(m.carryAprPct.value);
 }
@@ -51,12 +61,13 @@ export function liquidationDistance(liquidation: Exact, mark: Exact): Exact | nu
  * account. Without such a proposal a pending request is read as an open: a position never shows as
  * open before the keeper fills it.
  */
-export function requestDirection(account: Address, proposals: readonly ProposalView[]): "perp.open" | "perp.close" | null {
+export function requestDirection(account: Address, proposals: readonly ProposalView[], position?: PerpPosition): "perp.open" | "perp.close" | null {
   let best: { index: bigint; kind: "perp.open" | "perp.close" } | null = null;
   for (const p of proposals) {
     if (p.status !== "executed") continue;
     for (const a of p.actions) {
-      if ((a.kind === "perp.open" || a.kind === "perp.close") && a.account === account) {
+      if ((a.kind === "perp.open" || a.kind === "perp.close") && a.account === account && (!position ||
+          (position.venue === a.venue && position.symbol === a.market && position.side === a.side))) {
         const i = BigInt(p.index);
         if (!best || i > best.index) best = { index: i, kind: a.kind };
       }
@@ -96,6 +107,11 @@ export interface RowView {
   ownerLabel: string | null;
   owner: Address;
   canClose: boolean;
+  key: string;
+  reviewIndex: string | null;
+  collateral: string | null;
+  fees: string | null;
+  closeFee: string | null;
   position: PerpPosition;
 }
 
@@ -128,6 +144,7 @@ function capCaption(max: Exact): string {
 }
 
 export interface BuildInput {
+  now?: number;
   positions: readonly PerpPosition[];
   markets: readonly PerpMarket[];
   snapshot: Pick<SquadronSnapshot, "vaults"> | null;
@@ -136,19 +153,26 @@ export interface BuildInput {
   closable: (venue: VenueId) => boolean;
 }
 
+export const positionKey = (p: PerpPosition) => [p.venue, p.account, p.symbol, p.side].join("/");
 export function rowView(p: PerpPosition, input: BuildInput): RowView {
+  const active = input.proposals.find(r => !r.stale && ["draft", "active", "approved"].includes(r.status) &&
+    r.actions.some(a => a.kind === "perp.close" && a.account === p.account && a.venue === p.venue &&
+      a.market === p.symbol && a.side === p.side));
   const settlement: Pick<Settlement, "state"> = p.pending ?? { state: "filled" };
-  const dir = settlement.state === "filled" ? null : requestDirection(p.account, input.proposals);
+  const dir = settlement.state === "filled" ? null : requestDirection(p.account, input.proposals, p);
   const exists = settlement.state === "filled" || dir === "perp.close";
   const phase: Phase = settlement.state === "filled" ? "open" : dir === "perp.close" ? "closing" : exists ? "open" : "opening";
   const decimals = BASE_DECIMALS[p.symbol] ?? 6;
-  const carry = exists ? carryFor(p, input.markets) : null;
-  const pct = exists ? healthPercent(p.health) : null;
+  const carry = exists ? carryFor(p, input.markets, input.now) : null;
+  const pct = exists && (p.venue === "phoenix" || p.venue === "jupiter") ? healthPercent(p.health) : null;
   const dist = exists ? liquidationDistance(p.liquidationPrice, p.markPrice) : null;
   const vault = input.snapshot?.vaults.find((v) => v.address === p.owner);
   const settledEnough = settlement.state === "filled" || settlement.state === "refunded" || settlement.state === "failed";
   return {
-    account: p.account,
+    account: p.account, key: positionKey(p), reviewIndex: active?.index ?? null,
+    collateral: exists ? money(p.collateralUsd) : null,
+    fees: exists && p.accruedFeesUsd !== undefined ? money(p.accruedFeesUsd) : null,
+    closeFee: exists && p.closeFeeUsd !== undefined ? money(p.closeFeeUsd) : null,
     venue: p.venue,
     market: `${p.symbol}-PERP`,
     side: p.side === "short" ? "Short" : "Long",
@@ -161,7 +185,7 @@ export function rowView(p: PerpPosition, input: BuildInput): RowView {
     entry: exists ? money(p.entryPrice) : null,
     mark: money(p.markPrice),
     markExact: p.markPrice,
-    liquidation: exists ? money(p.liquidationPrice) : null,
+    liquidation: exists && dist !== null ? money(p.liquidationPrice) : null,
     liquidationDistance: dist === null ? null : percent(dist, 1, "halfEven", "always"),
     carry: carry === null ? null : `${percent(carry, 1, "halfEven", "always")}${NBSP}yearly`,
     carryPct: carry === null ? null : percent(carry, 1, "halfEven", "always"),
@@ -173,7 +197,7 @@ export function rowView(p: PerpPosition, input: BuildInput): RowView {
     healthTone: pct === null ? null : healthTone(pct),
     ownerLabel: vault ? `Vault${NBSP}${vault.index}` : null,
     owner: p.owner,
-    canClose: exists && settledEnough && input.closable(p.venue),
+    canClose: !active && exists && settledEnough && !!vault && input.closable(p.venue),
     position: p,
   };
 }
@@ -187,7 +211,19 @@ export function buildVenues(input: BuildInput): VenueView[] {
     const rows = list.map((p) => rowView(p, input));
     const live = rows.filter((r) => r.exists);
     rows.sort((a, b) => Number(b.exists) - Number(a.exists) || compare(b.notionalExact, a.notionalExact));
-    const equity = sum(live.map((r) => add(r.position.collateralUsd, r.position.unrealizedPnlUsd)));
+    // Phoenix shares one margin account across markets. The adapter reports the same
+    // account equity for every row. Include it once, including when it is negative.
+    const accounts = new Map<string, PerpPosition[]>();
+    for (const { position } of live) {
+      const held = accounts.get(position.account) ?? [];
+      held.push(position);
+      accounts.set(position.account, held);
+    }
+    const equity = sum([...accounts.values()].map(held => {
+      const first = held[0]!;
+      return first.equityUsd ?? add(first.collateralUsd,
+        sum(held.map(p => subtract(p.unrealizedPnlUsd, p.accruedFeesUsd ?? "0"))));
+    }));
     const pnl = sum(live.map((r) => r.position.unrealizedPnlUsd));
     const gross = sum(live.map((r) => r.position.notionalUsd));
     const lev = compare(equity, "0") > 0 && live.length > 0 ? divide(gross, equity, { places: 2, rounding: "halfEven" }) : null;
@@ -195,7 +231,10 @@ export function buildVenues(input: BuildInput): VenueView[] {
     const markets = input.markets.filter((m) => m.venue === venue && symbols.includes(m.symbol));
     const marks = [...new Set(live.map((r) => r.position.markPrice))];
     const caps = markets.map((m) => m.maxLeverage).sort((a, b) => compare(a, b));
-    const oldest = markets.map((m) => m.mark).sort((a, b) => (a.sourceAt ?? a.observedAt) - (b.sourceAt ?? b.observedAt))[0] ?? null;
+    const asOf = input.now ?? Date.now();
+    const ageKey = (r: PerpMarket["mark"]) => Math.min(r.observedAt, r.sourceAt ?? r.observedAt);
+    const references = markets.map(m => ({ ...m.mark, stale: !freshReading(m.mark, asOf) }));
+    const oldest = references.sort((a, b) => Number(b.stale) - Number(a.stale) || ageKey(a) - ageKey(b))[0] ?? null;
     out.push({
       venue,
       name: VENUE_NAMES[venue],
@@ -204,9 +243,9 @@ export function buildVenues(input: BuildInput): VenueView[] {
       rows,
       markReading: oldest,
       metrics: [
-        { label: "Margin equity", value: money(equity), exact: equity, caption: venue === "jupiter" && live.length > 0 ? "after the open fee" : null },
-        { label: "Unrealised PnL", value: usd(pnl, "halfEven", compare(pnl, "0") === 0 ? "negative" : "always"), exact: pnl, signed: true, caption: symbols.length === 1 && marks.length === 1 ? `mark${NBSP}${money(marks[0]!)}` : null },
-        { label: "Gross notional", value: money(gross), exact: gross, caption: `${live.length}${NBSP}${live.length === 1 ? "position" : "positions"}` },
+        { label: "Margin equity", value: live.length ? money(equity) : "—", exact: live.length ? equity : null, caption: venue === "phoenix" && live.length ? "shared per trader" : null },
+        { label: "Unrealised PnL", value: usd(pnl, "halfEven", compare(pnl, "0") === 0 ? "negative" : "always"), exact: live.length ? pnl : null, signed: true, caption: symbols.length === 1 && marks.length === 1 ? `mark${NBSP}${money(marks[0]!)}` : null },
+        { label: "Gross notional", value: money(gross), exact: live.length ? gross : null, caption: `${live.length}${NBSP}${live.length === 1 ? "position" : "positions"}` },
         { label: "Leverage", value: lev === null ? "—" : leverage(lev, "halfEven"), exact: lev, caption: caps[0] ? capCaption(caps[0]) : null },
       ],
     });
@@ -222,8 +261,7 @@ export function closePathOpen(status: VenueStatus | undefined): boolean {
 /** The decoded actions of a built close: exactly one `perp.close` on this position, nothing else that moves funds. */
 export function checkCloseActions(actions: readonly DecodedAction[], p: Pick<PerpPosition, "venue" | "account" | "side" | "symbol">): DecodedAction & { kind: "perp.close" } {
   const closes = actions.filter((a): a is DecodedAction & { kind: "perp.close" } => a.kind === "perp.close");
-  const other = actions.filter((a) => a.kind !== "perp.close" && a.kind !== "compute.budget" && a.kind !== "memo");
-  if (closes.length !== 1 || other.length > 0) throw new Error(`Close decodes to ${actions.map((a) => a.kind).join(", ") || "nothing"}`);
+  if (closes.length !== 1 || actions.length !== 1) throw new Error(`Close decodes to ${actions.map((a) => a.kind).join(", ") || "nothing"}`);
   const c = closes[0]!;
   if (c.venue !== p.venue || c.account !== p.account || c.side !== p.side || c.market !== p.symbol) throw new Error("Close decodes to another position");
   return c;
