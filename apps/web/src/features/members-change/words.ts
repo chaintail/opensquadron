@@ -38,8 +38,8 @@ export const C = {
   newTimeLock: "New time lock",
   seconds: "Seconds",
   sameTimeLock: "That is the time lock now.",
-  noWait: "With no wait, an approved proposal runs at once.",
-  badSeconds: "Enter whole seconds, 0 or more.",
+  noWait: "With no wait, an approved proposal can execute immediately.",
+  badSeconds: "Enter 0 to 7,776,000 whole seconds (90 days).",
 
   // rent collector
   newRent: "New rent collector",
@@ -64,7 +64,7 @@ export const C = {
   approvedNote: "They stay approved. Removing a key cancels nothing.",
   approvedNone: "No approved proposal is waiting.",
   approvedByKey: "Approved by this key",
-  stale: (open: number) => `Every open proposal goes stale when this runs. Open now: ${open}.`,
+  stale: (open: number) => `This change makes earlier proposals stale. ${open} ${open === 1 ? "is" : "are"} open now. Approved vault and batch transactions can still execute.`,
 
   // create
   create: "Create proposal",
@@ -90,8 +90,8 @@ export const C = {
   cannotPropose: "This key cannot propose in this squadron.",
   needPair: "Signing needs two RPC endpoints. Add the second in Settings.",
   endpointsDisagree: "Endpoints disagree. Nothing to sign.",
-  authoritySet: "A config authority is set. Changes here need none.",
-  loadFailed: "Could not read the squadron from either endpoint.",
+  authoritySet: "The config authority controls changes. Member proposals are unavailable.",
+  loadFailed: "Could not verify the account and its limits.",
   changedSinceShown: "The squadron changed since it was shown. Read it again.",
   readAgain: "Read again",
   tryAgainRead: "Try again",

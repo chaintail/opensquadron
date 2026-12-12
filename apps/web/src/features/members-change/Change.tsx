@@ -12,26 +12,33 @@ import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Button, IconButton, KitStyles, NBSP, shortKey } from "@opensquadron/ui-web";
 import { Glyph } from "@opensquadron/ui-web";
 import { useProposals, useSquadron } from "../../data/api/index.ts";
-import { navigate, ReadErrorText, readFailure, useIdentity, useParams } from "../../app/index.ts";
-import { ErrorRow } from "../members/shared.tsx";
+import { navigate, ReadErrorText, readWait, useIdentity, useLocation, useParams } from "../../app/index.ts";
+import { ErrorRow, oldRead, useNow } from "../members/shared.tsx";
 import { W } from "../members/words.ts";
 import { BeforeAfter, RemoveChecks, Skel } from "./Checks.tsx";
 import { CreateSheet } from "./CreateSheet.tsx";
 import { useDevice, useDeviceRead } from "./device.ts";
 import type { Known, PendingConfig } from "./engine.ts";
 import { AddForm, KindPicker, RemoveForm, RentForm, ThresholdForm, TimeLockForm } from "./Forms.tsx";
-import { approvedStaying, buildActions, emptyDraft, labeller, limitsNaming, makesStale, openCount, withCleanup } from "./model.ts";
+import { KINDS, approvedStaying, buildActions, emptyDraft, labeller, limitsNaming, makesStale, openCount, withCleanup } from "./model.ts";
 import type { Draft, Kind } from "./model.ts";
 import { C } from "./words.ts";
 import "./members-change.css";
 
 export function Change() {
   const { multisig = "" } = useParams();
+  const { search } = useLocation();
+  const kind = KINDS.find((k) => k === new URLSearchParams(search).get("edit")) ?? "add";
+  return <ChangeForm key={`${multisig}:${kind}`} multisig={multisig} kind={kind} />;
+}
+
+function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
   const { identity } = useIdentity();
   const key = identity.mode === "wallet" ? identity.key : null;
   const squadron = useSquadron({ multisig });
   const proposals = useProposals({ multisig });
-  const hook = squadron.data;
+  const now = useNow(10_000);
+  const hook = squadron.data?.multisig === multisig ? squadron.data : undefined;
 
   const known = useMemo<Known>(
     () => ({ agentKeys: hook?.members.filter((m) => m.kind === "agent").map((m) => m.key) ?? [], vaultIndexes: hook?.vaults.map((v) => v.index) ?? [0] }),
@@ -47,12 +54,13 @@ export function Change() {
   const labels = useMemo(() => new Map<Address, string>((hook?.members ?? []).flatMap((m) => (m.label ? [[m.key, m.label] as const] : []))), [hook]);
   const nameOf = useMemo(() => labeller(labels), [labels]);
 
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft());
+  const [draft, setDraft] = useState<Draft>(() => emptyDraft(kind));
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
   const [signing, setSigning] = useState<null | { approve: boolean }>(null);
   const [pending, setPending] = useState<PendingConfig | null>(null);
   useEffect(() => {
     setPending(null);
+    setSigning(null);
   }, [multisig, key]);
 
   const built = snapshot ? buildActions(draft, snapshot) : ({ ok: false, message: null } as const);
@@ -63,23 +71,26 @@ export function Change() {
 
   const me = snapshot?.members.find((m) => m.key === key);
   const loading = squadron.isPending;
-  const failure = readFailure(squadron);
-  const failed = failure.failed && !hook;
+  const readProblem = readWait(squadron);
+  const proposalProblem = readWait(proposals);
+  const failure = readProblem.failed ? readProblem : proposalProblem;
+  const failed = failure.failed || (squadron.data !== undefined && !hook) || !!proposals.data?.some((p) => p.multisig !== multisig);
+  const old = !!hook && !!proposals.data && oldRead(Math.min(squadron.dataUpdatedAt, proposals.dataUpdatedAt), now);
+  const complete = !failed && !old && !!hook && !!proposals.data;
   const leaving: Address | null = draft.kind === "remove" ? draft.removeKey : null;
   const flags = key && snapshot && shown.length > 0 ? configProposalFlags(key, snapshot) : [];
 
   const stop: string | null =
     identity.mode === "watch" ? C.watchOnly
     : identity.mode === "none" ? C.walletNeeded
-    : snapshot && me?.initiate !== true ? C.cannotPropose
+    : snapshot && (me?.initiate !== true || me.kind !== "human") ? C.cannotPropose
     : (snapshot?.configAuthority ?? hook?.configAuthority ?? null) !== null ? C.authoritySet
     : deviceState.status === "needsPair" ? C.needPair
     : chain.state.status === "mismatch" ? C.endpointsDisagree
     : chain.state.status === "error" ? C.loadFailed
     : null;
 
-  const ready = built.ok && shown.length > 0 && read && stop === null && device !== null && key !== null;
-  const open = proposals.data ? openCount(proposals.data) : 0;
+  const ready = complete && built.ok && shown.length > 0 && read && stop === null && device !== null && key !== null;
   const disabled = loading || failed || !snapshot;
 
   const retry = () => {
@@ -96,14 +107,17 @@ export function Change() {
       <header className="wc-head">
         <IconButton glyph="back" label={C.back} onClick={back} className="wc-back" />
         <div className="wc-head__text">
-          <h1 className="os-t-title wc-title">{C.title}</h1>
+          <h1 className="os-t-heading wc-title">Members and settings</h1>
           <p className={loading ? "os-t-caption wc-line wc-sk" : "os-t-caption wc-line"} data-testid="wc-slot">
-            {snapshot ? W.readAt(snapshot.slot) : W.readAt(0)}
+            {snapshot ? W.readAt(snapshot.slot) : loading ? "Reading settings…" : "Settings unavailable"}
           </p>
         </div>
       </header>
 
-      {failed ? <ErrorRow message={W.readError} error={failure.error} retrying={failure.retrying} onRetry={retry} testId="wc-error" /> : null}
+      {failed || old ? (
+        <ErrorRow message={old && !failed ? "Refresh members and proposals to confirm the effects." : "Could not refresh members and proposals."}
+          error={failure.error} retrying={failure.retrying} onRetry={retry} testId="wc-error" />
+      ) : null}
 
       <div className="wc-cols">
         <section className="wc-form os-card" aria-label={C.title} aria-busy={loading}>
@@ -126,13 +140,13 @@ export function Change() {
 
         <div className="wc-side">
           <BeforeAfter actions={described} nameOf={nameOf} loading={loading} />
-          {snapshot && leaving ? (
-            <RemoveChecks limits={limitsNaming(snapshot, leaving)} approved={approvedStaying(proposals.data ?? [], leaving)} proposals={proposals.data ?? []} nameOf={nameOf} leaving={leaving} />
+          {snapshot && leaving && complete && proposals.data ? (
+            <RemoveChecks limits={limitsNaming(snapshot, leaving)} approved={approvedStaying(proposals.data, leaving)} proposals={proposals.data} nameOf={nameOf} leaving={leaving} />
           ) : null}
-          {shown.length > 0 && makesStale(shown) ? (
+          {shown.length > 0 && makesStale(shown) && complete && proposals.data ? (
             <p className="wc-note wc-note--review os-t-caption" data-testid="wc-stale">
               <Glyph name="clock" />
-              {C.stale(open)}
+              {C.stale(openCount(proposals.data))}
             </p>
           ) : null}
           {flags.length > 0 ? (
@@ -142,7 +156,9 @@ export function Change() {
             </p>
           ) : null}
           <div className="wc-actions-bar">
-            {stop !== null ? (
+            {pending ? (
+              <Button tone="primary" wide onClick={() => setSigning({ approve: false })} testId="wc-check-status">Check proposal status</Button>
+            ) : stop !== null ? (
               <div className="os-block wc-stop" role="status" data-testid="wc-stop">
                 {chain.state.status === "error" ? <ReadErrorText error={chain.state.error} fallback={stop} /> : stop}
                 {chain.state.status === "error" ? (
@@ -173,6 +189,7 @@ export function Change() {
       {signing && device && key && snapshot && read ? (
         <CreateSheet
           open
+          blocked={!complete || stop !== null}
           onClose={() => {
             setSigning(null);
             chain.again();

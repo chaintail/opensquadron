@@ -38,7 +38,8 @@ export function voters(members: readonly Pick<Member, "vote">[]): number {
   return members.filter((m) => m.vote).length;
 }
 
-const MAX_U32 = 4_294_967_295n;
+// Squads v4 validates MAX_TIME_LOCK at proposal creation and execution.
+const MAX_TIME_LOCK_SEC = 90n * 86_400n;
 
 /** The one action the draft stands for, or the plain reason it is not ready (null: nothing entered yet). */
 export function buildActions(draft: Draft, snapshot: SquadronSnapshot): Built {
@@ -70,7 +71,7 @@ export function buildActions(draft: Draft, snapshot: SquadronSnapshot): Built {
     case "timelock": {
       const text = draft.timeLock.trim();
       if (text === "") return { ok: false, message: null };
-      if (!/^\d{1,10}$/.test(text) || BigInt(text) > MAX_U32) return { ok: false, message: C.badSeconds };
+      if (!/^\d{1,10}$/.test(text) || BigInt(text) > MAX_TIME_LOCK_SEC) return { ok: false, message: C.badSeconds };
       const sec = Number(text);
       if (sec === snapshot.timeLockSec) return { ok: false, message: C.sameTimeLock };
       return { ok: true, actions: [{ op: "setTimeLock", newTimeLock: sec }] };
