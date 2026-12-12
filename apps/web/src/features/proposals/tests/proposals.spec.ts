@@ -91,8 +91,8 @@ test.describe("S09 proposals", () => {
     const a = (await page.getByTestId("s09-row-7").boundingBox())!;
     const b = (await page.getByTestId("s09-row-6").boundingBox())!;
     expect(a.height).toBeGreaterThanOrEqual(44);
-    // Continuous Onyx list (.os-strips): rows share hairline dividers with space.0 (0 px) between them.
-    expect(Math.round(b.y - (a.y + a.height))).toBe(tokens.space[0]);
+    expect(Math.round(b.y - (a.y + a.height))).toBe(tokens.space[3]);
+    await expect(page.getByTestId("s09-row-7")).toHaveCSS("border-radius", `${tokens.radius.md}px`);
     if (desk) {
       expect(a.width).toBeGreaterThanOrEqual(358);
       expect(a.width).toBeLessThanOrEqual(442);
@@ -157,7 +157,13 @@ test.describe("S10 proposal detail", () => {
       const s10 = page.getByTestId("s10");
       await expect(s10).toHaveAttribute("data-status", /\w+/);
       await expect(page.getByTestId("s10-title")).toHaveText(/[A-Za-z]{3,}/);
-      await expect(page.getByTestId("s10-sim-tag")).toBeVisible();
+      if (want.tabs.includes("history")) {
+        await expect(page.getByTestId("s10-decided")).toContainText(want.status!);
+        await expect(page.getByTestId("s10-sim-tag")).toHaveCount(0);
+      } else {
+        await expect(page.getByTestId("s10-sim-tag")).toBeVisible();
+        await expect(page.getByTestId("s10-decided")).toHaveCount(0);
+      }
       await expect(page.getByTestId("s10-approvals")).toBeVisible();
       await expect(page.getByTestId("s10-endpoints")).toContainText("Accounts match");
       await expect(page.getByTestId("s10-endpoints").locator(".pd-ep")).toHaveCount(2);
