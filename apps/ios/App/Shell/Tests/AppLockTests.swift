@@ -1,0 +1,34 @@
+@testable import OpenSquadron
+import XCTest
+
+final class AppLockTests: XCTestCase {
+    func testCancellationWaitsForExplicitRetryAndDoesNotStackPrompts() throws {
+        var lock = AppLockState()
+        XCTAssertFalse(lock.unlocked)
+        let first = try XCTUnwrap(lock.start(manual: false))
+        XCTAssertNil(lock.start(manual: true))
+        lock.finish(first, success: false)
+        XCTAssertFalse(lock.unlocked)
+        XCTAssertTrue(lock.failed)
+        XCTAssertNil(lock.start(manual: false))
+        let retry = try XCTUnwrap(lock.start(manual: true))
+        lock.finish(retry, success: true)
+        XCTAssertTrue(lock.unlocked)
+        XCTAssertFalse(lock.failed)
+        XCTAssertNil(lock.start(manual: false))
+        lock.background()
+        XCTAssertFalse(lock.unlocked)
+    }
+
+    func testPriorPromptCannotUnlockANewSession() throws {
+        var lock = AppLockState()
+        let old = try XCTUnwrap(lock.start(manual: false))
+        lock.background()
+        let current = try XCTUnwrap(lock.start(manual: false))
+        lock.finish(old, success: true)
+        XCTAssertFalse(lock.unlocked)
+        XCTAssertEqual(lock.request, current)
+        lock.finish(current, success: true)
+        XCTAssertTrue(lock.unlocked)
+    }
+}
