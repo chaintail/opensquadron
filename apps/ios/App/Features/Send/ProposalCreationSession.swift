@@ -1,0 +1,320 @@
+import ChainCore
+import Foundation
+import SwiftUI
+
+/// A signature always refers to creation of the proposal, never to execution of
+/// the imported instructions. Only settled or durable outcomes carry a signature.
+public enum NativeProposalOutcome: Equatable, Sendable {
+    case submitted(signature: String, index: String, proposal: String)
+    case pending(signature: String, index: String, proposal: String)
+    case cancelled
+    case failed(String)
+}
+
+enum CreationIntent: Sendable, Equatable {
+    case transfer(VaultTransferRequest)
+    case imported(VaultProposalRequest, source: String)
+
+    var multisig: String {
+        switch self {
+        case .transfer(let input): return input.balance.multisig
+        case .imported(let request, _): return request.multisig
+        }
+    }
+
+    var creator: String {
+        switch self {
+        case .transfer(let input): return input.creator
+        case .imported(let request, _): return request.creator
+        }
+    }
+
+    /// Display a canonical HTTPS origin. Do not let page titles or bidi controls imitate a site.
+    var origin: String? {
+        guard case .imported(_, let text) = self, !text.isEmpty,
+              text.utf8.count <= 320, text.utf8.allSatisfy({ (33...126).contains($0) }),
+              !text.contains("%"), !text.contains("\\") else { return nil }
+        let value = text.contains("://") ? text : "https://" + text
+        guard let parts = URLComponents(string: value), parts.scheme?.lowercased() == "https",
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              parts.path.isEmpty || parts.path == "/", let host = parts.host?.lowercased(),
+              !host.isEmpty, host.contains("."), !host.hasSuffix("."),
+              host.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 46 }),
+              parts.port.map({ (1...65_535).contains($0) }) ?? true
+        else { return nil }
+        return "https://" + host + (parts.port.map { ":\($0)" } ?? "")
+    }
+}
+
+enum CreationPhase: Equatable {
+    case idle, preparing, ready, checking, wallet, unlocking, sending
+    case confirmed(CreationReceipt), pending(CreationReceipt), failed(String), cancelled
+
+    var busy: Bool {
+        switch self {
+        case .preparing, .checking, .wallet, .unlocking, .sending: return true
+        default: return false
+        }
+    }
+
+    var outcome: NativeProposalOutcome? {
+        switch self {
+        case .confirmed(let entry), .pending(let entry):
+            guard let signature = entry.signature else { return .failed(CreationError.storage.localizedDescription) }
+            if case .confirmed = self {
+                return .submitted(signature: signature, index: entry.index, proposal: entry.proposal)
+            }
+            return .pending(signature: signature, index: entry.index, proposal: entry.proposal)
+        case .failed(let message): return .failed(message)
+        case .cancelled: return .cancelled
+        default: return nil
+        }
+    }
+}
+
+/// A wallet redirect can arrive while iOS still covers the app. No polling or timeout
+/// can turn a locked foreground into consent. Closing the review wakes any waiter.
+@MainActor
+final class CreationForeground {
+    private var waiter: CheckedContinuation<Void, Never>?
+    private(set) var allowed = false
+    private(set) var cancelled = false
+
+    func update(_ value: Bool) {
+        allowed = value && !cancelled
+        if allowed || cancelled {
+            let continuation = waiter
+            waiter = nil
+            continuation?.resume()
+        }
+    }
+
+    func cancel() {
+        cancelled = true
+        update(false)
+    }
+
+    func wait() async throws {
+        while !allowed && !cancelled {
+            try Task.checkCancellation()
+            guard waiter == nil else { throw CreationError.conflict }
+            await withCheckedContinuation { waiter = $0 }
+        }
+        try Task.checkCancellation()
+        if cancelled { throw CancellationError() }
+    }
+}
+
+struct CreationEnvironment {
+    let scope: UUID
+    let multisig: String?
+    let mode: IdentityMode
+    let settings: AppSettings
+    let transport: (any RpcTransport)?
+
+    @MainActor static var live: Self {
+        Self(scope: ProposalsStore.shared.scopeID, multisig: SquadronsStore.shared.currentMultisig,
+             mode: IdentityStore.shared.mode, settings: SettingsStore.shared.settings, transport: nil)
+    }
+}
+
+@MainActor
+final class ProposalCreationSession: ObservableObject {
+    let intent: CreationIntent
+    let foreground = CreationForeground()
+    @Published private(set) var phase: CreationPhase = .idle
+    @Published private(set) var review: ReviewedVaultProposal?
+    @Published private(set) var walletName = ""
+
+    private let wallet: any SignWallet
+    private let journal: CreationJournal
+    private let current: @MainActor () -> Bool
+    private let environment: @MainActor () -> CreationEnvironment
+    private var rpc: SolanaRpcClient?
+    private var scope: UUID?
+    private var identity: SignWalletIdentity?
+    private var claim: CreationReceipt?
+    private(set) var task: Task<Void, Never>?
+
+    init(
+        intent: CreationIntent, wallet: any SignWallet = DeeplinkWalletManager.shared,
+        journal: CreationJournal? = nil, environment: @escaping @MainActor () -> CreationEnvironment = { .live },
+        isCurrent: @escaping @MainActor () -> Bool
+    ) {
+        self.intent = intent
+        self.wallet = wallet
+        self.journal = journal ?? .shared
+        self.environment = environment
+        current = isCurrent
+    }
+
+    static func explain(_ error: Error) -> String {
+        switch error {
+        case let error as VaultProposalError: return error.localizedDescription
+        case let error as CreationError: return error.localizedDescription
+        case let error as LiveCompositionError: return error.localizedDescription
+        case let error as SignWalletError:
+            switch error {
+            case .notConnected, .sessionBusy, .payloadTooLarge, .declined: return error.localizedDescription
+            case .invalidReturn: return "The returned signature or transaction did not match this review."
+            case .failed: return "The wallet request failed. Reconnect and start a new review."
+            }
+        case is VerificationMismatchError: return "The two providers disagree. Wait and refresh before trying again."
+        case is TransactionBuildError: return "These instructions cannot be proposed safely in one transaction."
+        default: return "Couldn’t verify the proposal on both providers. Check your connection and RPC settings."
+        }
+    }
+
+    private func checkScope() throws {
+        try Task.checkCancellation()
+        let context = environment()
+        guard !foreground.cancelled, current(),
+              scope == context.scope, context.multisig == intent.multisig,
+              case .wallet(let app, let key) = context.mode,
+              key == intent.creator, let identity, identity.publicKey == key, identity.walletName == app.displayName,
+              wallet.identity == identity else { throw CreationError.stale }
+    }
+
+    func start() async {
+        guard phase == .idle, foreground.allowed else { return }
+        phase = .preparing
+        do {
+            if case .imported = intent, intent.origin == nil { throw CreationError.invalidSource }
+            let context = environment()
+            scope = context.scope
+            identity = wallet.identity
+            guard let identity else { throw CreationError.disconnected }
+            walletName = identity.walletName
+            try checkScope()
+            if let previous = try journal.load(multisig: intent.multisig, creator: intent.creator) {
+                // Never attribute an older submission to a new browser request.
+                if previous.signature == nil, !journal.owns(previous) {
+                    try journal.clear(previous)
+                    throw CreationError.interrupted
+                }
+                throw CreationError.conflict
+            }
+            let client = try LiveChainComposition.makeRpcClient(settings: context.settings, transport: context.transport)
+            let composer = VaultProposalComposer(rpc: client)
+            let checked: ReviewedVaultProposal
+            switch intent {
+            case .transfer(let input): checked = try await composer.prepareTransfer(input)
+            case .imported(let request, _): checked = try await composer.prepare(request)
+            }
+            try checkScope()
+            try wallet.preflightPayloadSize(checked.transaction)
+            self.rpc = client
+            review = checked
+            phase = .ready
+        } catch {
+            if !foreground.cancelled { phase = .failed(Self.explain(error)) }
+        }
+    }
+
+    /// The hold is the only entry point for a wallet session. Leave .ready synchronously,
+    /// before launching work, so repeated gestures cannot create a second request.
+    func confirm() {
+        guard phase == .ready, foreground.allowed, let review, let rpc else { return }
+        phase = .checking
+        task = Task { await submit(review, rpc: rpc) }
+    }
+
+    private func submit(_ review: ReviewedVaultProposal, rpc: SolanaRpcClient) async {
+        let composer = VaultProposalComposer(rpc: rpc)
+        do {
+            try checkScope()
+            try await composer.revalidate(review)
+            try checkScope()
+            guard foreground.allowed else { throw CreationError.stale }
+            try wallet.preflightPayloadSize(review.transaction)
+            let entry = try CreationReceipt.make(review)
+            try journal.begin(entry)
+            claim = entry
+            try checkScope()
+            phase = .wallet
+            let signed = try await wallet.signTransaction(review.transaction)
+            try checkScope()
+            let signature = try SignedTransactionVerifier.verify(
+                unsigned: review.transaction, returned: signed, expectedMemberKey: entry.creator
+            )
+            // Keep signed bytes only in this task. If the app locks during revalidation,
+            // wait for the next unlock and repeat the full read before proceeding.
+            repeat {
+                if !foreground.allowed { phase = .unlocking }
+                try await foreground.wait()
+                try checkScope()
+                phase = .checking
+                try await composer.revalidate(review)
+                try checkScope()
+            } while !foreground.allowed
+            let pending = try journal.attach(signature: signature, to: entry)
+            claim = pending
+            try checkScope()
+            phase = .sending
+            let sender = TransactionSender(rpc: rpc)
+            let reported = try await sender.broadcastFirstRound(signedB64: signed.signedTransactionB64)
+            // A mismatched reply never replaces the locally verified signature or starts a resend.
+            guard reported == signature else { throw CreationError.conflict }
+            let result = try await sender.confirm(
+                signature: signature, lastValidBlockHeight: pending.lastValidBlockHeight,
+                signedB64: signed.signedTransactionB64
+            )
+            let resolution = try await CreationStatus(rpc: rpc).resolve(result.outcome, entry: pending)
+            try Task.checkCancellation()
+            guard !foreground.cancelled else { return }
+            try finish(resolution, entry: pending)
+        } catch {
+            guard !foreground.cancelled else { return }
+            if let entry = claim, entry.signature != nil {
+                journal.release(entry)
+                claim = nil
+                phase = .pending(entry)
+            } else {
+                if let entry = claim {
+                    try? journal.clear(entry)
+                    journal.release(entry)
+                    claim = nil
+                }
+                if let walletError = error as? SignWalletError, walletError == .declined {
+                    phase = .cancelled
+                } else {
+                    phase = .failed(Self.explain(error))
+                }
+            }
+        }
+    }
+
+    private func finish(_ resolution: CreationResolution, entry: CreationReceipt) throws {
+        if resolution == .pending {
+            journal.release(entry)
+        } else {
+            try journal.clear(entry)
+        }
+        claim = nil
+        switch resolution {
+        case .confirmed:
+            phase = .confirmed(entry)
+            Task { await ProposalsStore.shared.reload() }
+        case .pending: phase = .pending(entry)
+        case .failed: phase = .failed(CreationError.failed.localizedDescription)
+        case .expired: phase = .failed(CreationError.expired.localizedDescription)
+        }
+    }
+
+    func close() {
+        guard !foreground.cancelled else { return }
+        foreground.cancel()
+        task?.cancel()
+        if let entry = claim {
+            if phase == .wallet && journal.owns(entry) { wallet.cancelPendingSign() }
+            if entry.signature == nil {
+                try? journal.clear(entry)
+            } else {
+                phase = .pending(entry)
+            }
+            journal.release(entry)
+            claim = nil
+        }
+        if phase.outcome == nil { phase = .cancelled }
+    }
+}
