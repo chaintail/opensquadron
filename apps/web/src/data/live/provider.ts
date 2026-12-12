@@ -1,3 +1,4 @@
+import { projectionRequest } from "./projection.ts";
 import "./runtime.ts";
 import {
   AddressSchema, ExactSchema, FindingSchema, PerpMarketSchema, PerpPositionSchema, RiskReportSchema,
@@ -143,9 +144,8 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     const transport: typeof fetch = customFetch && customFetch !== globalThis.fetch
       ? (url, init) => customFetch(url, init)
       : (url, init) => globalThis.fetch(url, init);
-    const requestFetch: typeof fetch = (url, init) => transport(url, {
-      ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-    });
+    const requestFetch: typeof fetch = (url, init) =>
+      transport(url, projectionRequest(url, init, options.serverUrl, signal));
     const ordered = options.rpcEndpoints ? orderEndpointsForDiscovery(options.rpcEndpoints) : undefined;
     // Projection queries may coalesce. Signing flows always construct their own uncached clients.
     const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal, projectionReads: true });
