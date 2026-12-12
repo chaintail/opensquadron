@@ -28,7 +28,7 @@ export function createFixtureClient(options: { scope: string; linkAfterMs?: numb
     status: async () => state(),
     startLink: async () => {
       startedAt = Date.now();
-      return { code: "K7Q2-M9XD", botUrl: "https://t.me/OpenSquadronBot" };
+      return { code: "K7Q2-M9XD" };
     },
     checkLink: async () => {
       if (!linked && startedAt > 0 && Date.now() - startedAt >= after) {
