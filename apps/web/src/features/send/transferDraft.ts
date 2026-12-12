@@ -1,5 +1,6 @@
 import type { SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
 import type { DraftTransferInput } from "@opensquadron/contracts/agentic";
+import { vaultPda } from "@opensquadron/txcheck";
 import { readDraft } from "../mcp/draft.ts";
 import { holdingAmount, rawOf, readAmount, readRecipient, transferSources } from "./model.ts";
 import type { Holding } from "./model.ts";
@@ -51,6 +52,14 @@ export function checkDraftSource(
   const vault = vaults[0]?.address;
   if (squadron.multisig !== terms.multisig || vaults.length !== 1 || !vault) {
     return { problem: `${name} is unavailable in this squadron. Choose a different vault in a new transfer.` };
+  }
+  // A snapshot and its balances may agree on the same incorrect address.
+  try {
+    if (vault !== vaultPda(terms.multisig, vaultIndex)) {
+      return { problem: `${name} does not match the address derived from this squadron. No details were copied.` };
+    }
+  } catch {
+    return { problem: `Couldn’t verify ${name} for this squadron. No details were copied.` };
   }
   if (vault === to) return { problem: "The recipient matches the source vault. Choose another address in a new transfer." };
   const { rows, multiple } = transferSources(balances, vaultIndex);

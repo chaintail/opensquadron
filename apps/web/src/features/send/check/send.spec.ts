@@ -328,7 +328,17 @@ test.describe("assistant transfer drafts", () => {
     const path = draftPath(MULTISIG, { tool: "draft_transfer", args: { ...fields, ...overrides } });
     return "#" + path.split("#")[1] + "&expiresAt=" + expiry;
   };
-  const url = (fragment: string, extra = "") => PAGE + "?case=reserve" + extra + fragment;
+  const url = (fragment: string, extra = "") => PAGE + "?case=draft" + extra + fragment;
+
+  test("the untouched recording with a non-derived vault cannot be copied", async ({ page }) => {
+    await page.clock.setFixedTime(now);
+    await page.goto(PAGE + draft());
+    const preview = page.getByTestId("s07-draft");
+    await expect(preview.getByRole("alert")).toContainText("Vault 1 does not match the address derived from this squadron");
+    await expect(page.getByTestId("s07-use-draft")).toBeDisabled();
+    await expect(page.getByTestId("s07-amount")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
 
   test("an explicit copy opens an editable form, then ordinary review and the full hold", async ({ page }, info) => {
     await installTransferWallet(page);
@@ -337,7 +347,8 @@ test.describe("assistant transfer drafts", () => {
     const preview = page.getByTestId("s07-draft");
     const use = page.getByTestId("s07-use-draft");
     await expect(use).toBeEnabled();
-    for (const term of ["Vault 1", MULTISIG, "25.000001 USDC", USDC, RECIPIENT, fields.memo]) {
+    const [vaultKey] = squads.getVaultPda({ multisigPda: new PublicKey(MULTISIG), index: 1 });
+    for (const term of ["Vault 1", vaultKey.toBase58(), MULTISIG, "25.000001 USDC", USDC, RECIPIENT, fields.memo]) {
       expect(await preview.textContent()).toContain(term);
     }
     await expect(page.getByTestId("s07-amount")).toHaveCount(0);

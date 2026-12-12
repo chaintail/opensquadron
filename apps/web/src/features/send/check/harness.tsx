@@ -7,6 +7,7 @@
 // Buffer and process before any module of the app (main.tsx does the same before mounting).
 import "../../../data/live/runtime.ts";
 import { createRoot } from "react-dom/client";
+import { vaultPda } from "@opensquadron/squads";
 import "../../../app/shell.css";
 import { App } from "../../../app/App.tsx";
 import { registerMobileWallet } from "../../../app/wallet.tsx";
@@ -41,7 +42,12 @@ function provider(): DataProvider {
       }
     }
   }
-  if (which === "reserve") {
+  if (which === "draft") {
+    // Scope real vault derivations to the positive cases. The unmodified recording is a negative control.
+    for (const vault of data.snapshot.vaults) vault.address = vaultPda(MULTISIG, vault.index);
+    for (const row of data.overview.balances) if (row.holder === "vault") row.owner = vaultPda(MULTISIG, row.vaultIndex);
+  }
+  if (which === "reserve" || which === "draft") {
     const owner = data.snapshot.vaults.find(v => v.index === 1)!.address;
     data.overview.balances.push({ holder: "vault", vaultIndex: 1, owner, asset: { mint: "SOL", decimals: 9 }, amount: "100000000" });
   }

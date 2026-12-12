@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ValuedBalance } from "@opensquadron/contracts";
 import { draftPath } from "@opensquadron/contracts/agentic";
+import { vaultPda } from "@opensquadron/squads";
 import type { DraftRequest } from "@opensquadron/contracts/agentic";
 import { checkDraftSource, checkTransferDraft, expiredDraft, hasDraftQuery } from "./transferDraft.ts";
 import { MULTISIG, READ_AT, RECIPIENT, TREASURER } from "./check/constants.ts";
@@ -12,9 +13,10 @@ const fragment = (request: DraftRequest, expiry = READ_AT + 60_000) =>
   "#" + draftPath(MULTISIG, request).split("#")[1] + "&expiresAt=" + expiry;
 const link = (args = terms, expiry?: number) => fragment({ tool: "draft_transfer", args }, expiry);
 const check = (hash: string, search = "") => checkTransferDraft(hash, search, MULTISIG, READ_AT);
-const snapshot = { multisig: MULTISIG, vaults: [{ index: 1, address: TREASURER }] };
+const vault = vaultPda(MULTISIG, 1);
+const snapshot = { multisig: MULTISIG, vaults: [{ index: 1, address: vault }] };
 const balance: ValuedBalance = {
-  holder: "vault", vaultIndex: 1, owner: TREASURER, asset: { mint: USDC, decimals: 6 }, amount: "45000000",
+  holder: "vault", vaultIndex: 1, owner: vault, asset: { mint: USDC, decimals: 6 }, amount: "45000000",
 };
 
 test("exact SPL terms, optional memo and default native vault survive canonical handoff", () => {
@@ -53,14 +55,23 @@ test("memo conversion, invalid values and unit truncation cannot enter the edita
   }
 });
 
+test("matching snapshot and balance addresses must derive from the chosen squadron and vault number", () => {
+  for (const address of [TREASURER, vaultPda(MULTISIG, 0), vaultPda(TREASURER, 1)]) {
+    const wrong = { ...snapshot, vaults: [{ index: 1, address }] };
+    const result = checkDraftSource(terms, wrong, [{ ...balance, owner: address }]);
+    assert.ok("problem" in result);
+    assert.match(result.problem, /Vault 1 does not match/);
+  }
+});
+
 test("vault address, holder, token account count and exact mint all bind the preview", () => {
   assert.deepEqual(checkDraftSource(terms, snapshot, [balance]), {
-    vault: TREASURER, holding: { asset: balance.asset, raw: balance.amount, balance },
+    vault, holding: { asset: balance.asset, raw: balance.amount, balance },
   });
   for (const balances of [[], [balance, balance], [{ ...balance, vaultIndex: 0 }], [{ ...balance, owner: MULTISIG }]]) {
     assert.ok("problem" in checkDraftSource(terms, snapshot, balances));
   }
-  for (const args of [{ ...terms, vaultIndex: 2 }, { ...terms, to: TREASURER }, { ...terms, mint: "SOL" }]) {
+  for (const args of [{ ...terms, vaultIndex: 2 }, { ...terms, to: vault }, { ...terms, mint: "SOL" }]) {
     assert.ok("problem" in checkDraftSource(args, snapshot, [balance]));
   }
   const native = { ...balance, asset: { mint: "SOL", decimals: 9 }, amount: "1000000000" };
