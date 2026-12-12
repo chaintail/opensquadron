@@ -185,3 +185,16 @@ test("a market outage keeps the position and gives a recovery action", async ({ 
   await expect(page.getByTestId("s19-equity-jupiter")).toBeVisible();
   await expect(page.getByRole("button", { name: "Refresh details" })).toBeVisible({ timeout: 15_000 });
 });
+
+test("missing fees and expired marks keep positions visible with explicit valuation limits", async ({ page }) => {
+  await page.goto(harness);
+  await expect(page.getByTestId("s19-valuation-jupiter")).toContainText("Net equity is unavailable");
+  await expect(page.getByTestId("s19-equity-jupiter")).toContainText("—");
+  await expect(page.getByTestId("s19-pnl-jupiter")).toContainText("+$15.05");
+  await page.goto(harness + "?state=stale");
+  await expect(page.getByTestId("s19-valuation-jupiter")).toContainText("Missing or expired prices");
+  await expect(page.getByTestId("s19-pnl-jupiter")).toContainText("—");
+  await expect(page.getByRole("button", { name: "Refresh prices" })).toBeVisible();
+  await expect(page.getByText("SOL-PERP").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});

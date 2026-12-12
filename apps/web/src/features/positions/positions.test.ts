@@ -60,9 +60,10 @@ test("venues with positions only, by gross notional; a pending open is not open"
   // Gross notional counts the filled SOL short only.
   assert.equal(jup.metrics[2]!.value, "$483.70");
   assert.equal(jup.metrics[2]!.caption, "1 position");
-  assert.equal(jup.metrics[0]!.value, "$265.05");
+  assert.equal(jup.metrics[0]!.value, "—");
+  assert.match(jup.valuationNote!, /Net equity is unavailable/);
   assert.equal(jup.metrics[1]!.value, "+$15.05");
-  assert.equal(jup.metrics[3]!.value, "1.82x");
+  assert.equal(jup.metrics[3]!.value, "—");
   const sol = jup.rows[0]!;
   assert.equal(sol.healthText, "81%");
   assert.equal(sol.healthTone, "stop");
@@ -126,7 +127,9 @@ test("shared Phoenix collateral is counted once across markets and identity incl
   const b = { ...a, symbol: "BTC", unrealizedPnlUsd: "3" };
   const action = { kind: "perp.close", market: "SOL", side: "short", account: a.account, venue: a.venue } as const;
   const proposal = { ...data.proposals[0]!, index: "120", status: "active", stale: false, actions: [action] } as ProposalView;
-  const [view] = buildVenues(input({ positions: [a, b], proposals: [proposal] }));
+  const solMarket = data.markets.find(m => m.venue === "phoenix")!;
+  const markets = [solMarket, { ...solMarket, symbol: "BTC" as const }];
+  const [view] = buildVenues(input({ positions: [a, b], proposals: [proposal], markets }));
   assert.equal(view?.metrics[0]!.exact, "103");
   assert.equal(view?.metrics[1]!.exact, "5");
   assert.equal(new Set(view!.rows.map(r => r.key)).size, 2);
@@ -136,4 +139,31 @@ test("shared Phoenix collateral is counted once across markets and identity incl
   assert.equal(sol?.liquidation, null);
   assert.equal(sol?.canClose, false);
   assert.equal(requestDirection(b.account, [{ ...proposal, status: "executed" }], b), null);
+});
+
+test("reported net equity or explicit fees retain exact values, without deducting a future close charge", () => {
+  for (const terms of [{ accruedFeesUsd: "0.050001" }, { equityUsd: "264.999999" }]) {
+    const p = { ...data.positions[0]!, closeFeeUsd: "2", ...terms };
+    const [view] = buildVenues(input({ positions: [p] }));
+    assert.equal(view!.metrics[0]!.exact, "264.999999");
+    assert.equal(view!.metrics[3]!.exact, "1.83");
+    if ("equityUsd" in terms) assert.match(view!.valuationNote!, /breakdown/);
+  }
+});
+
+test("expired position reads, absent prices and contradictory fees do not become current margin or leverage", () => {
+  const p = { ...data.positions[0]!, equityUsd: "264", accruedFeesUsd: "1.05" };
+  const now = data.overview.observedAt;
+  for (const patch of [{ positionsAt: now - 60_001 }, { positionsAt: now + 1 }, { markets: [] }]) {
+    const view = buildVenues(input({ positions: [p], ...patch }))[0]!;
+    assert.equal(view.metrics[0]!.exact, null);
+    assert.equal(view.metrics[1]!.exact, null);
+    assert.equal(view.metrics[3]!.exact, null);
+    assert.equal(view.rows[0]!.healthText, null);
+    assert.equal(view.rows[0]!.mark, null);
+    assert.match(view.valuationNote!, /prices/);
+  }
+  const conflict = buildVenues(input({ positions: [{ ...p, equityUsd: "265" }] }))[0]!;
+  assert.equal(conflict.metrics[0]!.exact, null);
+  assert.match(conflict.valuationNote!, /fee/);
 });
