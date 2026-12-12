@@ -120,6 +120,7 @@
 }
 .s05-note { color: var(--color-text-secondary); }
 .s05-warning { color: var(--color-verdict-review); }
+.s05-hero .price-warning { margin-top: var(--spacing-3); }
 
 /* Controls retain a full touch target even at 320 px or increased text size. */
 .s05-actions {
@@ -329,6 +330,16 @@
 }
 .s05-pos + .s05-pos { border-top: var(--stroke-hairline) solid var(--color-line-subtle); }
 .s05-pos__venue { margin-right: auto; }
+.s05-pos__detail {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-1) var(--spacing-4);
+  justify-content: space-between;
+  flex-basis: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
 .s05-pos__size { color: var(--color-text-primary); font-weight: var(--font-weight-semibold); }
 .s05-wait,.s05-error.os-banner { margin-bottom: var(--spacing-4); }
 .s05-wait { color: var(--color-text-secondary); }

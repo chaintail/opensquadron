@@ -26,7 +26,7 @@ import {
 } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
 import { Link, ReadErrorText, navigate } from "../../app/index.ts";
-import { FRESH_MS, isOld } from "../assets/model.ts";
+import { FRESH_MS, isOld } from "../market/model.ts";
 import type { VaultOption } from "../assets/model.ts";
 import { ROUND, STRIPS_DESKTOP, links } from "./model.ts";
 import type { HeroModel, Metric, MetricsModel, NeedsModel, PositionRow, StripModel, VaultRow } from "./model.ts";
@@ -198,7 +198,7 @@ function Sources({ readings }: { readings: Reading<unknown>[] }) {
   );
 }
 
-function Valuation({ model, refresh, fetching }: { model: HeroModel; refresh?: () => void; fetching: boolean }) {
+function Valuation({ model, priceNotice, refresh, fetching }: { model: HeroModel; priceNotice: ReactNode; refresh?: () => void; fetching: boolean }) {
   const nav = useRef<HTMLDivElement>(null);
   useFit(nav, ".os-display", `${model.navUsd}:${model.priced}`);
   const now = useNow(1000);
@@ -242,6 +242,7 @@ function Valuation({ model, refresh, fetching }: { model: HeroModel; refresh?: (
           ) : null}
         </div>
       ) : null}
+      {priceNotice}
       {model.allocation.length > 0 || venue ? (
         <div className="s05-alloc">
           {model.allocation.length > 0 ? (
@@ -259,9 +260,10 @@ function Valuation({ model, refresh, fetching }: { model: HeroModel; refresh?: (
 }
 
 export function Hero({
-  model, multisig, vault, vaultCount, canPropose, swapRegistered, onVault, onReceive, refresh, fetching,
+  model, multisig, vault, vaultCount, canPropose, swapRegistered, onVault, onReceive, priceNotice, refresh, fetching,
 }: {
   model: HeroModel | null;
+  priceNotice: ReactNode;
   multisig: string;
   vault?: VaultOption;
   vaultCount: number;
@@ -292,7 +294,7 @@ export function Hero({
         ) : <span className="s05-identity">{label}</span>}
         <TextLink to={links.assets(multisig, index)} testId="s05-assets">Assets</TextLink>
       </div>
-      {model ? <Valuation key={index ?? "all"} model={model} refresh={refresh} fetching={fetching} /> : <p className="os-t-heading">Balance unavailable</p>}
+      {model ? <Valuation key={index ?? "all"} model={model} priceNotice={priceNotice} refresh={refresh} fetching={fetching} /> : <p className="os-t-heading">Balance unavailable</p>}
       <nav className="s05-actions" aria-label="Vault actions">
         {send ? (
           <Link to={links.send(multisig, index)} data-testid="s05-send" className="s05-action os-press">
@@ -514,6 +516,10 @@ export function Positions({ rows, href }: { rows: PositionRow[]; href: string })
             <span className="s05-pos__venue">{r.venue}</span>
             <span className="s05-pos__size">{r.size}</span>
             {r.settlement ? <SettlementChip settlement={r.settlement} /> : null}
+            <span className="s05-pos__detail os-t-caption">
+              <span>{r.notional} notional</span>
+              <span>{r.collateral} collateral</span>
+            </span>
           </div>
         ))}
       </div>

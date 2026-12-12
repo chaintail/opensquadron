@@ -140,6 +140,11 @@ test("numeric targets of the default state", async ({ page }) => {
   await expect(page.getByTestId("s05-needs-row-0")).toContainText("Vault ownership changes");
   await expect(page.getByTestId("s05-needs-row-0")).not.toContainText("Review & vote");
   await expect(page.getByTestId("s05-needs-row-1")).toContainText("Review & vote");
+  await expect(page.getByTestId("s05-needs-row-1")).toContainText("$241.85 notional");
+  const firstPosition = page.locator(".s05-pos").first();
+  await expect(firstPosition).toContainText("$483.70 notional");
+  await expect(firstPosition).toContainText("$250.00 collateral");
+  await expect(page.getByTestId("price-warning")).toHaveCount(0);
   await expect(page.getByTestId("s05-needs-row-2")).toContainText("Review to execute");
   await expect(page.getByTestId("s05-all-proposals")).toHaveAttribute("href", `/s/${MULTISIG}/proposals?tab=active`);
   await expect(page.getByTestId("s05-positions").locator(".s05-pos")).toHaveCount(3);
@@ -230,7 +235,7 @@ for (const state of ["unread", "rate", "retrying"]) {
   test(`${state} explains unavailable data, never displays an empty queue and recovers`, async ({ page }) => {
     await page.goto(`${HARNESS}?state=${state}`);
     const error = page.getByTestId("s05-error");
-    await expect(error).toContainText(state === "unread" ? "Couldn’t load this squadron" : "Too many requests");
+    await expect(error).toContainText(state === "unread" ? "Couldn’t load this squadron" : "The server is busy.");
     await expect(page.getByTestId("s05-empty")).toHaveCount(0);
     await expect(page.getByTestId("s05-needs")).toHaveCount(0);
     await expect(page.locator(".s05-hero")).toHaveCount(0);
@@ -409,4 +414,29 @@ test("home actions open Send, Members and the full active proposal list", async 
   await expect(page.getByTestId("s09")).toBeVisible();
   await expect(page).toHaveURL(`/s/${MULTISIG}/proposals?tab=active`);
   await expect(page.getByTestId("s09-filter-vault")).toBeVisible();
+});
+
+test("a price gap expands in place and follows the selected vault without changing its valuation", async ({ page }) => {
+  await open(page, "gap");
+  const warning = page.getByTestId("price-warning");
+  const summary = warning.locator("summary");
+  await expect(summary).toContainText("SOL prices differ by 3.01%");
+  expect((await box(summary)).height).toBeGreaterThanOrEqual(44);
+  await expect(warning.getByTestId("price-info-SOL")).toBeHidden();
+  await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$16,587.43");
+  await expect(page.getByTestId("s05-metric-net-sol")).toContainText("$474.03");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(warning.getByTestId("price-info-SOL")).toBeVisible();
+  await expect(warning).toContainText("CoinGecko");
+  await expect(warning).toContainText("CoinMarketCap");
+  await expect(warning).toContainText("Pyth");
+  await expect(warning).toContainText("$142.35");
+  await expect(warning.getByRole("link", { name: "View market" })).toHaveAttribute("href", `/s/${MULTISIG}/market`);
+  expect(await noSideScroll(page)).toBe(true);
+  await page.getByTestId("s05-vault-select").click();
+  const sheet = page.getByRole("dialog", { name: "Choose vault" });
+  await sheet.getByRole("option", { name: /Vault 1/ }).click();
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$3,004.98");
 });

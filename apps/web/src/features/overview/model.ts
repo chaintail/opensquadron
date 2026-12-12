@@ -19,10 +19,13 @@ import type {
 } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
 import { compare, divide, multiply, normalize, sum } from "@opensquadron/risk";
-import { NBSP, PATTERNS, age, decimalParts, percent, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
+import { NBSP, PATTERNS, age, decimalParts, percent, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { FormationInput, Pattern, StripState } from "@opensquadron/ui-web";
 import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
-import { LIQUID_STABLE_MINTS, verifiedSymbol } from "../../data/live/tokens.ts";
+import { LIQUID_STABLE_MINTS, verifiedSymbol, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
+import { assetName, balanceReadings, millis, outdated, priceKey, quote } from "../../data/market/prices.ts";
+import type { PriceCheck, Quote } from "../../data/market/prices.ts";
+import { heldAssets } from "../market/model.ts";
 import { byIndexDesc, hasUnknownInstruction, isFlagged, isOpen, kindWord, leadAction, needsYou, stripAge, stripAmount, warningFlag } from "../proposals/model.ts";
 import { FLAG_TITLES, VENUE_WORDS } from "../proposals/words.ts";
 import { oneDecimal, runwayMonths } from "../risk/model.ts";
@@ -96,7 +99,7 @@ export interface HeroModel {
 
 /** A ticker alone cannot identify an unlisted mint. */
 export function symbolOf(asset: AssetRef): string {
-  return verifiedSymbol(asset.mint, asset.decimals) ?? shortKey(asset.mint);
+  return assetName(asset);
 }
 
 /** A base size as written, at least two places and at most six: "1.00", "0.0025". */
@@ -144,7 +147,7 @@ export function sources(balances: readonly ValuedBalance[]): Reading<unknown>[] 
   for (const { price, valueUsd } of balances) {
     if (!price || valueUsd === undefined || compare(valueUsd, "0") === 0) continue;
     const prev = prices.get(price.source);
-    const oldest = prev && (prev.sourceAt ?? prev.observedAt) <= (price.sourceAt ?? price.observedAt) ? prev : price;
+    const oldest = prev && millis(prev) <= millis(price) ? prev : price;
     prices.set(price.source, price.stale || prev?.stale ? { ...oldest, stale: true } : oldest);
   }
   return [...prices.values()];
@@ -152,6 +155,27 @@ export function sources(balances: readonly ValuedBalance[]): Reading<unknown>[] 
 
 function isHolding(b: ValuedBalance): boolean {
   return BigInt(b.amount) !== 0n || (b.valueUsd !== undefined && compare(b.valueUsd, "0") !== 0);
+}
+
+/** A single request for this treasury. The warning follows the vault currently being valued. */
+export function comparisonInputs(balances: readonly ValuedBalance[], vaultIndex: number | null) {
+  const valued = balances.filter(b => b.valueUsd !== undefined && b.price && priceKey(b.asset.mint) && isHolding(b));
+  const visible = holdingsOf(valued, vaultIndex);
+  const assets = heldAssets(visible);
+  const observed = balanceReadings(valued);
+  const local = vaultIndex === null ? observed : balanceReadings(visible);
+  const mints = Object.keys(observed);
+  const prices: Record<string, Quote | undefined> = Object.fromEntries(mints.map(m => [m, (local[m] ?? observed[m])?.[0]]));
+  // A WSOL price is only a substitute for estimating SOL exposure when the verified wrapped mint
+  // is the balance underlying that exposure. Never join SOL and WSOL quotes in a comparison.
+  const sol = ["SOL", WRAPPED_SOL_MINT].map(m => valued.find(b => b.asset.mint === m && b.asset.decimals === 9)).find(Boolean);
+  return { assets, mints, observed, prices, sol };
+}
+
+export function exposurePrice(balance: ValuedBalance | undefined, check: PriceCheck | undefined, now: number) {
+  const price = quote(balance?.price);
+  return price && !outdated(price, now) && check && !check.invalid && !check.referenceIsFallback &&
+    (check.status === "single" || check.status === "compared") ? price : null;
 }
 
 export function hero(overview: SquadronOverview, vaultIndex: number | null): HeroModel {
@@ -381,8 +405,7 @@ export function needs(proposals: readonly ProposalView[], health: readonly Findi
   };
 }
 
-// ---- positions
-// ---- positions (desktop) ----
+// ---- open positions ----
 
 export interface PositionRow {
   key: string;
@@ -390,6 +413,8 @@ export interface PositionRow {
   venue: string;
   /** "Short 1.00 SOL". */
   size: string;
+  notional: string;
+  collateral: string;
   settlement?: Settlement;
 }
 
@@ -399,6 +424,8 @@ export function positionRows(positions: readonly PerpPosition[]): PositionRow[] 
       key: p.account,
       venue: VENUE_WORDS[p.venue],
       size: `${p.side === "short" ? "Short" : "Long"} ${baseSize(p.sizeBase)}${NBSP}${p.symbol}`,
+      notional: usd(p.notionalUsd, ROUND),
+      collateral: usd(p.collateralUsd, ROUND),
       settlement: p.pending && p.pending.state !== "filled" ? p.pending : undefined,
     };
   });

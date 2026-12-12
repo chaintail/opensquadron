@@ -6,14 +6,15 @@ import { routes } from "../../app/discover.ts";
 import { rateLimit, readWait, useIdentity, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
 import { useHealth, useOverview, usePositions, useProposals, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
-import { WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
+import { usePriceChecks } from "../../data/market/PriceSource.tsx";
+import { PriceNotice } from "../market/PriceComparison.tsx";
 import { ReceiveSheet } from "../assets/Receive.tsx";
 import { vaultOptions } from "../assets/model.ts";
 import { useSpend } from "../risk/spend.ts";
 import { confirmPendingSquadron, pendingSquadronOf } from "../squadrons/book.ts";
 import { useBook } from "../squadrons/useBook.ts";
-import { classifyOverviewReads, hero, links, metrics, needs, positionRows, sources, vaultRows } from "./model.ts";
-import { ErrorRow, Hero, HeroSkeleton, Metrics, NeedsYou, Positions, VaultSheet } from "./parts.tsx";
+import { classifyOverviewReads, comparisonInputs, exposurePrice, hero, links, metrics, needs, positionRows, sources, vaultRows } from "./model.ts";
+import { ErrorRow, Hero, HeroSkeleton, Metrics, NeedsYou, Positions, useNow, VaultSheet } from "./parts.tsx";
 
 /** Update relative ages every minute and the queue exactly when an approved proposal unlocks. */
 function useQueueTime(proposals: readonly ProposalView[] | undefined) {
@@ -62,12 +63,11 @@ function Home({ multisig }: { multisig: string }) {
   const vault = current?.index ?? null;
   const summary = useMemo(() => ov ? hero(ov, choices.length === 1 ? null : vault) : null, [ov, choices.length, vault]);
   const allSources = useMemo(() => ov ? sources(ov.balances) : [], [ov]);
-  const metricModel = useMemo(() => {
-    if (!ov || !snapshot) return null;
-    // Convert net exposure at the price underlying the valuation, never a separately polled ticker.
-    const sol = ov.balances.find((b) => (b.asset.mint === "SOL" || b.asset.mint === WRAPPED_SOL_MINT) && b.price && b.valueUsd !== undefined)?.price;
-    return metrics(ov, snapshot, sol ?? null, multisig, spend);
-  }, [ov, snapshot, multisig, spend]);
+  const inputs = useMemo(() => comparisonInputs(ov?.balances ?? [], vault), [ov, vault]);
+  const priceTime = Math.max(useNow(1_000), Date.now());
+  const checks = usePriceChecks({ mints: inputs.mints, observed: inputs.observed, prices: inputs.prices, now: priceTime });
+  const rate = exposurePrice(inputs.sol, inputs.sol && checks.byMint[inputs.sol.asset.mint], priceTime);
+  const metricModel = ov && snapshot ? metrics(ov, snapshot, rate, multisig, spend) : null;
   const needsModel = useMemo(
     () => snapshot ? needs(proposals.data ?? [], health.data ?? [], snapshot, { key: viewerKey, canSign }, now) : null,
     [snapshot, proposals.data, health.data, viewerKey, canSign, now],
@@ -149,7 +149,8 @@ function Home({ multisig }: { multisig: string }) {
               swapRegistered={routes.some((r) => r.path === "/s/:multisig/swap")}
               onVault={() => setSheet("vaults")}
               onReceive={() => setSheet("receive")}
-              refresh={reads.overview.failed || reads.overview.paused ? undefined : () => void overview.refetch()}
+              priceNotice={<PriceNotice assets={inputs.assets} checks={checks} now={priceTime} multisig={multisig} gapsOnly />}
+              refresh={reads.overview.failed || reads.overview.paused ? undefined : () => { void overview.refetch(); void checks.refresh(); }}
               fetching={overview.isFetching}
             />
           ) : null}
