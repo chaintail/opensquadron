@@ -46,6 +46,35 @@ async function landAnother(bank: ReturnType<typeof world>["bank"], member: Keypa
   await bank.rpc.send(Buffer.from(tx.serialize()).toString("base64"));
 }
 
+test("the submitted close retains an exact no-slippage bound, reads custody and rejects a wider request", async () => {
+  const w = world();
+  const port = createClosePort({ now: venueTime, pair: { ok: false }, rpc: w.rpc });
+  const exact = await port.build(w.position, w.snapshot, 0);
+  assert.equal(exact.maxSlippageBps, 0);
+  assert.equal(exact.position.collateralMint, "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+  assert.equal(exact.position.markPrice, exact.close.limitPrice);
+  for (const bps of [101, 0.5, -1]) await assert.rejects(port.build(w.position, w.snapshot, bps), /slippage/);
+  assert.equal(w.bank.sent.length, 0);
+});
+
+test("draft position changes around the wallet never release a signed transaction", async () => {
+  for (const after of [false, true]) {
+    const w = world();
+    let asked = false;
+    const port = createClosePort({ now: venueTime, pair: { ok: false }, rpc: w.rpc, signTransaction: async tx => {
+      asked = true;
+      tx.sign([w.member]);
+      return tx;
+    } });
+    const draft = await port.build(w.position, w.snapshot, 25);
+    await assert.rejects(port.submit(draft, w.member.publicKey.toBase58(), {
+      acceptsPosition: position => after && !asked && position.account === draft.position.account,
+    }), (e: unknown) => e instanceof CloseError && e.failure.kind === "refused");
+    assert.equal(asked, after);
+    assert.equal(w.bank.sent.length, 0);
+  }
+});
+
 test("the draft's index comes from both endpoints, not from the cached squadron", async () => {
   const w = world();
   await landAnother(w.bank, w.member);

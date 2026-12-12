@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { DraftPerpOrderInput } from "@opensquadron/contracts/agentic";
+import { findFullClose, matchesFullClose } from "./draft.ts";
 import type { PerpPosition, ProposalView } from "@opensquadron/contracts";
 import { describe as describeAction } from "@opensquadron/decode";
 import { JUPITER_PROGRAM_ID, buildClose, decode } from "@opensquadron/venue-jupiter";
@@ -10,6 +12,27 @@ import { buildVenues, carryFor, checkCloseActions, healthTone, liquidationDistan
 import { jupiterPositionAccount, localRpcFor, withVaultAccounts } from "./testdata.ts";
 
 const data = createFixtureData();
+
+test("full close suggestions identify one owner, market, side, venue and amount", () => {
+  const p = data.positions.find(p => p.venue === "jupiter" && p.symbol === "SOL")!;
+  assert.equal(p.symbol, "SOL");
+  const args: DraftPerpOrderInput = { multisig: data.snapshot.multisig, op: "close", venue: "jupiter", vaultIndex: 0,
+    side: p.side, symbol: p.symbol, notionalUsd: p.notionalUsd, collateralUsd: p.collateralUsd, maxSlippageBps: 100 };
+  const row = rowView(p, input({ proposals: [] }));
+  assert.equal(findFullClose(args, p.owner, [row]).row?.key, row.key);
+  assert.equal(findFullClose(args, p.owner, [row, { ...row, account: p.owner }]).row, null);
+  assert.equal(findFullClose(args, p.owner, [{ ...row, markExact: null }]).row, null);
+  assert.equal(findFullClose(args, p.owner, [{ ...row, reviewIndex: "5" }]).row, null);
+  assert.equal(findFullClose(args, p.owner, [{ ...row, phase: "closing" }]).row, null);
+  assert.equal(findFullClose(args, p.owner, [{ ...row, canClose: false }]).row, null);
+  assert.equal(findFullClose(args, p.account, [row]).row, null);
+  const updates: Partial<DraftPerpOrderInput>[] = [
+    { op: "open" }, { venue: "phoenix" }, { vaultIndex: 1 }, { symbol: "BTC" },
+    { side: p.side === "long" ? "short" : "long" }, { maxSlippageBps: 101 },
+    { notionalUsd: "0.01" }, { collateralUsd: "0.01" },
+  ];
+  for (const update of updates) assert.ok(!matchesFullClose({ ...args, ...update }, p.owner, p), JSON.stringify(update));
+});
 const input = (over: Partial<Parameters<typeof buildVenues>[0]> = {}) => ({
   now: data.overview.observedAt, positions: data.positions, markets: data.markets, snapshot: data.snapshot, proposals: data.proposals, closable: () => true, ...over,
 });

@@ -137,9 +137,10 @@ export async function submitClose(
     validatePlan(draft, proof);
     const rebuild = async (env: CloseDraft["env"]) => {
       const ctx = verifiedContext(rpc, state, now(), options.signal);
-      const position = await currentPosition(ctx, draft.position, state);
-      checkPosition(draft.position, position, draft.close.limitPrice!);
-      const plan = await venue.buildClose(ctx, draft.position, CLOSE_FRACTION, CLOSE_SLIPPAGE_BPS, env);
+      const position = await currentPosition(ctx, draft.position, state, draft.maxSlippageBps);
+      if (options.acceptsPosition && !options.acceptsPosition(position)) throw new Error(CHANGED);
+      checkPosition(draft.position, position, draft.close.limitPrice!, draft.maxSlippageBps);
+      const plan = await venue.buildClose(ctx, draft.position, CLOSE_FRACTION, draft.maxSlippageBps, env);
       checkDraftUnchanged(plan, draft, venue);
       return plan;
     };
@@ -191,7 +192,7 @@ export function createClosePort(deps: ClosePortDeps): ClosePort {
       rpc: () => rpcFor(deps),
       ...((deps.broadcast || (!deps.rpc && deps.pair.ok)) ? { broadcastPair: () => broadcastPairFor(deps)! } : {}),
     },
-    async build(position: PerpPosition, snapshot: SquadronSnapshot) {
+    async build(position: PerpPosition, snapshot: SquadronSnapshot, maxSlippageBps = CLOSE_SLIPPAGE_BPS) {
       const rpc = rpcFor(deps);
       const now = (deps.now ?? Date.now)();
       try {
@@ -199,9 +200,9 @@ export function createClosePort(deps: ClosePortDeps): ClosePort {
         if (!vault) throw new Error(CHANGED);
         const state = await authority(rpc, snapshot.multisig, vault.index);
         const ctx = verifiedContext(rpc, state, now);
-        const fresh = await currentPosition(ctx, position, state);
+        const fresh = await currentPosition(ctx, position, state, maxSlippageBps);
         const current = { ...snapshot, transactionIndex: (BigInt(state.index) - 1n).toString(), timeLockSec: state.timeLockSec };
-        const draft = await buildCloseDraft({ position: fresh, snapshot: current, ctx, venue: closeVenueFor(fresh.venue) });
+        const draft = await buildCloseDraft({ maxSlippageBps, position: fresh, snapshot: current, ctx, venue: closeVenueFor(fresh.venue) });
         const intent = proposalIntent(state, compileVaultMessage(draft.plan, state.vault));
         const proof = { state, intent, reviewedAt: now };
         validatePlan(draft, proof);

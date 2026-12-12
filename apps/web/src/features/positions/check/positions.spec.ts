@@ -4,6 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { VersionedTransaction } from "@solana/web3.js";
 import { SQUADS_PROGRAM_ID, squadsInstructionName } from "@opensquadron/txcheck";
 import type { PerpPosition, Rpc } from "@opensquadron/contracts";
+import { draftPath, type DraftPerpOrderInput } from "@opensquadron/contracts/agentic";
+import { compare, multiply } from "@opensquadron/risk";
 import { createJupiterReader } from "@opensquadron/venue-jupiter";
 import { positions } from "@opensquadron/venue-phoenix";
 import { makeChainCtx, recordingMeta } from "@opensquadron/venue-phoenix/testing";
@@ -21,8 +23,8 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/*", route => new URL(route.request().url()).hostname === "localhost" ? route.continue() : route.abort());
 });
 
-async function host(page: Page, venue: "jupiter" | "phoenix", suffix = "") {
-  await injectWallet(page, data.snapshot.members[0]!.key);
+async function host(page: Page, venue: "jupiter" | "phoenix", suffix = "", holdSigning = false) {
+  await injectWallet(page, data.snapshot.members[0]!.key, holdSigning);
   let bank: ReturnType<typeof createBank>;
   let rpc: Rpc;
   let position: PerpPosition;
@@ -60,6 +62,75 @@ async function host(page: Page, venue: "jupiter" | "phoenix", suffix = "") {
   await expect(page.getByTestId("s19-equity-" + venue)).toBeVisible();
   return { bank: bank!, p: position!, release };
 }
+
+function closeHash(multisig: string, p: PerpPosition, update: Partial<DraftPerpOrderInput> = {}, ttl = 90000) {
+  if (p.symbol !== "SOL") throw new Error("This fixture must resolve the SOL market");
+  const args: DraftPerpOrderInput = { multisig, venue: p.venue, side: p.side, symbol: p.symbol, op: "close", vaultIndex: 0,
+    notionalUsd: p.notionalUsd, collateralUsd: p.collateralUsd, maxSlippageBps: 25, ...update };
+  return "#" + draftPath(multisig, { tool: "draft_perp_order", args }).split("#")[1] + "&expiresAt=" + (Date.now() + ttl);
+}
+
+for (const venue of ["jupiter", "phoenix"] as const) test(venue + " draft preserves exact full-close USD and tighter slippage", async ({ page }) => {
+  const { p, bank } = await host(page, venue);
+  await page.evaluate(hash => { location.hash = hash; }, closeHash(bank.multisig, p));
+  const card = page.getByTestId("close-draft");
+  await expect(card).toContainText(p.notionalUsd + " USD");
+  await expect(card).toContainText(p.collateralUsd + " USD");
+  await expect(card).toContainText("25 bps");
+  await expect(page.getByTestId("s19-close-" + p.account)).toHaveCount(0);
+  await card.getByRole("button", { name: "Review close" }).click();
+  const sheet = page.getByTestId("s19-close-sheet");
+  await expect(sheet).toContainText("25 basis points");
+  await expect(sheet).toContainText(p.account);
+  expect(bank.sent).toHaveLength(0);
+  const limit = (await sheet.getByText("Maximum price").evaluate(el => el.nextElementSibling?.textContent?.split(" ")[0]))!;
+  expect(compare(multiply(limit, "10000"), multiply(p.markPrice, "10025"))).toBeLessThanOrEqual(0);
+  await confirm(page);
+  await expect(page.getByTestId("perps-result")).toContainText("Proposal #1 created");
+  expect(bank.sent).toHaveLength(1);
+  const msg = VersionedTransaction.deserialize(Buffer.from(bank.sent[0]!, "base64")).message;
+  const squad = msg.compiledInstructions.filter(ix => msg.staticAccountKeys[ix.programIdIndex]?.toBase58() === SQUADS_PROGRAM_ID);
+  expect(squad.map(ix => squadsInstructionName(Uint8Array.from(ix.data)))).toEqual(["vault_transaction_create", "proposal_create"]);
+  const body = Buffer.from(squad[0]!.data);
+  expect(body[8]).toBe(0);
+  const actions = decodeVaultMessage(Uint8Array.from(body.subarray(14, 14 + body.readUInt32LE(10))));
+  expect(actions).toMatchObject([{ kind: "perp.close", venue, market: p.symbol, account: p.account, side: p.side, limitPrice: limit }]);
+  await page.getByRole("button", { name: "Review proposal #1" }).click();
+  await page.waitForURL(/\/proposals\/1$/);
+});
+
+test("partial, replaced and expired drafts cannot spill into a normal close", async ({ page }) => {
+  const { bank, p } = await host(page, "jupiter");
+  const set = async (hash: string) => page.evaluate(fragment => { location.hash = fragment; }, hash);
+  await set(closeHash(bank.multisig, p));
+  const card = page.getByTestId("close-draft");
+  await card.getByRole("button", { name: "Review close" }).click();
+  await expect(page.getByTestId("s19-close-hold")).toBeEnabled();
+  await set(closeHash(bank.multisig, p, { notionalUsd: "0.01" }));
+  await expect(card).toContainText("Partial closes are unavailable");
+  await expect(page.getByTestId("s19-close-hold")).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Review close" })).toBeDisabled();
+  await set(closeHash(bank.multisig, p, {}, -10));
+  await expect(card).toContainText("expired");
+  await expect(page.getByTestId("s19-close-" + p.account)).toHaveCount(0);
+  expect(bank.sent).toHaveLength(0);
+  await card.getByRole("link", { name: "Discard draft and view positions" }).click();
+  await expect(page.getByTestId("s19-close-" + p.account)).toBeVisible();
+});
+
+test("a linked close changed silently while the wallet is open never reaches the bank", async ({ page }) => {
+  const { bank, p } = await host(page, "jupiter", "", true);
+  await page.evaluate(hash => { location.hash = hash; }, closeHash(bank.multisig, p));
+  await page.getByTestId("close-draft").getByRole("button", { name: "Review close" }).click();
+  await confirm(page);
+  await page.waitForFunction(() => "__s20Release" in window);
+  await page.evaluate(hash => {
+    history.replaceState(null, "", hash);
+    (window as unknown as { __s20Release: () => void }).__s20Release();
+  }, closeHash(bank.multisig, p, { maxSlippageBps: 50 }));
+  await expect(page.getByTestId("s19-close-failure")).toBeVisible();
+  expect(bank.sent).toHaveLength(0);
+});
 
 async function review(page: Page, p: PerpPosition) {
   await page.getByTestId("s19-close-" + p.account).click();

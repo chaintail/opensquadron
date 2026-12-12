@@ -80,7 +80,7 @@ try {
 } catch {
   // storage unavailable
 }
-history.replaceState(null, "", `/s/${data.snapshot.multisig}/positions${location.search}`);
+history.replaceState(null, "", `/s/${data.snapshot.multisig}/positions${location.search}${location.hash}`);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
