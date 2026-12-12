@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Android gate on run-box, from do-box, without GitHub.
 #
-#   Usage: ops/run-box/android-gate.sh <worktree> <name>
+#   Usage: ops/run-box/android-gate.sh <worktree> <name> [--unsigned-release]
 #
 # Copies what the Android Gradle builds read from <worktree> to
 # run-box:~/opensquadron-ci/<name>/src with rsync, then on run-box runs the chaincore JVM
@@ -18,7 +18,13 @@
 # OSQ_JAVA_HOME and OSQ_SDK_SOURCE pass through to the box half.
 set -uo pipefail
 
-[ $# -eq 2 ] || { sed -n '4,5p' "$0" >&2; exit 2; }
+mode=debug
+if [ $# -eq 3 ] && [ "$3" = --unsigned-release ]; then
+  mode=unsigned
+elif [ $# -ne 2 ]; then
+  sed -n '4,5p' "$0" >&2
+  exit 2
+fi
 WT=$(cd "$1" 2>/dev/null && pwd) || { echo "no such worktree: $1" >&2; exit 2; }
 NAME="$2"
 printf '%s' "$NAME" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]*$' || { echo "name must match [A-Za-z0-9][A-Za-z0-9._-]*" >&2; exit 2; }
@@ -68,6 +74,7 @@ rsync -a --delete --prune-empty-dirs \
   --exclude='/apps/android/build/' --exclude='/apps/android/.gradle/' --exclude='/apps/android/.kotlin/' \
   --exclude='/apps/android/**/build/' --exclude='/apps/android/**/.gradle/' \
   --exclude='/apps/android/**/.kotlin/' --exclude='/apps/android/local.properties' \
+  --exclude='google-services.json' --exclude='*.jks' --exclude='*.keystore' --exclude='key.properties' \
   --include='/apps/' --include='/apps/android/***' \
   --include='/packages/' \
   --include='/packages/ui-tokens/' --include='/packages/ui-tokens/out/***' \
@@ -81,6 +88,7 @@ rsync -a --delete --prune-empty-dirs \
   --include='/packages/decode/src/words/***' \
   --include='/docs/' --include='/docs/decisions/' --include='/docs/decisions/owner.json' \
   --include='/tools/' --include='/tools/proof/' --include='/tools/proof/diff/***' \
+  --include='/tools/gates/' --include='/tools/gates/a1/' --include='/tools/gates/a1/debug/***' \
   --exclude='*' \
   -e "ssh ${SSH_OPTS[*]}" "$WT/" "$HOST:$REMOTE_REL/src/" >>"$LOCAL_LOG.driver" 2>&1 \
   && rsync -a -e "ssh ${SSH_OPTS[*]}" "$HERE/android-gate-remote.sh" "$HOST:$REMOTE_REL/gate/" >>"$LOCAL_LOG.driver" 2>&1 \
@@ -92,7 +100,7 @@ for v in OSQ_LOCK_WAIT OSQ_MIN_FREE_GIB OSQ_BOX_TOOLS OSQ_JAVA_HOME OSQ_SDK_SOUR
   [ -n "${!v:-}" ] && env_args+="$v=$(printf '%q' "${!v}") "
 done
 # shellcheck disable=SC2029  # expansion on this side is intended
-out=$(ssh "${SSH_OPTS[@]}" "$HOST" "${env_args}bash $REMOTE_REL/gate/android-gate-remote.sh $(printf '%q' "$NAME") \"\$HOME/$REMOTE_LOG_REL\"" 2>>"$LOCAL_LOG.driver")
+out=$(ssh "${SSH_OPTS[@]}" "$HOST" "${env_args}bash $REMOTE_REL/gate/android-gate-remote.sh $(printf '%q' "$NAME") \"\$HOME/$REMOTE_LOG_REL\" $mode" 2>>"$LOCAL_LOG.driver")
 rc=$?
 note "box half exit $rc: $out"
 
@@ -104,6 +112,14 @@ line=$(printf '%s\n' "$out" | grep -m1 '^RESULT ')
 cc=$(printf '%s' "$line" | sed -n 's/.* chaincore=\([^ ]*\).*/\1/p')
 app=$(printf '%s' "$line" | sed -n 's/.* app=\([^ ]*\).*/\1/p')
 at=$(printf '%s' "$line" | sed -n 's/.* apptests=\([^ ]*\).*/\1/p')
+if [ "$mode" = unsigned ]; then
+  if [[ "$line" =~ debug=([a-f0-9]{64})\ unsigned=([a-f0-9]{64})$ ]]; then
+    printf '%s  app-debug.apk\n%s  app-release-unsigned.apk\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" >"$LOCAL_LOG.apks" ||
+      finish FAIL "$cc" FAIL "$at"
+  else
+    finish FAIL "$cc" FAIL "$at"
+  fi
+fi
 if [ "$app" = OK ] && printf '%s' "$cc" | grep -Eq '^[0-9]+/[0-9]+$' && printf '%s' "$at" | grep -Eq '^[0-9]+/[0-9]+$'; then
   finish PASS "$cc" "$app" "$at"
 fi

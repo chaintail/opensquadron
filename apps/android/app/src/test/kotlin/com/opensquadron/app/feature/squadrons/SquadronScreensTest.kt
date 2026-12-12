@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.feature.connect.WalletChoices
+import com.opensquadron.app.feature.seeker.SeekerHelp
+import com.opensquadron.app.feature.seeker.SeekerSetup
 import com.opensquadron.app.feature.notifications.AlertEvent
 import com.opensquadron.app.feature.notifications.LocalAlerts
 import com.opensquadron.app.feature.settings.EndpointPanel
@@ -114,7 +116,7 @@ class SquadronScreensTest {
     @Test
     @Config(qualifiers = "w360dp-h915dp-night-xhdpi")
     fun seekerFirstAndWalletLabelsDoNotDecideIdentity() {
-        val seeker = WalletApp("example.system", WalletApp.SEED_VAULT_WALLET, true)
+        val seeker = WalletApp(WalletApp.SEED_VAULT_PACKAGE, WalletApp.SEED_VAULT_WALLET, true)
         val other = WalletApp("example.download", WalletApp.SEED_VAULT_WALLET, false)
         var selected: WalletApp? = null
         compose.setContent {
@@ -123,18 +125,58 @@ class SquadronScreensTest {
                 Frame {
                     Page {
                         Heading("Connect a wallet")
-                        WalletChoices(listOf(other, seeker), null, {}) { selected = it }
+                        WalletChoices(listOf(other, seeker), null, {}, phone = true) { selected = it }
                     }
                 }
             }
         }
         compose.onNodeWithText("Seeker").assertIsDisplayed()
-        val top = compose.onNodeWithTag("s01-wallet-example.system")
+        val top = compose.onNodeWithTag("s01-wallet-${WalletApp.SEED_VAULT_PACKAGE}")
         val bottom = compose.onNodeWithTag("s01-wallet-example.download")
         assertTrue(top.fetchSemanticsNode().boundsInRoot.top < bottom.fetchSemanticsNode().boundsInRoot.top)
         top.performClick()
         assertEquals(seeker, selected)
         capture("s01-360-night-seeker-scale130")
+    }
+
+    @Test
+    @Config(qualifiers = "w390dp-h844dp-xhdpi")
+    fun seekerSetupIsOnlyGuidanceAndRefreshDoesNotAuthorize() {
+        var refreshes = 0
+        compose.setContent {
+            Frame { Page { SeekerSetup(SeekerHelp.Setup) { refreshes++ } } }
+        }
+        compose.onNodeWithText("Seeker").assertIsDisplayed()
+        compose.onNodeWithTag("seeker-settings").assertIsDisplayed()
+        capture("s01-390-seeker-setup")
+        compose.onNodeWithTag("seeker-refresh").performScrollTo().performClick()
+        assertEquals(1, refreshes)
+    }
+
+    @Test
+    fun onlyTheChosenWalletIsShownWhileAnAssociationIsPending() {
+        val wallet = WalletApp("app.selected", "Example", false)
+        var cancelled = false
+        compose.setContent {
+            Frame { Page {
+                WalletChoices(listOf(wallet), wallet, {}, phone = false, cancel = { cancelled = true }) {
+                    error("Should not connect twice")
+                }
+            } }
+        }
+        compose.onNodeWithTag("s01-wallet-app.selected").assertDoesNotExist()
+        compose.onNodeWithTag("s01-cancel-wallet").performClick()
+        assertTrue(cancelled)
+    }
+
+    @Test
+    fun lookalikeOnOrdinaryPhoneDoesNotGetSeekerMark() {
+        val app = WalletApp("example.download", WalletApp.SEED_VAULT_WALLET, false)
+        compose.setContent {
+            Frame { Page { WalletChoices(listOf(app), null, {}, phone = false) {} } }
+        }
+        compose.onNodeWithTag("seeker-mark").assertDoesNotExist()
+        compose.onNodeWithText("Check the package", substring = true).assertIsDisplayed()
     }
 
     @Test
