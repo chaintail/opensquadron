@@ -74,7 +74,7 @@ export async function simulateHedge(reader: HedgeQuotes, view: Valuation, input:
     symbol, side: "short", notionalUsd, collateralUsd: notionalUsd, maxSlippageBps: 0,
   })).feeUsd;
   const band = view.policy?.hedgeBandPct.find(b => b.symbol === symbol);
-  requireCurrent({ observedAt: view.observedAt, stale: false }, reader.now());
+  requireCurrent({ observedAt: view.oldestAt }, reader.now());
   return {
     symbol, venue: "jupiter", side: "short", op, notionalUsd, feeUsd,
     ...(band && { band: { min: band.min, max: band.max } }),
