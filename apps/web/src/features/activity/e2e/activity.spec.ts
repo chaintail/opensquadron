@@ -347,6 +347,53 @@ test.describe("rent reclaim", () => {
     });
   }
 
+  test("reload checks the original receipt without requesting or sending a second close", async ({ page }) => {
+    await boot(page);
+    await page.addInitScript(() => {
+      // Simulate an interruption after the bank confirmed, before the UI cleared its receipt.
+      const remove = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function (key) {
+        if (!key.startsWith("opensquadron.reclaim.v1.")) return remove.call(this, key);
+      };
+    });
+    await open(page);
+    await ready(page);
+    await page.getByTestId("s15-reclaim-4").click();
+    await hold(page);
+    await expect(page.getByTestId("s15-result")).toContainText("Rent reclaimed", { timeout: 20_000 });
+    expect(await signed(page)).toBe(1);
+    const record = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("opensquadron.reclaim.v1.")));
+    expect(record).toHaveLength(1);
+    expect(Object.keys(JSON.parse(record[0]![1])).sort()).toEqual(["collector", "lastValidBlockHeight", "signature"]);
+    await page.reload();
+    await ready(page);
+    await page.getByTestId("s15-reclaim-4").click();
+    await expect(page.getByTestId("s15-sending")).toContainText("Checking the original signature");
+    await expect(page.getByTestId("s15-hold")).toHaveCount(0);
+    expect(await signed(page)).toBe(0);
+  });
+
+  test("a browser that cannot save a receipt stops before the first broadcast", async ({ page }) => {
+    await boot(page);
+    await page.addInitScript(() => {
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key.startsWith("opensquadron.reclaim.v1.")) throw new Error("Storage full");
+        return save.call(this, key, value);
+      };
+    });
+    await open(page);
+    await ready(page);
+    await page.getByTestId("s15-reclaim-4").click();
+    await hold(page);
+    await expect(page.getByTestId("s15-result")).toContainText("Not sent");
+    await expect(page.getByTestId("s15-error-line")).toContainText("recovery receipt");
+    await expect(page.getByTestId("s15-rent-4-done")).toHaveCount(0);
+    await page.getByTestId("s15-retry").click();
+    await expect(page.getByTestId("s15-hold")).toBeVisible();
+    expect(await signed(page)).toBe(1);
+  });
+
   test("a nonzero but invalid wallet signature cannot reclaim funds", async ({ page }) => {
     await boot(page);
     await open(page);
