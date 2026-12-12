@@ -179,10 +179,11 @@ enum CreationResolution: Equatable, Sendable {
 struct CreationStatus: Sendable {
     let rpc: SolanaRpcClient
 
-    /// A restarted app has no signed bytes. Its only legal operations are status
-    /// lookups and, for asymmetric history, independently verified account reads.
+    /// A restarted app has no signed bytes. It may verify the network, check the
+    /// public signature and read independently verified accounts.
     func check(_ entry: CreationReceipt) async throws -> CreationResolution {
         guard let signature = entry.signature else { throw CreationError.interrupted }
+        try await rpc.verifyMainnet()
         let outcome = try await TransactionSender(rpc: rpc).checkStatusOnce(
             signature: signature, lastValidBlockHeight: entry.lastValidBlockHeight
         )
@@ -190,6 +191,7 @@ struct CreationStatus: Sendable {
     }
 
     func resolve(_ outcome: TransactionConfirmationOutcome, entry: CreationReceipt) async throws -> CreationResolution {
+        try await rpc.verifyMainnet()
         switch outcome {
         case .landed(let status):
             guard status.signature == entry.signature, status.err == nil,

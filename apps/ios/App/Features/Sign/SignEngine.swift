@@ -64,6 +64,7 @@ public enum SignatureCheckOutcome: Equatable, Sendable {
 /// Device-side signing backend boundary: verified reads, local tx build, simulation gate, broadcast,
 /// confirmation and keeper settlement status.
 public protocol SignChainBackend: Sendable {
+    func verifyMainnet() async throws
     func readProposal(multisig: String, index: String) async throws -> SignReadOutcome
     func prepareTransaction(
         action: SignSheetAction,
@@ -95,6 +96,9 @@ public protocol SignChainBackend: Sendable {
 }
 
 public extension SignChainBackend {
+    // A disconnected or preview backend cannot establish a network identity.
+    func verifyMainnet() async throws { throw MainnetVerificationError.unavailable }
+
     func prepareTransactionWithExpiry(
         action: SignSheetAction,
         read: VerifiedSigningRead,
@@ -500,6 +504,8 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         return (prepared.transaction, prepared.executeChecked)
     }
 
+    public func verifyMainnet() async throws { try await rpc.verifyMainnet() }
+
     /// Confirms the recent blockhash and its `lastValidBlockHeight` across both independent RPC
     /// endpoints before constructing the transaction (AND-07).
     public func prepareTransactionWithExpiry(
@@ -509,7 +515,10 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
     ) async throws -> PreparedSigningTransaction {
         let verifiedBlock: VerifiedBlockhash
         do {
+            try await verifyMainnet()
             verifiedBlock = try await rpc.readVerifiedLatestBlockhash(commitment: commitment)
+        } catch let network as MainnetVerificationError {
+            throw SignPrepareError.refused(network.localizedDescription)
         } catch let rpcErr as RpcError {
             throw SignPrepareError.failed(rpcErr.localizedDescription)
         }
@@ -618,7 +627,8 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         _ signature: String,
         lastValidBlockHeight: UInt64
     ) async throws -> SignatureCheckOutcome {
-        Self.mapConfirmationOutcome(
+        try await verifyMainnet()
+        return Self.mapConfirmationOutcome(
             try await sender.checkStatusOnce(
                 signature: signature,
                 lastValidBlockHeight: lastValidBlockHeight
@@ -629,7 +639,8 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
     /// Dual-endpoint signature check without block-height expiry (used to reconcile unreadable
     /// pending submission records that may be missing a trustworthy `lastValidBlockHeight`, AND-12).
     public func checkSignatureStatusWithoutExpiry(_ signature: String) async throws -> SignatureCheckOutcome {
-        Self.mapConfirmationOutcome(
+        try await verifyMainnet()
+        return Self.mapConfirmationOutcome(
             try await sender.checkStatusWithoutExpiry(signature: signature)
         )
     }
@@ -650,6 +661,7 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         lastValidBlockHeight: UInt64,
         signedTransactionB64: String?
     ) async throws -> SignatureCheckOutcome {
+        try await verifyMainnet()
         let result = try await sender.confirm(
             signature: signature,
             lastValidBlockHeight: lastValidBlockHeight,
@@ -1179,6 +1191,8 @@ public final class SignSessionController: ObservableObject {
         let ticket = operationID
         do {
             let outcome = try await backend.readProposal(multisig: multisig, index: index)
+            // This check runs once on hold and again after the sign-only wallet returns.
+            try await backend.verifyMainnet()
             guard operationID == ticket, stillCurrent(identity) else { return nil }
             switch outcome {
             case .endpointMismatch(let endpoints):
@@ -1197,6 +1211,9 @@ public final class SignSessionController: ObservableObject {
                 }
                 return read
             }
+        } catch let network as MainnetVerificationError {
+            guard operationID == ticket, stillCurrent(identity) else { return nil }
+            phase = .blocked(read: nil, reason: .refused(network.localizedDescription))
         } catch {
             guard operationID == ticket, stillCurrent(identity) else { return nil }
             phase = .error(read: nil, message: "The latest proposal could not be verified. Nothing was sent.")

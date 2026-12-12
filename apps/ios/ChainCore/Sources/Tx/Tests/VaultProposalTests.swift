@@ -76,7 +76,7 @@ private actor ProposalRPC: RpcTransport {
     enum Fault: CaseIterable {
         case none, staleIndex, memberRemoved, occupied, differentBalance, recipientReassigned
         case feeDisagrees, rentDisagrees, insufficientPayer, wrongPayment, changedInstruction
-        case proposalAlreadyApproved, simulationFailed, missingSimulation, staleSlot, expired
+        case proposalAlreadyApproved, simulationFailed, missingSimulation, staleSlot, expired, changedNetwork
     }
 
     private var fault = Fault.none
@@ -127,6 +127,8 @@ private actor ProposalRPC: RpcTransport {
         let wallet: UInt64 = 20_000_000
         let method = json["method"]?.stringValue
         switch method {
+        case "getGenesisHash":
+            return reply(.string(secondary && fault == .changedNetwork ? "other" : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
         case "getEpochInfo":
             return reply(.object([
                 "absoluteSlot": .int(1_200), "blockHeight": .int(fault == .expired ? 1_160 : 1_000),

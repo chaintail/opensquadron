@@ -237,6 +237,7 @@ public struct VaultProposalComposer: Sendable {
     }
 
     func verifyExpiry(_ hash: VerifiedBlockhash) async throws {
+        try await rpc.verifyMainnet()
         let expiry = try await rpc.checkBlockhashExpiry(lastValidBlockHeight: hash.lastValidBlockHeight, commitment: .confirmed)
         guard case .valid(let height, _, _, _, _, _) = expiry.decision,
               height < hash.lastValidBlockHeight,

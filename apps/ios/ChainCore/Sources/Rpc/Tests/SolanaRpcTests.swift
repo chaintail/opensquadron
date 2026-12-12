@@ -76,6 +76,51 @@ final class SolanaRpcTests: XCTestCase {
         ])
     }
 
+    func testMainnetRequiresBothProvidersAndFreshChecks() async throws {
+        let main = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+        let transport = StubRpcTransport { _, body in
+            Self.rpcEnvelope(id: body["id"] ?? .null, result: .string(main))
+        }
+        let client = try SolanaRpcClient(endpoint: Self.primary, verificationEndpoint: Self.secondary, transport: transport)
+        try await client.verifyMainnet()
+        for unavailable in [false, true] {
+            for host in ["rpc.beta.test", "rpc.alpha.example", "both"] {
+                transport.setHandler { url, body in
+                    let wrong = host == "both" || host == url.host
+                    let value: JSONValue = wrong ? (unavailable ? .null : .string("wrong-network")) : .string(main)
+                    return Self.rpcEnvelope(id: body["id"] ?? .null, result: value)
+                }
+                do {
+                    try await client.verifyMainnet()
+                    XCTFail("Should have stopped when a provider switched clusters or returned no identity")
+                } catch {
+                    XCTAssertEqual(error as? MainnetVerificationError, unavailable ? .unavailable : .wrongNetwork)
+                }
+            }
+        }
+        XCTAssertEqual(transport.count(forHost: "rpc.alpha.example"), 7)
+        XCTAssertEqual(transport.count(forHost: "rpc.beta.test"), 7)
+        for request in transport.requests {
+            XCTAssertEqual(request.body["method"], .string("getGenesisHash"))
+            XCTAssertEqual(request.body["params"], .array([]))
+        }
+    }
+
+    func testMainnetRejectsOneProviderAndRedactsTransportErrors() async throws {
+        let transport = StubRpcTransport { _, _ in throw RpcError.protocolViolation("private endpoint") }
+        for second in [nil, "https://two.alpha.example", Self.secondary] as [String?] {
+            let client = try SolanaRpcClient(endpoint: Self.primary, verificationEndpoint: second, transport: transport)
+            do {
+                try await client.verifyMainnet()
+                XCTFail("Could not have verified both providers")
+            } catch {
+                XCTAssertEqual(error as? MainnetVerificationError, .unavailable)
+                XCTAssertFalse(error.localizedDescription.contains("private endpoint"))
+            }
+            if second != Self.secondary { XCTAssertTrue(transport.requests.isEmpty) }
+        }
+    }
+
     func testReadVerifiedPreservesExactU64LamportsNullsAndEvidence() async throws {
         let transport = StubRpcTransport { endpoint, body in
             let id = body["id"] ?? .null

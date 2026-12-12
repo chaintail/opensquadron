@@ -672,6 +672,9 @@ private actor DebugFixtureSignWallet: SignWallet {
 /// Offline Debug signing backend over bundled `core` fixtures. Builds real Squads v4 vote
 /// transactions via `VoteTransactionBuilder` so S11 runs full local verification end to end.
 private final class DebugFixtureSignBackend: SignChainBackend, @unchecked Sendable {
+    // This offline Debug scenario owns both the fixture wallet and the simulated ledger.
+    func verifyMainnet() async throws { try Task.checkCancellation() }
+
     private let lock = NSLock()
     private let snapshot: SquadronSnapshot
     private var proposalsByIndex: [String: ProposalView]

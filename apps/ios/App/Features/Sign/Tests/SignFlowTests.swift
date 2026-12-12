@@ -427,6 +427,8 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
     private var corruptSecondaryKeys: Set<String> = []
     private var corruptSecondaryTx = false
     private var simulateError: String? = nil
+    private var secondaryGenesisChecks = 0
+    private var wrongNetworkFromCheck: Int?
     private var sentTransactions: [(sig: String, txB64: String)] = []
     private var primaryEpoch: (slot: UInt64, height: UInt64) = (700, 650)
     private var secondaryEpoch: (slot: UInt64, height: UInt64) = (700, 650)
@@ -512,6 +514,10 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
                 instructions: [SquadsBorshBuilder.RawIx(programIdIndex: 2, accountIndexes: [0, 1], data: transferData)]
             )
         }
+    }
+
+    func changeSecondaryNetwork(startingAt check: Int) {
+        lock.withLock { wrongNetworkFromCheck = check }
     }
 
     func setClock(_ unixSec: Int64) {
@@ -627,6 +633,13 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
         }
         return try lock.withLock {
             switch method {
+            case "getGenesisHash":
+                if isSecondary { secondaryGenesisChecks += 1 }
+                let changed = isSecondary && secondaryGenesisChecks >= (wrongNetworkFromCheck ?? Int.max)
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"), "id": id,
+                    "result": .string(changed ? "other" : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d")
+                ]), sortedKeys: false)
             case "getMultipleAccounts":
                 let keys = parsed["params"]?.arrayValue?.first?.arrayValue?.compactMap(\.stringValue) ?? []
                 if keys.contains(where: { failingReadKeys.contains($0) }) {
@@ -1062,6 +1075,29 @@ final class SignFlowTests: XCTestCase {
         XCTAssertTrue(pending.loadPending(multisig: chain.multisigPda, signer: chain.memberB).isEmpty)
         let count = await wallet.receivedTransactions.count
         XCTAssertEqual(count, 1)
+    }
+
+    @MainActor
+    func testNetworkChangeBeforeReviewHoldOrBroadcastNeverSends() async throws {
+        for boundary in 1...3 {
+            let chain = try TwoEndpointChainStub(timeLockSec: 0)
+            chain.changeSecondaryNetwork(startingAt: boundary)
+            let wallet = chain.makeWallet()
+            let pending = InMemoryPendingSubmissionStore()
+            let (store, _, _, _) = liveStore(chain: chain, wallet: wallet, pending: pending)
+            let controller = store.makeSignController(multisig: chain.multisigPda, index: "3", action: .approve)
+            await controller.load()
+            if boundary > 1 { XCTAssertTrue(controller.canConfirmHold) }
+            await controller.confirmHold()
+            guard case .blocked(_, .refused(let reason)) = controller.phase else {
+                return XCTFail("Expected a network refusal at boundary \(boundary)")
+            }
+            XCTAssertTrue(reason.contains("mainnet"))
+            XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+            XCTAssertTrue(pending.loadPending(multisig: chain.multisigPda, signer: chain.memberB).isEmpty)
+            let calls = await wallet.receivedTransactions.count
+            XCTAssertEqual(calls, boundary == 3 ? 1 : 0)
+        }
     }
 
     @MainActor
