@@ -26,6 +26,18 @@
   white-space: nowrap;
 }
 
+.s21-coverage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--spacing-4);
+  background: color-mix(in srgb, var(--color-verdict-review) 6%, var(--color-surface-raised));
+  color: var(--color-text-primary);
+  padding: var(--spacing-2) var(--spacing-4);
+  border-radius: var(--radius-md);
+}
+.s21-coverage p { flex: 1 1 18rem; margin: 0; }
+
 /* ---------- flat four-stat summary (Onyx .stats / .stat, P05) ---------- */
 .s21-metrics {
   display: grid;

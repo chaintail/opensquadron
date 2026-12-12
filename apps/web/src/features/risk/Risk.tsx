@@ -7,11 +7,13 @@
  */
 import { useMemo } from "react";
 import type { RiskReport } from "@opensquadron/contracts";
-import { KitStyles, clock, shortKey } from "@opensquadron/ui-web";
+import { KitStyles, clock, compareExact } from "@opensquadron/ui-web";
 import { useBalances, usePrices, useRisk, useVenueMarkets } from "../../data/api/index.ts";
-import { useParams } from "../../app/index.ts";
+import { usePriceChecks } from "../../data/market/PriceSource.tsx";
+import { Link, useParams } from "../../app/index.ts";
+import { PriceComparison, PriceNotice } from "../market/PriceComparison.tsx";
 import { Concentration, ErrorRow, Exposure, Margin, Metrics, OldTag, Stress, useDesktop, useNow } from "./parts.tsx";
-import { concentrationRows, exposureRows, highConcentration, isOld, links, metrics, stressRows } from "./model.ts";
+import { concentrationRows, exposureRows, highConcentration, isOld, links, metrics, solRate, stressRows, valuationCoverage } from "./model.ts";
 import { useSpend } from "./spend.ts";
 import { W } from "./words.ts";
 
@@ -35,20 +37,31 @@ export function Risk() {
   const { multisig = "" } = useParams();
   const risk = useRisk({ multisig });
   const balances = useBalances({ multisig });
-  const prices = usePrices({ mints: ["SOL"] });
+  const needsSol = !!risk.data?.exposure.some(line => line.asset === "SOL");
   const markets = useVenueMarkets();
   const desktop = useDesktop();
-  const now = useNow(15_000);
+  const now = Math.max(useNow(1_000), Date.now());
 
   const data = risk.data;
   const report = data ?? SKELETON;
   const loading = !data;
   const { spend, save } = useSpend(multisig, data?.monthlySpendUsd);
 
-  const symbols = useMemo(() => new Map((balances.data ?? []).map((b) => [b.asset.mint, b.asset.symbol ?? shortKey(b.asset.mint)] as const)), [balances.data]);
+  const { assets: held, observed, prices: holdings, symbols, missing, old: expired, valued } = valuationCoverage(balances.data ?? [], now);
+  // Use the underlying balance price whenever possible. A position or a staked token can
+  // create exposure even when there is no native SOL balance.
+  const lookup = needsSol && !!balances.data && !symbols.has("SOL");
+  const prices = usePrices({ mints: ["SOL"] }, { enabled: lookup });
+  const assets = lookup ? [...held, { mint: "SOL", decimals: 9 }] : held;
+  const primary = lookup ? { ...holdings, SOL: prices.data?.SOL } : holdings;
+  const checks = usePriceChecks({ mints: assets.map(a => a.mint), observed, now, prices: primary });
+  const failed = risk.isError;
+  const old = data ? isOld(data.observedAt, now) : false;
+  const unavailable = !!data && !!missing.size && !valued && !balances.isError && compareExact(data.navUsd, "0") === 0;
   // An asset can be hedged when some venue lists a perpetual market for it.
   const hedgeable = useMemo(() => new Set((markets.data ?? []).filter((m) => m.active).map((m) => m.symbol)), [markets.data]);
-  const solPrice = prices.data?.SOL?.value ?? null;
+  const solPrice = !old && !failed && !balances.isError && !(lookup && prices.isError) && !expired.has("SOL") && !missing.has("SOL")
+    ? solRate(primary.SOL, checks.byMint.SOL, now) : null;
 
   const metricModel = useMemo(() => metrics(report, loading ? undefined : spend), [report, loading, spend]);
   const exposure = useMemo(() => exposureRows(report.exposure, hedgeable, solPrice, report.navUsd), [report.exposure, hedgeable, solPrice, report.navUsd]);
@@ -58,9 +71,17 @@ export function Risk() {
 
   const retry = () => {
     void risk.refetch();
+    void balances.refetch();
+    if (lookup) void prices.refetch();
+    void checks.refresh();
   };
-  const failed = risk.isError;
-  const old = data ? isOld(data.observedAt, now) : false;
+  const coverage = !data && !failed ? null
+    : balances.isError ? (failed ? null : "Couldn’t check which holdings have prices.")
+    : !data && missing.size ? "Some holdings have no usable price. Check the missing prices below."
+    : unavailable ? "No dollar values available. Check prices before estimating risk."
+    : missing.size ? `Partial valuation. ${missing.size === 1 ? "One asset has" : missing.size + " assets have"} unpriced balances excluded from totals.`
+    : expired.size ? "Some prices are out of date. Refresh before relying on these estimates."
+    : null;
   const notice = failed ? <ErrorRow at={data ? clock(data.observedAt, now) : null} onRetry={retry} error={risk.error} /> : null;
 
   return (
@@ -71,19 +92,29 @@ export function Risk() {
         {data && old && !failed ? <OldTag observedAt={data.observedAt} now={now} /> : null}
       </header>
       {notice}
-
-      <Metrics model={metricModel} skeleton={loading} spend={{ save }} />
-
-      <div className="s21-cols">
-        <div className="s21-col s21-col--exposure">
-          <Exposure rows={exposure} hedgeHref={(asset) => links.hedge(multisig, asset)} skeleton={loading} />
-          <Concentration rows={concentration} skeleton={loading} review={review} />
+      {coverage && (
+        <div className="s21-coverage os-t-body-small" role="status" data-testid="s21-coverage">
+          <p>{coverage}</p>
+          <Link className="price-link os-t-label" to={`/s/${multisig}/assets`}>View assets</Link>
         </div>
-        <div className="s21-col s21-col--stress">
-          <Margin leverage={metricModel.leverage} marginUsePct={report.marginUsePct} skeleton={loading} />
-          <Stress rows={stress} desktop={desktop} skeleton={loading} />
+      )}
+      {data && <PriceNotice checks={checks} assets={assets} now={now} multisig={multisig} gapsOnly />}
+
+      {!unavailable && <Metrics model={metricModel} skeleton={loading} spend={{ save }} />}
+
+      {!unavailable && (
+        <div className="s21-cols">
+          <div className="s21-col s21-col--exposure">
+            <Exposure rows={exposure} hedgeHref={(asset) => links.hedge(multisig, asset)} skeleton={loading} />
+            <Concentration rows={concentration} skeleton={loading} review={review} />
+          </div>
+          <div className="s21-col s21-col--stress">
+            <Margin leverage={metricModel.leverage} marginUsePct={report.marginUsePct} skeleton={loading} />
+            <Stress rows={stress} desktop={desktop} skeleton={loading} />
+          </div>
         </div>
-      </div>
+      )}
+      {(data || failed) && <PriceComparison checks={checks} assets={assets} now={now} onRefresh={retry} />}
     </div>
   );
 }
