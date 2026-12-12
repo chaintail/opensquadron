@@ -259,7 +259,7 @@ public enum ProposalModel {
             return me.vote && !hasVoted(p, key: me.key.value)
         }
         if p.status == .approved {
-            return me.execute && isUnlocked(p, nowMs: nowMs) && !hasUnknownInstruction(p)
+            return me.execute && p.kind == .vault && isUnlocked(p, nowMs: nowMs) && !hasUnknownInstruction(p)
         }
         return false
     }
@@ -809,7 +809,7 @@ public enum ProposalModel {
             }
         }
         return .ready(
-            canExecute: me.execute && p.executeCheck?.verdict == .confirmed,
+            canExecute: me.execute && p.kind == .vault && (p.executeCheck == nil || p.executeCheck?.verdict == .confirmed),
             canCancel: me.vote
         )
     }

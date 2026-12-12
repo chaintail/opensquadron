@@ -35,12 +35,7 @@ public struct SignSheetView: View {
     public var body: some View {
         let phase = controller.phase
         let read = phase.read
-        let isEndpointMismatch: Bool = {
-            if case .blocked(_, .endpoints) = phase { return true }
-            return false
-        }()
-        // Never display an unverified server projection when two endpoints disagree.
-        let actions: [DecodedAction] = isEndpointMismatch ? [] : (read?.actions ?? controller.projection?.actions ?? [])
+        let actions = read?.actions ?? []
         let summary = actions.isEmpty ? nil : SignRules.summary(of: actions)
 
         ScrollView {
@@ -55,7 +50,6 @@ public struct SignSheetView: View {
                         Text(KitNumber.keepUnits(summary))
                             .font(.title2.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.primary)
-                            .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
                             .kitTestId("s11-summary")
                     }
@@ -67,14 +61,15 @@ public struct SignSheetView: View {
         .safeAreaInset(edge: .bottom) {
             actionFooter(phase: phase)
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(TreasuryStyle.paper.ignoresSafeArea())
+        .tint(TreasuryStyle.accent)
         .kitImmediateTouches()
         .interactiveDismissDisabled(phase.isBusy)
         .onOpenURL { url in
             _ = DeeplinkWalletManager.shared.handleRedirect(url)
         }
         .onDisappear {
-            controller.cancelActiveBroadcast()
+            controller.invalidate()
         }
         .kitTestId("s11")
     }
@@ -129,8 +124,6 @@ public struct SignSheetView: View {
 
     private func checkingBody(actions: [DecodedAction]) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            kvCard(actions: actions, vaultIndex: controller.projection?.vaultIndex.map(Int.init))
-                .kitLoading(actions.isEmpty)
             HStack(spacing: 10) {
                 ProgressView()
                 Text("Checking accounts on both endpoints")
@@ -147,8 +140,7 @@ public struct SignSheetView: View {
 
     private func readyBody(read: VerifiedSigningRead, executeChecked: Bool, changed: Bool) -> some View {
         let needsAck = SignRules.needsAcknowledgement(action: controller.action, read: read, projection: controller.projection)
-        let combinedFlags = mergedFlags(read: read)
-        let contradicted = controller.projection?.simulation?.verdict == .contradicted
+        let combinedFlags = read.flags
         let isConfig = read.txKind == .config || read.actions.contains(where: { $0.kind == "config" })
 
         return VStack(alignment: .leading, spacing: 14) {
@@ -156,18 +148,17 @@ public struct SignSheetView: View {
                 statusRow(
                     systemImage: "exclamationmark.triangle.fill",
                     tint: .orange,
-                    text: "This proposal changed. Read it again before you hold."
+                    text: "The proposal changed or the review expired. Read the latest details and hold again."
                 )
                 .kitTestId("s11-changed")
             }
 
             kvCard(actions: read.actions, vaultIndex: read.vaultIndex)
 
-            if !combinedFlags.isEmpty || (needsAck && (contradicted || isConfig)) {
+            if !combinedFlags.isEmpty || (needsAck && isConfig) {
                 warningsCard(
                     flags: combinedFlags,
-                    showConfigNote: needsAck && isConfig,
-                    showContradictedNote: needsAck && contradicted
+                    showConfigNote: needsAck && isConfig
                 )
             }
 
@@ -176,6 +167,7 @@ public struct SignSheetView: View {
             }
 
             simulationTagsRow(read: read, executeChecked: executeChecked)
+            VerifiedReview(read: read, signer: controller.wallet?.identity)
         }
     }
 
@@ -184,13 +176,12 @@ public struct SignSheetView: View {
     private func blockedBody(read: VerifiedSigningRead?, reason: SignBlockReason) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if let read {
-                let combinedFlags = mergedFlags(read: read)
+                let combinedFlags = read.flags
                 kvCard(actions: read.actions, vaultIndex: read.vaultIndex)
                 if !combinedFlags.isEmpty {
                     warningsCard(
                         flags: combinedFlags,
-                        showConfigNote: false,
-                        showContradictedNote: false
+                        showConfigNote: false
                     )
                 }
                 if !read.actions.isEmpty {
@@ -289,7 +280,7 @@ public struct SignSheetView: View {
                         ) {
                             Task { await controller.confirmHold() }
                         }
-                        .disabled(needsAck && !controller.acknowledged)
+                        .disabled(!controller.canConfirmHold)
                     }
                 }
 
@@ -649,7 +640,7 @@ public struct SignSheetView: View {
                             Text(amount)
                                 .font(.body.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(.primary)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -701,6 +692,7 @@ public struct SignSheetView: View {
                             formattedActionLine(line)
                         }
                     }
+                    ExactActionReview(action: action)
                     if case .unknown(let unknown) = action {
                         rawUnknownBlock(unknown)
                     }
@@ -756,30 +748,30 @@ public struct SignSheetView: View {
     }
 
     private func simulationTagsRow(read: VerifiedSigningRead, executeChecked: Bool) -> some View {
-        let keeper = SignRules.settlesByKeeper(read.actions)
-        let verdict = controller.projection?.simulation?.verdict
-        return KitFlow(spacing: 8, rowSpacing: 8) {
-            if verdict == .contradicted {
-                KitTag(.contradicted)
-            } else if verdict == .confirmed {
-                if keeper {
-                    KeeperTags()
-                } else {
-                    KitTag(.simulatedAsVault)
+        VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+            KitFlow(spacing: TreasuryStyle.gap, rowSpacing: TreasuryStyle.gap) {
+                if controller.vaultChecked { KitTag(.simulatedAsVault) }
+                if controller.voteChecked { ToneTag("Vote simulated", tone: .pass, showGlyph: true) }
+                if executeChecked && controller.action == .execute {
+                    KitTag(.executeCheckPassed, testId: "s11-exec-check")
                 }
-            } else {
-                KitTag(.notSimulated)
+                if !controller.voteChecked && !executeChecked { KitTag(.notSimulated) }
+                if read.stale { KitTag(.stale) }
             }
-            if executeChecked && (controller.action == .execute || controller.action == .approveAndExecute) {
-                KitTag(.executeCheckPassed, testId: "s11-exec-check")
+            if controller.action == .approve {
+                Text("This signs an approval. Execution is a separate transaction.")
+                    .font(.footnote)
+                    .foregroundStyle(TreasuryStyle.muted)
             }
-            if read.stale {
-                KitTag(.stale)
+            if SignRules.settlesByKeeper(read.actions) {
+                Text("A successful simulation does not guarantee a keeper fill.")
+                    .font(.footnote)
+                    .foregroundStyle(TreasuryStyle.muted)
             }
         }
     }
 
-    private func warningsCard(flags: [RiskFlag], showConfigNote: Bool, showContradictedNote: Bool) -> some View {
+    private func warningsCard(flags: [RiskFlag], showConfigNote: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(flags.enumerated()), id: \.offset) { idx, flag in
                 let isDanger = flag.severity == .danger
@@ -797,7 +789,9 @@ public struct SignSheetView: View {
                                     Text(SignRules.evidenceLabel(key))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    Text(SignRules.looksLikeAddress(val) ? KitTime.shortKey(val) : val)
+                                    Text(val)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .textSelection(.enabled)
                                         .kitText(SignRules.looksLikeAddress(val) ? OSType.monoSmall : OSType.caption, numeric: true)
                                         .foregroundStyle(.primary)
                                 }
@@ -806,22 +800,7 @@ public struct SignSheetView: View {
                     }
                 }
                 .kitTestId("s11-flag-\(flag.code.rawValue)")
-                if idx + 1 < flags.count || showContradictedNote || showConfigNote {
-                    Divider()
-                }
-            }
-
-            if showContradictedNote {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                        .accessibilityHidden(true)
-                    Text("Simulation contradicts the proposal")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                }
-                .kitTestId("s11-flag-contradicted")
-                if showConfigNote {
+                if idx + 1 < flags.count || showConfigNote {
                     Divider()
                 }
             }
@@ -1051,7 +1030,9 @@ public struct SignSheetView: View {
                 Text(prefix)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Text(KitTime.shortKey(last))
+                Text(last)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                     .kitText(OSType.monoSmall, numeric: true)
                     .foregroundStyle(.primary)
             }
@@ -1103,9 +1084,5 @@ public struct SignSheetView: View {
         }
     }
 
-    private func mergedFlags(read: VerifiedSigningRead) -> [RiskFlag] {
-        let readCodes = Set(read.flags.map(\.code))
-        let extra = (controller.projection?.flags ?? []).filter { !readCodes.contains($0.code) }
-        return read.flags + extra
-    }
+
 }

@@ -229,6 +229,19 @@ private final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
                 ])
             )
 
+        case "simulateTransaction":
+            guard let wire = parsed["params"]?.arrayValue?.first?.stringValue,
+                  try ByteCodec.decodeCanonicalBase64(wire).count >= 65 else {
+                throw RpcError.protocolViolation("Missing simulation bytes")
+            }
+            return Self.rpcEnvelope(
+                id: id,
+                result: .object([
+                    "context": .object(["slot": .uint64(700)]),
+                    "value": .object(["err": .null, "logs": .array([]), "unitsConsumed": .uint64(42000)]),
+                ])
+            )
+
         case "sendTransaction":
             guard let txB64 = parsed["params"]?.arrayValue?.first?.stringValue else {
                 throw RpcError.protocolViolation("Missing txB64")
