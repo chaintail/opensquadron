@@ -156,6 +156,8 @@ export interface FlowInput {
   signTransaction: SignTransaction | undefined;
   /** Synchronous, local check after the final signing read and immediately before the wallet handoff. */
   beforeWallet?: (read: SigningRead) => boolean;
+  /** Swap-only, async market, active policy and network refresh on both sides of the wallet. */
+  validateSwap?: (read: SigningRead) => Promise<boolean>;
   onSettled?: () => void;
 }
 
@@ -717,6 +719,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     }
 
     confirming = true;
+    const trading = !!r.read.swap && action !== "reject" && action !== "cancel";
     const allowMemoryOnly = memoryOnlyOptIn || store.storageMode({ memoryOnlyOptIn }) === "memoryFallback";
 
     try {
@@ -744,7 +747,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             // 2. Before ANY wallet request, unconditionally re-read the proposal from both endpoints
             //    and refuse when the chain already shows this member's approval, execution, mismatch,
             //    unknown instruction, or any change from what was shown.
-            if (now() - r!.at > FRESH_MS) {
+            if (trading || now() - r!.at > FRESH_MS) {
               const shown = r!.read;
               r = await check(gen);
               if (!r || !alive || gen !== generation) return { kind: "none" };
@@ -798,6 +801,31 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
 
             const { read, prepared, bytes } = r;
 
+            // Only the original, locally built, unsigned packet goes to simulation. Never send
+            // a wallet signature to an endpoint until every final check and the durable lock pass.
+            const swapIsCurrent = async (afterWallet: boolean) => {
+              try {
+                if (!engine.checkSwap || !options.validateSwap) return false;
+                const candidate = afterWallet ? await engine.read(multisig, index) : read;
+                if (candidate.kind !== "read" || !candidate.swap || !sameShown(action, read, candidate) ||
+                    blockFor(action, candidate, signer, now()) || !alive || gen !== generation) return false;
+                if (afterWallet) await candidate.swap.simulate(signer);
+                await engine.checkSwap(candidate, prepared);
+                return alive && gen === generation && await options.validateSwap(candidate) &&
+                  alive && gen === generation && stillOwned();
+              } catch { return false; }
+            };
+            const stopSwap = () => {
+              if (!alive || gen !== generation) return;
+              ready = null;
+              setPhase({ p: "failed", read, word: "Not sent",
+                message: "The swap, market, or network could not be verified. Review the proposal again." });
+            };
+            if (trading && !await swapIsCurrent(false)) {
+              stopSwap();
+              return { kind: "none" };
+            }
+
             // 3. Re-verify cross-tab lock ownership (after async RPC read) and verify persistent
             //    storage can accept a pending record BEFORE opening the wallet.
             if (!stillOwned()) {
@@ -847,6 +875,11 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               return { kind: "none" };
             }
 
+            if (trading && (!await swapIsCurrent(true) || options.beforeWallet && !options.beforeWallet(read))) {
+              stopSwap();
+              return { kind: "none" };
+            }
+
             // 6. Persist verified pending record BEFORE releasing the cross-tab lock and BEFORE broadcast.
             ready = null;
             const signedB64 = b64(signed);
@@ -862,6 +895,15 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               unsentSignedB64: signedB64,
             };
             const writeRes = store.set(entry, { allowMemoryOnly });
+            if (writeRes.status === "failed" && trading) {
+              // A delayed storage retry must not release a signature after its market or policy check.
+              store.discardUnsent(entry);
+              entry.unsentSignedB64 = undefined;
+              setPhase({ p: "blocked", read, block: pendingPersistBlock({
+                hasSignedTx: false, detail: "Storage could not save the swap. Nothing was sent. Review it again to retry.",
+              }) });
+              return { kind: "none" };
+            }
             if (writeRes.status === "conflict") {
               return { kind: "checkPending", entry: writeRes.existing };
             }

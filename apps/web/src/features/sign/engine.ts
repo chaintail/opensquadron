@@ -41,6 +41,7 @@ import {
 } from "@opensquadron/squads";
 import { decodeTransactionAccount, proposalPda, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import type { TransactionAccount } from "@opensquadron/txcheck";
+import type { StoredSwap } from "./swap.ts";
 import { errorMessage } from "../../app/readError.ts";
 
 export const CLOCK_SYSVAR: Address = "SysvarC1ock11111111111111111111111111111111";
@@ -54,6 +55,7 @@ export const SHEET_ACTIONS: readonly SheetAction[] = ["approve", "reject", "canc
  * The decoder the sheet renders with. It receives exactly the bytes the intent hashes. `rpc` and
  * `minContextSlot` let it read token mints and accounts from both endpoints for exact amounts.
  */
+interface DecodedPayload { actions: DecodedAction[]; flags: RiskFlag[]; swap?: StoredSwap }
 export type PayloadDecoder = (
   tx: TransactionAccount,
   tables: readonly AddressLookupTableAccount[],
@@ -62,10 +64,11 @@ export type PayloadDecoder = (
     snapshot: SquadronSnapshot;
     rpc: Rpc;
     minContextSlot: number;
+    endpoints?: readonly [string, string];
     /** True only when the squadron's spending limits were enumerated and verified across both endpoints. */
     spendingLimitsVerified?: boolean;
   },
-) => { actions: DecodedAction[]; flags: RiskFlag[] } | Promise<{ actions: DecodedAction[]; flags: RiskFlag[] }>;
+) => DecodedPayload | Promise<DecodedPayload>;
 
 /** The Clock from both endpoints under the Clock rule (`SolanaRpc.readClock`). */
 export type ClockReader = { readClock(o?: ReadOptions): Promise<ClockRead> };
@@ -98,6 +101,7 @@ export interface SigningRead {
   vault: Address | null;
   actions: DecodedAction[];
   flags: RiskFlag[];
+  swap?: StoredSwap;
   /** The bytes that were decoded and shown: what the intent's payload hash covers. */
   payload: Uint8Array;
   /** The transaction account as read: evidence for `verifyPrepared`. */
@@ -182,6 +186,8 @@ export interface SignEngine {
   read(multisig: Address, index: U64): Promise<SigningRead | EndpointMismatch>;
   /** Builds the transaction for an action on this device. Never signs or sends. */
   prepare(action: SheetAction, read: SigningRead, member: Address): Promise<PreparedTx>;
+  /** Recheck expiry and simulate the exact unsigned wire without releasing any signature. */
+  checkSwap?(read: SigningRead, prepared: PreparedTx): Promise<void>;
   /** Sends signed bytes to the primary endpoint and, when it accepts `sendTransaction`, to the secondary. */
   send(signedB64: string): Promise<Sig>;
   /** Polls until confirmed, failed, or the blockhash expires; re-sending identical signed bytes runs alongside `decideSignature`. */
@@ -348,7 +354,7 @@ export function createSignEngine({
       // Each table: the account read for its own address, owned by the lookup-table program, active.
       tables = lookups.map((address, k) => signingLookupTable(t.accounts[k], address));
     }
-    const shown = await decode(tx, tables, { transaction: tInfo, snapshot, rpc, minContextSlot, spendingLimitsVerified });
+    const shown = await decode(tx, tables, { transaction: tInfo, snapshot, rpc, endpoints, minContextSlot, spendingLimitsVerified });
     // The Clock changes every slot, so it is read from both endpoints under the Clock rule rather
     // than byte for byte; the earlier of the two times is used, so a countdown never ends early.
     const clockRead = await rpc.readClock({ minContextSlot });
@@ -373,6 +379,7 @@ export function createSignEngine({
       vault: vaultIndex === null ? null : vaultPda(multisig, vaultIndex),
       actions: shown.actions,
       flags: shown.flags,
+      ...(shown.swap ? { swap: shown.swap } : {}),
       payload: tx.payload,
       transactionAccount: bytes(tInfo),
       chainNow: clockRead.clock.unixTimestamp * 1000,
@@ -383,6 +390,7 @@ export function createSignEngine({
   async function prepare(action: SheetAction, r: SigningRead, member: Address): Promise<PreparedTx> {
     const builders = r.txKind === "vault" ? createSquadsWriteBuilders(rpc) : createSquadsConfigBuilders(rpc, readers);
     try {
+      if (r.swap && action !== "reject" && action !== "cancel") await r.swap.simulate(member);
       if (action === "execute") {
         const outer = r.txKind === "vault" ? await prelude?.(r) : undefined;
         return await builders.execute({ multisig: r.multisig, index: r.index, member, ...(outer ? { prelude: outer } : {}) });
@@ -453,6 +461,21 @@ export function createSignEngine({
   return {
     read,
     prepare,
+    async checkSwap(read, prepared) {
+      const expiry = checkBlockhashExpiry ?? broadcastPair?.checkBlockhashExpiry;
+      if (!read.swap || !expiry) throw new Error("Cannot verify swap expiry.");
+      const validity = await expiry(prepared.lastValidBlockHeight);
+      if (validity.state !== "valid" || !sameEndpoints(validity.endpoints, read.endpoints)) {
+        throw new Error("The swap transaction may have expired. Review it again.");
+      }
+      const result = await rpc.simulate(prepared.txB64, {
+        sigVerify: false, replaceRecentBlockhash: false, commitment: "confirmed",
+      });
+      if (result.err !== null || !Number.isSafeInteger(result.slot) ||
+          result.slot < Math.max(read.swap.slot, ...validity.slots)) {
+        throw new Error("The swap no longer simulates successfully. Review it again.");
+      }
+    },
     send: broadcastFirstRound,
     confirm: confirm ?? poll,
     decideSignature,
