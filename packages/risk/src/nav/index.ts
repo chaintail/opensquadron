@@ -43,8 +43,8 @@ export function calculateNav(balances: readonly ValuedBalance[]): Exact {
 }
 
 /**
- * Reconcile the signed equity of each settled margin account. Phoenix repeats a single
- * account across markets. Its collateral belongs to the account, funding to each leg.
+ * Phoenix and Percolator can share a settled margin account across markets. Collateral
+ * belongs to the account and funding to each leg. Jupiter positions have distinct accounts.
  * A potential closing fee has not accrued. Missing fee data needs reported equity.
  */
 export function calculateVenueEquity(positions: readonly PerpPosition[]) {
@@ -56,7 +56,7 @@ export function calculateVenueEquity(positions: readonly PerpPosition[]) {
       throw new Error("Invalid Jupiter fees or collateral");
     }
     const rows = accounts.get(p.account) ?? [];
-    if (rows.some(r => p.venue !== "phoenix" || r.venue !== p.venue || r.owner !== p.owner
+    if (rows.some(r => (p.venue !== "phoenix" && p.venue !== "percolator") || r.venue !== p.venue || r.owner !== p.owner
       || compare(r.collateralUsd, p.collateralUsd) !== 0 || r.symbol === p.symbol)) throw new Error("Conflicting margin account");
     rows.push(p);
     accounts.set(p.account, rows);
