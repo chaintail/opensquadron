@@ -1,0 +1,43 @@
+/** Full app, local fixture data and a synthetic pair of RPC endpoints. Development only. */
+import "../../../data/live/runtime.ts";
+import { createRoot } from "react-dom/client";
+import "../../../app/shell.css";
+import { App } from "../../../app/App.tsx";
+import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
+import { registerMobileWallet } from "../../../app/wallet.tsx";
+import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
+import { LiveDataError } from "../../../data/live/errors.ts";
+import type { DataProvider } from "../../../data/api/index.ts";
+import { VERIFIED_USDC_MINT } from "../../../data/live/tokens.ts";
+import { AGENT, CONTROLLER, DIRECTOR, MULTISIG, NEW_KEY, TREASURER } from "../../members-change/tests/constants.ts";
+
+installSigningNetwork();
+registerMobileWallet();
+const state = new URLSearchParams(window.location.search).get("state") ?? "default";
+const data = createFixtureData();
+const initial = data.snapshot.spendingLimits[0]!;
+if (state === "empty") data.snapshot.spendingLimits = [];
+if (state === "rich") data.snapshot.spendingLimits = [
+  { ...initial, amount: "1500000000", remaining: "825000000", mint: VERIFIED_USDC_MINT, period: "month", members: [TREASURER, DIRECTOR], destinations: [CONTROLLER] },
+  { ...initial, address: NEW_KEY, vaultIndex: 1, amount: "2500000000", remaining: "1", mint: "SOL", period: "week", members: [AGENT, NEW_KEY], destinations: [] },
+  { ...initial, address: "BZ2azrCVtHjfMVCPi7DefsMTS9xcHzVrZwnPZFogCjBj", mint: NEW_KEY, amount: "18446744073709551615", remaining: "0", period: "oneTime", destinations: [TREASURER] },
+];
+if (state === "authority") data.snapshot.configAuthority = DIRECTOR;
+if (state === "non-proposer") data.snapshot.members.find((m) => m.key === CONTROLLER)!.initiate = false;
+const provider = createFixtureProvider(data);
+let fail = state === "error";
+Object.assign(window, { failLimitRead: () => { fail = true; } });
+const source: DataProvider = {
+  read(name, params, context) {
+    if (name === "useSquadron") {
+      if (state === "loading") return new Promise((_, reject) => context.signal.addEventListener("abort", () => reject(context.signal.reason)));
+      if (state === "rate") return Promise.reject(Object.assign(new LiveDataError("RATE_LIMITED", "Too many requests"), { retryAt: Date.now() + 90_000 }));
+      if (state === "mismatch") return provider.read(name, params, context).then((value) => ({ ...value, multisig: NEW_KEY }));
+      if (fail) return Promise.reject(new Error("Limit read failed."));
+    }
+    return provider.read(name, params, context);
+  },
+};
+
+window.history.replaceState(null, "", `/s/${MULTISIG}/limits${window.location.search}`);
+createRoot(document.getElementById("root")!).render(<App dataProvider={source} />);
