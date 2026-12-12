@@ -98,6 +98,7 @@ internal fun SignContent(
                 val signer = state.signer
                 val fee = state.feePreview
                 if (phase.changed || reviewed == null || action == null || action.verb() == null ||
+                    !reviewed.allows(action, System.currentTimeMillis()) ||
                     summary == null || signer == null || fee == null || !summary.accountsMatch ||
                     summary.multisig != reviewed.target.multisig || summary.index != reviewed.target.index
                 ) {

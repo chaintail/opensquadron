@@ -73,13 +73,14 @@ internal suspend fun reviewMatches(
     prepared: PreparedSignContext,
     simulate: suspend () -> opensquadron.chaincore.model.SimulationCheck,
 ): Boolean {
-    if (review == null || !SignRules.sameShown(review.snapshot, prepared.snapshot)) return false
+    if (review == null || !SignRules.sameShown(review.snapshot, prepared.snapshot) ||
+        !review.allows(prepared.action, System.currentTimeMillis())) return false
     if (prepared.action == SignFlowAction.ApproveAndExecute) return false
     if (prepared.action != SignFlowAction.Approve || review.proposal.kind != ProposalViewKind.V_vault) return true
     val seen = review.simulation ?: return false
     if (seen.verdict == SimulationCheckVerdict.V_unconfirmed || review.instructions.isEmpty()) return false
     val fresh = simulate()
-    return fresh.scope == seen.scope && fresh.verdict == seen.verdict &&
+    return fresh.error == null && fresh.scope == seen.scope && fresh.verdict == seen.verdict &&
         fresh.reason == seen.reason && fresh.diffs == seen.diffs
 }
 
@@ -196,7 +197,8 @@ private fun ProposalJourney(target: ProposalTarget, session: SquadronSession, na
                     } else emptyList()
                     ProposalReview(candidate, instructions, candidate.proposal.simulation)
                 }.getOrNull()
-                if (next != null && currentSession() && next.target == target && resumed &&
+                // A server review was for the previous proposal state. Reopen S10 for execution.
+                if (reviewed?.checks?.available != true && next != null && currentSession() && next.target == target && resumed &&
                     SignFlowAction.Execute in next.choices(session.member, System.currentTimeMillis())
                 ) {
                     reviewed = next
@@ -208,6 +210,7 @@ private fun ProposalJourney(target: ProposalTarget, session: SquadronSession, na
             completedHold = {
                 val ready = holder.state.value
                 if (resumed && ready.phase is SignPhase.Ready && ready.hold.enabled &&
+                    ready.action?.let { reviewed?.allows(it, System.currentTimeMillis()) } == true &&
                     reviewed?.target == target && currentSession() && ready.signer?.address == session.member
                 ) {
                     // Kit emits only after the entire hold, including its accessible alternative.
