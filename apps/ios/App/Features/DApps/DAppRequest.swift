@@ -19,7 +19,7 @@ struct BrowserVault: Equatable {
 }
 
 enum BrowserIssue: LocalizedError, Equatable {
-    case address, vault, session, member, malformed, unsupported, signed, network, busy, denied, review
+    case address, vault, session, member, malformed, unsupported, signed, network, busy, denied, review, duplicate, timeout
 
     var errorDescription: String? {
         switch self {
@@ -28,10 +28,12 @@ enum BrowserIssue: LocalizedError, Equatable {
         case .session: return "The page or account changed. Connect again before continuing."
         case .member: return "Connect a member wallet with permission to create proposals."
         case .malformed: return "The app sent an invalid transaction. Nothing was signed."
-        case .unsupported: return "This transaction needs additional signers, a lookup table or an unsupported message version."
+        case .unsupported: return WebsiteRequestError.unsupported.localizedDescription
         case .signed: return "Only unsigned transactions can become a vault proposal."
         case .network: return "This vault uses Solana Mainnet."
         case .busy: return "Finish the current request before starting another."
+        case .duplicate: return "This proposal has already been submitted. Check its status before trying again."
+        case .timeout: return "The request timed out. Ask the site for a new one."
         case .denied: return "Request cancelled."
         case .review: return "The proposal could not be verified. No transaction was executed."
         }
@@ -78,8 +80,8 @@ enum BrowserAddress {
     }
 }
 
-struct BrowserRequest: Decodable, Equatable {
-    enum Action: String, Decodable { case connect, disconnect, propose }
+struct BrowserRequest: Equatable {
+    enum Action: String { case connect, disconnect, propose }
     let action: Action
     let session: String?
     let chain: String?
@@ -88,104 +90,44 @@ struct BrowserRequest: Decodable, Equatable {
 
     static func read(_ body: Any) throws -> BrowserRequest {
         guard let text = body as? String, text.utf8.count <= 2304,
-              let request = try? JSONDecoder().decode(BrowserRequest.self, from: Data(text.utf8)) else {
+              let object = try? StrictJSON.parse(text).objectValue,
+              let verb = object["action"]?.stringValue, let action = Action(rawValue: verb),
+              object.values.allSatisfy({ $0.stringValue != nil }) else {
             throw BrowserIssue.malformed
         }
-        if request.action == .connect {
-            guard request.session == nil else { throw BrowserIssue.malformed }
-        } else {
-            guard let session = request.session, UUID(uuidString: session) != nil else { throw BrowserIssue.session }
+        let keys = Set(object.keys)
+        let token = object["session"]?.stringValue
+        if action != .connect {
+            guard let token, UUID(uuidString: token)?.uuidString == token else { throw BrowserIssue.session }
         }
-        switch request.action {
-        case .connect, .disconnect:
-            guard request.transaction == nil, request.account == nil, request.chain == nil else { throw BrowserIssue.malformed }
+        switch action {
+        case .connect:
+            guard keys == ["action"] else { throw BrowserIssue.malformed }
+        case .disconnect:
+            guard keys == ["action", "session"] else { throw BrowserIssue.malformed }
         case .propose:
-            guard request.chain == "solana:mainnet" else { throw BrowserIssue.network }
-            guard request.account != nil, request.transaction != nil else { throw BrowserIssue.malformed }
+            guard object["chain"]?.stringValue == "solana:mainnet" else { throw BrowserIssue.network }
+            guard keys == ["action", "session", "chain", "account", "transaction"] else { throw BrowserIssue.malformed }
         }
-        return request
+        return BrowserRequest(action: action, session: token, chain: object["chain"]?.stringValue,
+                              account: object["account"]?.stringValue, transaction: object["transaction"]?.stringValue)
     }
 }
 
-/// Decode the outer Solana wire transaction locally. No signature, fee payer, blockhash or
-/// descriptions supplied by the website are used to construct the signer's outer transaction.
-struct BrowserTransaction {
-    private var bytes: [UInt8]
-    private var offset = 0
+/// A site can supply transaction bytes. Its descriptions and claimed outcomes are never trusted.
+enum BrowserTransaction {
+    static func packet(_ text: String, vault: String) throws -> WebsiteTransaction {
+        guard text.utf8.count <= 1644, let bytes = Data(base64Encoded: text),
+              bytes.base64EncodedString() == text else { throw BrowserIssue.malformed }
+        do {
+            return try WebsiteTransaction(wire: bytes, vault: vault)
+        } catch WebsiteRequestError.signer { throw BrowserIssue.vault }
+        catch WebsiteRequestError.signed { throw BrowserIssue.signed }
+        catch WebsiteRequestError.unsupported { throw BrowserIssue.unsupported }
+        catch { throw BrowserIssue.malformed }
+    }
 
     static func instructions(_ text: String, vault: String) throws -> [ResolvedInstruction] {
-        guard !text.isEmpty, text.utf8.count <= 1644, let data = try? ByteCodec.decodeCanonicalBase64(text),
-              data.count <= 1232 else { throw BrowserIssue.malformed }
-        var packet = BrowserTransaction(bytes: Array(data))
-        return try packet.parse(vault)
-    }
-
-    private mutating func byte() throws -> UInt8 {
-        guard offset < bytes.count else { throw BrowserIssue.malformed }
-        defer { offset += 1 }
-        return bytes[offset]
-    }
-
-    private mutating func take(_ count: Int) throws -> Data {
-        guard count >= 0, count <= bytes.count - offset else { throw BrowserIssue.malformed }
-        defer { offset += count }
-        return Data(bytes[offset..<(offset + count)])
-    }
-
-    /// Canonical compact-u16. Alias encodings would make one request have multiple byte forms.
-    private mutating func length() throws -> Int {
-        var result = 0
-        for i in 0..<3 {
-            let b = Int(try byte())
-            guard !(i > 0 && b == 0), !(i == 2 && b > 3) else { throw BrowserIssue.malformed }
-            result |= (b & 0x7f) << (i * 7)
-            if b < 128 { return result }
-        }
-        throw BrowserIssue.malformed
-    }
-
-    private mutating func parse(_ vault: String) throws -> [ResolvedInstruction] {
-        guard try length() == 1 else { throw BrowserIssue.unsupported }
-        guard try take(64).allSatisfy({ $0 == 0 }) else { throw BrowserIssue.signed }
-        let first = try byte()
-        let versioned = first & 0x80 != 0
-        guard !versioned || first == 0x80 else { throw BrowserIssue.unsupported }
-        let signatures = versioned ? try byte() : first
-        guard signatures == 1, try byte() == 0 else { throw BrowserIssue.vault }
-        let readonly = Int(try byte())
-        let count = try length()
-        guard count >= 2, count <= 64, readonly >= 1, readonly < count else { throw BrowserIssue.malformed }
-        var accounts: [ResolvedAccountMeta] = []
-        var keys = Set<String>()
-        for i in 0..<count {
-            let address = Base58.encode(try take(32))
-            guard keys.insert(address).inserted else { throw BrowserIssue.malformed }
-            accounts.append(ResolvedAccountMeta(pubkey: address, isSigner: i == 0, isWritable: i < count - readonly))
-        }
-        guard accounts[0].pubkey == vault else { throw BrowserIssue.vault }
-        _ = try take(32)
-        let number = try length()
-        guard (1...64).contains(number) else { throw BrowserIssue.malformed }
-        var result: [ResolvedInstruction] = []
-        var touched = Set<Int>()
-        for _ in 0..<number {
-            let program = Int(try byte())
-            guard program < count, !accounts[program].isSigner, !accounts[program].isWritable else { throw BrowserIssue.malformed }
-            touched.insert(program)
-            let n = try length()
-            let indices = try take(n)
-            let refs = try indices.map { b -> ResolvedAccountMeta in
-                let index = Int(b)
-                guard index < count else { throw BrowserIssue.unsupported }
-                touched.insert(index)
-                return accounts[index]
-            }
-            let size = try length()
-            let data = try take(size)
-            result.append(ResolvedInstruction(programId: accounts[program].pubkey, accounts: refs, dataHex: ByteCodec.hexEncode(data)))
-        }
-        if versioned, try length() != 0 { throw BrowserIssue.unsupported }
-        guard offset == bytes.count, touched.contains(0), touched.count == count else { throw BrowserIssue.malformed }
-        return result
+        try packet(text, vault: vault).staticInstructions()
     }
 }

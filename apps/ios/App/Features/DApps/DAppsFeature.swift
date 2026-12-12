@@ -25,10 +25,15 @@ private struct BrowserShortcut: Identifiable {
     var id: String { host }
 
     static let sites = [
-        BrowserShortcut(name: "Jupiter", description: "Swap", host: "jup.ag", glyph: "arrow.left.arrow.right"),
-        BrowserShortcut(name: "Kamino", description: "Lending", host: "kamino.com", glyph: "building.columns"),
-        BrowserShortcut(name: "Orca", description: "Liquidity", host: "www.orca.so", glyph: "drop"),
+        BrowserShortcut(name: "Jupiter", description: "Explore swaps", host: "jup.ag", glyph: "arrow.left.arrow.right"),
+        BrowserShortcut(name: "Kamino", description: "View lending markets", host: "kamino.com", glyph: "building.columns"),
+        BrowserShortcut(name: "Orca", description: "View liquidity pools", host: "www.orca.so", glyph: "drop"),
     ]
+}
+
+private enum BrowserDestination {
+    case swap(DeclinedSwap)
+    case receipt(BrowserReceipt, multisig: String)
 }
 
 private struct AppsLibrary: View {
@@ -40,6 +45,7 @@ private struct AppsLibrary: View {
     @State private var location = ""
     @State private var issue: String?
     @State private var scope: BrowserScope?
+    @State private var destination: BrowserDestination?
     @FocusState private var editing: Bool
 
     private var vaults: [VaultOption] {
@@ -49,6 +55,32 @@ private struct AppsLibrary: View {
     private var vault: VaultOption? {
         if let selected { return vaults.first { $0.index == selected } }
         return vaults.first
+    }
+
+    private var canPropose: Bool {
+        guard case let .wallet(_, key) = identity.mode else { return false }
+        return treasury.overview?.snapshot.members.contains { $0.key.value == key && $0.initiate } == true
+    }
+
+    private func openDestination() {
+        defer { destination = nil }
+        guard let destination, allowed else { return }
+        switch destination {
+        case .swap(let terms):
+            guard terms.matches(.live) else {
+                issue = "Wallet or squadron changed. Choose your vault again."
+                return
+            }
+            nav.open(SwapFeature(), terms.arguments)
+        case .receipt(let receipt, let multisig):
+            guard treasury.target?.multisig == multisig else { return }
+            if receipt.confirmed {
+                nav.open("proposals")
+                nav.open("proposal/\(multisig)/\(receipt.index)")
+            } else {
+                nav.open("send")
+            }
+        }
     }
 
     private func launch(_ text: String) {
@@ -85,8 +117,28 @@ private struct AppsLibrary: View {
                             .font(.subheadline).foregroundStyle(.red)
                             .accessibilityIdentifier("apps-issue")
                     }
+                    if let vault, canPropose {
+                        Button {
+                            editing = false
+                            nav.open(SwapFeature(), ["vault": String(vault.index)])
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: "arrow.left.arrow.right").font(.title2.weight(.medium))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Swap in OpenSquadron").font(.headline)
+                                    Text("Get a quote for Vault \(String(vault.index)) without opening a site.")
+                                        .font(.subheadline)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.right").font(.footnote.bold())
+                            }
+                            .foregroundStyle(TreasuryStyle.accent)
+                            .padding(16).background(TreasuryStyle.wash, in: RoundedRectangle(cornerRadius: 19))
+                        }
+                        .buttonStyle(.plain).disabled(!allowed).accessibilityIdentifier("apps-native-swap")
+                    }
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Explore").font(.headline).accessibilityAddTraits(.isHeader)
+                        Text("Explore websites").font(.headline).accessibilityAddTraits(.isHeader)
                         VStack(spacing: 0) {
                             ForEach(BrowserShortcut.sites) { site in
                                 Button { launch(site.host) } label: {
@@ -119,7 +171,8 @@ private struct AppsLibrary: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("How vault connections work", systemImage: "hand.raised")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(TreasuryStyle.accent)
-                        Text("You decide when to share this vault’s address. Supported requests open as proposals. Sites that require personal signatures or instant execution may not work.")
+                        Text("Sites see your vault address only after you connect. You can propose supported transfers and Jupiter swaps. Members still vote and execute separately.")
+                        Text("Personal signatures and instant trades aren’t available here.")
                         Text("Never enter a recovery phrase or private key on a website.")
                     }
                     .font(.footnote).foregroundStyle(TreasuryStyle.muted)
@@ -131,14 +184,27 @@ private struct AppsLibrary: View {
         }
         .background(TreasuryStyle.paper)
         .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if editing {
+                    Spacer()
+                    Button("Done") { editing = false }
+                }
+            }
+        }
         .refreshable { await treasury.refresh(multisig: treasury.target?.multisig) }
-        .fullScreenCover(item: $scope) { current in
-            VaultBrowser(scope: current)
+        .fullScreenCover(item: $scope, onDismiss: openDestination) { current in
+            VaultBrowser(scope: current) { destination = $0 }
         }
     }
 
     private var vaultChooser: some View {
         VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Your vault").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text("Solana Mainnet").font(.caption.weight(.medium)).foregroundStyle(TreasuryStyle.muted)
+            }
             Menu {
                 ForEach(vaults) { option in
                     Button {
@@ -167,7 +233,11 @@ private struct AppsLibrary: View {
                 .background(TreasuryStyle.raised, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .buttonStyle(.plain).accessibilityIdentifier("apps-vault")
-            if !identity.mode.canSign {
+            if case let .wallet(app, key) = identity.mode {
+                Label("\(app.displayName) · \(KitTime.shortKey(key)) · \(canPropose ? "Can propose" : "View only")",
+                      systemImage: canPropose ? "checkmark.circle" : "eye")
+                    .font(.footnote).foregroundStyle(TreasuryStyle.muted)
+            } else {
                 Button { nav.open("connect") } label: {
                     Label("Connect a member wallet to propose", systemImage: "wallet.pass")
                         .font(.subheadline).frame(minHeight: 44)
@@ -179,7 +249,7 @@ private struct AppsLibrary: View {
     private var addressBar: some View {
         HStack(spacing: 8) {
             Image(systemName: "globe").foregroundStyle(TreasuryStyle.muted)
-            TextField("Enter a website", text: $location)
+            TextField("Enter a website address", text: $location)
                 .focused($editing)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -187,6 +257,12 @@ private struct AppsLibrary: View {
                 .submitLabel(.go)
                 .onSubmit { launch(location) }
                 .accessibilityIdentifier("apps-url")
+            if !location.isEmpty {
+                Button { location = ""; issue = nil } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(TreasuryStyle.muted).frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("Clear address")
+            }
             Button { launch(location) } label: {
                 Image(systemName: "arrow.right.circle.fill").font(.title2)
                     .frame(width: 44, height: 44)
@@ -214,99 +290,153 @@ private struct VaultBrowser: View {
     @ObservedObject private var identities = IdentityStore.shared
     @ObservedObject private var squadrons = SquadronsStore.shared
     @ObservedObject private var settings = SettingsStore.shared
+    @ObservedObject private var proposals = ProposalsStore.shared
     @StateObject private var browser: BrowserSession
-    @State private var showingDetails = false
+    private let onOpen: (BrowserDestination) -> Void
 
-    init(scope: BrowserScope) {
+    init(scope: BrowserScope, onOpen: @escaping (BrowserDestination) -> Void) {
         _browser = StateObject(wrappedValue: BrowserSession(scope: scope))
+        self.onOpen = onOpen
+    }
+
+    private var requestBinding: Binding<BrowserPrompt?> {
+        let id = browser.prompt?.id
+        return Binding(get: { browser.prompt }, set: { value in
+            if value == nil, let id { browser.cancel(id) }
+        })
+    }
+
+    private func close(_ destination: BrowserDestination? = nil) {
+        browser.stop()
+        if let destination { onOpen(destination) }
+        dismiss()
     }
 
     var body: some View {
         VStack(spacing: 0) {
             header
-            if let notice = browser.notice {
-                HStack {
-                    Text(notice).font(.footnote).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button { browser.notice = nil } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                        .accessibilityLabel("Dismiss")
-                }
-                .padding(.leading, 16)
-                .background(TreasuryStyle.wash)
-                .accessibilityIdentifier("apps-status")
-            }
             Divider()
+            status
             ZStack {
                 BrowserPage(view: browser.view)
-                if let error = browser.loadProblem {
+                    .allowsHitTesting(browser.alternative == nil && browser.loadProblem == nil)
+                    .accessibilityHidden(browser.alternative != nil || browser.loadProblem != nil)
+                if let alternative = browser.alternative {
+                    SeparateSwapOffer(offer: alternative, cancel: browser.dismissAlternative) {
+                        guard allowed, let terms = browser.takeAlternative() else { return }
+                        close(.swap(terms))
+                    }
+                    .background(TreasuryStyle.paper)
+                } else if let error = browser.loadProblem {
                     VStack(spacing: 16) {
                         Image(systemName: "globe").font(.largeTitle).foregroundStyle(TreasuryStyle.muted)
                         Text(error).multilineTextAlignment(.center)
-                        Button("Try again") { browser.retry() }.buttonStyle(.borderedProminent)
+                        if browser.canRetry {
+                            Button("Try again") { browser.retry() }.buttonStyle(.borderedProminent)
+                        }
+                        Button("Close website") { close() }.frame(minHeight: 44)
                     }
                     .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(TreasuryStyle.paper)
                 }
             }
-            Divider()
-            controls
-        }
-        .background(TreasuryStyle.raised)
-        .onAppear { browser.start(active: allowed) }
-        .onChange(of: allowed) { browser.setActive($0) }
-        .onChange(of: identities.mode) { _ in browser.disconnect(); dismiss() }
-        .onChange(of: squadrons.currentMultisig) { _ in browser.disconnect(); dismiss() }
-        .onChange(of: settings.settings) { _ in
-            if !browser.scope.isCurrent { browser.disconnect(); dismiss() }
-        }
-        .onDisappear { browser.stop() }
-        .sheet(item: Binding(get: { browser.prompt }, set: { if $0 == nil { browser.cancel() } })) { item in
-            switch item.intent {
-            case .connect:
-                permission(item).presentationDetents([.medium, .large])
-            case .propose(let request, _):
-                NativeProposalReview(
-                    request: request, source: item.origin,
-                    isCurrent: { browser.current(item) }
-                ) { result in
-                    switch result {
-                    case .submitted(_, let index, let proposal):
-                        browser.complete(item, index: index, proposal: proposal, confirmed: true)
-                    case .pending(_, let index, let proposal):
-                        browser.complete(item, index: index, proposal: proposal, confirmed: false)
-                    case .cancelled: browser.cancel(item.id)
-                    case .failed: browser.reject(item)
-                    }
-                }
+            if browser.alternative == nil {
+                Divider()
+                controls
             }
         }
-        .alert("Website connection", isPresented: $showingDetails) {
-            if browser.connected { Button("Disconnect vault", role: .destructive) { browser.disconnect() } }
-            Button("Done", role: .cancel) {}
-        } message: {
-            Text(browser.origin + "\n\n" + (browser.connected ? "Connected to " + browser.scope.vault.address : "This site cannot see your vault address through OpenSquadron."))
+        .background(TreasuryStyle.raised)
+        .tint(TreasuryStyle.accent)
+        .onAppear { browser.start(active: allowed) }
+        .onChange(of: allowed) { browser.setActive($0) }
+        .onChange(of: identities.mode) { _ in close() }
+        .onChange(of: squadrons.currentMultisig) { _ in close() }
+        .onChange(of: proposals.scopeID) { _ in close() }
+        .onChange(of: settings.settings) { _ in
+            if !browser.scope.isCurrent { close() }
+        }
+        .onDisappear { browser.stop() }
+        .sheet(item: requestBinding) { item in
+            switch item.intent {
+            case .connect:
+                SitePermissions(browser: browser, request: item)
+            case .propose(let request):
+                SiteProposalPreview(browser: browser, item: item, request: request)
+            }
+        }
+        .sheet(isPresented: $browser.showingDetails) {
+            SitePermissions(browser: browser, request: nil)
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        if browser.checking {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Checking vault and accounts…").font(.footnote.weight(.medium))
+                Spacer()
+                Button("Cancel") { browser.cancel() }.frame(minHeight: 44)
+            }
+            .padding(.horizontal, 16).background(TreasuryStyle.wash)
+            .accessibilityIdentifier("apps-checking")
+        } else if let notice = browser.notice {
+            HStack {
+                Text(notice).font(.footnote).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button { browser.notice = nil } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Dismiss")
+            }
+            .padding(.leading, 16).padding(.vertical, 6)
+            .background(TreasuryStyle.wash)
+            .accessibilityIdentifier("apps-status")
+        } else if let receipt = browser.receipt, browser.alternative == nil {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(receipt.confirmed ? "Proposal #\(receipt.index) created" : "Confirmation pending")
+                        .font(.subheadline.bold())
+                    Text(receipt.confirmed ? "Members still need to vote." : "Check its signature before trying again.")
+                        .font(.footnote)
+                    Button(receipt.confirmed ? "Review proposal" : "Check status in Send") {
+                        close(.receipt(receipt, multisig: browser.scope.vault.multisig))
+                    }
+                    .frame(minHeight: 44).disabled(!allowed)
+                }
+                Spacer()
+                Button { browser.receipt = nil } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Dismiss status")
+            }
+            .padding(.leading, 16).padding(.top, 10)
+            .background(TreasuryStyle.wash)
+            .accessibilityIdentifier("apps-receipt")
         }
     }
 
     private var header: some View {
         HStack(spacing: 6) {
-            Button { dismiss() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
-                .accessibilityLabel("Close website")
-            Button { showingDetails = true } label: {
-                VStack(spacing: 2) {
+            Button { close() } label: { Image(systemName: "xmark").frame(width: 44, height: 44) }
+                .accessibilityLabel("Close website and disconnect")
+            Button { browser.showingDetails = true } label: {
+                VStack(spacing: 3) {
                     Text(browser.origin.replacingOccurrences(of: "https://", with: ""))
                         .font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary)
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
-                    Text(browser.connected ? "Vault \(browser.scope.vault.index) connected" : "Not connected")
+                    Label(browser.connected ? "Vault \(browser.scope.vault.index) connected" : "Not connected",
+                          systemImage: browser.connected ? "link" : "lock.fill")
                         .font(.caption).foregroundStyle(browser.connected ? TreasuryStyle.accent : TreasuryStyle.muted)
                 }
+                .padding(.horizontal, 10).padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 44)
+                .background(browser.connected ? TreasuryStyle.wash : TreasuryStyle.paper, in: RoundedRectangle(cornerRadius: 16))
             }
+            .disabled(browser.alternative != nil || browser.checking)
+            .accessibilityHint("View the full origin and vault permissions")
             .accessibilityIdentifier("apps-origin")
             if browser.loading {
-                ProgressView().frame(width: 44, height: 44)
+                ProgressView().frame(width: 44, height: 44).accessibilityLabel("Loading website")
             } else {
                 Button { browser.retry() } label: { Image(systemName: "arrow.clockwise").frame(width: 44, height: 44) }
-                    .accessibilityLabel("Reload website")
+                    .disabled(!browser.canRetry)
+                    .accessibilityLabel("Reload website and disconnect")
             }
         }
         .padding(.horizontal, 5).padding(.vertical, 5)
@@ -319,35 +449,18 @@ private struct VaultBrowser: View {
             Button { browser.view.goForward() } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }
                 .disabled(!browser.canGoForward).accessibilityLabel("Forward")
             Spacer()
-            Button { showingDetails = true } label: {
+            Button { browser.showingDetails = true } label: {
                 Label("Vault \(browser.scope.vault.index)", systemImage: browser.connected ? "link" : "wallet.pass")
                     .font(.subheadline.weight(.semibold)).frame(minHeight: 44)
             }
+            .disabled(browser.checking)
             .accessibilityLabel("View site permissions for vault \(browser.scope.vault.index)")
-        }
-        .padding(.horizontal, 16)
-    }
-
-    private func permission(_ item: BrowserPrompt) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Label("OpenSquadron", systemImage: "building.columns").font(.headline).foregroundStyle(TreasuryStyle.accent)
-                Text("Connect Vault \(browser.scope.vault.index)?").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                Text(item.origin).font(.headline).textSelection(.enabled)
-                Text("This site can see your vault address, read its public balances and ask you to create proposals. It cannot sign, vote or move funds.")
-                    .foregroundStyle(TreasuryStyle.muted)
-                Text(browser.scope.vault.address).font(.footnote.monospaced()).textSelection(.enabled)
-                    .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(TreasuryStyle.wash, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                Button { browser.allow(item) } label: {
-                    Text("Connect this vault").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent).tint(TreasuryStyle.solid)
-                .disabled(!allowed || !browser.current(item)).accessibilityIdentifier("apps-connect")
-                Button("Cancel") { browser.cancel(item.id) }.frame(maxWidth: .infinity, minHeight: 44)
+            if browser.connected {
+                Button("Disconnect") { browser.disconnect() }
+                    .frame(minHeight: 44).font(.subheadline)
+                    .accessibilityLabel("Disconnect vault")
             }
-            .padding(.horizontal, 22).padding(.vertical, 28)
         }
-        .background(TreasuryStyle.paper)
+        .padding(.horizontal, 12)
     }
 }
