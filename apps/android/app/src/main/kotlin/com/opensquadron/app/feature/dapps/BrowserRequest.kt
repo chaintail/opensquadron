@@ -59,7 +59,7 @@ internal sealed interface BrowserRequest {
     }
 }
 
-internal class ProposalReceipt(val index: String, val proposal: String, val confirmed: Boolean) {
+internal class ProposalReceipt(val index: String, val proposal: String, val confirmed: Boolean, val swap: Boolean = false) {
     fun matches(vault: BrowserVault): Boolean = runCatching {
         index.matches(Regex("[1-9][0-9]{0,19}")) && index.toULongOrNull() != null &&
             SquadsPda.proposal(vault.multisig.value, index).pubkey == proposal

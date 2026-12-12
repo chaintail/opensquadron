@@ -40,7 +40,7 @@ internal data class SwapEvidence(
     }
 }
 
-private fun Accounts.table(key: String): AddressLookupTable {
+internal fun Accounts.swapTable(key: String): AddressLookupTable {
     val row = requireNotNull(this[key])
     val decoded = LookupTables.decode(ContractJson.encodeToElement(row).jsonObject)
     val table = ContractJson.decode<LookupTable>("LookupTable", decoded.toString())
@@ -115,7 +115,8 @@ internal suspend fun TransferRpc.swapEvidence(
         "The connected wallet needs SOL for fees and proposal rent.")
     ensureTransfer(all[vault].nativeAccount(), "The vault needs SOL for token account rent.")
     all.checkRoute(quote)
-    val plan = SwapProposal(quote, index, quote.tables.map { all.table(it) })
+    all.checkPools(quote)
+    val plan = SwapProposal(quote, index, quote.tables.map { all.swapTable(it) })
     ensureTransfer(expected == null || expected == plan.receipt, CHANGED)
 
     fun balance(asset: com.opensquadron.app.feature.assets.Holding, key: String): BigInteger {

@@ -393,7 +393,10 @@ test("C3: summary, rules breaches first, exposure, hedge preview and the action"
   const n = view("c3-default");
   assert.equal(text(n, "c3-summary"), "2 breaches");
   const rules = byTestId(n, "c3-rules")!.children.map((c) => (typeof c === "string" ? "" : c.attrs["data-testid"] ?? textOf(c)));
-  assert.deepEqual(rules, ["c3-rule-singleAsset:SOL", "c3-rule-runway", "c3-rule-hedgeBand:SOL", "c3-rule-leverage", "c3-rule-agentDailyProposals", "+3 rules"]);
+  assert.deepEqual(rules, ["c3-rule-singleAsset:SOL", "c3-rule-runway", "c3-passing"]);
+  assert.match(text(n, "c3-passing"), /^6 passing rules/);
+  assert.equal(findAll(n, (item) => item.attrs["data-testid"]?.startsWith("c3-rule-") === true).length, 8);
+  assert.equal(byTestId(n, "c3-hedge")!.tag, "details");
   assert.match(text(n, "c3-rule-singleAsset:SOL"), /Single assetPolicySOL 81\.3%max 60%Breach/);
   assert.match(text(n, "c3-rule-hedgeBand:SOL"), /50% to 65%/);
   assert.ok(text(n, "c3-hedge").startsWith("Preview"));
@@ -563,4 +566,29 @@ test("words that must not appear in a card", () => {
     assert.ok(!/\b(demo|mock|sample|placeholder|unverified)\b/i.test(all), name);
     assert.ok(!/ · | • /.test(all), `${name}: a separator dot`);
   }
+});
+
+test("expired wallet drafts and fallback links are removed without changing confirmed results", () => {
+  const wallet = state<DraftCard>("c4-wallet");
+  const late = { ...env, now: wallet.expiresAt };
+  assert.equal(submitMode(wallet, late), "expired");
+  for (const card of [wallet, { ...wallet, submitWith: "agent" as const }]) {
+    const rendered = cardView(card, late, { ...DRAFT_IDLE, walletLink: wallet.link });
+    assert.equal(text(rendered, "c4-expiry"), "Draft expired");
+    assert.equal(byTestId(rendered, "c4-hold"), undefined);
+    assert.equal(byTestId(rendered, "c4-wallet-link"), undefined);
+  }
+  assert.equal(text(cardView(wallet, env), "c4-expiry"), "Expires in 4:32");
+  assert.equal(safeHref("https://login@api.example.org/"), undefined);
+});
+
+test("a wallet request without compiled instructions explains the actual proposed terms", () => {
+  const d = state<DraftCard>("c4-wallet");
+  const request = { tool: "draft_perp_order" as const, args: {
+    multisig: d.multisig, symbol: "SOL" as const, op: "close" as const, side: "long" as const, notionalUsd: "130.11",
+  } };
+  const card = cardView({ ...d, request, actions: [] }, env);
+  assert.match(text(card, "c4-title"), /Close\sSOL\slong/);
+  assert.match(text(card, "c4-actions"), /130\.11/);
+  assert.equal(byTestId(card, "c4-hold"), undefined);
 });

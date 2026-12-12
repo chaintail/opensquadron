@@ -35,6 +35,7 @@ internal fun AppsLauncher(
     settings: () -> Unit,
     connect: () -> Unit,
     refresh: () -> Unit,
+    swap: (() -> Unit)? = null,
     open: (BrowserAddress, BrowserVault) -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -84,7 +85,7 @@ internal fun AppsLauncher(
                 ToneTag(if (canPropose) TagTone.You else TagTone.Muted,
                     if (canPropose) "Can propose" else "View only")
                 if (!canPropose) {
-                    Note("You can share this public vault address. A member with proposal permission is required to create a transfer.")
+                    Note("You can share this public address. A member with proposal permission can propose transfers or swaps.")
                     OsButton(if (member == null) "Connect wallet" else "Switch wallet", connect, wide = true)
                 }
             }
@@ -104,6 +105,11 @@ internal fun AppsLauncher(
             if (invalid) Note(BrowserIssue.Website.description)
             OsButton("Open website", { go(typed) }, Modifier.testTag("apps-open"),
                 enabled = ready && typed.isNotBlank(), tone = ButtonTone.Primary, wide = true)
+        }
+        if (swap != null && ready) Panel {
+            Heading("Swap from the vault")
+            Note("Get a Jupiter quote here without connecting a website.")
+            OsButton("Open Swap", swap, Modifier.testTag("apps-native-swap"), wide = true)
         }
         Panel {
             Heading("Shortcuts")
@@ -134,7 +140,7 @@ internal fun AppsLauncher(
             }
         }
         Note("These are third-party sites. Connect only after checking the address. Never enter your recovery phrase.")
-        Note("Sites can request a SOL or checked token transfer. You review the proposal here. Approval and execution are separate.")
+        Note("You can review unsigned SOL or token transfers and supported Jupiter swaps here. Approvals and execution are separate. Sites that need a direct wallet signature won’t work.")
     }
     if (picker && ready) {
         OsSheet(open = true, onClose = { picker = false }, label = "Choose vault", title = "Choose vault") {

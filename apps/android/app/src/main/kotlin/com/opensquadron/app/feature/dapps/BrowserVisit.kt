@@ -2,6 +2,8 @@ package com.opensquadron.app.feature.dapps
 
 import android.os.SystemClock
 import androidx.compose.runtime.*
+import com.opensquadron.app.feature.swap.ImportedSwap
+import com.opensquadron.app.feature.swap.SwapResult
 import java.util.UUID
 import opensquadron.chaincore.model.Address
 
@@ -35,6 +37,8 @@ internal class BrowserVisit(
         private set
     var review by mutableStateOf<BrowserTransfer?>(null)
         private set
+    var swap by mutableStateOf<ImportedSwap?>(null)
+        private set
     var receipt by mutableStateOf<ProposalReceipt?>(null)
         private set
     var back by mutableStateOf(false)
@@ -55,6 +59,7 @@ internal class BrowserVisit(
         documentUrl = null
         connected = false
         grant = null
+        receipt = null
         finish(SiteReply.issue(BrowserIssue.Session))
     }
 
@@ -116,6 +121,7 @@ internal class BrowserVisit(
         val callback = pending?.reply
         pending = null
         review = null
+        swap = null
         if (callback != null) runCatching { callback(body) }
     }
 
@@ -141,6 +147,7 @@ internal class BrowserVisit(
             if (request is BrowserRequest.Disconnect) {
                 enforce(request.session == grant, BrowserIssue.Session)
                 connected = false
+                receipt = null
                 grant = null
                 finish(SiteReply.issue(BrowserIssue.Session))
                 reply(SiteReply.disconnected())
@@ -156,6 +163,7 @@ internal class BrowserVisit(
                     enforce(grant == request.session && request.account == vault.address.value, BrowserIssue.Session)
                     enforce(member != null, BrowserIssue.Member)
                     enforce(seenPackets.size < 64 && seenPackets.add(request.requestId), BrowserIssue.Repeated)
+                    receipt = null
                 }
                 is BrowserRequest.Disconnect -> return
             }
@@ -191,6 +199,54 @@ internal class BrowserVisit(
         } else if (!seenIntents.add(transfer.intentId)) {
             reject(call, BrowserIssue.Repeated)
         } else review = transfer
+    }
+
+    fun offer(call: SiteCall, request: ImportedSwap) {
+        val action = call.action as? BrowserRequest.Propose
+        val scope = request.order.scope
+        if (!valid(call) || !visible || !connected || action == null || action.session != grant ||
+            action.requestId != request.requestId || action.account != vault.address.value ||
+            scope.multisig != vault.multisig || scope.vaultIndex != vault.index || scope.member != member ||
+            scope.vault != vault.address.value || review != null
+        ) {
+            reject(call, BrowserIssue.Session)
+        } else if (!seenIntents.add(request.intentId)) {
+            reject(call, BrowserIssue.Repeated)
+        } else swap = request
+    }
+
+    fun matches(call: SiteCall, request: ImportedSwap): Boolean {
+        val action = call.action as? BrowserRequest.Propose ?: return false
+        return swap === request && valid(call) && connected && action.session == grant &&
+            action.requestId == request.requestId && action.account == vault.address.value
+    }
+
+    /** End the grant before notifying the site to prevent a callback from reopening the review. */
+    fun declineForSeparateSwap(call: SiteCall, request: ImportedSwap): Boolean {
+        if (!visible || !matches(call, request)) {
+            reject(call, BrowserIssue.Session)
+            return false
+        }
+        active = false
+        reject(call, BrowserIssue.Denied)
+        close()
+        return true
+    }
+
+    fun submitted(call: SiteCall, request: ImportedSwap, result: SwapResult) {
+        val attempt = when (result) {
+            is SwapResult.Created -> result.attempt
+            is SwapResult.Pending -> result.attempt
+            is SwapResult.Stopped -> return reject(call, BrowserIssue.Denied)
+        }
+        val p = attempt.proposal
+        val ref = ProposalReceipt(p.index, p.proposalAddress, result is SwapResult.Created, swap = true)
+        if (!matches(call, request) || request.separateOnly || !ref.matches(vault) ||
+            p.multisig != vault.multisig.value || p.vaultIndex != vault.index ||
+            p.creator != member?.value || p.digest != request.messageDigest
+        ) return reject(call, BrowserIssue.Session)
+        receipt = ref
+        finish(SiteReply.proposal(ref))
     }
 
     fun matches(call: SiteCall, transfer: BrowserTransfer): Boolean {

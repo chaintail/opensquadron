@@ -25,7 +25,7 @@ const balance = (amount: string): ValuedBalance => ({
 });
 function source(overrides: Partial<ReadSource> = {}): ReadSource {
   return { snapshot: async () => snapshot, balances: async () => [balance('10000000'), balance('20000000')],
-    positions: async () => [{ ...position, owner: snapshot.vaults[0]!.address, collateralUsd: '20', unrealizedPnlUsd: '5' }],
+    positions: async () => [{ ...position, owner: snapshot.vaults[0]!.address, collateralUsd: '20', unrealizedPnlUsd: '6.1234', accruedFeesUsd: '1.1234', equityUsd: '25', closeFeeUsd: '3' }],
     proposals: async () => [], health: async () => [], ...overrides };
 }
 const options = { appOrigin: 'https://treasury.example', now: () => now, evaluations: async () => [
@@ -48,6 +48,16 @@ test('treasury aggregates identical mints, includes venue equity once, filters b
   assert.equal((await handlers.get_exposure({ multisig: snapshot.multisig }, context)).structuredContent.navUsd, '55');
 });
 
+test('an incomplete or conflicting fee basis cannot become a treasury total', async () => {
+  for (const extras of [{}, { accruedFeesUsd: '1', equityUsd: '86' }]) {
+    const raw = { ...position, owner: snapshot.vaults[0]!.address, collateralUsd: '20', unrealizedPnlUsd: '5' };
+    delete raw.equityUsd;
+    delete raw.accruedFeesUsd;
+    const handlers = createReadToolHandlers({ ...options, source: source({ positions: async () => [{ ...raw, ...extras }] }) });
+    await assert.rejects(async () => handlers.get_treasury({ multisig: snapshot.multisig }, context), /account equity/);
+  }
+});
+
 test('read adapters reject foreign snapshots, foreign positions and unread policy evaluations', async () => {
   for (const changes of [
     { snapshot: async () => ({ ...snapshot, multisig: '11111111111111111111111111111111' }) },
@@ -61,11 +71,13 @@ test('read adapters reject foreign snapshots, foreign positions and unread polic
   await assert.rejects(handlers.get_treasury({ multisig: snapshot.multisig }, context), /Policy unavailable/);
 });
 
-test('in-process acceptance lists 13 tools and returns the hash-pinned public mainnet treasury offline', async () => {
+test('in-process acceptance lists 13 tools and returns the hash-pinned public mainnet treasury offline', async t => {
   const bytes = await readFile(new URL('../../routes/read/fixtures/mainnet.json', import.meta.url));
   const expectedHash = '36d79ff3b108dfa3dd5b89e0e9af669d8e77d266339110ed04c4a604822a6669';
   assert.equal(createHash('sha256').update(bytes).digest('hex'), expectedHash);
   const recording = JSON.parse(bytes.toString('utf8'));
+  // The oracle and the request must share the original observation clock, as in the read router replay.
+  t.mock.timers.enable({ apis: ['Date'], now: recording.observedAt });
   const recordedOverview = SquadronOverviewSchema.parse(recording.responses.overview);
   const replies = new Map<string, string[]>();
   const key = (endpoint: string, request: { method: string; params: unknown }) => JSON.stringify([endpoint, request.method, request.params]);

@@ -17,7 +17,8 @@ const recording = JSON.parse(bytes.toString('utf8')) as {
   responses: Record<string, unknown>;
 };
 
-test('recorded public mainnet reads reproduce all four HTTP responses offline', async () => {
+test('recorded public mainnet reads reproduce all four HTTP responses offline', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: recording.observedAt });
   const key = (endpoint: string, request: Request) => JSON.stringify([endpoint, request.method, request.params]);
   const queues = new Map<string, string[]>();
   for (const row of recording.calls) {

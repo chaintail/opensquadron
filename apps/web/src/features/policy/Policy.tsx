@@ -10,23 +10,23 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Exact, Reading, SquadronOverview, UnixMs } from "@opensquadron/contracts";
+import type { UnixMs } from "@opensquadron/contracts";
 import type { Policy as PolicyDoc, PolicyEvaluation } from "@opensquadron/contracts/agentic";
-import { DEFAULT_STABLE_ASSETS, evaluate } from "@opensquadron/policy";
-import { Button, KitStyles, clock, shortKey, sumExact } from "@opensquadron/ui-web";
-import { comparePriceExpiry, outdated } from "../../data/market/prices.ts";
+import { evaluate } from "@opensquadron/policy";
+import { Button, KitStyles, clock } from "@opensquadron/ui-web";
 import { useOverview, usePools, usePrices, useRisk, useSquadron } from "../../data/api/index.ts";
 import { useIdentity, useParams } from "../../app/index.ts";
 import { memberUnavailable, useMemberSession } from "../connect/MemberSessionProvider.tsx";
 import { PolicyProblem, PolicyUnavailable } from "./client.ts";
-import { displayAssets } from "./assets.ts";
+import { displayAssets, heldAssets, priceLine } from "./assets.ts";
+import type { Held } from "./assets.ts";
 import { PendingCard, RuleComparison } from "./Agreement.tsx";
 import { canReview, membership, reviewBinding } from "./authorize.ts";
 import type { Grant, PolicyIntent, PolicyResult } from "./authorize.ts";
 import { voter } from "./protocol.ts";
 import { policyKey, usePolicyState, useRunHash, useService } from "./usePolicy.ts";
 import type { Service } from "./usePolicy.ts";
-import { DEFAULT_POLICY, bodyOf, breachCount, deepestPoolUsd, draftFrom, exportName, exportText, memberLabel, onChainRows, policyRows, tailValue, validateDraft } from "./model.ts";
+import { DEFAULT_POLICY, bodyOf, breachCount, draftFrom, exportName, exportText, memberLabel, onChainRows, policyRows, validateDraft } from "./model.ts";
 import type { Draft, RuleRow } from "./model.ts";
 import { Attribution, ErrorRow, Group, PriceRow, RuleRowView, Summary, Toast, VersionCard, WhyNoEdit } from "./parts.tsx";
 import type { VersionModel } from "./parts.tsx";
@@ -104,34 +104,10 @@ const STAND_IN_VERSION: VersionModel = { version: 3, hash: "9f2c41ab".padEnd(64,
 
 // ---------- prices used ----------
 
-function AssetPrice({ symbol, mint, markUsd, price, now }: { symbol: string; mint: string; markUsd: Exact; price: Reading<Exact> | null; now: UnixMs }) {
-  const pools = usePools({ mint });
-  const list = (pools.data ?? []).filter(p => (p.baseMint === mint || p.quoteMint === mint) &&
-    !outdated({ ...p, stale: false }, now));
-  const stable = DEFAULT_STABLE_ASSETS.includes(symbol);
-  const longTail = !stable && symbol !== "SOL";
-  return <PriceRow now={Math.max(now, Date.now())} line={{ symbol, mint, price, poolUsd: deepestPoolUsd(list), tail: longTail ? tailValue(markUsd, list, mint) : null }} />;
-}
-
-interface Held {
-  symbol: string;
-  mint: string;
-  markUsd: Exact;
-  fallback: Reading<Exact> | null;
-}
-
-function heldAssets(ov: SquadronOverview | undefined, now: UnixMs): Held[] {
-  if (!ov) return [];
-  const by = new Map<string, { symbol: string; values: Exact[]; price: Reading<Exact> | null }>();
-  const labels = displayAssets(ov.balances);
-  for (const b of ov.balances) {
-    if (b.holder !== "vault") continue;
-    const e = by.get(b.asset.mint) ?? { symbol: labels.get(b.asset.mint)?.symbol ?? shortKey(b.asset.mint), values: [], price: null };
-    if (b.valueUsd !== undefined) e.values.push(b.valueUsd);
-    if (b.price && (!e.price || comparePriceExpiry(b.price, e.price, now) < 0)) e.price = b.price;
-    by.set(b.asset.mint, e);
-  }
-  return [...by.entries()].map(([mint, e]) => ({ symbol: e.symbol, mint, markUsd: sumExact(e.values), fallback: e.price }));
+function AssetPrice({ held, price, now }: { held: Held; price: unknown; now: UnixMs }) {
+  const pools = usePools({ mint: held.mint });
+  const at = Math.max(now, Date.now());
+  return <PriceRow now={at} line={priceLine(held, price, pools.isError ? [] : pools.data ?? [], at)} />;
 }
 
 function PricesUsed({ held, loading, now }: { held: Held[]; loading: boolean; now: UnixMs }) {
@@ -152,7 +128,8 @@ function PricesUsed({ held, loading, now }: { held: Held[]; loading: boolean; no
                 <span className="pl-price__pool os-t-caption pl-sk">Pool $4,210,000</span>
               </li>
             ))
-          : held.map((h) => <AssetPrice key={h.mint} symbol={h.symbol} mint={h.mint} markUsd={h.markUsd} price={prices.data?.[h.mint] ?? h.fallback} now={now} />)}
+          : held.map((h) => <AssetPrice key={h.mint} held={h} now={now}
+              price={prices.data && Object.hasOwn(prices.data, h.mint) ? prices.data[h.mint] : h.fallback} />)}
       </ul>
     </div>
   );
@@ -188,7 +165,8 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
   const grant: Grant | undefined = key && session.state === "active" && session.wallet === key &&
     session.expiresAt && session.expiresAt > now && session.fetcher
     ? { wallet: key, expiresAt: session.expiresAt, fetcher: session.fetcher } : undefined;
-  const run = useRunHash(service, multisig, state?.agent?.lastRunId, grant);
+  const canReadRun = state?.agent?.key !== key && snapshot?.members.some(m => m.key === key && m.kind === "human");
+  const run = useRunHash(service, multisig, state?.agent?.lastRunId, canReadRun ? grant : undefined);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [shown, setShown] = useState<Set<string>>(new Set());
   const [review, setReview] = useState<{ intent: PolicyIntent; grant: Grant } | null>(null);
@@ -234,7 +212,7 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
 
   const breaches = evals ? breachCount(evals) : 0;
   const checkedAt = riskQ.data ? clock(riskQ.data.observedAt, now) : null;
-  const held = useMemo(() => heldAssets(overviewQ.data, now), [overviewQ.data, now]);
+  const held = useMemo(() => heldAssets(overviewQ.data?.balances ?? [], now), [overviewQ.data, now]);
 
   const status = state?.agent?.approval;
   const suspended = !!policy && !!status && status.state !== "approved";

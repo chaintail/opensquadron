@@ -10,80 +10,11 @@ import opensquadron.chaincore.tx.create.CreateBuilder
 import opensquadron.chaincore.tx.create.MessageCodec
 import opensquadron.chaincore.tx.create.TransferAsset
 import opensquadron.chaincore.tx.create.TransferProposal
-import opensquadron.chaincore.tx.wire.AccountMeta
 import opensquadron.chaincore.tx.wire.Base58
 import opensquadron.chaincore.tx.wire.SquadsPda
-import opensquadron.chaincore.tx.wire.TransactionInstruction
 
 internal fun fingerprint(bytes: ByteArray): String =
     Base58.encode(MessageDigest.getInstance("SHA-256").digest(bytes))
-
-/** Canonical legacy or v0 framing. The website's blockhash is never used for signing. */
-private class Packet(private val bytes: ByteArray) {
-    private var offset = 0
-
-    private fun next(): Int {
-        enforce(offset < bytes.size)
-        return bytes[offset++].toInt() and 255
-    }
-
-    private fun take(count: Int): ByteArray {
-        enforce(count in 0..(bytes.size - offset))
-        val start = offset
-        offset += count
-        return bytes.copyOfRange(start, offset)
-    }
-
-    private fun length(): Int {
-        var result = 0
-        repeat(3) { i ->
-            val value = next()
-            enforce((i == 0 || value != 0) && (i != 2 || value <= 3))
-            result = result or ((value and 127) shl (i * 7))
-            if (value < 128) return result
-        }
-        throw BrowserRefusal(BrowserIssue.Wire)
-    }
-
-    fun instructions(vault: Address): List<TransactionInstruction> {
-        enforce(bytes.size in 1..1232)
-        enforce(length() == 1, BrowserIssue.Unsupported)
-        enforce(take(64).all { it == 0.toByte() }, BrowserIssue.Signed)
-        val header = next()
-        val versioned = header >= 128
-        enforce(!versioned || header == 128, BrowserIssue.Unsupported)
-        val signers = if (versioned) next() else header
-        enforce(signers == 1 && next() == 0, BrowserIssue.Vault)
-        val readonly = next()
-        val count = length()
-        enforce(count in 2..64 && readonly in 1 until count)
-        val keys = List(count) { i ->
-            AccountMeta(Base58.encode(take(32)), isSigner = i == 0, isWritable = i < count - readonly)
-        }
-        enforce(keys.distinctBy { it.pubkey }.size == count)
-        enforce(keys.first().pubkey == vault.value, BrowserIssue.Vault)
-        take(32)
-        val n = length()
-        enforce(n in 1..2, BrowserIssue.Unsupported)
-        val touched = mutableSetOf<Int>()
-        fun key(): AccountMeta {
-            val index = next()
-            enforce(index in keys.indices, BrowserIssue.Unsupported)
-            touched += index
-            return keys[index]
-        }
-        val instructions = List(n) {
-            val program = key()
-            enforce(!program.isSigner && !program.isWritable)
-            val references = length()
-            enforce(references in 2..6, BrowserIssue.Unsupported)
-            TransactionInstruction(program.pubkey, List(references) { key() }, take(length()))
-        }
-        enforce(!versioned || length() == 0, BrowserIssue.Unsupported)
-        enforce(offset == bytes.size && touched.size == count)
-        return instructions
-    }
-}
 
 private const val ASSOCIATED = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
 private val tokenPrograms = setOf(CreateBuilder.TOKEN_PROGRAM, CreateBuilder.TOKEN_2022_PROGRAM)
@@ -107,11 +38,19 @@ internal class BrowserTransfer private constructor(
             creator: Address,
             squad: SquadronSnapshot,
             accounts: suspend (List<String>) -> List<AccountInfo?>,
+        ): BrowserTransfer = parse(BrowserPacket.read(raw, selected.address), selected, creator, squad, accounts)
+
+        suspend fun parse(
+            packet: BrowserPacket,
+            selected: BrowserVault,
+            creator: Address,
+            squad: SquadronSnapshot,
+            accounts: suspend (List<String>) -> List<AccountInfo?>,
         ): BrowserTransfer {
             enforce(selected.matches(squad), BrowserIssue.Vault)
             enforce(squad.members.singleOrNull { it.key == creator }?.initiate == true, BrowserIssue.Member)
-            val request = raw.copyOf()
-            val instructions = Packet(request).instructions(selected.address)
+            val request = packet.bytes
+            val instructions = packet.transfer(selected.address)
             val transfer = instructions.last()
             val data = transfer.data
             val keys = transfer.accounts.map { it.pubkey }

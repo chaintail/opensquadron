@@ -50,7 +50,6 @@ export const DRAFT_IDLE: DraftUi = { ack: false, phase: "idle", hold: 0 };
 export const LINES_SHOWN = 6;
 const ALLOCATION_SHOWN = 5;
 const FINDINGS_SHOWN = 3;
-const PASSING_RULES_SHOWN = 3;
 const EXPOSURE_SHOWN = 4;
 const PATTERNS = ["solid", "hatch", "cross", "dots", "lines", "open"];
 
@@ -68,6 +67,7 @@ export function safeHref(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   try {
     const u = new URL(raw);
+    if (u.username || u.password) return undefined;
     if (u.protocol === "https:") return u.href;
     if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return u.href;
   } catch {
@@ -517,8 +517,6 @@ export function riskView(d: RiskCard, env: CardEnv): VNode {
   const all = d.evaluations.map((e) => ruleView(e, bandOf));
   const breaches = all.filter((r) => r.breach);
   const passing = all.filter((r) => !r.breach);
-  const shown = [...breaches, ...passing.slice(0, PASSING_RULES_SHOWN)];
-  const hidden = passing.length - Math.min(passing.length, PASSING_RULES_SHOWN);
   const exp = exposureRows(d.exposure);
   const maxBar = exp.reduce((m, e) => (compareExact(absExact(e.spotUsd), m) > 0 ? absExact(e.spotUsd) : compareExact(absExact(e.perpUsd), m) > 0 ? absExact(e.perpUsd) : m), "0");
   const word = riskActionWord(d);
@@ -538,7 +536,11 @@ export function riskView(d: RiskCard, env: CardEnv): VNode {
       h(
         "div",
         { class: "col col-a" },
-        section(null, h("ul", { class: "rules", "data-testid": "c3-rules" }, ...shown.map(ruleRowView), hidden > 0 ? h("li", { class: "rule-more type-caption" }, `+${hidden} rules`) : null)),
+        section(null, h("ul", { class: "rules", "data-testid": "c3-rules" }, ...breaches.map(ruleRowView),
+          passing.length ? h("li", { class: "rule-more", "data-testid": "c3-passing" },
+            h("details", null,
+              h("summary", { class: "type-label" }, passing.length + (passing.length === 1 ? " passing rule" : " passing rules")),
+              h("ul", { class: "rules" }, ...passing.map(ruleRowView)))) : null)),
       ),
       h(
         "div",
@@ -565,10 +567,14 @@ export function riskView(d: RiskCard, env: CardEnv): VNode {
             ),
         d.hedge
           ? h(
-              "div",
+              "details",
               { class: "hedge", "data-testid": "c3-hedge" },
-              h("div", { class: "hhead-row" }, h("span", { class: "placard type-placard" }, "Preview"), h("span", { class: "hmeta type-body" }, h("span", null, "Notional ", h("b", null, usd(d.hedge.notionalUsd, "halfEven"))), h("span", null, "Fee ", h("b", null, usd(d.hedge.feeUsd, "halfEven"))))),
-              h("span", { class: "htitle type-heading" }, hedgeTitle(d.hedge)),
+              h("summary", { class: "type-label" },
+                h("span", { class: "placard type-placard" }, "Preview "),
+                h("span", { class: "htitle" }, hedgeTitle(d.hedge)),
+                h("span", { class: "hmeta type-body" },
+                  h("span", null, "Notional ", h("b", null, usd(d.hedge.notionalUsd, "halfEven"))),
+                  h("span", null, "Fee ", h("b", null, usd(d.hedge.feeUsd, "halfEven"))))),
               h("div", { class: "hpoints" }, h("div", { class: "hhead type-caption", "aria-hidden": "true" }, h("span", null), h("span", null, "Spot"), h("span", null, "Perp"), h("span", null, "Net"), h("span", null)), pointView("Before", d.hedge.before, "c3-hedge-before"), pointView("After", d.hedge.after, "c3-hedge-after")),
               bandView(d.hedge),
             )
@@ -601,8 +607,8 @@ export function draftExpiry(d: Pick<DraftCard, "expiresAt">, env: Pick<CardEnv, 
 /** What the submit block shows, from the draft and the clock. */
 export function submitMode(d: DraftCard, env: Pick<CardEnv, "now">): "hold" | "wallet" | "contradicted" | "expired" {
   if (simulationTag(d).id === "contradicted") return "contradicted";
-  if (d.submitWith === "wallet") return "wallet";
   if (draftExpiry(d, env).over) return "expired";
+  if (d.submitWith === "wallet") return "wallet";
   return "hold";
 }
 
@@ -617,9 +623,13 @@ export function holdLabel(d: DraftCard, ui: DraftUi): string {
 function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi): VNode {
   const mode = submitMode(d, env);
   if (mode === "contradicted") return h("div", { class: "nothing type-label", "data-testid": "c4-nothing" }, verdictGlyph("stop"), h("span", null, "Simulation disagrees. Nothing to submit."));
-  if (mode === "wallet" || ui.walletLink !== undefined) return h("div", { class: "submit" }, link("c4-wallet-link", "Open in OpenSquadron to propose", ui.walletLink ?? d.link));
   if (mode === "expired" && ui.phase !== "done") {
-    return h("div", { class: "submit" }, h("span", { class: "expired type-label", "data-testid": "c4-expiry" }, "Draft expired"), followUp("c4-redraft", "Draft again", `Draft this again: ${actionTitle(d.actions, env.wording)}`));
+    return h("div", { class: "submit" }, h("span", { class: "expired type-label", "data-testid": "c4-expiry" }, "Draft expired"), followUp("c4-redraft", "Draft again", `Draft this again: ${draftTitle(d, env)}`));
+  }
+  if (mode === "wallet" || ui.walletLink !== undefined) {
+    return h("div", { class: "submit" },
+      link("c4-wallet-link", "Open in OpenSquadron to propose", ui.walletLink ?? d.link),
+      h("span", { class: "expiry type-mono-small", "data-testid": "c4-expiry" }, draftExpiry(d, env).text));
   }
   const stop = d.verdict === "stop";
   const locked = stop && !ui.ack && ui.phase === "idle";
@@ -630,7 +640,7 @@ function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi): VNode {
     done
       ? h("div", { class: "result type-label", "data-testid": "c4-result" }, h("span", null, ui.result?.index !== undefined ? `Proposal #${ui.result.index}` : "Proposal created"), link("c4-result-open", "Open in OpenSquadron", ui.result?.link ?? d.link))
       : failed
-        ? h("div", { class: "result result-failed type-label", "data-testid": "c4-result" }, h("span", null, ui.reason ?? "Could not submit."), followUp("c4-redraft", "Draft again", `Draft this again: ${actionTitle(d.actions, env.wording)}`))
+        ? h("div", { class: "result result-failed type-label", "data-testid": "c4-result" }, h("span", null, ui.reason ?? "Could not submit."), followUp("c4-redraft", "Draft again", `Draft this again: ${draftTitle(d, env)}`))
         : null;
   return h(
     "div",
@@ -650,12 +660,35 @@ function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi): VNode {
   );
 }
 
+function requested(d: DraftCard): string[] {
+  const request = d.request;
+  switch (request.tool) {
+    case "draft_transfer": {
+      const a = request.args;
+      return ["Send " + a.amount + " " + shortKey(a.mint), "Recipient " + shortKey(a.to)];
+    }
+    case "draft_swap": {
+      const a = request.args;
+      return ["Swap " + a.sellAmount + " " + shortKey(a.sellMint), "Receive " + shortKey(a.buyMint), "Get a fresh quote before proposing."];
+    }
+    case "draft_perp_order": {
+      const a = request.args;
+      return [(a.op === "close" ? "Close " : "Open ") + a.symbol + " " + a.side, "Notional $" + a.notionalUsd,
+        ...(a.collateralUsd ? ["Collateral $" + a.collateralUsd] : []), "Confirm the market and price in the app."];
+    }
+  }
+}
+
+function draftTitle(d: DraftCard, env: CardEnv): string {
+  return actionTitle(d.actions, env.wording) || requested(d)[0]!;
+}
+
 export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE): VNode {
-  const lines = actionLines(d.actions, env.wording);
+  const lines = d.actions.length ? actionLines(d.actions, env.wording) : requested(d).slice(1);
   const sim = simulationTag(d);
   const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
   const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
-  const title = actionTitle(d.actions, env.wording);
+  const title = draftTitle(d, env);
   return h(
     "article",
     { class: "card card-draft", "data-testid": "c4", "data-card": "draft" },

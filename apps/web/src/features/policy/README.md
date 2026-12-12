@@ -10,6 +10,12 @@ A policy hash covers the canonical policy body. The primary signature also cover
 
 The active rule checks use the squadron and risk hooks. Balance labels use pinned mint addresses and decimal precision. Live reads verify the account and mint owners against supported token programs. A conflicting symbol cannot establish stablecoin status.
 
+## Active policy checks for trades
+
+Trade callers can use `readActivePolicy(serverUrl, multisig, snapshot, signal, network)` with fresh paired membership data. The result is the verified active version or null for a confirmed absence. Unknown service state, a missing approval for a multi-vote squadron, a suspended version, a failed verification or a rollback blocks the request. The caller also compares the returned version and hash against the reviewed version.
+
+`knownPolicy(multisig, network)` returns a local reference containing only the last active version and its hash. This reference prevents a later missing or changed record from silently replacing a known policy. It cannot authorize a trade. Browser storage restrictions can limit this memory to the current tab. A new device has no local history.
+
 ## Member authorization
 
 1. A human voter edits the rules or selects a pending version. The first hold signs in for member services if needed. The member session limits its bearer credential to an approved origin and the matching wallet.

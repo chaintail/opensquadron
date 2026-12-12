@@ -26,6 +26,9 @@ import {
 } from "./model.ts";
 import type { QuickKey } from "./model.ts";
 import { canScan, Scanner } from "./Scanner.tsx";
+import { DraftPreview, DraftStop } from "./DraftPreview.tsx";
+import { changedDraft, checkTransferDraft, hasDraftQuery } from "./transferDraft.ts";
+import type { DraftCheck, TransferTerms } from "./transferDraft.ts";
 import { useSimulation } from "./useSimulation.ts";
 import { ADDED, WORDS } from "./words.ts";
 import "./send.css";
@@ -90,24 +93,58 @@ function PriceEstimate({ price, amount }: {
 /** The shell owns the back button and tab bar. Never cover tabs with the phone review button. */
 export function SendScreen() {
   const { multisig = "" } = useParams();
-  const { search } = useLocation();
   const { settings } = useSettings();
   const assetsPath = `/s/${encodeURIComponent(multisig)}/assets`;
   const wallet = useMemo(() => <IdentityControl />, []);
   usePushedScreen({ title: WORDS.send, back: assetsPath, backLabel: "Assets", trailing: wallet });
-  const selection = sendSelection(search);
+  return <SendEntry key={multisig} multisig={multisig} assetsPath={assetsPath}
+    network={settings.network === "devnet" ? "Devnet" : "Mainnet"} />;
+}
+
+type Handoff =
+  | { step: "ordinary" | "changed" }
+  | { step: "preview"; hash: string; search: string; network: string; draft: DraftCheck }
+  | { step: "copied"; terms: TransferTerms; network: string };
+
+function SendEntry({ multisig, assetsPath, network }: { multisig: string; assetsPath: string; network: string }) {
+  const { pathname, search, hash } = useLocation();
+  // Capture one arrival. A later URL edit must never replace a recipient or revive a stale draft.
+  const [handoff, setHandoff] = useState<Handoff>(() => hash || hasDraftQuery(search)
+    ? { step: "preview", hash, search, network, draft: checkTransferDraft(hash, search, multisig, Date.now()) }
+    : { step: "ordinary" });
+  const changed = handoff.step === "preview"
+    ? handoff.hash !== hash || handoff.search !== search || handoff.network !== network
+    : handoff.step === "copied" ? !!(hash || search) || handoff.network !== network
+      : handoff.step === "ordinary" && !!(hash || hasDraftQuery(search));
+  useEffect(() => {
+    if (changed) setHandoff(current => current === handoff ? { step: "changed" } : current);
+  }, [changed, handoff]);
+  const finish = (terms?: TransferTerms) => {
+    setHandoff(terms ? { step: "copied", terms, network } : { step: "ordinary" });
+    navigate(pathname, { replace: true });
+  };
+  const fresh = () => finish();
+  if (changed || handoff.step === "changed") return <DraftStop problem={changedDraft} fresh={fresh} />;
+  if (handoff.step === "preview") return "problem" in handoff.draft ?
+    <DraftStop problem={handoff.draft.problem} fresh={fresh} /> :
+    <DraftPreview draft={handoff.draft} hash={hash} path={pathname} network={network} copy={finish} fresh={fresh} />;
+
+  const draft = handoff.step === "copied" ? handoff.terms : null;
+  const selection = draft ? { vaultIndex: draft.vaultIndex, mint: draft.mint, recipient: draft.to } : sendSelection(search);
   if (!selection) return (
     <section className="s07-note s07-note--stop" role="alert" data-testid="s07-invalid-selection">
       <p>This link contains an invalid or repeated recipient, vault or token. Choose the details again in Assets.</p>
       <Link to={assetsPath} className="os-btn os-btn--secondary">{ADDED.openAssets}</Link>
     </section>
   );
-  return <TransferForm key={JSON.stringify([multisig, selection, settings.network])} multisig={multisig} assetsPath={assetsPath}
-    vaultIndex={selection.vaultIndex} initialMint={selection.mint} initialRecipient={selection.recipient ?? ""} network={settings.network === "devnet" ? "Devnet" : "Mainnet"} />;
+  return <TransferForm key={JSON.stringify([multisig, selection, network, handoff.step])} multisig={multisig} assetsPath={assetsPath}
+    vaultIndex={selection.vaultIndex} initialMint={selection.mint} initialRecipient={selection.recipient ?? ""} network={network}
+    draft={draft} fresh={fresh} />;
 }
 
-function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRecipient, network }: {
+function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRecipient, network, draft, fresh }: {
   multisig: string; assetsPath: string; vaultIndex: number; initialMint: string | null; initialRecipient: string; network: string;
+  draft: TransferTerms | null; fresh: () => void;
 }) {
   const vault = `Vault ${vaultIndex}`;
   const { identity } = useIdentity();
@@ -129,12 +166,14 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
   const symbol = asset ? sendLabel(asset) : "";
   const max = asset ? quickAmount("max", held, asset) : "0";
 
-  const [amountText, setAmountText] = useState("");
+  const [amountText, setAmountText] = useState(draft?.amount ?? "");
   const [recipientText, setRecipientText] = useState(initialRecipient);
   const [fromLink, setFromLink] = useState(initialRecipient !== "");
   const [picked, setPicked] = useState<{ address: string; label: string; scope: string } | null>(null);
   const [contactNotice, setContactNotice] = useState(false);
-  const [memo, setMemo] = useState("");
+  const [memo, setMemo] = useState(draft?.memo ?? "");
+  const provenance = useRef<HTMLParagraphElement | null>(null);
+  useLayoutEffect(() => { provenance.current?.focus(); }, []);
   const [pasteError, setPasteError] = useState(false);
   const [pickAsset, setPickAsset] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -344,6 +383,10 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
     <div className="s07" data-testid="s07" data-state={loading ? "loading" : failed ? "error" : empty ? "empty" : missing ? "missing" : "ready"}>
       <KitStyles />
       <h1 className="os-sr">Send a transfer proposal</h1>
+      {draft ? <div className="s07-note s07-note--review s07-draft-copied" data-testid="s07-draft-copied">
+        <p className="os-t-body" ref={provenance} tabIndex={-1}>Copied from an assistant draft. Check your changes before reviewing.</p>
+        <Button small disabled={!!review || !!pending || !!previous || checking} onClick={fresh} testId="s07-fresh">Start fresh</Button>
+      </div> : null}
       {failed ? (
         <div className="s07-note s07-note--stop" role="alert" data-testid="s07-error">
           <p className="os-t-label">Couldn’t load {vault}.</p>

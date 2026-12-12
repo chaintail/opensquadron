@@ -87,12 +87,14 @@ function dataFor(name: string): FixtureData {
   d.overview.balances = [...d.overview.balances, jup];
   const usdc = d.overview.balances.find((b) => b.asset.symbol === "USDC")!.asset.mint;
   d.prices = { SOL: read("130.05"), [usdc]: read("1.0003"), [OTK]: read("0.40") };
+  if (name === "missing-price") delete d.prices[OTK];
+  if (name === "repriced") d.prices[OTK] = read("0.20");
   if (name === "price-age") {
     d.prices.SOL = { ...read("130.05"), source: "pyth", observedAt: now - 60_000 };
     d.prices[usdc] = { ...read("1.0003"), sourceAt: now - 120_000 };
     d.prices[OTK] = { ...read("0.40"), sourceAt: now + 4_000 };
   }
-  const pool = (mint: string, reserve: string, dex: string) => ({ pool: `${dex}Pool1111111111111111111111111111111111`, dex, baseMint: mint, quoteMint: usdc, reserveUsd: reserve, volume24hUsd: "900000", source: "coingecko" as const, observedAt: now - 12_000 });
+  const pool = (mint: string, reserve: string, dex: string) => ({ pool: `${dex}Pool1111111111111111111111111111111111`, dex, baseMint: mint, quoteMint: mint === usdc ? "SOL" : usdc, reserveUsd: reserve, volume24hUsd: "900000", source: "coingecko" as const, observedAt: now - 12_000 });
   d.pools = { SOL: [pool("SOL", "4210000", "Orca")], [usdc]: [pool(usdc, "638000000", "Jupiter")], [OTK]: [pool(OTK, "200000", "Raydium")] };
 
   const hold = name === "allhold";
@@ -146,12 +148,13 @@ const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000,
 
 declare global {
   interface Window {
-    __s23: { release(): void; failNow(): Promise<void>; recover(): void; client: QueryClient; host: typeof host; disconnect(): void; address: string };
+    __s23: { release(): void; failNow(): Promise<void>; recover(): void; client: QueryClient; host: typeof host; disconnect(): void; reconnect(): void; address: string };
   }
 }
 window.__s23 = {
   client, host,
   disconnect() {},
+  reconnect() {},
   address: actor.address,
   release() {
     control.hold = false;
@@ -220,6 +223,7 @@ function registerWallet(address: string): void {
       },
     },
   };
+  window.__s23.reconnect = () => void w.features["standard:connect"].connect();
   window.__s23.disconnect = () => void w.features["standard:disconnect"].disconnect();
   const callback = ({ register }: { register: (x: unknown) => void }) => register(w);
   window.dispatchEvent(new CustomEvent("wallet-standard:register-wallet", { detail: callback }));
