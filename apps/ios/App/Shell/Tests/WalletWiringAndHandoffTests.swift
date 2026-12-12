@@ -1031,11 +1031,15 @@ final class WalletWiringAndHandoffTests: XCTestCase {
                 rpcTransport: chain,
                 nowOverrideMs: 1_796_385_500_000
             )
+            // A new wallet session must load its own reviewed proposal before
+            // the payload-size check can run. Never borrow a prior store's row.
+            await tooLargeStore.reload()
+            let tightProposal = try XCTUnwrap(tooLargeStore.proposal(multisig: chain.multisigPda, index: "6"))
             let tooLargeController = tooLargeStore.makeSignController(
                 multisig: chain.multisigPda,
                 index: "6",
                 action: .approve,
-                projection: loadedProposal,
+                projection: tightProposal,
                 pendingSubmissionStore: InMemoryPendingSubmissionStore()
             )
             await tooLargeController.load()
