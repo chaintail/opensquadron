@@ -412,7 +412,7 @@ test("no service, no human vote and custom servers stay read-only without a logi
     if (state === "unset") await expect(page.getByTestId("s23-error")).toContainText("No server");
     else {
       await expect(page.getByTestId("s23-version")).toHaveText("v3");
-      await expect(page.getByTestId("s23-why")).toContainText(state === "custom" ? "custom servers" : state === "mixed" ? "secure connection" : "voting members");
+      await expect(page.getByTestId("s23-why")).toContainText(state === "no-vote" ? "voting members" : "custom servers");
     }
     for (const id of ["s23-edit", "s23-sign", "member-sign-in"]) await expect(page.getByTestId(id)).toHaveCount(0);
     expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({ sessionRequests: 0, policyPrompts: 0, violations: 0 });
@@ -476,7 +476,7 @@ for (const [fault, text] of [
   });
 }
 
-for (const change of ["replacement", "changed-votes", "disconnected", "network", "expired"] as const) {
+for (const change of ["replacement", "changed-votes", "disconnected", "reconnected", "network", "expired"] as const) {
   test("no signature is delivered after the wallet opens and the session becomes " + change, async ({ page }) => {
     const now = 1_796_385_604_000;
     if (change === "expired") await page.clock.setFixedTime(now);
@@ -494,10 +494,11 @@ for (const change of ["replacement", "changed-votes", "disconnected", "network",
         const key = "opensquadron.settings.v1";
         localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), network: "devnet" }));
       }
-      if (value === "disconnected") disconnect();
+      if (value === "disconnected" || value === "reconnected") disconnect();
+      if (value === "reconnected") window.__s23.reconnect();
       host.release();
     }, change);
-    if (change === "disconnected" || change === "expired") {
+    if (change === "disconnected" || change === "reconnected" || change === "expired") {
       await expect(page.getByTestId("s23-sign-sheet")).toHaveCount(0);
       if (change === "expired") await expect(page.getByTestId("s23-sign")).toHaveText("Sign in to review");
     } else await expect(page.getByTestId("s23-sign-failed")).toBeVisible();
@@ -505,3 +506,37 @@ for (const change of ["replacement", "changed-votes", "disconnected", "network",
     await expect(page.getByTestId("s23-version")).toHaveText("v3");
   });
 }
+
+test("a revoked grant cannot retry a write without a new sign-in and review", async ({ page }) => {
+  await open(page, "default");
+  await page.getByTestId("s23-edit").click();
+  await review(page);
+  await page.evaluate(() => window.__s23.host.setFault("refused"));
+  await hold(page);
+  await expect(page.getByTestId("s23-sign-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("s23-sign")).toHaveText("Sign in to review");
+  await expect(page.getByTestId("s23-version")).toHaveText("v3");
+  expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({
+    sessionRequests: 1, policyPrompts: 1, puts: 1, posts: 0, violations: 0,
+  });
+});
+
+test("a remembered active version prevents a later missing policy from enabling a replacement", async ({ page }) => {
+  await open(page, "default");
+  await expect(page.getByTestId("s23-version")).toHaveText("v3");
+  await page.evaluate(() => localStorage.removeItem("s23.local-policy.tests"));
+  await open(page, "empty", "&keep=1");
+  await expect(page.getByTestId("s23-error")).toContainText("previously verified");
+  await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+  await expect(page.getByTestId("s23-empty")).toHaveCount(0);
+});
+
+test("unpriced balances do not show a cached liquidity estimate and repricing uses the displayed quote", async ({ page }) => {
+  await open(page, "missing-price");
+  await expect(page.getByTestId("s23-price-OTK")).toContainText("Price unavailable");
+  await expect(page.getByTestId("s23-tail-OTK")).toHaveCount(0);
+  await open(page, "repriced");
+  await expect(page.getByTestId("s23-price-OTK")).toContainText("$0.2000");
+  await expect(page.getByTestId("s23-tail-OTK")).toContainText("$10,000");
+  await expect(page.getByTestId("s23-tail-OTK")).toContainText("−9.1%");
+});
