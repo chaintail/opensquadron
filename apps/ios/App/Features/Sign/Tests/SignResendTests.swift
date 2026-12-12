@@ -171,6 +171,8 @@ private final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
         let isSecondary = endpoint.host == "rpc.secondary.test"
 
         switch method {
+        case "getGenesisHash":
+            return Self.rpcEnvelope(id: id, result: .string("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
         case "getMultipleAccounts":
             let keys = parsed["params"]?.arrayValue?.first?.arrayValue?.compactMap(\.stringValue) ?? []
             let accounts = try lock.withLock { try buildAccountMap() }
