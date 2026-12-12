@@ -31,6 +31,15 @@ public struct NativeProposalReview: View {
         self.onResult = onResult
     }
 
+    init(
+        swap: SwapRequest, isCurrent: @escaping @MainActor () -> Bool,
+        onResult: @escaping @MainActor (NativeProposalOutcome) -> Void
+    ) {
+        _session = StateObject(wrappedValue: ProposalCreationSession(intent: .swap(swap), isCurrent: isCurrent))
+        imported = false
+        self.onResult = onResult
+    }
+
     init(configuration: ConfigProposalRequest, onResult: @escaping @MainActor (NativeProposalOutcome) -> Void) {
         _session = StateObject(wrappedValue: ProposalCreationSession(intent: .configuration(configuration), isCurrent: { true }))
         imported = false
@@ -40,8 +49,17 @@ public struct NativeProposalReview: View {
     private var title: String {
         switch session.intent {
         case .transfer: return "Review transfer"
+        case .swap: return "Review swap"
         case .imported: return "Review proposal"
         case .configuration: return "Review changes"
+        }
+    }
+
+    private var back: String {
+        switch session.intent {
+        case .transfer: return "Back to transfer"
+        case .swap: return "Back to swap"
+        case .imported, .configuration: return "Close"
         }
     }
 
@@ -57,8 +75,9 @@ public struct NativeProposalReview: View {
                         )
                     } else if let review = session.review {
                         ProposalReviewDetails(
-                            review: review, walletName: session.walletName, origin: session.intent.origin,
-                            acknowledged: $acknowledged, confirm: session.confirm
+                            review: review, swap: session.swapReview,
+                            walletName: session.walletName, origin: session.intent.origin,
+                            acknowledged: $acknowledged, confirm: session.confirm, close: close
                         )
                     }
                 case .checking: progress("Rechecking the reviewed transaction…")
@@ -134,7 +153,7 @@ public struct NativeProposalReview: View {
             Image(systemName: "exclamationmark.circle").font(.largeTitle).foregroundStyle(TreasuryStyle.muted)
             Text(title).font(.headline)
             Text(message).foregroundStyle(TreasuryStyle.muted).multilineTextAlignment(.center)
-            closeButton(imported ? "Close" : "Back to transfer")
+            closeButton(back)
         }
         .padding(TreasuryStyle.section)
     }
@@ -173,10 +192,12 @@ public struct NativeProposalReview: View {
 
 private struct ProposalReviewDetails: View {
     let review: ReviewedVaultProposal
+    let swap: ReviewedSwapProposal?
     let walletName: String
     let origin: String?
     @Binding var acknowledged: Bool
     let confirm: () -> Void
+    let close: () -> Void
     @Environment(\.proposalHandoffAllowed) private var handoffAllowed
 
     private var built: BuiltVaultProposal { review.built }
@@ -189,6 +210,12 @@ private struct ProposalReviewDetails: View {
     private var warnings: [String] {
         var rows: [String] = []
         if origin != nil { rows.append("Check the requesting site and every vault action.") }
+        if let swap {
+            rows.append("Check the tokens, minimum received and the selected vault. The expected price may change before execution.")
+            if swap.request.quote.input.amount > swap.effects.remaining {
+                rows.append("This swap uses more than half the vault’s balance of the asset you’re selling.")
+            }
+        }
         if let transfer = review.transfer {
             if name == nil { rows.append("This recipient isn’t saved in your address book.") }
             if !transfer.recipientExists { rows.append("The recipient has no SOL account yet.") }
@@ -210,7 +237,19 @@ private struct ProposalReviewDetails: View {
             if let origin {
                 Section { ReviewKey("Requested by", origin) }
             }
-            if let transfer = review.transfer {
+            if let swap {
+                let quote = swap.request.quote
+                Section {
+                    VerifiedSwapReview(
+                        swap: quote.swap, quote: quote, effects: swap.effects,
+                        memberFee: review.feeLamports, purpose: .proposal
+                    )
+                    .listRowInsets(EdgeInsets())
+                    ReviewKey("Vault \(built.request.vaultIndex)", built.vault)
+                    ReviewKey("Sell · \(quote.input.sell.rawValue)", quote.input.sell.mint)
+                    ReviewKey("Receive · \(quote.input.buy.rawValue)", quote.input.buy.mint)
+                }
+            } else if let transfer = review.transfer {
                 transferSummary(transfer)
             } else {
                 Section("Vault actions") {
@@ -226,7 +265,7 @@ private struct ProposalReviewDetails: View {
                     }
                 }
             }
-            effects
+            if swap == nil { effects }
             feeSection
             proofSection
             if !warnings.isEmpty {
@@ -251,16 +290,31 @@ private struct ProposalReviewDetails: View {
                         Text("Execution delay after approval · \(review.timeLock) seconds")
                             .font(.subheadline).foregroundStyle(TreasuryStyle.muted)
                     }
-                    HoldToConfirm(
-                        .propose, object: "proposal \(built.transactionIndex)", long: !warnings.isEmpty,
-                        done: "Checking transaction", testId: "send-hold", onConfirm: confirm
-                    )
-                    .disabled(!handoffAllowed || (!warnings.isEmpty && !acknowledged))
+                    if let swap {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            if swap.request.quote.isFresh(at: context.date) {
+                                hold
+                            } else {
+                                Text("Quote expired. Return to Swap for a new price.").font(.subheadline)
+                                Button("Back to swap", action: close).frame(minHeight: TreasuryStyle.target)
+                            }
+                        }
+                    } else {
+                        hold
+                    }
                 }
             }
             .listRowBackground(Color.clear)
         }
         .treasuryList()
+    }
+
+    private var hold: some View {
+        HoldToConfirm(
+            .propose, object: "proposal \(built.transactionIndex)", long: !warnings.isEmpty,
+            done: "Checking transaction", testId: "send-hold", onConfirm: confirm
+        )
+        .disabled(!handoffAllowed || (!warnings.isEmpty && !acknowledged))
     }
 
     private func transferSummary(_ transfer: VerifiedVaultTransfer) -> some View {
