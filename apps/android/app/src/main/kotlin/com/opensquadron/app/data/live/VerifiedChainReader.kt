@@ -71,6 +71,7 @@ import opensquadron.chaincore.rpc.RpcResponseException
 import opensquadron.chaincore.rpc.RpcTransportException
 import opensquadron.chaincore.rpc.SolanaRpc
 import opensquadron.chaincore.rpc.VerificationMismatchException
+import opensquadron.chaincore.tx.create.GovernancePda
 import opensquadron.chaincore.tx.create.MessageCodec
 import opensquadron.chaincore.tx.wire.AddressLookupTable
 import opensquadron.chaincore.tx.wire.SquadsPda
@@ -98,6 +99,23 @@ internal fun interface VerifiedConfigTransactionDecoder {
         assets: Map<String, AssetRef>,
     ): DecodeResult
 }
+
+internal data class ExecutionCursor(
+    val multisig: Address, val highest: U64, val next: U64, val minSlot: Long,
+    val providers: List<String>, val commitment: String,
+)
+
+internal data class ExecutionPage(
+    val multisig: Address,
+    val highest: U64,
+    val entries: List<ProposalView>,
+    val scanned: Int,
+    val absent: Int,
+    val incomplete: List<U64>,
+    val otherStatuses: Int,
+    val next: ExecutionCursor?,
+    val read: VerifiedRead,
+)
 
 internal object SquadsLivePda {
     private val prefix = "multisig".toByteArray(Charsets.UTF_8)
@@ -281,6 +299,105 @@ internal class VerifiedChainReader(
         RepositoryResult.Success(views)
     }
 
+    /**
+     * Walk explicit transaction numbers. A closed pair leaves a gap, never a reason to stop paging.
+     * The cursor holds the first page's high-water mark. A refresh starts a new walk.
+     */
+    fun loadExecutions(
+        multisig: Address, cursor: ExecutionCursor? = null, pageSize: Int = 20,
+    ): RepositoryResult<ExecutionPage> = executeChain {
+        require(pageSize in 1..49)
+        require(rpc.hasIndependentEndpoints())
+        require(cursor == null || (cursor.multisig == multisig && cursor.commitment == commitment))
+        rpc.verifyMainnet()
+        val start = cursor ?: run {
+            val initial = readVerifiedBatch(listOf(multisig.value))
+            val info = initial.accounts.single() ?: return@executeChain RepositoryResult.NotFound("squadron")
+            val roster = executionRoster(info, multisig)
+            val highest = U64(roster.transactionIndex)
+            if (highest.value == "0") return@executeChain RepositoryResult.Success(ExecutionPage(
+                multisig, highest, emptyList(), 0, 0, emptyList(), 0, null, initial.read,
+            ))
+            ExecutionCursor(multisig, highest, highest, info.slot, initial.read.endpoints, commitment)
+        }
+        val high = requireNotNull(parsePositiveU64(start.highest))
+        val upper = requireNotNull(parsePositiveU64(start.next))
+        require(upper <= high && start.minSlot >= 0)
+        val count = minOf(pageSize, (maxVerifiedAccountsPerBatch - 1) / 2)
+        val numbers = (0 until count).map { upper - it.toBigInteger() }.filter { it.signum() > 0 }
+        val ids = numbers.map { U64(it.toString()) }
+        val addresses = buildList {
+            add(multisig.value)
+            for (index in ids) {
+                add(SquadsLivePda.proposal(multisig.value, index.value))
+                add(SquadsLivePda.transaction(multisig.value, index.value))
+            }
+        }
+        val batch = readVerifiedBatch(addresses, minContextSlot = start.minSlot)
+        val ms = batch.accounts.first() ?: return@executeChain RepositoryResult.NotFound("squadron")
+        val latest = executionRoster(ms, multisig)
+        if (batch.read.endpoints != start.providers || latest.transactionIndex.toBigInteger() < high) {
+            throw ChainDataException("STALE_CONTEXT", "The provider pair or squadron history changed.")
+        }
+
+        val views = mutableListOf<ProposalView>()
+        val incomplete = mutableListOf<U64>()
+        var absent = 0
+        var other = 0
+        for ((i, index) in ids.withIndex()) {
+            val offset = 1 + i * 2
+            val proposal = batch.accounts[offset]
+            val tx = batch.accounts[offset + 1]
+            if (proposal == null && tx == null) {
+                absent++
+                continue
+            }
+            if (proposal == null || tx == null) {
+                incomplete.add(index)
+                continue
+            }
+            val record = decodeValidatedProposal(proposal, multisig, high)
+            if (record.transactionIndex != index.value ||
+                record.bump != SquadsPda.proposal(multisig.value, index.value).bump) {
+                throw ChainDataException("PDA_MISMATCH", "Proposal number or bump differs from its address.")
+            }
+            if (record.status !is StoredProposalStatus.Executed) {
+                other++
+                continue
+            }
+            val scoped = batch.read.copy(accounts = listOf(
+                batch.read.accounts.first(), batch.read.accounts[offset], batch.read.accounts[offset + 1],
+            ))
+            val decoded = executeChain {
+                RepositoryResult.Success(assembleProposal(multisig, ms, latest, index, numbers[i],
+                    addresses[offset], addresses[offset + 1], proposal, tx, scoped, strictDescriptors = true))
+            }
+            when (decoded) {
+                is RepositoryResult.Success -> views.add(decoded.value)
+                is RepositoryResult.EndpointMismatch -> return@executeChain decoded
+                is RepositoryResult.Failure -> {
+                    if (decoded.code in setOf("PDA_MISMATCH", "INVALID_ACCOUNT", "STALE_CONTEXT", "RPC_PROTOCOL")) {
+                        return@executeChain decoded
+                    }
+                    incomplete.add(index)
+                }
+                else -> incomplete.add(index)
+            }
+        }
+        val following = numbers.last() - BigInteger.ONE
+        val next = if (following.signum() == 0) null else start.copy(next = U64(following.toString()), minSlot = ms.slot)
+        val ordered = views.sortedWith(compareByDescending<ProposalView> { it.statusAt }.thenByDescending { it.index.value.toBigInteger() })
+        RepositoryResult.Success(ExecutionPage(multisig, start.highest, ordered, ids.size, absent, incomplete, other, next, batch.read))
+    }
+
+    private fun executionRoster(info: AccountInfo, id: Address): MultisigAccount {
+        val roster = decodeValidatedMultisig(info, id)
+        if (GovernancePda.multisig(roster.createKey).bump != roster.bump) {
+            throw ChainDataException("PDA_MISMATCH", "Squadron bump differs from the derived address.")
+        }
+        return roster
+    }
+
     private fun discoverProposalIndexes(multisig: Address, highest: BigInteger, minSlot: Long): List<U64> {
         val gpaRows = try {
             rpc.getProgramAccounts(
@@ -355,6 +472,7 @@ internal class VerifiedChainReader(
         proposalInfo: AccountInfo,
         txInfo: AccountInfo,
         baseRead: VerifiedRead,
+        strictDescriptors: Boolean = false,
     ): ProposalView {
         val highest = BigInteger(multisigAccount.transactionIndex)
         val proposal = decodeValidatedProposal(proposalInfo, multisig, highest)
@@ -367,6 +485,18 @@ internal class VerifiedChainReader(
 
         val txBytes = decodeBase64Exact(txInfo.dataB64)
         val storedTx = SquadsAccounts.decode(txInfo.owner.value, txBytes)
+        if (strictDescriptors) {
+            val bump = SquadsPda.transaction(multisig.value, index.value).bump
+            val valid = when (storedTx) {
+                is ConfigTransactionAccount -> storedTx.bump == bump
+                is VaultTransactionAccount -> storedTx.bump == bump &&
+                    storedTx.vaultBump == SquadsPda.vault(multisig.value, storedTx.vaultIndex).bump
+                is BatchAccount -> storedTx.bump == bump &&
+                    storedTx.vaultBump == SquadsPda.vault(multisig.value, storedTx.vaultIndex).bump
+                else -> false
+            }
+            if (!valid) throw ChainDataException("PDA_MISMATCH", "Transaction or vault descriptor is invalid.")
+        }
         val kind: ProposalViewKind
         val creator: Address
         val vaultIndex: Long?
