@@ -12,7 +12,7 @@ import { compare, divide, multiply, subtract } from "@opensquadron/risk";
 import { LiveValue, SectionHead, percent, shortKey } from "@opensquadron/ui-web";
 import { positive, quote } from "../../data/market/prices.ts";
 import { usePools, usePriceHistory, usePrices } from "../../data/api/index.ts";
-import { ROUND, WRAPPED_SOL, dayChange, fullMoney, oldest, priceText, shortMoney } from "./model.ts";
+import { ROUND, WRAPPED_SOL, dayChange, fullMoney, summaryReading, priceText, shortMoney } from "./model.ts";
 import type { HeldAsset } from "./model.ts";
 import { Attribution, ReadingChip } from "./parts.tsx";
 import { ErrorLine } from "./Strip.tsx";
@@ -71,7 +71,7 @@ export function AssetMarketStats({ asset, known, now, title = "Market", batch }:
     .sort((a, b) => compare(b.reserveUsd, a.reserveUsd)).slice(0, 3);
   const gap = asset.valueUsd !== undefined && asset.liquidityUsd !== undefined ? liquidityGap(asset.valueUsd, asset.liquidityUsd) : null;
   const shown: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">[] = [...(reading ? [reading] : []), ...top.map((p) => ({ source: p.source, observedAt: p.observedAt, stale: false }))];
-  const old = oldest(shown);
+  const old = summaryReading(shown, now);
   const coingecko = shown.some((r) => r.source === "coingecko");
   const waiting = !batch && prices.isPending && !prices.isError;
   const failed = !batch && prices.isError && !prices.data;

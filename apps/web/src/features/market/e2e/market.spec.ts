@@ -89,6 +89,15 @@ test("an old reading says so", async ({ page }) => {
   await expect(page.getByTestId("s16-chip")).toHaveAttribute("data-old", "true");
 });
 
+test("an earlier expiry takes precedence over an older, still valid keyed price", async ({ page }) => {
+  await open(page, "mixed-clocks");
+  const chip = page.getByTestId("s16-chip");
+  await expect(chip).toHaveText("CMC 1 min");
+  await page.clock.setFixedTime(NOW + 1);
+  await expect(chip).toHaveText("Jupiter 1 min old");
+  await expect(chip).toHaveAttribute("data-old", "true");
+});
+
 test("a stablecoin off its band turns review", async ({ page }) => {
   await open(page, "offpeg");
   const peg = page.getByTestId("s16-peg-USDC");
