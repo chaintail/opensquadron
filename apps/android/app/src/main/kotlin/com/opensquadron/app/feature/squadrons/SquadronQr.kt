@@ -47,13 +47,18 @@ internal fun qrPixels(address: Address): IntArray {
     }
 }
 
-internal fun readQr(width: Int, height: Int, pixels: IntArray): Address? {
+internal fun readQr(
+    width: Int,
+    height: Int,
+    pixels: IntArray,
+    parse: (String) -> Address? = ::parseSquadron,
+): Address? {
     if (width !in 1..MAX_SIDE || height !in 1..MAX_SIDE || pixels.size != width * height) return null
     val source = RGBLuminanceSource(width, height, pixels)
     for (image in listOf(source, source.invert())) {
         try {
             val text = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(image))).text
-            return parseSquadron(text)
+            return if (text.length <= 256) parse(text) else null
         } catch (_: ReaderException) {
             continue
         }
@@ -96,7 +101,13 @@ internal fun SquadronQr(address: Address) {
 }
 
 @Composable
-internal fun QrInput(enabled: Boolean, onAddress: (Address) -> Unit) {
+internal fun QrInput(
+    enabled: Boolean,
+    parse: (String) -> Address? = ::parseSquadron,
+    tag: String = "s03-add",
+    invalid: String = "Couldn’t read a squadron QR code. Try a closer photo or paste the address.",
+    onAddress: (Address) -> Unit,
+) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -114,7 +125,7 @@ internal fun QrInput(enabled: Boolean, onAddress: (Address) -> Unit) {
                         if (w !in 1..MAX_SIDE || h !in 1..MAX_SIDE) return@runInterruptible null
                         val pixels = IntArray(w * h)
                         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-                        readQr(w, h, pixels)
+                        readQr(w, h, pixels, parse)
                     } finally {
                         bitmap.recycle()
                     }
@@ -126,7 +137,7 @@ internal fun QrInput(enabled: Boolean, onAddress: (Address) -> Unit) {
             } finally {
                 busy = false
             }
-            if (result == null) problem = "Couldn’t read a squadron QR code. Try a closer photo or paste the address."
+            if (result == null) problem = invalid
             else onAddress(result)
         }
     }
@@ -142,7 +153,7 @@ internal fun QrInput(enabled: Boolean, onAddress: (Address) -> Unit) {
             catch (_: RuntimeException) { problem = "Camera unavailable. Choose an image or paste the address." }
         },
         enabled = enabled && !busy,
-        modifier = Modifier.testTag("s03-add-scan"),
+        modifier = Modifier.testTag("$tag-scan"),
     ) { Text("Scan QR with camera") }
     TextButton(
         onClick = {
@@ -150,7 +161,7 @@ internal fun QrInput(enabled: Boolean, onAddress: (Address) -> Unit) {
             catch (_: RuntimeException) { problem = "Image picker unavailable. Paste the address instead." }
         },
         enabled = enabled && !busy,
-        modifier = Modifier.testTag("s03-add-image"),
+        modifier = Modifier.testTag("$tag-image"),
     ) { Text("Choose a QR image") }
     if (busy) Note("Reading image…")
     problem?.let { Message(it) }

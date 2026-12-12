@@ -1,0 +1,143 @@
+package opensquadron.chaincore.tx.create
+
+import java.util.Base64
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import opensquadron.chaincore.model.Address
+import opensquadron.chaincore.model.SignAction
+import opensquadron.chaincore.model.U64
+import opensquadron.chaincore.testsupport.VectorLoader
+import opensquadron.chaincore.tx.wire.AccountMeta
+import opensquadron.chaincore.tx.wire.SolanaWire
+import opensquadron.chaincore.tx.wire.SquadsPda
+import opensquadron.chaincore.tx.wire.assertInstruction
+import opensquadron.chaincore.tx.wire.obj
+import opensquadron.chaincore.tx.wire.text
+import opensquadron.chaincore.tx.wire.unhex
+import opensquadron.chaincore.tx.wire.vectorCases
+import org.junit.jupiter.api.Test
+
+class TransferProposalTest {
+    private val vector = vectorCases("message").single { it.text("name") == "transfer_no_lookup" }
+    private val input = vector.obj("input")
+    private val accounts = vectorCases("ix").single { it.text("name") == "vault_transaction_create_transfer_no_lookup" }
+        .obj("input").obj("accounts")
+    private val blockhash = input.text("blockhash")
+    private val transfer = TransferProposal(
+        multisig = accounts.text("multisig"), index = "9007199254740993", creator = accounts.text("creator"),
+        recipient = input.getValue("instructions").jsonArray.single().jsonObject.getValue("accounts")
+            .jsonArray[1].jsonObject.text("pubkey"),
+        vaultIndex = 0, asset = TransferAsset.Sol, amountRaw = "9007199254740993",
+    )
+    private val token = TransferAsset.Token(
+        "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", 6, CreateBuilder.TOKEN_PROGRAM, true,
+    )
+
+    @Test
+    fun reviewedSolMatchesThePinnedSquadsMessageAndNeverApproves() {
+        assertEquals(input.text("vault"), transfer.vault)
+        assertInstruction(input.getValue("instructions").jsonArray.single().jsonObject, transfer.innerInstructions().single())
+        val compact = vector.obj("expected").text("compactHex").unhex()
+        assertContentEquals(compact, transfer.compactMessage())
+        assertEquals(TransferProposal.sha256Hex(compact), transfer.intent().payloadHash)
+        assertEquals(SignAction.V_vault_create, transfer.intent().action)
+        val expected = CreateBuilder.transferProposal(transfer.multisig, transfer.index, transfer.creator, blockhash,
+            CreateBuilder.solTransfer(transfer.vault, transfer.recipient, transfer.amountRaw))
+        assertContentEquals(expected.wire, transfer.transaction(blockhash).wire)
+        assertEquals(listOf(transfer.creator), transfer.transaction(blockhash).requiredSigners)
+    }
+
+    @Test
+    fun checkedTransferDerivesBothProgramsAssociatedAccountsAndIdempotentBytesFromVectors() {
+        val cases = VectorLoader().cases("decode-core/ata.json").map { it.jsonObject }
+            .filter { it.text("name").endsWith("idempotent_mint") }
+        assertEquals(2, cases.size)
+        for (case in cases) {
+            val input = case.obj("input")
+            val args = input.obj("params")
+            val asset = token.copy(mint = args.text("mint"), program = args.text("tokenProgramId"))
+            assertEquals(args.text("associatedToken"), asset.associatedAddress(args.text("owner")))
+            val create = asset.createAssociated(args.text("payer"), args.text("owner"))
+            val oracle = input.obj("instruction")
+            assertEquals(oracle.text("programId"), create.programId)
+            assertEquals(oracle.getValue("keys").jsonArray.map { key -> key.jsonObject.let {
+                AccountMeta(it.text("pubkey"), it.getValue("isSigner").jsonPrimitive.boolean,
+                    it.getValue("isWritable").jsonPrimitive.boolean)
+            } }, create.accounts)
+            assertContentEquals(Base64.getDecoder().decode(oracle.text("dataB64")), create.data)
+        }
+    }
+
+    @Test
+    fun destinationCreationAndTransferStayTogetherInsideTheProposal() {
+        val proposal = transfer.copy(asset = token, vaultIndex = 255, amountRaw = "18446744073709551615")
+        val inner = proposal.innerInstructions()
+        assertEquals(2, inner.size)
+        assertEquals(proposal.vault, inner[0].accounts[0].pubkey)
+        assertEquals(proposal.destination, inner[0].accounts[1].pubkey)
+        assertEquals(proposal.recipient, inner[0].accounts[2].pubkey)
+        assertContentEquals(byteArrayOf(1), inner[0].data)
+        assertEquals(listOf(proposal.source, token.mint, proposal.destination, proposal.vault), inner[1].accounts.map { it.pubkey })
+        assertContentEquals(byteArrayOf(12) + ByteArray(8) { (-1).toByte() } + byteArrayOf(6), inner[1].data)
+        val expected = SolanaWire.v0(proposal.creator, blockhash, listOf(
+            CreateBuilder.vaultTransactionCreate(proposal.multisig, proposal.index, proposal.creator, inner, proposal.vaultIndex),
+            CreateBuilder.proposalCreate(proposal.multisig, proposal.index, proposal.creator),
+        ))
+        assertContentEquals(expected.wire, proposal.transaction(blockhash).wire)
+        val existing = proposal.copy(asset = token.copy(createRecipientAccount = false))
+        assertEquals(1, existing.innerInstructions().size)
+        assertNotEquals(existing.intent(), proposal.intent())
+        assertNotEquals(proposal.source, transfer.copy(asset = token).source)
+    }
+
+    @Test
+    fun rejectsAnAlteredOuterDeclarationWalletPayloadOrReview() {
+        val envelope = TransferEnvelope(transfer, blockhash, 100)
+        val tx = envelope.prepared()
+        val key = transfer.creator
+        val intent = transfer.intent()
+        val wire = envelope.checkedWire(tx, key, intent)!!
+        assertContentEquals(transfer.transaction(blockhash).wire, wire)
+        wire[wire.lastIndex] = (wire.last().toInt() xor 1).toByte()
+        for (bad in listOf(
+            tx.copy(txB64 = Base64.getEncoder().encodeToString(wire)),
+            tx.copy(lastValidBlockHeight = 101),
+            tx.copy(requiredSigners = listOf(Address(transfer.recipient))),
+            tx.copy(squadsInstructions = tx.squadsInstructions + "proposal_approve"),
+            tx.copy(transactionIndex = U64("1")),
+            tx.copy(computeUnitLimit = 1),
+        )) assertNull(envelope.checkedWire(bad, key, intent))
+        assertNull(envelope.checkedWire(tx, transfer.recipient, intent))
+        assertNull(envelope.checkedWire(tx, key, intent.copy(action = SignAction.V_vault_createAndApprove)))
+        assertNull(envelope.checkedWire(tx, key, transfer.copy(amountRaw = "1").intent()))
+        assertNull(envelope.copy(proposal = transfer.copy(memo = "changed")).checkedWire(tx, key, intent))
+        assertNull(envelope.copy(blockhash = transfer.recipient).checkedWire(tx, key, intent))
+        assertTrue(tx.squadsInstructions == listOf("vault_transaction_create", "proposal_create"))
+    }
+
+    @Test
+    fun invalidAmountsReservedKeysAndInvisibleMemosStopBeforeCompilation() {
+        for (raw in listOf("0", "-1", "01", "1.0", "1e3", "18446744073709551616")) {
+            assertFailsWith<IllegalArgumentException> { transfer.copy(amountRaw = raw) }
+            assertFailsWith<IllegalArgumentException> { transfer.copy(index = raw) }
+        }
+        for (key in listOf(transfer.multisig, transfer.vault, SquadsPda.SYSTEM_PROGRAM, transfer.transactionAddress,
+            transfer.proposalAddress, token.mint, CreateBuilder.TOKEN_PROGRAM, "11")) {
+            assertFailsWith<IllegalArgumentException> { transfer.copy(asset = token, recipient = key) }
+        }
+        for (memo in listOf("x\u202ey", "x\ny", " ", "x ", "€".repeat(41))) {
+            assertFailsWith<IllegalArgumentException> { transfer.copy(memo = memo) }
+        }
+        assertFailsWith<IllegalArgumentException> { token.copy(program = transfer.creator) }
+        assertFailsWith<IllegalArgumentException> { transfer.copy(vaultIndex = 256) }
+        assertFailsWith<IllegalArgumentException> { TransferEnvelope(transfer, blockhash, 0) }
+    }
+}
