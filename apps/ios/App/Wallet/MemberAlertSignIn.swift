@@ -5,8 +5,12 @@ import Foundation
 /// A single, locally constructed Sign In With Solana message. There is no entry point
 /// that signs text, bytes or a challenge supplied by a server or a connected site.
 struct MemberAlertSignIn: Sendable {
+    /// The local UI chooses one fixed scope. Neither a site nor a response
+    /// can supply the consent statement or request a different purpose.
+    enum Purpose: Equatable, Sendable { case alerts, advisory }
     static let appOrigin = "https://app.opensquadron.com"
     static let apiOrigin = "https://api.opensquadron.com"
+    let purpose: Purpose
     let address: String
     let multisig: String
     let issuedAt: Int64
@@ -14,7 +18,7 @@ struct MemberAlertSignIn: Sendable {
     let nonce: String
     let message: String
 
-    init(address: String, multisig: String, apiOrigin: String, now: Int64) throws {
+    init(address: String, multisig: String, apiOrigin: String, now: Int64, purpose: Purpose = .alerts) throws {
         guard apiOrigin == Self.apiOrigin, now > 0, now < 253_402_300_000_000 - 600_000 else {
             throw MemberAlertProofError.invalid
         }
@@ -25,6 +29,7 @@ struct MemberAlertSignIn: Sendable {
         }
         self.address = address
         self.multisig = multisig
+        self.purpose = purpose
         issuedAt = now
         expiresAt = now + 600_000
         nonce = try WalletDeeplinkProtocol.generateRequestId()
@@ -33,11 +38,18 @@ struct MemberAlertSignIn: Sendable {
         func timestamp(_ instant: Int64) -> String {
             formatter.string(from: Date(timeIntervalSince1970: Double(instant) / 1_000))
         }
+        let statement: String
+        switch purpose {
+        case .alerts:
+            statement = "Manage member alerts for \(multisig) at \(Self.apiOrigin)."
+        case .advisory:
+            statement = "Review agent runs and briefings for \(multisig) at \(Self.apiOrigin). Pause only on separate confirmation."
+        }
         message = """
         app.opensquadron.com wants you to sign in with your Solana account:
         \(address)
 
-        Manage member alerts for \(multisig) at \(Self.apiOrigin).
+        \(statement)
 
         URI: \(Self.appOrigin)/
         Version: 1
