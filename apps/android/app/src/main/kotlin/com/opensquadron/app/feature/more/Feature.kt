@@ -93,7 +93,7 @@ internal fun moreGroups(available: List<Feature>, current: String?, member: Stri
     group("personal", "Personal", listOf(
         MoreItem("connect", if (member == null) "Connect a wallet" else "Wallet", member ?: "Find squadrons with your signing key"),
         MoreItem("notifications", "Notifications", "Manage alerts on this device"),
-        MoreItem("settings", "Settings", "Network, explorer and app lock"),
+        MoreItem("settings", "Settings", "RPC endpoints and app lock"),
     ))
     return result
 }
