@@ -16,7 +16,8 @@ import { ImportSheet } from "./ImportSheet.tsx";
 import type { ImportReview } from "./ImportSheet.tsx";
 import { MAX_PASTE_CHARS, readPasted, readTransactionFile } from "./parse.ts";
 import type { Pasted } from "./parse.ts";
-import { checkRequest } from "./request.ts";
+import { AppSwapReview } from "../swap/SiteSwap.tsx";
+import { checkRequest, grantCurrent, requestsSwap } from "./request.ts";
 import type { AppRequestProps } from "./request.ts";
 import { analyse, broadcastPreparedImport, ImportStop, PACKET_DATA_SIZE } from "./plan.ts";
 import type { ImportInput } from "./plan.ts";
@@ -75,7 +76,18 @@ export function AppRequestReview(props: AppRequestProps) {
     </section>
   );
   // Changing any source field unmounts the outstanding wallet prompt, including same-site replacements.
-  return <ImportForm key={JSON.stringify([multisig, vaultIndex, vaultAddress, origin, transaction])}
+  const { grant } = props;
+  const key = JSON.stringify([multisig, vaultIndex, vaultAddress, origin, transaction, grant?.receivedAt]);
+  if (requestsSwap(checked.pasted)) {
+    if (!grant || !grantCurrent(grant)) return <section className="im-note im-note--stop" role="alert">
+      <p>The site connection is no longer active. Reconnect before requesting a swap.</p>
+      <Button small onClick={props.onReject}>Decline</Button>
+    </section>;
+    return <AppSwapReview key={key} {...{ multisig, vaultIndex, vaultAddress, origin, transaction }}
+      receivedAt={grant.receivedAt} isCurrent={grant.isCurrent} onResult={props.onResult}
+      onReject={() => grant.disconnect()} onSeparate={grant.disconnect} />;
+  }
+  return <ImportForm key={key}
     multisig={multisig} requested={vaultIndex} network="Mainnet" request={{ ...props, pasted: checked.pasted }} />;
 }
 
@@ -181,7 +193,7 @@ function ImportForm({ multisig, network, requested, request }: {
     }
   }, [pasted, signingMultisig, waitingChain, differentVault, vault, vaultIndex]);
   const analysis = decoded instanceof ImportStop ? null : decoded;
-  const active = !differentVault && !declined && canSign && !!me?.initiate && !loading && !failed && !stale && !reading && !!rpc && !previous && !storageError;
+  const active = grantCurrent(request?.grant) && !differentVault && !declined && canSign && !!me?.initiate && !loading && !failed && !stale && !reading && !!rpc && !previous && !storageError;
   const reviewedVault = request?.vaultAddress ?? (broadcast ? vault?.address : undefined);
   const input = useMemo<ImportInput | null>(() =>
     analysis && active && key && vaultIndex !== undefined && !analysis.restriction
@@ -453,7 +465,7 @@ function ImportForm({ multisig, network, requested, request }: {
           {key && <p className="im-keyline os-t-mono-small" data-testid="s14-keyline">{WORDS.signsWith(walletName, shortKey(key))}</p>}
         </aside>
       </div>
-      {review && <ImportSheet onClose={() => setReview(null)} onRefresh={retry} review={review} current={current} receiptKey={receiptKey} onPendingChange={refreshReceipt} onResult={request?.onResult} />}
+      {review && <ImportSheet onClose={() => setReview(null)} onRefresh={retry} review={review} current={current} receiptKey={receiptKey} onPendingChange={refreshReceipt} grant={request?.grant} onResult={request?.onResult} />}
     </div>
   );
 }

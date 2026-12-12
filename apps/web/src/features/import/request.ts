@@ -1,3 +1,4 @@
+import { JUPITER_AGGREGATOR_PROGRAM_ID } from "@opensquadron/swap";
 import { vaultPda } from "@opensquadron/txcheck";
 import { isAddress } from "../../app/address.ts";
 import { readPasted } from "./parse.ts";
@@ -12,7 +13,28 @@ export interface AppRequest {
 }
 
 export type AppResult = { status: "submitted" | "pending"; index: string };
-export type AppRequestProps = AppRequest & { onReject: () => void; onResult: (value: AppResult) => void };
+export interface AppGrant {
+  receivedAt: number;
+  isCurrent: () => boolean;
+  disconnect: (separateSwapPath?: string) => void;
+}
+
+export type AppRequestProps = AppRequest & {
+  grant?: AppGrant;
+  onReject: () => void;
+  onResult: (value: AppResult) => void;
+};
+
+export function requestsSwap({ message }: Extract<Pasted, { kind: "ok" }>) {
+  return message.compiledInstructions.some(ix =>
+    message.staticAccountKeys[ix.programIdIndex]?.toBase58() === JUPITER_AGGREGATOR_PROGRAM_ID);
+}
+
+export function grantCurrent(grant?: AppGrant) {
+  try { return !grant || grant.isCurrent() === true; }
+  catch { return false; }
+}
+
 type RequestCheck = { ok: false; message: string } | { ok: true; pasted: Extract<Pasted, { kind: "ok" }> };
 
 /** An app can suggest one unsigned vault transaction. It cannot name another payer or import a signature. */
