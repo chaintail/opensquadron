@@ -787,6 +787,39 @@ public final class SignSessionController: ObservableObject {
 
     private var preparedLastValidBlockHeight: UInt64 = 0
     private let broadcastLifecycle = ActiveBroadcastTaskBox()
+    private var invalidated = false
+    private var reviewedIdentity: SignWalletIdentity?
+    var isCurrentScope: @MainActor () -> Bool = { true }
+    var onSubmissionChange: (@MainActor () -> Void)?
+
+    func owns(_ record: PendingSubmissionRecord) -> Bool {
+        guard !invalidated, record.multisig == multisig, record.index == index,
+              record.action == action, reviewedIdentity?.publicKey == record.signer else { return false }
+        switch phase {
+        case .wallet: return record.stage == .awaitingWallet
+        case .sending(_, let signature, _): return signature == record.signature
+        default: return false
+        }
+    }
+
+    func invalidate() {
+        guard !invalidated else { return }
+        invalidated = true
+        broadcastLifecycle.cancelCurrent()
+        if case .wallet = phase { wallet?.cancelPendingSign() }
+        acknowledged = false
+        settlement = nil
+        phase = .blocked(read: nil, reason: .closed("The signing context changed. Close this sheet and review again."))
+    }
+
+    @discardableResult
+    private func stillCurrent(_ identity: SignWalletIdentity) -> Bool {
+        guard !invalidated, !Task.isCancelled, wallet?.identity == identity, isCurrentScope() else {
+            invalidate()
+            return false
+        }
+        return true
+    }
 
     deinit {
         broadcastLifecycle.cancelCurrent()
@@ -872,6 +905,7 @@ public final class SignSessionController: ObservableObject {
     }
 
     public func load() async {
+        guard !invalidated, !phase.isBusy else { return }
         acknowledged = false
         phase = .checking
         // AND-08: disconnected sessions never reconcile another member's pending record.
@@ -879,6 +913,9 @@ public final class SignSessionController: ObservableObject {
             phase = .blocked(read: nil, reason: .closed("Connect a wallet to vote"))
             return
         }
+        guard stillCurrent(identity) else { return }
+        reviewedIdentity = identity
+        defer { onSubmissionChange?() }
 
         // Check durable pending submission state scoped by (multisig, index, action, signer)
         // before preparing a new wallet session (AND-08, AND-12, AND-13).
@@ -898,11 +935,13 @@ public final class SignSessionController: ObservableObject {
     public func confirmHold() async {
         guard case .ready(var activeRead, var prepared, var executeChecked, _) = phase,
               let wallet,
-              let identity = wallet.identity
+              let identity = reviewedIdentity,
+              stillCurrent(identity)
         else {
             return
         }
 
+        defer { onSubmissionChange?() }
         if blocksUnknownInstructions && SignRules.hasUnknownInstruction(activeRead.actions, flags: activeRead.flags) {
             acknowledged = false
             phase = .blocked(read: activeRead, reason: .unknownInstruction)
@@ -1015,6 +1054,7 @@ public final class SignSessionController: ObservableObject {
         }
 
         phase = .wallet(read: activeRead, walletName: identity.walletName)
+        onSubmissionChange?()
 
         let walletResult: SignWalletResult
         do {
@@ -1068,6 +1108,9 @@ public final class SignSessionController: ObservableObject {
             return
         }
 
+        guard stillCurrent(identity), owns(awaitingRecord),
+              pendingSubmissionStore.load(multisig: multisig, index: index, action: action, signer: identity.publicKey) == awaitingRecord
+        else { return }
         let verifiedSig: String
         do {
             verifiedSig = try SignedTransactionVerifier.verify(
@@ -1118,6 +1161,7 @@ public final class SignSessionController: ObservableObject {
             {
                 pendingSubmissionStore.clear(multisig: multisig, index: index, action: action, signer: key)
             }
+            phase = .checking
             await load()
             return
         }
@@ -1189,6 +1233,7 @@ public final class SignSessionController: ObservableObject {
 
         // Synchronously enter `.sending` BEFORE network broadcast starts so Back/retry cannot cancel.
         phase = .sending(read: activeRead, signature: verifiedSignature, pendingSigner: nil)
+        onSubmissionChange?()
 
         let broadcastTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -1345,65 +1390,13 @@ public final class SignSessionController: ObservableObject {
                     )
                     return true
                 }
-                // Check for a cold-start wallet redirect completion on `DeeplinkWalletManager`.
-                if let manager = wallet as? DeeplinkWalletManager,
-                   let completion = manager.consumeColdStartCompletion()
-                {
-                    switch completion {
-                    case .signed(_, _, let memberKey, let signedB64, let sig, _) where memberKey == identity.publicKey:
-                        let readForSend = await bestEffortRead(existing: existingRead)
-                        if let readForSend {
-                            await persistAndBroadcastSigned(
-                                signedTransactionB64: signedB64,
-                                verifiedSignature: sig,
-                                lastValidBlockHeight: record.lastValidBlockHeight,
-                                activeRead: readForSend,
-                                memberKey: identity.publicKey
-                            )
-                            return true
-                        }
-                    case .failed(_, _, .sign, let msg, let wasDeclined, _, _):
-                        pendingSubmissionStore.clear(
-                            multisig: record.multisig,
-                            index: record.index,
-                            action: record.action,
-                            signer: record.signer
-                        )
-                        let contextRead = await bestEffortRead(existing: existingRead)
-                        phase = .failed(
-                            read: contextRead,
-                            word: "Not sent",
-                            message: wasDeclined ? "The wallet closed before signing." : msg,
-                            signature: nil,
-                            unsettled: false,
-                            pendingSigner: nil
-                        )
-                        return true
-                    default:
-                        break
-                    }
-                }
-                // If an active non-expired sign deeplink is still awaiting return from the wallet,
-                // remain in `.wallet` rather than opening a duplicate wallet session.
-                if let manager = wallet as? DeeplinkWalletManager,
-                   let outstanding = manager.outstandingRequest,
-                   outstanding.action == .sign,
-                   outstanding.expectedMemberKey == identity.publicKey,
-                   nowProvider() <= outstanding.expiresAtMs,
-                   let contextRead = await bestEffortRead(existing: existingRead)
-                {
-                    phase = .wallet(read: contextRead, walletName: identity.walletName)
-                    return true
-                }
-                // No signed bytes returned and no live request pending: sign-only wallet never
-                // broadcasts on its own, so clear the awaiting-wallet entry and load fresh state.
-                pendingSubmissionStore.clear(
-                    multisig: record.multisig,
-                    index: record.index,
-                    action: record.action,
-                    signer: record.signer
+                // A cold return cannot prove which proposal this signer previously reviewed.
+                // Leave the record in place until the member explicitly dismisses it.
+                phase = .blocked(
+                    read: nil,
+                    reason: .closed("Wallet review interrupted. Return to Proposals, dismiss the request and review again.")
                 )
-                return false
+                return true
 
             case .sending:
                 guard let sig = record.signature else {
@@ -1644,6 +1637,7 @@ public final class SignSessionController: ObservableObject {
     private func loadFreshProposal(identity: SignWalletIdentity) async {
         do {
             let outcome = try await backend.readProposal(multisig: multisig, index: index)
+            guard stillCurrent(identity) else { return }
             switch outcome {
             case .endpointMismatch(let endpoints):
                 phase = .blocked(read: nil, reason: .endpoints(endpoints: endpoints))
@@ -1683,6 +1677,7 @@ public final class SignSessionController: ObservableObject {
                 read: read,
                 member: identity.publicKey
             )
+            guard stillCurrent(identity) else { return }
             preparedLastValidBlockHeight = prepared.lastValidBlockHeight
             if let wallet, let tooLargeBlock = checkPayloadLimit(wallet: wallet, identity: identity, transaction: prepared.transaction) {
                 phase = .blocked(read: read, reason: tooLargeBlock)
