@@ -4,8 +4,8 @@
  * Two endpoints serve two jobs.
  * - Signing path: every account a person signs against is read from both endpoints of the pair and
  *   compared byte for byte. The hosted default pair is the server's `/v1/rpc` proxy as primary and
- *   the measured browser-accessible public endpoint (`solana-rpc.publicnode.com` on mainnet-beta,
- *   `api.devnet.solana.com` on devnet) as secondary. In local development with no build-time
+ *   the measured browser-accessible public endpoint (`solana-rpc.publicnode.com` on mainnet-beta).
+ *   Devnet uses its public RPC and needs an independent configured endpoint. In local development with no build-time
  *   `VITE_SERVER_URL`, the primary falls back to the network's public RPC and a second independent
  *   endpoint must be configured before verified reads run. The two must pass the check the signing
  *   read applies (`checkEndpointPair` in `@opensquadron/solana`): HTTPS unless on this machine, and
@@ -122,7 +122,7 @@ export function normalizeOrigin(input: string): string | null {
 }
 
 export function proxyEndpoint(s: Settings): string | null {
-  return s.serverUrl === "" ? null : `${s.serverUrl}/v1/rpc`;
+  return s.network !== "mainnet-beta" || s.serverUrl === "" ? null : `${s.serverUrl}/v1/rpc`;
 }
 
 export function primaryEndpoint(s: Settings): string {
@@ -130,7 +130,9 @@ export function primaryEndpoint(s: Settings): string {
 }
 
 export function secondaryEndpoint(s: Settings): string | null {
-  return s.rpcSecondary ?? (s.serverUrl !== "" ? SECONDARY_PUBLIC_RPC[s.network] : null);
+  if (s.rpcSecondary) return s.rpcSecondary;
+  if (s.network === "devnet") return s.rpcPrimary && s.rpcPrimary !== PUBLIC_RPC.devnet ? PUBLIC_RPC.devnet : null;
+  return s.serverUrl !== "" ? SECONDARY_PUBLIC_RPC[s.network] : null;
 }
 
 /** The endpoint for read-path calls. */
@@ -167,6 +169,11 @@ export function applyPatch(current: Settings, patch: SettingsPatch): { ok: true;
   const next: Settings = { ...current };
   if (patch.network !== undefined) {
     if (!NETWORKS.includes(patch.network)) return { ok: false, error: { field: "network", problem: "invalid" } };
+    if (patch.network !== current.network) {
+      // Manual endpoints belong to the old network. Explicit endpoints in this same patch still apply.
+      next.rpcPrimary = null;
+      next.rpcSecondary = null;
+    }
     next.network = patch.network;
   }
   if (patch.explorer !== undefined) {
