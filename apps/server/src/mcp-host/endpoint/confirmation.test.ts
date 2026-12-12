@@ -31,8 +31,13 @@ test('HTTP draft capabilities gate submission, reject replay and preserve the wa
     issuer: 'https://treasury.example', cookieKeys: [randomBytes(32).toString('hex')], now: () => now, readMember,
     readAgent: async () => ({ multisig: original.multisig, key: agentKey, state: active ? 'active' : 'paused' }) as AgentView,
   });
+  let calls = 0;
+  let current = true;
+  const other = 'So11111111111111111111111111111111111111112';
+  const row = { multisig: original.multisig, threshold: 2, memberCount: 3, pendingCount: 0, health: 'ok' as const };
   const services: McpServices = {
     ...proofHandlers(),
+    list_squadrons: async () => ({ structuredContent: { squadrons: [row, { ...row, multisig: other }] } }),
     draft_transfer: async input => ({ ...original, request: { tool: 'draft_transfer', args: input } }),
     draft_swap: async input => ({ ...original, request: { tool: 'draft_swap', args: input } }),
     draft_perp_order: async input => ({ ...original, request: { tool: 'draft_perp_order', args: input } }),
@@ -42,12 +47,23 @@ test('HTTP draft capabilities gate submission, reject replay and preserve the wa
     },
   };
   const router = createAuthenticatedMcpEndpoint({
-    auth: { ...auth, authenticate: async () => principal }, services, readMember, origin: 'https://treasury.example',
+    auth: { ...auth, connection: async () => ({ principal, binding: {
+      multisig: original.multisig, confirmationScope: 'fixture-grant',
+      assertCurrent() { if (!current) throw new Error('Connection expired'); },
+      recordCall() { if (!current) throw new Error('Connection expired'); calls++; },
+    } }) }, services, readMember, origin: 'https://treasury.example',
   });
   try {
     await withEndpoint(router, async send => {
       let id = 0;
       const call = async (name: string, args: unknown) => (await send({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } })).body.result;
+      await send({ jsonrpc: '2.0', id: ++id, method: 'tools/list' });
+      assert.equal(calls, 0);
+      assert.deepEqual((await call('list_squadrons', {})).structuredContent, { squadrons: [row] });
+      assert.equal(calls, 1);
+      const outside = await call('draft_transfer', { ...original.request.args, multisig: other });
+      assert.equal(outside.isError, true);
+      assert.equal(calls, 1);
       const first = await call('draft_transfer', original.request.args);
       assert.notEqual(first.isError, true);
       const code = first._meta['opensquadron/confirmCode'];
@@ -68,6 +84,10 @@ test('HTTP draft capabilities gate submission, reject replay and preserve the wa
       member = false;
       const denied = await call('draft_transfer', original.request.args);
       assert.equal(denied.isError, true);
+      assert.equal((await call('list_squadrons', {})).isError, true);
+      member = true;
+      current = false;
+      assert.equal((await call('list_squadrons', {})).isError, true);
     });
   } finally { store.close(); }
 });

@@ -13,7 +13,13 @@ export type ConfirmationAccess = Pick<ReturnType<typeof createMcpAuth>, 'draftRe
 /** Every draft gets an auth-owned capability; only the stored request reaches the agent submitter. */
 export function createConfirmedToolHandlers(auth: ConfirmationAccess, services: McpServices): ToolHandlers {
   return {
-    list_squadrons: services.list_squadrons,
+    async list_squadrons(input, context) {
+      const result = await services.list_squadrons(input, context);
+      if (!context.binding) return result;
+      const allowed = context.binding.multisig;
+      const squadrons = result.structuredContent.squadrons.filter(row => row.multisig === allowed);
+      return { structuredContent: { squadrons } };
+    },
     get_treasury: services.get_treasury,
     get_positions: services.get_positions,
     get_exposure: services.get_exposure,
@@ -23,17 +29,17 @@ export function createConfirmedToolHandlers(auth: ConfirmationAccess, services: 
     check_compliance: services.check_compliance,
     simulate_hedge: services.simulate_hedge,
     async draft_transfer(input, context) {
-      return auth.draftResult(context.principal, await services.draft_transfer(input, context));
+      return auth.draftResult(context.principal, await services.draft_transfer(input, context), context.binding);
     },
     async draft_swap(input, context) {
-      return auth.draftResult(context.principal, await services.draft_swap(input, context));
+      return auth.draftResult(context.principal, await services.draft_swap(input, context), context.binding);
     },
     async draft_perp_order(input, context) {
-      return auth.draftResult(context.principal, await services.draft_perp_order(input, context));
+      return auth.draftResult(context.principal, await services.draft_perp_order(input, context), context.binding);
     },
     async submit_proposal(input, context) {
       return { structuredContent: await auth.submitConfirmed(context.principal, input,
-        request => services.submitProposal(request, context)) };
+        request => services.submitProposal(request, context), context.binding) };
     },
   };
 }
