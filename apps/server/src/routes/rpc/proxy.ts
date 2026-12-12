@@ -146,16 +146,16 @@ export class RpcProxy {
   }
 
   /** Handles one validated request or batch body. Refused methods never reach a provider. */
-  async handle(body: unknown): Promise<JsonRpcResponse | JsonRpcResponse[]> {
+  async handle(body: unknown, purpose: "fresh" | "projection" = "fresh"): Promise<JsonRpcResponse | JsonRpcResponse[]> {
     if (Array.isArray(body)) {
       if (body.length === 0 || body.length > MAX_BATCH) throw new RangeError("batch size");
-      return this.batch(body, this.options.now() + this.options.queueMaxMs);
+      return this.batch(body, this.options.now() + this.options.queueMaxMs, purpose === "projection");
     }
-    return (await this.batch([body], this.options.now() + this.options.queueMaxMs))[0]!;
+    return (await this.batch([body], this.options.now() + this.options.queueMaxMs, purpose === "projection"))[0]!;
   }
 
   /** `deadline` ends any wait for a paused provider; `retried` marks a joiner already sent again after a failure other than busy. */
-  private async batch(items: unknown[], deadline: number, retried = false): Promise<JsonRpcResponse[]> {
+  private async batch(items: unknown[], deadline: number, projection: boolean, retried = false): Promise<JsonRpcResponse[]> {
     const out: JsonRpcResponse[] = new Array(items.length);
     const forwarded: Outgoing[] = [];
     const joined: Promise<void>[] = [];
@@ -171,7 +171,7 @@ export class RpcProxy {
         return;
       }
       // An identical shared read answered moments ago, or already on its way upstream, is not sent again.
-      const key = sharedKey(request);
+      const key = projection ? sharedKey(request) : undefined;
       if (key === undefined) { forwarded.push({ index, request }); return; }
       const cached = this.cache.get(key, this.options.now());
       const pending = this.inflight.get(key);
@@ -182,7 +182,7 @@ export class RpcProxy {
         async (error: unknown) => {
           const busy = error instanceof ProvidersBusy;
           if (this.options.now() >= deadline || (retried && !busy)) throw error;
-          out[index] = (await this.batch([item], deadline, retried || !busy))[0]!;
+          out[index] = (await this.batch([item], deadline, projection, retried || !busy))[0]!;
         },
       ));
       else {
