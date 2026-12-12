@@ -384,6 +384,24 @@ test("proposal provenance requires a verified creator and a matching host run, n
   assert.equal(card.byAgent, true);
   assert.equal(card.runId, "run-23");
   assert.equal(card.link, appOrigin + "/s/" + f.multisig + "/proposals/5");
+  assert.ok(card.findings.some(row => row.check === "proposal.attribution" && row.verdict === "review"));
+  f.reader.readProposalRun = () => run;
+  delete f.proposal.memo;
+  const local = await analyze();
+  assert.equal(local.runId, "run-23");
+  assert.ok(local.findings.some(row => row.check === "proposal.attribution" && /service reports/.test(row.title)));
+  for (const memo of ["unrelated", "agent:run-24", "agent:run-23 "]) {
+    f.proposal.memo = memo;
+    assert.equal((await analyze()).runId, undefined);
+  }
+  delete f.proposal.memo;
+  f.reader.readProposalRun = () => ({ ...run, status: "advised" });
+  assert.equal((await analyze()).runId, undefined);
+  f.reader.readProposalRun = () => ({ ...run, multisig: f.vault });
+  assert.equal((await analyze()).runId, undefined);
+  f.reader.readProposalRun = () => run;
+  f.proposal.creator = f.vault;
+  assert.equal((await analyze()).runId, undefined);
 });
 
 test("analysis treats stale history and balances as incomplete and redacts provider URLs", async () => {
