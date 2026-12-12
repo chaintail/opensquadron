@@ -7,6 +7,7 @@ import {
   AGENTIC_SCHEMAS, McpPrincipalSchema, TOOL_CONTRACT, compileToolContract,
 } from '@opensquadron/contracts/agentic';
 import type { AgenticSchemaName, McpPrincipal, ToolIO, ToolName } from '@opensquadron/contracts/agentic';
+import { appDescriptor, bindAppResources } from './apps.ts';
 import { HostToolRefusal } from './index.ts';
 import type { ToolAuthorization, ToolBinding, ToolContext, ToolHandlers } from './index.ts';
 
@@ -15,10 +16,12 @@ export interface McpToolOptions extends ToolAuthorization {
 }
 
 /** Compile once at host startup; create one protocol server per HTTP request or stdio connection. */
-export function createMcpToolRegistry(options: McpToolOptions) {
+export function createMcpToolRegistry(options: McpToolOptions, presentation: 'contract' | 'mcp-app' = 'contract') {
   const compiled = compileToolContract();
   const validator = new AjvJsonSchemaValidator();
-  const tools: Tool[] = compiled.map(({ resultMetaSchema: _privateSchema, ...tool }) => tool as Tool);
+  const descriptors: Tool[] = compiled.map(({ resultMetaSchema: _privateSchema, ...tool }) => tool as Tool);
+  const apps = presentation === 'mcp-app';
+  const tools = apps ? descriptors.map(appDescriptor) : descriptors;
   const entries = new Map(compiled.map((tool, i) => {
     const entry = TOOL_CONTRACT.tools[i]!;
     if (typeof options.handlers[tool.name] !== 'function') throw new Error(`Missing MCP handler: ${tool.name}`);
@@ -34,7 +37,8 @@ export function createMcpToolRegistry(options: McpToolOptions) {
     const binding = access ? Object.freeze({ ...access }) : undefined;
     // Copy caller-owned identity so a later request cannot mutate another request's authorization.
     const principal = McpPrincipalSchema.parse(identity) as McpPrincipal;
-    const server = new Server({ name: 'opensquadron', version: TOOL_CONTRACT.version }, { capabilities: { tools: {} } });
+    const server = new Server({ name: 'opensquadron', version: TOOL_CONTRACT.version }, { capabilities: { tools: {}, ...(apps && { resources: {} }) } });
+    if (apps) bindAppResources(server);
     server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: structuredClone(tools) }));
     server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
       const tool = entries.get(request.params.name as ToolName);
