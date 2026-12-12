@@ -99,7 +99,10 @@ internal data class LedgerExport(
                 } + "\r\n")
             } else {
                 if (index > 0) out.write(",")
-                out.write(JsonObject(record.mapValues { JsonPrimitive(it.value) }).toString())
+                out.write(JsonObject(record.mapValues { (column, value) ->
+                    if (column == "payment_lines" && value != null) Json.parseToJsonElement(value)
+                    else JsonPrimitive(value)
+                }).toString())
             }
         }
         if (format == LedgerFormat.JSON) out.write("]}\n")
@@ -126,6 +129,17 @@ private fun DisplayLine.record(scope: ActivityScope): Map<String, String?> = wit
         "source_name" to sourceName,
         "recipient" to recipient?.value,
         "recipient_name" to recipientName,
+        "payment_lines" to payments?.let { review ->
+            buildJsonArray {
+                for (line in review.lines) add(buildJsonObject {
+                    put("source", line.from.value)
+                    put("destination", line.to.value)
+                    put("amount", line.amount.value)
+                    put("mint", line.asset.mint.value)
+                    put("decimals", line.asset.decimals)
+                })
+            }.toString()
+        },
         "creator" to creator?.value,
         "creator_name" to creatorName,
         "amount_role" to amount?.role,
