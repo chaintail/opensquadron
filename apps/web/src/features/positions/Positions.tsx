@@ -56,7 +56,7 @@ function useNow(): number {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  return now;
+  return Math.max(now, Date.now());
 }
 
 /** "—" in the muted colour for a value that does not exist yet. */
@@ -126,6 +126,7 @@ interface CloseApi {
   canPropose?: boolean;
   multisig?: string;
   pending?: boolean;
+  refresh?: () => void;
 }
 
 function CloseControl({ row, api, wide }: { row: RowView; api: CloseApi; wide: boolean }) {
@@ -264,7 +265,7 @@ function TableRow({ row, api }: { row: RowView; api: CloseApi }) {
       </td>
       <td className="os-end">{val(row.collateral)}
         <small>PnL {val(row.pnl)}</small>
-        {row.fees && <small>Accrued {val(row.fees)}</small>}
+        {row.exists && <small>Accrued {row.fees ? val(row.fees) : "unavailable"}</small>}
       </td>
       <td className="os-end">
         {val(row.entry)}
@@ -273,7 +274,7 @@ function TableRow({ row, api }: { row: RowView; api: CloseApi }) {
       <td className="os-end">
         {val(row.liquidation)}
         {row.liquidationDistance ? <small>{row.liquidationDistance}</small> : null}
-        {row.closeFee && <small>Close fee {val(row.closeFee)}</small>}
+        {row.exists && <small>Close fee {row.closeFee ? val(row.closeFee) : "unavailable"}</small>}
       </td>
       <td className="os-end">
         {row.carryPct === null ? (
@@ -329,8 +330,8 @@ function Card({ row, api }: { row: RowView; api: CloseApi }) {
         {fact("Entry", row.entry)}
         {fact("Mark", row.mark)}
         {fact("Liquidation", row.liquidation, row.liquidationDistance ? <small className="os-t-mono-small">{row.liquidationDistance}</small> : null)}
-        {fact("Accrued fees", row.fees)}
-        {fact("Est. close fee", row.closeFee)}
+        {fact("Accrued fees", row.fees ?? (row.exists ? "Unavailable" : null))}
+        {fact("Est. close fee", row.closeFee ?? (row.exists ? "Unavailable" : null))}
         {fact("Carry", row.carryPct, row.carryPct ? <small className="os-t-mono-small">yearly</small> : null, carryClass(row))}
         {fact("PnL", row.pnl, null, row.pnlExact === null ? undefined : row.pnl?.startsWith("+") ? "s19-up" : undefined)}
       </dl>
@@ -361,6 +362,13 @@ function VenueSection({ view, api, wide }: { view: VenueView; api: CloseApi; wid
         </div>
         {view.markReading ? <SourceChip reading={view.markReading} now={Date.now()} freshMs={MARK_FRESH_MS} /> : null}
       </div>
+      {view.valuationNote && !api.skeleton && (
+        <div className="s19-explain os-t-caption" data-testid={`s19-valuation-${view.venue}`}>
+          <p>{view.valuationNote}</p>
+          {view.rows.some(row => row.exists && row.mark === null) &&
+            <Button tone="line" small onClick={api.refresh}>Refresh prices</Button>}
+        </div>
+      )}
       <dl className="s19-metrics">
         {view.metrics.map((m) => (
           <MetricCell key={m.label} m={m} venue={view.venue} />
@@ -494,7 +502,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
     () =>
       positions.data
         ? buildVenues({
-            now, positions: positions.data,
+            now, positionsAt: positions.dataUpdatedAt, positions: positions.data,
             markets: markets.data ?? [],
             snapshot: squadron.data ?? null,
             proposals: proposals.data ?? [],
@@ -502,7 +510,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [now, positions.data, markets.data, squadron.data, proposals.data, port, jupiter.data, percolator.data, phoenix.data],
+    [now, positions.data, positions.dataUpdatedAt, markets.data, squadron.data, proposals.data, port, jupiter.data, percolator.data, phoenix.data],
   );
 
   const [close, setClose] = useState<CloseState | null>(null);
@@ -574,6 +582,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   };
   const api: CloseApi = {
     multisig, state: close, pending: !!receipt.pending, canPropose: eligible,
+    refresh: () => { void positions.refetch(); void markets.refetch(); },
     start: identity.mode === "watch" || !port || !snapshot || positions.isError ||
       proposals.isError || !proposals.data || squadron.isError ? null : start,
   };
