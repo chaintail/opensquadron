@@ -210,8 +210,8 @@ export function PriceRow({ line, now }: { line: PriceLine; now: UnixMs }) {
   return (
     <li className="pl-price" data-testid={`s23-price-${line.symbol}`}>
       <span className="pl-price__head">
-        <span className="os-t-label">{line.symbol}</span>
-        <span className="os-t-body os-num">{line.price ? priceText(line.price.value) : ""}</span>
+        <span className="os-t-label" title={line.mint}>{line.symbol}</span>
+        <span className="os-t-body os-num">{line.price ? priceText(line.price.value) : "Price unavailable"}</span>
         {line.price ? <PriceChip reading={line.price} now={now} /> : null}
       </span>
       {line.poolUsd !== null ? <span className="pl-price__pool os-t-caption os-num">{W.pool(wholeUsd(line.poolUsd))}</span> : null}
