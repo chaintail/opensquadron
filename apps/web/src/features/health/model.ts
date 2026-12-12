@@ -12,8 +12,7 @@ import { W } from "./words.ts";
 export type CheckId = "H1" | "H2" | "H3" | "H4" | "H5" | "H6" | "H7";
 export type Verdict = "pass" | "review" | "stop";
 
-/** H1 to H5 are always listed; H6 and H7 only when a finding for them was read. */
-export const ALWAYS: readonly CheckId[] = ["H1", "H2", "H3", "H4", "H5"];
+/** All seven checks are implemented. A missing result is an explicit gap. */
 export const ALL: readonly CheckId[] = ["H1", "H2", "H3", "H4", "H5", "H6", "H7"];
 
 export interface CheckRow {
@@ -45,6 +44,30 @@ export function byCheck(findings: Finding[]): Map<CheckId, Finding> {
   return out;
 }
 
+/** Independent hooks can refresh at different slots. Compare the actual inputs, not just slots. */
+export function coherent(findings: Finding[], s: SquadronSnapshot, proposals: ProposalView[]): boolean {
+  if (proposals.some((p) => p.multisig !== s.multisig)) return false;
+  const inputs: Record<string, string> = {
+    multisig: s.multisig,
+    timeLockSec: String(s.timeLockSec),
+    threshold: String(s.threshold),
+    members: String(s.members.length),
+    voters: String(s.members.filter((m) => m.vote).length),
+    executors: String(s.members.filter((m) => m.execute).length),
+    configAuthority: s.configAuthority ?? "none",
+    spendingLimits: String(s.spendingLimits.length),
+    staleTransactionIndex: s.staleTransactionIndex,
+    rentCollector: s.rentCollector ?? "none",
+    proposalsRead: String(proposals.length),
+  };
+  const limits = s.spendingLimits.map((l) => `${l.address}:${l.mint}:${l.amount}/${l.period}`).sort().join(",");
+  const approved = proposals.filter((p) => p.status === "approved").map((p) => `${p.index}:${p.kind}${p.stale ? ":stale" : ""}`).sort().join(",");
+  return findings.every(({ inputs: f }) =>
+    Object.entries(inputs).every(([name, value]) => f[name] === undefined || f[name] === value)
+    && (f.limits === undefined || list(f.limits).sort().join(",") === limits)
+    && (f.approved === undefined || list(f.approved).sort().join(",") === approved));
+}
+
 const int = (s: string | undefined): number | null => (s !== undefined && /^\d+$/.test(s) ? Number(s) : null);
 const list = (s: string | undefined): string[] => (s ? s.split(",").filter(Boolean) : []);
 
@@ -52,7 +75,7 @@ const list = (s: string | undefined): string[] => (s ? s.split(",").filter(Boole
 export function lingering(finding: Finding | undefined, proposals: ProposalView[] | undefined): ProposalView[] {
   if (!finding || finding.verdict === "pass" || !proposals) return [];
   const named = new Set([...list(finding.inputs.staleApproved), ...list(finding.inputs.lingering)]);
-  const approved = proposals.filter((p) => p.status === "approved");
+  const approved = proposals.filter((p) => p.status === "approved" && !(p.stale && p.kind === "config"));
   return named.size > 0 ? approved.filter((p) => named.has(p.index)) : approved;
 }
 
@@ -69,12 +92,20 @@ function evidenceFor(id: CheckId, f: Finding, snapshot: SquadronSnapshot | undef
       const n = int(f.inputs.voters) ?? (snapshot ? snapshot.members.filter((m) => m.vote).length : null);
       if (t === null || n === null) return f.title;
       if (pass) return W.h2Pass(t, n);
-      return t === 1 && n > 1 ? W.h2Alone(t, n) : f.title;
+      if (t === 1) {
+        const solo = f.inputs.soloKey || snapshot?.members.some((m) => m.vote && m.execute);
+        return solo ? W.h2Alone(t, n) : `${t} of ${n} lets one voter approve alone.`;
+      }
+      if (f.inputs.soleExecutor) return "Only one member can execute an approved proposal.";
+      if (f.inputs.executors === "0") return "No member can execute an approved proposal.";
+      return f.title;
     }
     case "H3":
       return pass ? W.h3Pass : W.h3Fail;
     case "H4": {
       if (pass) return W.h4Pass;
+      if (f.inputs.membersOutsideMultisig) return "A key outside the multisig can spend without a vote.";
+      if (f.inputs.anyRecipient) return "A key can pay any address without a vote or time lock.";
       const limits = snapshot?.spendingLimits;
       if (!limits || limits.length === 0) return f.title;
       const only = limits[0]!;
@@ -82,10 +113,15 @@ function evidenceFor(id: CheckId, f: Finding, snapshot: SquadronSnapshot | undef
     }
     case "H5": {
       if (pass) return W.h5Pass;
+      if (f.inputs.staleApproved) return "An approved proposal survived a settings change. Review it before execution.";
       const n = lingering(f, proposals).length;
       return n > 0 ? W.h5Fail(n) : f.title;
     }
     case "H6":
+      if (f.inputs.signatureHits) return "An approval used a durable nonce and could have been signed in advance.";
+      if (f.inputs.innerNonceProposals) return "A proposal can create, change or withdraw from a nonce account.";
+      if (f.inputs.nonceAccounts) return "A member controls a nonce account and can sign in advance.";
+      if (f.inputs.undecodableInner) return "Some proposal instructions could not be checked for nonce use.";
       if (pass) return W.h6Pass;
       return f.inputs.notRun ? W.notRunParts(list(f.inputs.notRun)) : W.h6Fail;
     case "H7": {
@@ -99,10 +135,12 @@ function evidenceFor(id: CheckId, f: Finding, snapshot: SquadronSnapshot | undef
 
 export function checkRows(findings: Finding[], snapshot: SquadronSnapshot | undefined, proposals: ProposalView[] | undefined): CheckRow[] {
   const found = byCheck(findings);
-  return ALL.filter((id) => found.has(id) || ALWAYS.includes(id)).map((id) => {
+  return ALL.map((id) => {
     const f = found.get(id);
     if (!f) return { id, name: W.names[id], verdict: "review", ran: false, evidence: W.notRun };
-    return { id, name: W.names[id], verdict: f.verdict, ran: true, evidence: evidenceFor(id, f, snapshot, proposals) };
+    const incomplete = !!(f.inputs.notRun || (id === "H6" && f.inputs.undecodableInner));
+    const verdict = incomplete && f.verdict === "pass" ? "review" : f.verdict;
+    return { id, name: W.names[id], verdict, ran: !incomplete, evidence: evidenceFor(id, { ...f, verdict }, snapshot, proposals) };
   });
 }
 
@@ -115,9 +153,11 @@ export interface Summary {
 export function summary(rows: CheckRow[]): Summary {
   const stops = rows.filter((r) => r.verdict === "stop").length;
   if (stops > 0) return { tone: "stop", text: W.summaryStop(stops) };
-  const looks = rows.filter((r) => r.verdict === "review").length;
-  if (looks > 0) return { tone: "review", text: W.summaryLook(looks) };
-  return { tone: "pass", text: W.summaryPass(rows.length) };
+  const reviews = rows.filter((r) => r.ran && r.verdict === "review").length;
+  if (reviews > 0) return { tone: "review", text: W.summaryLook(reviews) };
+  const gaps = rows.filter((r) => !r.ran).length;
+  if (gaps) return { tone: "review", text: gaps === 1 ? "1 check incomplete" : `${gaps} checks incomplete` };
+  return rows.length ? { tone: "pass", text: W.summaryPass(rows.length) } : { tone: "review", text: "Checks unavailable" };
 }
 
 export const VERDICT_WORD: Record<Verdict, string> = { pass: W.pass, review: W.look, stop: W.stop };

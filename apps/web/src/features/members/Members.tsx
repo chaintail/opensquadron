@@ -1,96 +1,45 @@
-/**
- * S12 Members: who can propose, vote and execute, and the squadron's governance settings, all read
- * from chain. In Cut 1 there is no primary action; each key has copy and explorer.
- *
- * Reads only through the data hooks. The skeleton is the real rows with their words hidden, so
- * nothing moves when the read lands. A failed refresh keeps the values already read and says when.
- */
-import { useMemo } from "react";
 import type { SquadronSnapshot } from "@opensquadron/contracts";
-import { Glyph, KeyText, KitStyles, MemberVic, SectionHead, Tag, ToneTag, clock } from "@opensquadron/ui-web";
+import { Glyph, KeyText, KitStyles, Tag, ToneTag, clock } from "@opensquadron/ui-web";
 import { useSquadron } from "../../data/api/index.ts";
-import { useIdentity, useParams, useSettings, explorerUrl, readFailure } from "../../app/index.ts";
-import { ErrorRow, PageHead } from "./shared.tsx";
-import { limitRows, memberRows, settings, vicCaption, vicMembers } from "./model.ts";
+import { explorerUrl, Link, readWait, useIdentity, useParams, useSettings } from "../../app/index.ts";
+import { ErrorRow, hasLimits, oldRead, Refresh, useNow } from "./shared.tsx";
+import { canPropose, limitRows, memberRows, policy, settings } from "./model.ts";
 import type { LimitRow, MemberRow, Setting } from "./model.ts";
 import { W } from "./words.ts";
 import "./members.css";
 
-/** Stand-in rows for the skeleton: two humans, the four settings. */
-const STAND_IN: SquadronSnapshot = {
-  multisig: "11111111111111111111111111111111",
-  createKey: "11111111111111111111111111111111",
-  configAuthority: null,
-  threshold: 2,
-  timeLockSec: 60,
-  transactionIndex: "0",
-  staleTransactionIndex: "0",
-  rentCollector: null,
-  members: [
-    { key: "1111111111111111111111111111111A", initiate: true, vote: true, execute: true, label: "Member one", kind: "human" },
-    { key: "1111111111111111111111111111111B", initiate: true, vote: true, execute: true, label: "Member two", kind: "human" },
-  ],
-  vaults: [],
-  spendingLimits: [],
-  slot: 0,
-};
-
-function Avatar({ row }: { row: MemberRow }) {
-  if (row.kind === "agent") {
-    return (
-      <span className="s12-avatar s12-avatar--agent" aria-hidden="true">
-        <Glyph name="dart" />
-      </span>
-    );
-  }
-  return (
-    <span className={row.you ? "s12-avatar s12-avatar--you" : "s12-avatar"} aria-hidden="true">
-      <span className="s12-sk">{row.initials}</span>
-    </span>
-  );
-}
-
-function Permission({ row, chip }: { row: MemberRow; chip: MemberRow["chips"][number] }) {
-  return (
-    <li className={chip.on ? "s12-chip is-on os-t-mono-small" : "s12-chip is-off os-t-mono-small"} data-on={chip.on} data-testid={`s12-member-${row.key}-${chip.id}`}>
-      {chip.on ? null : <i className="os-p-hatch s12-chip__hatch" aria-hidden="true" />}
-      {chip.on ? <Glyph name="check" /> : null}
-      <span className="s12-chip__word">{chip.word}</span>
-      <span className="os-sr">{chip.on ? ", yes" : ", no"}</span>
-    </li>
-  );
-}
-
-function MemberItem({ row, href }: { row: MemberRow; href: string }) {
+function MemberItem({ row, href, watching, spender }: { row: MemberRow; href: string; watching: boolean; spender: boolean }) {
+  const agent = row.kind === "agent";
+  const excess = agent && row.chips.some((chip) => chip.id !== "propose" && chip.on);
   return (
     <li className="s12-member" data-testid={`s12-member-${row.key}`} data-kind={row.kind}>
-      <Avatar row={row} />
+      <span className="s12-avatar os-t-label" data-you={row.you} aria-hidden="true">
+        {agent ? <Glyph name="dart" /> : row.initials}
+      </span>
       <div className="s12-who">
         <div className="s12-name">
-          <span className={row.labelled ? "os-t-label s12-label s12-sk" : "os-t-label s12-label s12-label--none s12-sk"} title={row.label}>
-            {row.label}
-          </span>
-          {row.you ? <ToneTag tone="you" glyph={null} testId={`s12-member-${row.key}-you`}>{W.you}</ToneTag> : null}
-          {row.kind === "agent" ? <Tag id="agent" testId={`s12-member-${row.key}-agent`} /> : null}
+          <span className="os-t-label s12-label" title={row.label}>{row.label}</span>
+          {row.you ? <ToneTag tone="you" glyph={null} testId={`s12-member-${row.key}-you`}>{watching ? "Watching" : W.you}</ToneTag> : null}
+          {agent ? <Tag id="agent" testId={`s12-member-${row.key}-agent`} /> : null}
         </div>
         <div className="s12-keyline">
           <KeyText value={row.key} />
-          <a className="s12-link os-t-caption" href={href} target="_blank" rel="noopener noreferrer" data-testid={`s12-member-${row.key}-explorer`}>
-            {W.explorer}
-            <Glyph name="right" />
+          <a className="sx-link os-t-caption" href={href} target="_blank" rel="noopener noreferrer" data-testid={`s12-member-${row.key}-explorer`}>
+            {W.explorer}<Glyph name="external" />
           </a>
         </div>
       </div>
       <ul className="s12-chips" aria-label="Permissions">
-        {row.chips.map((c) => (
-          <Permission key={c.id} row={row} chip={c} />
+        {row.chips.map((chip) => (
+          <li key={chip.id} className={`os-t-caption s12-chip ${chip.on ? "is-on" : "is-off"}`} data-on={chip.on} data-testid={`s12-member-${row.key}-${chip.id}`}>
+            {chip.on ? <Glyph name="check" /> : <span aria-hidden="true">−</span>}
+            {chip.word}<span className="os-sr">{chip.on ? ", yes" : ", no"}</span>
+          </li>
         ))}
       </ul>
-      {row.agentLine ? (
-        <p className="s12-agentline os-t-caption" data-testid={`s12-member-${row.key}-agent-line`}>
-          {W.agentLine}
-        </p>
-      ) : null}
+      {row.agentLine ? <p className="s12-note os-t-caption" data-testid={`s12-member-${row.key}-agent-line`}>{W.agentLine}</p> : null}
+      {excess ? <p className="s12-note s12-warn os-t-caption">This agent has permissions beyond proposing. Review its access.</p> : null}
+      {spender ? <p className="s12-note s12-warn os-t-caption">A spending limit lets this key spend without a vote.</p> : null}
     </li>
   );
 }
@@ -98,14 +47,10 @@ function MemberItem({ row, href }: { row: MemberRow; href: string }) {
 function SettingRow({ s }: { s: Setting }) {
   return (
     <div className="s12-setting" data-testid={`s12-${s.id}`}>
-      <dt className="os-t-body s12-setting__label">{s.label}</dt>
-      <dd className="s12-setting__value">{s.key ? <KeyText value={s.key} /> : <span className="os-t-body s12-sk">{s.value}</span>}</dd>
-      {s.review ? (
-        <p className="s12-review os-t-caption" data-testid={`s12-${s.id}-review`}>
-          <Glyph name="bang" />
-          {s.review}
-        </p>
-      ) : null}
+      <dt className="os-t-body-small">{s.label}</dt>
+      <dd className="os-t-label">{s.key ? <KeyText value={s.key} /> : s.value}
+        {s.review ? <p className="s12-warn os-t-caption" data-testid={`s12-${s.id}-review`}>{s.review}</p> : null}
+      </dd>
     </div>
   );
 }
@@ -113,101 +58,120 @@ function SettingRow({ s }: { s: Setting }) {
 function LimitItem({ l, n }: { l: LimitRow; n: number }) {
   return (
     <li className="s12-limit" data-testid={`s12-limit-${n}`}>
-      <div className="s12-limit__top">
-        <span className="os-t-label s12-limit__amount">{l.amount}</span>
-        <span className="os-t-caption s12-limit__period">{l.period}</span>
-      </div>
-      <div className="s12-limit__line">
-        <Glyph name="dartOpen" />
-        <span className="os-t-caption">{l.members.map((m) => m.label).join(" ")}</span>
-      </div>
-      <div className="s12-limit__line">
-        <Glyph name="right" />
-        {l.destinations.length === 0 ? (
-          <span className="os-t-caption s12-limit__any">{W.anyAddress}</span>
-        ) : (
-          l.destinations.map((d) => <KeyText key={d} value={d} />)
-        )}
-      </div>
+      <p className="os-t-label">{l.amount} <span className="os-t-caption">{l.period}</span></p>
+      <p className="os-t-caption">{W.vault(l.vaultIndex)}{l.mint !== "SOL" ? <> <KeyText value={l.mint} /></> : null}</p>
+      <dl className="s12-scope os-t-body-small">
+        <dt>Who</dt>
+        <dd>{l.members.map((m) => (
+          <span key={m.key}>{m.label}{m.warning ? <strong className="s12-warn"> ({m.warning})</strong> : null}</span>
+        ))}</dd>
+        <dt>To</dt>
+        <dd>{l.destinations.length === 0 ? <strong className="s12-warn">{W.anyAddress}</strong> : l.destinations.map((d) => <KeyText key={d} value={d} />)}</dd>
+      </dl>
     </li>
+  );
+}
+
+function Access({ snapshot, fresh }: { snapshot: SquadronSnapshot; fresh: boolean }) {
+  const { identity, canSign } = useIdentity();
+  const { settings: app } = useSettings();
+  const key = identity.mode === "none" ? null : identity.key;
+  const base = `/s/${encodeURIComponent(snapshot.multisig)}`;
+  const propose = fresh && canPropose(snapshot, key, canSign);
+  const rows = memberRows(snapshot, key);
+  const limits = limitRows(snapshot);
+  const spenders = new Set(limits.flatMap((l) => l.members.map((m) => m.key)));
+  const rules = policy(snapshot);
+  const [threshold, lock, ...other] = settings(snapshot);
+  const manage = hasLimits();
+  return (
+    <div className="s12-grid">
+      <div className="s12-main">
+      <section className="os-card s12-formation" data-testid="s12-formation">
+        <div className="sx-row s12-head">
+          <h1 className="os-t-heading">Approval policy</h1>
+          {propose ? <Link to={`${base}/members/change`} className="sx-link os-t-label" data-testid="s12-change">Propose change<Glyph name="right" /></Link> : null}
+        </div>
+        <dl className="s12-numbers">
+          <div data-testid="s12-threshold"><dt className="os-t-caption">Votes to approve</dt><dd>{threshold!.value}</dd></div>
+          <div data-testid="s12-timelock"><dt className="os-t-caption">Wait after approval</dt><dd>{snapshot.timeLockSec ? lock!.value : "None"}</dd></div>
+        </dl>
+        <p className="os-t-body-small s12-math" data-testid="s12-reject">
+          {rules.reject > 0 ? <>{rules.reject} {rules.reject === 1 ? "rejection stops" : "rejections stop"} an active proposal.</> : null}
+          {rules.spares > 0 ? <> Approval can proceed with {rules.spares} {rules.spares === 1 ? "voter" : "voters"} offline.</> : null}
+        </p>
+        {rules.review.length ? (
+          <ul className="s12-risks os-t-body-small" data-testid="s12-recovery">
+            {rules.review.map((line) => <li key={line}><Glyph name="bang" />{line}</li>)}
+          </ul>
+        ) : null}
+      </section>
+      <section className="os-card s12-members" aria-labelledby="s12-members-title">
+        <div className="sx-row s12-head">
+          <h2 className="os-t-heading" id="s12-members-title" data-testid="s12-members-head">Member access <span className="os-t-label">{rows.length}</span></h2>
+          <span className="os-t-caption">{rules.voters} {rules.voters === 1 ? "voter" : "voters"}</span>
+        </div>
+        <ul>
+          {rows.map((row) => (
+            <MemberItem key={row.key} row={row} watching={identity.mode === "watch"} spender={spenders.has(row.key)} href={explorerUrl(app, "address", row.key)} />
+          ))}
+        </ul>
+      </section>
+      </div>
+      <div className="s12-aside">
+        <section className="os-card s12-settings" data-testid="s12-settings">
+          <div className="sx-row s12-head">
+            <h2 className="os-t-heading">Controls</h2>
+            <Link to={`${base}/health`} className="sx-link os-t-label" data-testid="s12-health">Health<Glyph name="right" /></Link>
+          </div>
+          <dl>{other.map((s) => <SettingRow key={s.id} s={s} />)}</dl>
+          {!snapshot.rentCollector ? <p className="s12-warn os-t-caption">Rent stays locked until a collector is set.</p> : null}
+          {!propose && fresh && !snapshot.configAuthority ? <p className="os-t-caption s12-readonly">Connect a human member with Propose permission to suggest changes.</p> : null}
+        </section>
+        <section className="os-card s12-limits" data-testid="s12-spending-limits">
+          <div className="sx-row s12-head">
+            <h2 className="os-t-heading">{W.spendingLimits}</h2>
+            {manage ? <Link to={`${base}/limits`} className="sx-link os-t-label" data-testid="s12-limits-link">{propose ? "Manage" : "View"}<Glyph name="right" /></Link> : null}
+          </div>
+          {limits.length ? (
+            <>
+              <p className="os-t-body-small">These keys can spend up to a shared cap per limit without a vote or the time lock.</p>
+              <ul>{limits.map((l, i) => <LimitItem key={l.address} l={l} n={i} />)}</ul>
+            </>
+          ) : <p className="os-t-body-small">{fresh ? "No spending limits are set." : "No limits appeared in the last read."}</p>}
+        </section>
+      </div>
+    </div>
   );
 }
 
 export function Members() {
   const { multisig = "" } = useParams();
-  const { identity } = useIdentity();
-  const { settings: app } = useSettings();
   const q = useSquadron({ multisig });
-  const snapshot = q.data;
-  const viewerKey = identity.mode === "none" ? null : identity.key;
-
-  const view = useMemo(() => {
-    const s = snapshot ?? STAND_IN;
-    return {
-      rows: memberRows(s, viewerKey),
-      vic: vicMembers(s, viewerKey),
-      threshold: s.threshold,
-      caption: vicCaption(s.timeLockSec),
-      settings: settings(s),
-      limits: limitRows(s),
-      slot: s.slot,
-    };
-  }, [snapshot, viewerKey]);
-
-  const failure = readFailure(q);
-  const skeleton = !snapshot && !failure.failed;
-  const failed = failure.failed;
+  const now = useNow(10_000);
+  const failure = readWait(q);
+  const snapshot = q.data?.multisig === multisig ? q.data : undefined;
+  const failed = failure.failed || (q.data !== undefined && !snapshot);
+  const old = oldRead(q.dataUpdatedAt, now);
   const retry = () => void q.refetch();
-  const at = snapshot && q.dataUpdatedAt ? clock(q.dataUpdatedAt, Date.now()) : null;
-  const line = snapshot || skeleton ? W.readAt(view.slot) : "";
-
   return (
     <div className="sx-page s12" data-testid="s12">
       <KitStyles />
-      <PageHead title={W.squadron} line={line} skeleton={skeleton} testId="s12-slot" />
-      {failed ? <ErrorRow message={W.readError} error={failure.error} retrying={failure.retrying} showingFrom={at ? W.showingFrom(at) : null} onRetry={retry} testId="s12-error" /> : null}
-      {snapshot || skeleton ? (
-        <div className={skeleton ? "s12-grid is-skel" : "s12-grid"} aria-busy={skeleton || undefined}>
-          {view.vic.length > 0 ? (
-            <div className="s12-formation" aria-hidden={skeleton || undefined}>
-              <MemberVic members={view.vic} approve={view.threshold} caption={view.caption} testId="s12-formation" />
-            </div>
-          ) : null}
-          <section className="os-card s12-settings" data-testid="s12-settings" aria-labelledby="s12-settings-title">
-            <div className="s12-cardhead">
-              <h2 className="os-t-placard s12-sk" id="s12-settings-title">
-                {W.settings}
-              </h2>
-              <Tag id="onChain" testId="s12-on-chain" />
-            </div>
-            <dl className="s12-settings__rows">
-              {view.settings.map((s) => (
-                <SettingRow key={s.id} s={s} />
-              ))}
-            </dl>
-          </section>
-          <div className="s12-section">
-            <SectionHead variant="list" title={W.title} count={view.rows.length} id="s12-members-title" testId="s12-members-head" />
-            <section className="os-card s12-members" aria-label={W.title}>
-              <ul className="s12-list">
-                {view.rows.map((row) => (
-                  <MemberItem key={row.key} row={row} href={explorerUrl(app, "address", row.key)} />
-                ))}
-              </ul>
-            </section>
+      {failed ? <ErrorRow message={W.readError} error={failure.error} retrying={failure.retrying} showingFrom={snapshot ? W.showingFrom(clock(q.dataUpdatedAt, now)) : null} onRetry={retry} testId="s12-error" /> : null}
+      {snapshot ? (
+        <>
+          {old && !failed ? <p className="os-t-body-small s12-warn" role="status">{W.showingFrom(clock(q.dataUpdatedAt, now))} Refresh to check current access.</p> : null}
+          <Access snapshot={snapshot} fresh={!old && !failed} />
+          <div className="sx-row">
+            <p className="os-t-caption" data-testid="s12-slot">{W.readAt(snapshot.slot)}</p>
+            {!failed ? <Refresh onClick={retry} busy={q.isFetching} /> : null}
           </div>
-          {!skeleton && view.limits.length > 0 ? (
-            <div className="s12-section" data-testid="s12-spending-limits">
-              <SectionHead variant="list" title={W.spendingLimits} count={view.limits.length} id="s12-limits-title" />
-              <section className="os-card s12-limits" aria-labelledby="s12-limits-title">
-                <ul className="s12-limits__list">
-                  {view.limits.map((l, i) => (
-                    <LimitItem key={l.address} l={l} n={i} />
-                  ))}
-                </ul>
-              </section>
-            </div>
-          ) : null}
+        </>
+      ) : !failed ? (
+        <div className="s12-grid" aria-busy="true" role="status">
+          <span className="os-sr">Loading permissions</span>
+          <div className="s12-main"><div className="os-card s12-formation" /><div className="os-card s12-members" /></div>
+          <div className="s12-aside"><div className="os-card s12-settings" /><div className="os-card s12-limits" /></div>
         </div>
       ) : null}
     </div>

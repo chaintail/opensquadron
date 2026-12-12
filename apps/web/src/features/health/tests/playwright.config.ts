@@ -23,7 +23,7 @@ export default defineConfig({
   fullyParallel: true,
   workers: 4,
   reporter: [["list"]],
-  use: { baseURL: `http://localhost:${PORT}` },
+  use: { baseURL: `http://localhost:${PORT}`, reducedMotion: "reduce", ...(process.env.CHROME ? { launchOptions: { executablePath: process.env.CHROME } } : {}) },
   webServer: {
     command: `"${process.execPath}" "${VITE}" --port ${PORT} --strictPort --bypass-lock`,
     cwd: WEB,
