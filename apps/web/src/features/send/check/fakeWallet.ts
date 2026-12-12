@@ -1,8 +1,6 @@
 /**
- * A wallet-standard wallet for checks. It announces itself the way a browser wallet does, connects
- * as the key it is given, and "signs" by returning the transaction with a zero signature: the
- * development chain never verifies signatures, and no key exists here. Not part of any build; the
- * checks hand `walletInit` to `page.addInitScript`.
+ * Self-contained Wallet Standard test double for page.addInitScript. Transfer tests request a real
+ * signature from the throwaway Playwright member. Legacy harnesses retain their own marker mode.
  */
 export interface FakeWalletOptions {
   address: string;
@@ -11,12 +9,14 @@ export interface FakeWalletOptions {
   refuse?: boolean;
   /** When set, the fee payer's signature slot carries a fixed non-zero mark, as a real wallet's answer does. */
   payerMark?: boolean;
+  testSigner?: boolean;
 }
 
 export interface WalletControl {
   calls: number;
+  testPayer?: string;
   disconnect: () => Promise<void>;
-  next: "accept" | "reject" | "delay" | "unsigned" | "changed";
+  next: "accept" | "reject" | "delay" | "unsigned" | "changed" | "corrupt" | "wrongSigner";
   release?: () => void;
 }
 
@@ -69,20 +69,28 @@ export function walletInit(options: FakeWalletOptions): void {
           if (next === "delay") await new Promise<void>(resolve => { control.release = resolve; });
           if (options.refuse || next === "reject") throw new Error("User rejected the request.");
           (window as unknown as { __walletSigned?: number }).__walletSigned = ((window as unknown as { __walletSigned?: number }).__walletSigned ?? 0) + 1;
-          if (!options.payerMark || next === "unsigned") return inputs.map((i) => ({ signedTransaction: i.transaction }));
-          return inputs.map((i) => {
-            const signed = i.transaction.slice();
-            let at = 0;
-            while ((signed[at] ?? 0) & 0x80) at++;
-            signed.fill(1, at + 1, at + 65);
-            if (next === "changed") signed[signed.length - 1] = 1;
+          if (next === "unsigned" || (!options.payerMark && !options.testSigner)) return inputs.map((i) => ({ signedTransaction: i.transaction }));
+          return Promise.all(inputs.map(async ({ transaction }) => {
+            let signed = transaction.slice();
+            if (options.testSigner) {
+              const bridge = window as unknown as { __osqTransferTestSigner(value: string, otherKey: boolean, changed: boolean): Promise<string> };
+              const response = await bridge.__osqTransferTestSigner(btoa(String.fromCharCode(...transaction)), next === "wrongSigner", next === "changed");
+              signed = Uint8Array.from(atob(response), c => c.charCodeAt(0));
+            } else {
+              let at = 0;
+              while ((signed[at] ?? 0) & 0x80) at++;
+              signed.fill(1, at + 1, at + 65);
+            }
+            if (!options.testSigner && next === "changed") signed[signed.length - 1] = signed[signed.length - 1]! ^ 1;
+            if (next === "corrupt") signed[1] = signed[1]! ^ 1;
             return { signedTransaction: signed };
-          });
+          }));
         },
       },
     },
   };
   const control: WalletControl = { calls: 0, next: "accept", disconnect: wallet.features["standard:disconnect"].disconnect };
+  if (options.testSigner) control.testPayer = options.address;
   (window as unknown as { __sendWallet: WalletControl }).__sendWallet = control;
   let connected = false;
   const register = (api: { register(w: unknown): void }) => api.register(wallet);

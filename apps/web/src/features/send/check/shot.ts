@@ -5,8 +5,8 @@
  */
 import { chromium } from "playwright-core";
 import type { Browser, Page } from "playwright-core";
-import { MULTISIG, READ_AT, RECIPIENT, TREASURER } from "./constants.ts";
-import { walletInit } from "./fakeWallet.ts";
+import { MULTISIG, READ_AT, RECIPIENT } from "./constants.ts";
+import { installTransferWallet } from "./signingWallet.ts";
 
 const base = process.argv[2] ?? "http://localhost:5237";
 const selection = new Set(process.argv.slice(4));
@@ -22,7 +22,7 @@ interface Go {
 }
 
 async function go(page: Page, o: Go = {}) {
-  if (o.wallet !== false && !o.watch) await page.addInitScript(walletInit, { address: TREASURER, payerMark: true, refuse: o.refuse ?? false });
+  if (o.wallet !== false && !o.watch) await installTransferWallet(page, o.refuse);
   if (o.watch) await page.addInitScript((k) => localStorage.setItem("opensquadron.watch.v1", k), "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf");
   if (o.scan) await page.addInitScript(() => { (window as unknown as { BarcodeDetector: unknown }).BarcodeDetector = class { async detect() { return []; } }; });
   await page.clock.setFixedTime(READ_AT + 4_000);

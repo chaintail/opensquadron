@@ -12,7 +12,8 @@ import { App } from "../../../app/App.tsx";
 import { registerMobileWallet } from "../../../app/wallet.tsx";
 import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
 import type { DataProvider } from "../../../data/api/index.ts";
-import { MULTISIG } from "./constants.ts";
+import { MULTISIG, TREASURER } from "./constants.ts";
+import type { WalletControl } from "./fakeWallet.ts";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 
 installSigningNetwork();
@@ -22,6 +23,8 @@ const which = params.get("case") ?? "default";
 
 function provider(): DataProvider {
   const data = createFixtureData();
+  const payer = (window as unknown as { __sendWallet?: WalletControl }).__sendWallet?.testPayer;
+  if (payer) data.snapshot.members.find(m => m.key === TREASURER)!.key = payer;
   if (which === "empty") data.overview.balances = data.overview.balances.filter((b) => !(b.holder === "vault" && b.vaultIndex === 0));
   if (which === "stale") for (const b of data.overview.balances) if (b.price) b.price = { ...b.price, stale: true };
   if (which === "reserve") {

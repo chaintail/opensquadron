@@ -48,7 +48,7 @@ export const ADDED = {
   sending: "Waiting for confirmation…",
   notSent: "Proposal not created",
   walletClosed: "The wallet closed before signing.",
-  walletChanged: "The wallet returned a different or unsigned transaction. Nothing was sent.",
+  walletChanged: "Couldn’t verify the transaction or wallet signature. Nothing was sent.",
   changed: "The wallet, connection or transfer changed. Review again before signing.",
   moreOptions: "More ways to create",
   pickAsset: "Choose an asset",

@@ -15,7 +15,7 @@ import { contactsOf } from "./addressbook.ts";
 import { useChain } from "./chain.ts";
 import { CreateSheet } from "./CreateSheet.tsx";
 import type { Review } from "./CreateSheet.tsx";
-import { previousSubmission, rememberSubmission, submissionKey } from "./pending.ts";
+import { forgetSubmission, readSubmission, recoveryProblem, submissionKey } from "./pending.ts";
 import { accountRent, broadcastPreparedTransfer, plannedFor } from "./engine.ts";
 import type { PendingSend, TransferInput } from "./engine.ts";
 import { Caret, PasteIcon, ScanIcon } from "./icons.tsx";
@@ -140,7 +140,16 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
   const [menuOpen, setMenuOpen] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const receiptKey = submissionKey(network, multisig);
-  const [previous, setPrevious] = useState(() => previousSubmission(receiptKey));
+  const [recovery, setRecovery] = useState(() => readSubmission(receiptKey));
+  const previous = recovery.kind === "pending" ? recovery.receipt : null;
+  const storageError = recoveryProblem(recovery);
+  useEffect(() => {
+    const update = (event: StorageEvent) => {
+      if (event.key === receiptKey || event.key === null) setRecovery(readSubmission(receiptKey));
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, [receiptKey]);
   const [resumeMessage, setResumeMessage] = useState("");
   const [checking, setChecking] = useState(false);
   const resumeAbort = useRef<AbortController | null>(null);
@@ -205,8 +214,8 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
       });
       if (abort.signal.aborted) return;
       if (result.state === "confirmed" || result.state === "failed" || result.state === "expired") {
-        rememberSubmission(receiptKey, null);
-        setPrevious(null);
+        forgetSubmission(receiptKey, previous.signature);
+        setRecovery(readSubmission(receiptKey));
         if (result.state === "confirmed") navigate(`/s/${encodeURIComponent(multisig)}/proposals/${previous.index}`);
         else setResumeMessage("The previous proposal failed or expired. Review the transfer before trying again.");
       } else setResumeMessage("Confirmation is still pending. Check again before creating another proposal.");
@@ -220,7 +229,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
   const selfTransfer = recipient.kind === "ok" && (recipient.address === vaultAddress || recipient.address === multisig);
   const mayPropose = me?.initiate === true && wallet.connected && !!wallet.signTransaction;
   const input: TransferInput | null =
-    !unavailable && !previous && !refreshFailed && !changedContact && !selfTransfer && !pasteError && amount.kind === "ok" && recipient.kind === "ok" &&
+    !unavailable && !previous && !storageError && !refreshFailed && !changedContact && !selfTransfer && !pasteError && amount.kind === "ok" && recipient.kind === "ok" &&
     asset && holding && key && mayPropose && chain.status === "ready"
       ? { multisig: chain.multisig, vaultIndex, creator: key, asset, balanceRaw: holding.raw,
           ...(broadcast ? { reviewedVault: holding.balance.owner } : {}), amount: amount.value, recipient: recipient.address, memo }
@@ -363,6 +372,12 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
           <Button small onClick={retry}>{ADDED.tryAgain}</Button>
         </div>
       ) : null}
+      {storageError && (
+        <div role="alert" className="s07-note s07-note--stop" data-testid="s07-recovery-error">
+          <p>{storageError}</p>
+          <Button small onClick={() => setRecovery(readSubmission(receiptKey))}>Try again</Button>
+        </div>
+      )}
       {previous || resumeMessage ? (
         <div role="status" className="s07-note s07-note--review" data-testid="s07-recovery">
           <p>{resumeMessage || `Check the status of proposal #${previous?.index} before creating another.`}</p>
@@ -560,9 +575,9 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
       <Scanner open={scanning} onClose={() => setScanning(false)} onFound={scanned} />
       {review ? (
         <CreateSheet onClose={() => setReview(null)} onRefresh={() => { setReview(null); retry(); }}
-          current={current} review={review} pending={pending?.entry ?? null}
+          current={current} review={review} receiptKey={receiptKey} pending={pending?.entry ?? null}
           onPendingChange={entry => {
-            rememberSubmission(receiptKey, entry);
+            if (!entry) setRecovery(readSubmission(receiptKey));
             setPending(entry ? { review, entry } : null);
           }} />
       ) : null}

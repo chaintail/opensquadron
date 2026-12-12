@@ -9,16 +9,16 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { forgetSharedReads } from "@opensquadron/solana";
-import { verifySignedTransaction } from "../sign/intent.ts";
+import { forgetSubmission, readSubmission, RECEIPT_REQUIRED, reserveSubmission } from "./pending.ts";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { describe } from "@opensquadron/decode";
 import { Sheet, Tag, shortKey, NBSP } from "@opensquadron/ui-web";
 import type { SimulationCheck } from "@opensquadron/contracts";
 import { navigate, readErrorLine } from "../../app/index.ts";
-import { BROADCAST_EXPIRED_MESSAGE, extractSignature } from "../../data/live/broadcast.ts";
+import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import {
-  accountRent, broadcastPreparedTransfer, carriedTransfer, isEndpointMismatch, prepareCreate, recheckForWallet, sameMessage, SendStop, toBase64, toTransaction,
+  accountRent, broadcastPreparedTransfer, carriedTransfer, isEndpointMismatch, prepareCreate, recheckForWallet, SendStop, toTransaction, verifiedReply,
 } from "./engine.ts";
 import type { DeviceRpc, PendingSend, PlannedTransfer, Prepared, TransferInput } from "./engine.ts";
 import { assetIdentity, networkFee, PROPOSAL_RENT, sendLabel, shownAmount } from "./model.ts";
@@ -54,11 +54,12 @@ export function CreateSheet(props: {
   onClose: () => void;
   onRefresh: () => void;
   current: boolean;
+  receiptKey: string;
   review: Review;
   pending: PendingSend | null;
   onPendingChange: (pending: PendingSend | null) => void;
 }) {
-  const { onClose, review } = props;
+  const { onClose, review, receiptKey } = props;
   const { rpc, broadcast, input, planned, alsoApprove, routeMultisig, check, walletName } = review;
   const callbacks = useRef(props);
   callbacks.current = props;
@@ -77,6 +78,7 @@ export function CreateSheet(props: {
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const run = useRef(0);
   const initialPending = useRef(props.pending);
+  const consumed = useRef<Prepared | null>(null);
   const sendAbort = useRef<AbortController | null>(null);
 
   const settle = useCallback(
@@ -90,7 +92,7 @@ export function CreateSheet(props: {
         const outcome = await broadcastPreparedTransfer({
           rpc,
           broadcast,
-          signedB64: entry.signedB64,
+          signedB64: resumeOnly ? "" : entry.signedB64,
           signature: entry.signature,
           lastValidBlockHeight: entry.value.prepared.lastValidBlockHeight,
           resumeOnly,
@@ -98,6 +100,7 @@ export function CreateSheet(props: {
         });
         if (run.current !== mine || abort.signal.aborted || outcome.state === "cancelled") return;
         if (outcome.state === "confirmed") {
+          forgetSubmission(receiptKey, entry.signature);
           callbacks.current.onPendingChange(null);
           forgetSharedReads();
           void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] });
@@ -107,27 +110,23 @@ export function CreateSheet(props: {
           return;
         }
         if (outcome.state === "undecided") {
-          const updated: PendingSend = { ...entry, signature: outcome.signature || entry.signature };
-          callbacks.current.onPendingChange(updated);
-          setPhase({ at: "failed", value: entry.value, message: outcome.message, pending: updated });
+          setPhase({ at: "failed", value: entry.value, message: outcome.message, pending: entry });
           return;
         }
         // Proven not landed (notSent, on-chain failed, or expired on both endpoints) -> safe to rebuild.
+        forgetSubmission(receiptKey, entry.signature);
         callbacks.current.onPendingChange(null);
         const message =
           outcome.state === "expired" ? BROADCAST_EXPIRED_MESSAGE
           : outcome.state === "notSent" && outcome.message !== "" ? outcome.message
           : ADDED.notSent;
         setPhase({ at: "failed", value: entry.value, message, pending: null });
-      } catch (error) {
+      } catch {
         if (run.current !== mine || abort.signal.aborted) return;
-        const keep = entry.signature !== "" ? entry : null;
-        callbacks.current.onPendingChange(keep);
-        const message = error instanceof Error && error.message !== "" ? error.message : ADDED.notSent;
-        setPhase({ at: "failed", value: entry.value, message, pending: keep });
+        setPhase({ at: "failed", value: entry.value, message: "Check this signature again when connected.", pending: entry });
       }
     },
-    [rpc, broadcast, routeMultisig, queries],
+    [rpc, broadcast, routeMultisig, queries, receiptKey],
   );
 
   const prepare = useCallback(async () => {
@@ -171,6 +170,8 @@ export function CreateSheet(props: {
   }, [outOfDate, phase]);
 
   const sign = async (value: Prepared) => {
+    if (consumed.current === value) return;
+    consumed.current = value;
     const mine = ++run.current;
     setPhase({ at: "rechecking", value });
     try {
@@ -178,6 +179,10 @@ export function CreateSheet(props: {
       await recheckForWallet(rpc, input, planned, alsoApprove, check, value, broadcast);
       if (mine !== run.current) return;
       if (!walletMatches()) throw new SendStop("planChanged", ADDED.changed);
+      if (readSubmission(receiptKey).kind !== "empty") {
+        callbacks.current.onPendingChange(null);
+        throw new SendStop("planChanged", RECEIPT_REQUIRED);
+      }
     } catch (error) {
       if (mine !== run.current) return;
       const message = isEndpointMismatch(error) ? ADDED.endpointsDisagree
@@ -186,29 +191,45 @@ export function CreateSheet(props: {
       return;
     }
     setPhase({ at: "wallet", value });
+    let entry: PendingSend;
     try {
-      const signTransaction = latest.current.signTransaction;
-      if (!signTransaction || !walletMatches()) throw new Error(ADDED.changed);
-      const signed = await signTransaction(toTransaction(value.prepared)).catch(() => { throw new Error(ADDED.walletClosed); });
+      const request = latest.current.signTransaction;
+      if (!request || !walletMatches()) throw new Error(ADDED.changed);
+      const signed = await request(toTransaction(value.prepared)).catch(() => { throw new Error(ADDED.walletClosed); });
       if (mine !== run.current) return;
       if (!walletMatches()) throw new Error(ADDED.changed);
-      if (!sameMessage(value.prepared, signed)) throw new Error(ADDED.walletChanged);
-      const signedB64 = toBase64(signed);
-      const signature = extractSignature(signedB64);
-      if (!signature) throw new Error(ADDED.walletChanged);
-      // Only the isolated development bank has no broadcast pair and uses a synthetic wallet mark.
-      if (broadcast || !import.meta.env.DEV) {
-        const verified = verifySignedTransaction(value.checked.bytes, signed.serialize(), input.creator);
-        if (!verified.ok || verified.signature !== signature) throw new Error(ADDED.walletChanged);
-      }
-      const entry: PendingSend = { value, signedB64, signature };
-      callbacks.current.onPendingChange(entry);
-      await settle(entry, false);
+      const verified = verifiedReply(value, input.creator, signed);
+      if (!verified) throw new Error(ADDED.walletChanged);
+      entry = verified;
     } catch (error) {
       if (mine !== run.current) return;
       const message = error instanceof Error && error.message !== "" ? error.message : ADDED.notSent;
       setPhase({ at: "failed", value, message, pending: null });
+      return;
     }
+    // Wallet prompts may outlive an account, an approval, the recipient or the blockhash.
+    const current = () => mine === run.current && walletMatches();
+    setPhase({ at: "rechecking", value });
+    try {
+      await recheckForWallet(rpc, input, planned, alsoApprove, check, value, broadcast);
+      if (!current()) throw new SendStop("planChanged", ADDED.changed);
+      if (!await reserveSubmission(receiptKey, entry, current)) {
+        if (current()) callbacks.current.onPendingChange(null);
+        throw new SendStop("planChanged", RECEIPT_REQUIRED);
+      }
+      if (!current()) {
+        forgetSubmission(receiptKey, entry.signature);
+        throw new SendStop("planChanged", ADDED.changed);
+      }
+    } catch (error) {
+      if (mine !== run.current) return;
+      const message = isEndpointMismatch(error) ? ADDED.endpointsDisagree
+        : error instanceof SendStop ? error.message : readErrorLine(error, "Couldn’t recheck the transfer. Review it again.");
+      setPhase({ at: "stopped", message });
+      return;
+    }
+    callbacks.current.onPendingChange(entry);
+    await settle(entry, false);
   };
 
   const busy = phase.at === "wallet" || phase.at === "sending";
