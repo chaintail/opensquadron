@@ -1,11 +1,15 @@
 package com.opensquadron.app.wallet
 
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import opensquadron.chaincore.model.PreparedTx
 import opensquadron.chaincore.model.SignAction
 import opensquadron.chaincore.model.SignIntent
+
+internal class VerifiedStatement(val signature: String, val connection: Authorization)
 
 /**
  * The only way from the app to a wallet.
@@ -41,44 +45,60 @@ class WalletBridge(
         proof: MemberAlertSignIn,
         now: () -> Long = System::currentTimeMillis,
         stillCurrent: suspend () -> Boolean,
-    ) = authenticateMember(proof, MemberPurpose.Alerts, now, stillCurrent)
+    ) = authenticateStatement(proof, MemberPurpose.Alerts, authorization, now, stillCurrent).signature
 
     internal suspend fun authenticateAgentReview(
         proof: MemberSignIn,
         now: () -> Long = System::currentTimeMillis,
         stillCurrent: suspend () -> Boolean,
-    ) = authenticateMember(proof, MemberPurpose.AgentReview, now, stillCurrent)
+    ) = authenticateStatement(proof, MemberPurpose.AgentReview, authorization, now, stillCurrent).signature
 
-    private suspend fun authenticateMember(
-        proof: MemberSignIn,
-        expected: MemberPurpose,
+    /** A statement can only be issued locally. Distinct purposes cannot be substituted for one another. */
+    internal suspend fun authenticateStatement(
+        proof: WalletStatement,
+        expected: MemberPurpose?,
+        reviewed: Authorization?,
         now: () -> Long,
         stillCurrent: suspend () -> Boolean,
-    ): String {
-        val kept = authorization ?: throw WalletFailure.NotAuthorized()
-        if (proof.purpose != expected || identity != AppIdentity.Ours || identity.uri != MemberSignIn.APP || chain != SOLANA_MAINNET ||
+    ): VerifiedStatement {
+        currentCoroutineContext().ensureActive()
+        val kept = reviewed ?: throw WalletFailure.NotAuthorized()
+        if ((proof as? MemberSignIn)?.purpose != expected || kept != authorization || kept.authToken.isBlank() ||
+            (expected == null && kept.walletPackage.isNullOrBlank()) ||
+            identity != AppIdentity.Ours || identity.uri != MemberSignIn.APP || chain != SOLANA_MAINNET ||
             !proof.matches(kept.account) || !proof.claim(now()) || !session.tryLock()
         ) throw WalletFailure.NotAuthorized()
         trips.begin()
         try {
-            return withTimeoutOrNull(timeouts.sessionMillis) {
-                if (!stillCurrent() || store.load() != kept) throw WalletFailure.NotAuthorized()
-                transport.associate<String>(WalletTarget(kept.walletPackage, kept.walletUriBase)) {
-                    val channel = this as? MemberAlertChannel ?: throw WalletFailure.NotAuthorized()
+            suspend fun validateReview() {
+                currentCoroutineContext().ensureActive()
+                if (!stillCurrent() || store.load() != kept || !proof.fresh(now())) throw WalletFailure.NotAuthorized()
+                currentCoroutineContext().ensureActive()
+            }
+            val checked = withTimeoutOrNull(timeouts.sessionMillis) {
+                validateReview()
+                val result = transport.associate<VerifiedStatement>(WalletTarget(kept.walletPackage, kept.walletUriBase)) {
+                    val channel = this as? StatementChannel ?: throw WalletFailure.NotAuthorized()
+                    validateReview()
                     val grant = authorize(identity, chain, kept.authToken)
-                    if (grant.accounts.none { it == kept.account } || grant.authToken.isBlank() ||
-                        store.load() != kept || !proof.fresh(now()) || !stillCurrent()
+                    if (grant.accounts.count { it == kept.account } != 1 || grant.authToken.isBlank() ||
+                        (expected == null && grant.accounts.firstOrNull() != kept.account)
                     ) throw WalletFailure.NotAuthorized()
-                    val renewed = kept.copy(authToken = grant.authToken, walletUriBase = grant.walletUriBase ?: kept.walletUriBase)
-                    store.save(renewed)
-                    if (store.load() != renewed) throw WalletFailure.NotAuthorized()
-                    val signed = channel.proveMembership(proof, kept.account)
-                    if (!proof.verify(kept.account, signed) || !stillCurrent() || !proof.fresh(now()) ||
-                        store.load() != renewed
-                    ) throw WalletFailure.NotAuthorized()
-                    Base58.encode(signed)
+                    validateReview()
+                    val caps = if (expected == null) capabilities() else kept.capabilities
+                    val renewed = kept.copy(authToken = grant.authToken,
+                        walletUriBase = grant.walletUriBase ?: kept.walletUriBase, capabilities = caps)
+                    validateReview()
+                    val signed = channel.prove(proof, kept.account)
+                    if (!proof.verify(kept.account, signed)) throw WalletFailure.NotAuthorized()
+                    VerifiedStatement(Base58.encode(signed), renewed)
                 }
+                validateReview()
+                result
             } ?: throw WalletFailure.NotAuthorized()
+            currentCoroutineContext().ensureActive()
+            if (!store.replace(kept, checked.connection)) throw WalletFailure.NotAuthorized()
+            return checked
         } finally {
             trips.end()
             session.unlock()
@@ -86,15 +106,22 @@ class WalletBridge(
     }
 
     /** Authorizes the app with [wallet] (the system chooses when null) and keeps the first account it grants. */
-    suspend fun connect(wallet: WalletApp?): ConnectOutcome {
+    suspend fun connect(wallet: WalletApp?, stillCurrent: suspend () -> Boolean = { true }): ConnectOutcome {
+        currentCoroutineContext().ensureActive()
         if (!session.tryLock()) return ConnectOutcome.Busy
         trips.begin()
         try {
-            val previous = store.load()?.takeIf { wallet == null || it.walletPackage == wallet.packageName }
+            val original = store.load()
+            val previous = original?.takeIf { wallet == null || it.walletPackage == wallet.packageName }
+            if (wallet != null && wallet.packageName.isBlank()) return ConnectOutcome.NoWallet
+            if (!stillCurrent()) return ConnectOutcome.Declined
+            currentCoroutineContext().ensureActive()
             val target = WalletTarget(wallet?.packageName ?: previous?.walletPackage, previous?.walletUriBase)
             val result: Pair<WalletGrant, WalletCapabilities> = withTimeoutOrNull(timeouts.sessionMillis) {
                 transport.associate<Pair<WalletGrant, WalletCapabilities>>(target) {
-                    val grant = authorizeOrAsk(this, previous?.authToken)
+                    val grant = authorizeOrAsk(this, previous?.authToken, original)
+                    currentCoroutineContext().ensureActive()
+                    if (grant.authToken.isBlank()) throw WalletFailure.NotAuthorized()
                     grant to capabilities()
                 }
             } ?: return ConnectOutcome.TimedOut
@@ -107,7 +134,9 @@ class WalletBridge(
                 walletUriBase = grant.walletUriBase ?: target.uriBase,
                 capabilities = capabilities,
             )
-            store.save(authorization)
+            if (!stillCurrent()) return ConnectOutcome.Declined
+            currentCoroutineContext().ensureActive()
+            if (!store.replace(original, authorization)) return ConnectOutcome.Declined
             return ConnectOutcome.Connected(authorization)
         } catch (failure: WalletFailure) {
             return when (failure) {
@@ -133,6 +162,7 @@ class WalletBridge(
      * and capabilities, before any transaction bytes leave the handset.
      */
     suspend fun sign(prepared: PreparedTx, intent: SignIntent, route: SignRoute = SignRoute.SignOnly): SignOutcome {
+        currentCoroutineContext().ensureActive()
         val authorization = store.load() ?: return SignOutcome.NotConnected
 
         val verdict = try {
@@ -155,14 +185,19 @@ class WalletBridge(
             return SignOutcome.Refused("wrongFeePayer", "the fee payer is not the connected account")
         }
 
+        currentCoroutineContext().ensureActive()
+        if (store.load() != authorization || authorization.authToken.isBlank()) return SignOutcome.NotAuthorized
         if (!session.tryLock()) return SignOutcome.Busy
         trips.begin()
         var requested = false
+        var activeGrant = authorization
         try {
             val target = WalletTarget(authorization.walletPackage, authorization.walletUriBase)
             val outcome: SignOutcome? = withTimeoutOrNull(timeouts.sessionMillis) {
                 transport.associate<SignOutcome>(target) {
-                    val grant = authorizeOrAsk(this, authorization.authToken)
+                    val grant = authorizeOrAsk(this, authorization.authToken, authorization)
+                    currentCoroutineContext().ensureActive()
+                    if (grant.authToken.isBlank()) throw WalletFailure.NotAuthorized()
                     if (grant.accounts.none { it == authorization.account }) {
                         return@associate SignOutcome.OtherAccount(
                             expected = authorization.account.address,
@@ -170,19 +205,14 @@ class WalletBridge(
                         )
                     }
                     val capabilities = capabilities()
-                    fun stillConnected(token: String): Boolean {
-                        val current = store.load() ?: return false
-                        return current.walletPackage == authorization.walletPackage &&
-                            current.account == authorization.account && current.authToken == token
-                    }
-                    if (!stillConnected(authorization.authToken)) return@associate SignOutcome.NotAuthorized
-                    store.save(
-                        authorization.copy(
-                            authToken = grant.authToken,
-                            walletUriBase = grant.walletUriBase ?: authorization.walletUriBase,
-                            capabilities = capabilities,
-                        ),
+                    currentCoroutineContext().ensureActive()
+                    val renewed = authorization.copy(
+                        authToken = grant.authToken,
+                        walletUriBase = grant.walletUriBase ?: authorization.walletUriBase,
+                        capabilities = capabilities,
                     )
+                    if (!store.replace(authorization, renewed)) return@associate SignOutcome.NotAuthorized
+                    activeGrant = renewed
                     if (capabilities.versions.isNotEmpty() && wire.version !in capabilities.versions) {
                         return@associate SignOutcome.Unsupported("the wallet does not take ${wire.version} transactions")
                     }
@@ -212,7 +242,8 @@ class WalletBridge(
                     if (!current) return@associate SignOutcome.Refused(
                         "declarationMismatch", "The review changed before the wallet signing request.",
                     )
-                    if (!stillConnected(grant.authToken)) return@associate SignOutcome.NotAuthorized
+                    if (store.load() != renewed) return@associate SignOutcome.NotAuthorized
+                    currentCoroutineContext().ensureActive()
                     val release: Release = ClearedRelease(cleared, wire.version)
                     requested = true
                     when (effectiveRoute) {
@@ -224,24 +255,30 @@ class WalletBridge(
                             ) {
                                 SignOutcome.Sent(Base58.encode(signature))
                             } else {
-                                store.clear()
+                                store.replace(activeGrant, null)
                                 SignOutcome.Unsettled(
                                     message = "the wallet returned a signature that does not verify against the cleared transaction",
                                     retryable = false,
                                 )
                             }
                         }
-                        SignRoute.SignOnly -> checkSigned(signTransactions(release), wire, authorization.account)
+                        SignRoute.SignOnly -> {
+                            val signed = signTransactions(release)
+                            currentCoroutineContext().ensureActive()
+                            if (store.load() != activeGrant) SignOutcome.NotAuthorized
+                            else checkSigned(signed, wire, authorization.account)
+                        }
                         SignRoute.PreferSignOnly -> error("unreachable")
                     }
                 }
             }
+            currentCoroutineContext().ensureActive()
             return outcome ?: SignOutcome.TimedOut(requestSent = requested)
         } catch (failure: WalletFailure) {
             return when (failure) {
                 is WalletFailure.Declined -> SignOutcome.Declined
                 is WalletFailure.NotAuthorized -> {
-                    store.clear()
+                    store.replace(activeGrant, null)
                     SignOutcome.NotAuthorized
                 }
                 is WalletFailure.NoWallet -> SignOutcome.NoWallet
@@ -269,17 +306,21 @@ class WalletBridge(
             action == SignAction.V_approveAndExecute
 
     /** Forgets the kept connection on this phone. The wallet keeps its own record until it revokes it. */
-    fun forget() = store.clear()
+    fun forget() = synchronized(AuthorizationStore::class.java) { store.clear() }
 
     /**
      * `authorize` with the kept token; when the wallet no longer accepts that token, asks again
      * without it in the same association, as Mobile Wallet Adapter prescribes.
      */
-    private suspend fun authorizeOrAsk(channel: WalletChannel, token: String?): WalletGrant {
+    private suspend fun authorizeOrAsk(channel: WalletChannel, token: String?, kept: Authorization?): WalletGrant {
+        currentCoroutineContext().ensureActive()
+        if (store.load() != kept) throw WalletFailure.NotAuthorized()
         if (token == null) return channel.authorize(identity, chain, null)
         return try {
             channel.authorize(identity, chain, token)
         } catch (stale: WalletFailure.NotAuthorized) {
+            currentCoroutineContext().ensureActive()
+            if (store.load() != kept) throw WalletFailure.NotAuthorized()
             channel.authorize(identity, chain, null)
         }
     }
