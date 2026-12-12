@@ -332,3 +332,26 @@ test("RPC changes in another tab immediately retire a signed-in grant", async ({
   await expect(page.getByTestId("telegram-sign-in")).toBeVisible();
   expect(f.stats.proofs).toBe(1);
 });
+
+test("a brief disconnect with the same adapter key cancels the old wallet prompt", async ({ page, baseURL }) => {
+  const f = await app(page, baseURL!, "waiting");
+  await page.getByTestId("telegram-sign-in").click();
+  await hold(page);
+  await expect.poll(() => f.stats.signed).toBe(1);
+  await page.evaluate(() => window.__cycleAccount.Phantom!());
+  await expect(page.getByTestId("member-sign-in")).toHaveCount(0);
+  f.gate.resolve();
+  await page.getByTestId("telegram-sign-in").click();
+  await expect(page.getByTestId("member-sign-hold")).toBeEnabled();
+  expect(f.stats.proofs).toBe(0);
+});
+
+test("a short disconnect ends signed-in access even when the account address returns immediately", async ({ page, baseURL }) => {
+  const f = await app(page, baseURL!);
+  await signIn(page);
+  await pick(page);
+  await page.evaluate(() => window.__cycleAccount.Phantom!());
+  await expect(page.getByTestId("telegram-status")).toHaveCount(0);
+  await expect(page.getByTestId("telegram-sign-in")).toBeVisible();
+  expect(f.stats.proofs).toBe(1);
+});
