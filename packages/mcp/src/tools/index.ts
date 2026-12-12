@@ -28,3 +28,29 @@ export type ToolHandlers = {
 export interface ToolAuthorization {
   assertAccess(principal: McpPrincipal, multisig: Address, scope: McpScope): Promise<void>;
 }
+
+/** Safe, closed reasons from hosted product services. Exception messages are never forwarded. */
+const refusalText = {
+  stale: "The data is out of date. Refresh it and try again.",
+  incomplete: "Some account data is missing. Try again when the full reading is available.",
+  invalidDraft: "Review the vault, token and amount before requesting a new draft.",
+  unsupportedVenue: "This venue is unavailable for the requested action.",
+  noExposure: "There is no matching exposure to hedge.",
+  noAdjustment: "The current position needs no adjustment.",
+  unavailableQuote: "A current quote is unavailable. Request a new quote before continuing.",
+} as const;
+export type HostToolReason = keyof typeof refusalText;
+
+export class HostToolRefusal extends Error {
+  readonly #reason: HostToolReason;
+  constructor(reason: HostToolReason) {
+    super("The tool cannot complete this request.");
+    this.#reason = reason;
+  }
+
+  static safeText(error: unknown): string | null {
+    if (!error || typeof error !== "object" || !(#reason in error)) return null;
+    const reason = error.#reason;
+    return typeof reason === "string" && Object.hasOwn(refusalText, reason) ? refusalText[reason] : null;
+  }
+}
