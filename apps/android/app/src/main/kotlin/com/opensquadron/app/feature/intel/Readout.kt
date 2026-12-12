@@ -72,7 +72,7 @@ private fun Summary(checks: Checks, assessment: Assessment, now: Long) {
 }
 
 private fun Finding.figure(): String? {
-    val gap = inputs["underReferencePct"] ?: inputs["adversePct"]
+    val gap = gap()
     val tolerance = inputs["tolerancePct"]
     return when {
         gap != null && tolerance != null -> "Gap ${gap.clean(36)}% · tolerance ${tolerance.clean(36)}%"
@@ -149,7 +149,7 @@ internal fun ChecksDock(controller: IntelController, view: ProposalView, now: Lo
             TextButton({ controller.expanded = true }, Modifier.fillMaxWidth()) {
                 Text(if (status.needsAcknowledgement) "Stop · Read price warning" else "Stop · Review blocking checks")
             }
-            if (status.needsAcknowledgement) {
+            if (status.needsAcknowledgement && view.status in setOf(ProposalStatus.V_active, ProposalStatus.V_approved)) {
                 Note(controller.checks.rows.firstOrNull { it.verdict == FindingVerdict.V_stop }?.figure()
                     ?: "A price is outside the stated tolerance.")
                 Row(

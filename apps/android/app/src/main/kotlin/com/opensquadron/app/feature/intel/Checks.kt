@@ -27,10 +27,21 @@ internal fun Finding.verdictAt(now: Long, limit: Long = MAX_AGE): Verdict = when
 }
 
 /** An unrecognized Stop is never assumed to be an advisory price warning. */
-private fun Finding.priceWarning() =
-    verdict == FindingVerdict.V_stop && check in setOf("market.swapMinimum", "market.perpLimit") &&
-        code == RiskCode.V_PRICE_TOLERANCE_EXCEEDED && inputs["acknowledgeable"] != "false" &&
-        !inputs["tolerancePct"].isNullOrBlank() && sources.isNotEmpty()
+internal fun Finding.gap() = when (check) {
+    "market.swapMinimum" -> inputs["underReferencePct"]
+    "market.perpLimit" -> inputs["adversePct"]
+    "market.minReceived" -> inputs["shortfallPct"]
+    else -> null
+}
+
+private fun Finding.priceWarning(now: Long, limit: Long): Boolean {
+    val pattern = Regex("[0-9]{1,24}(\\.[0-9]{1,24})?")
+    val gap = gap()?.takeIf(pattern::matches)?.toBigDecimal() ?: return false
+    val tolerance = inputs["tolerancePct"]?.takeIf(pattern::matches)?.toBigDecimal() ?: return false
+    return verdict == FindingVerdict.V_stop && code == RiskCode.V_PRICE_TOLERANCE_EXCEEDED &&
+        inputs["acknowledgeable"] != "false" && gap > tolerance && sources.isNotEmpty() &&
+        sources.none { it.isOldAt(now, limit) }
+}
 
 internal data class Assessment(
     val verdict: Verdict?,
@@ -57,7 +68,7 @@ internal data class Checks(
         val freshness = rows.firstOrNull { it.check == "data.stale" }
         val limit = freshness?.inputs?.get("maxAgeMs")?.toLongOrNull()?.coerceIn(0L, MAX_AGE) ?: MAX_AGE
         val stops = rows.filter { it.verdictAt(now, limit) == Verdict.Stop }
-        val hard = mismatch || stops.any { !it.priceWarning() }
+        val hard = mismatch || stops.any { !it.priceWarning(now, limit) }
         val full = rows.map { it.check }.containsAll(expectedChecks) && rows.any {
             it.check == "endpoint.mismatch" && it.inputs["match"] == "true" &&
                 it.inputs["complete"] == "true" && it.inputs["independentHosts"] == "true" &&
@@ -150,7 +161,7 @@ private fun changesBetween(old: List<Finding>, fresh: List<Finding>): List<Strin
 }
 
 internal fun checkTitle(id: String) = when (id) {
-    "market.swapMinimum" -> "Minimum received"
+    "market.swapMinimum", "market.minReceived" -> "Minimum received"
     "market.perpLimit" -> "Limit price"
     "market.poolDepth" -> "Pool depth"
     "market.providerSpread" -> "Price sources"
