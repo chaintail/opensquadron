@@ -33,6 +33,7 @@ export const FIXTURE_ROUTES: readonly FixtureRouteCase[] = [
   { feature: "intel", screen: "S18 Checks", path: `/s/${FIXTURE_MULTISIG}/proposals/5/checks`, rootTestId: "s18", identity: "wallet" },
   { feature: "sign", screen: "S11 Sign", path: `/s/${FIXTURE_MULTISIG}/proposals/6/sign`, rootTestId: "sign-strip", identity: "wallet" },
   { feature: "members", screen: "S12 Members", path: `/s/${FIXTURE_MULTISIG}/members`, rootTestId: "s12", identity: "wallet" },
+  { feature: "limits", screen: "S31 Spending limits", path: `/s/${FIXTURE_MULTISIG}/limits`, rootTestId: "s31", identity: "wallet" },
   { feature: "health", screen: "S13 Health", path: `/s/${FIXTURE_MULTISIG}/health`, rootTestId: "s13", identity: "wallet" },
   { feature: "positions", screen: "S19 Positions", path: `/s/${FIXTURE_MULTISIG}/positions`, rootTestId: "s19", identity: "wallet" },
   { feature: "hedge", screen: "S20 Hedge", path: `/s/${FIXTURE_MULTISIG}/hedge`, rootTestId: "s20", identity: "wallet" },

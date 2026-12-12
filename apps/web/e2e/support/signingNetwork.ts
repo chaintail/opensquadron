@@ -6,10 +6,14 @@
 export function installSigningNetwork(): void {
   const key = "opensquadron.settings.v1";
   const settings = JSON.parse(localStorage.getItem(key) ?? "{}");
-  if (settings.rpcPrimary || settings.rpcSecondary) return;
   const rpcPrimary = "https://test-vault-a.invalid";
   const rpcSecondary = "https://test-vault-b.invalid";
-  localStorage.setItem(key, JSON.stringify({ version: 1, network: "mainnet-beta", ...settings, rpcPrimary, rpcSecondary }));
+  if (settings.rpcPrimary || settings.rpcSecondary) {
+    if (settings.rpcPrimary !== rpcPrimary || settings.rpcSecondary !== rpcSecondary) return;
+  } else {
+    localStorage.setItem(key, JSON.stringify({ version: 1, network: "mainnet-beta", ...settings, rpcPrimary, rpcSecondary }));
+  }
+  // A page reload retains the endpoint settings but creates a new window and fetch implementation.
   const originalFetch = window.fetch.bind(window);
   window.fetch = (async (input, init) => {
     const endpoint = input instanceof Request ? input.url : String(input);
