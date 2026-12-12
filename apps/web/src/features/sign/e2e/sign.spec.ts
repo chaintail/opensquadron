@@ -8,6 +8,7 @@
 import { Keypair } from "@solana/web3.js";
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { FIXTURE_OBSERVED_AT } from "../../../data/fixture/index.ts";
 import { attachTestEd25519Wallet } from "./wallet.ts";
 
 const RECORDED = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
@@ -30,9 +31,10 @@ async function boot(
   page: Page,
   scenario: Scenario = {},
   wallet: "wallet" | "signAndSendOnly" | "watch" | "none" = "wallet",
+  time?: number,
 ) {
   await page.context().route("**/*", (r) => (new URL(r.request().url()).hostname === "127.0.0.1" ? r.continue() : r.abort()));
-  await page.clock.install();
+  await page.clock.install({ time });
   const kp = wallet === "wallet" || wallet === "signAndSendOnly" ? Keypair.generate() : null;
   const fullScenario: Scenario = kp ? { ...scenario, signer: kp.publicKey.toBase58() } : scenario;
   await page.addInitScript((s) => {
@@ -205,7 +207,9 @@ test("reject, the wallet closing, and try again", async ({ page }, info) => {
   });
   await page.getByTestId("s11-retry").click();
   await hold(page);
-  await expect(page.getByTestId("s11-result")).toContainText("Rejected", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-rejection")).toContainText("1 of 2 votes to reject", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-result")).toContainText("Voted to reject");
+  await expect(page.getByTestId("s11-formation")).toHaveCount(0);
 });
 
 test("states: checking, empty, error, stale, watch only", async ({ page }, info) => {
@@ -215,6 +219,7 @@ test("states: checking, empty, error, stale, watch only", async ({ page }, info)
   if (process.env.SHOTS) await page.screenshot({ path: `${SHOTS}/${info.project.name === "phone" ? 390 : 1280}-s11-checking.png` });
   await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 15_000 });
   await expect(page.getByTestId("s11")).toContainText("Stale");
+  await expect(page.getByTestId("s11-earlier")).toHaveText("Earlier simulation");
   await shot(page, info, "s11-stale");
 
   await visit(page, `/s/${RECORDED}/proposals/99/sign`);
@@ -334,7 +339,9 @@ test("an unknown instruction hard-blocks approve with every action and warning v
   await visit(page, `/s/${RECORDED}/proposals/7/sign/reject`);
   await expect(page.getByTestId("s11-hold")).toContainText("Hold to reject", { timeout: 15_000 });
   await hold(page);
-  await expect(page.getByTestId("s11-result")).toContainText("Rejected", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-rejection")).toContainText("The rejection threshold was reached.", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-result")).toContainText("Rejected");
+  await expect(page.getByTestId("s11-formation")).toHaveCount(0);
   expect(await signed(page)).toBe(1);
 });
 
@@ -403,7 +410,7 @@ test("an instruction no decoder words shows raw above the unknown-instruction bl
   await shot(page, info, "s11-raw");
 });
 
-for (const change of ["", "balance", "network", "policy"] as const) test(`stored Jupiter swap ${change ? "refuses a changed or missing " + change : "approves the verified minimum once"}`, async ({ page }) => {
+for (const change of ["", "balance", "network", "policy"] as const) test(`stored Jupiter swap ${change ? "refuses a changed or missing " + change : "submits one vote for the verified minimum"}`, async ({ page }) => {
   await boot(page);
   await page.addInitScript(serverUrl => localStorage.setItem("opensquadron.settings.v1", JSON.stringify({
     version: 1, network: "mainnet-beta", serverUrl, rpcPrimary: "https://test-vault-a.invalid", rpcSecondary: "https://test-vault-b.invalid",
@@ -436,7 +443,45 @@ for (const change of ["", "balance", "network", "policy"] as const) test(`stored
       return Response.json({ id: rpc.id, jsonrpc: "2.0", result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1" });
     };
   });
-  await expect(page.getByTestId("s11-result")).toContainText(change ? "Not sent" : "Approved", { timeout: 15_000 });
+  // The stored bank confirms the signature, keeping its recorded active account.
+  // Only the vote is known. Don’t invent an approval or repeat the old tally.
+  await expect(page.getByTestId("s11-result")).toContainText(change ? "Not sent" : "Voted to approve", { timeout: 15_000 });
+  if (!change) {
+    await expect(page.getByTestId("s11-refreshing")).toBeVisible();
+    await expect(page.getByTestId("s11-formation")).toHaveCount(0);
+  }
   expect(await signed(page)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as Browser).storedCheck.sent.length)).toBe(change ? 0 : 1);
+});
+
+test("direct cancellation during the lock reports a partial vote and prevents another ballot", async ({ page }) => {
+  // The clock must start inside #5’s original ten-minute time lock.
+  await boot(page, {}, "wallet", FIXTURE_OBSERVED_AT);
+  await visit(page, `/s/${RECORDED}/proposals/5/sign/cancel`);
+  await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 30_000 });
+  await expect(page.getByTestId("s11")).toContainText("1 of 2 votes to cancel");
+  await expect(page.getByTestId("s11")).toContainText("Scheduled unlock");
+  await expect(page.getByTestId("s11")).toContainText("A partial vote doesn’t pause execution.");
+  await expect(page.getByTestId("s11")).toContainText("Your wallet signs one vote to cancel.");
+  expect(await page.getByTestId("s11").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect((await page.getByTestId("s11-hold").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await hold(page);
+  await expect(page.getByTestId("s11-result")).toContainText("Voted to cancel", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-cancellation")).toContainText("1 of 2 votes to cancel");
+  expect(await signed(page)).toBe(1);
+  await page.getByTestId("s11-done").click();
+  await expect(page.getByTestId("sign-dock")).toContainText("You voted to cancel.");
+  await expect(page.getByTestId("sign-cancel")).toHaveCount(0);
+  await expect(page.getByTestId("sign-dock-countdown")).toBeVisible();
+  await expect(page.getByTestId("sign-execute")).toHaveCount(0);
+  await page.clock.fastForward("06:01");
+  // The original #5 read still has a locked result. Elapsed local time alone
+  // offers a fresh review, never an execution or an automatic wallet request.
+  await expect(page.getByTestId("sign-strip")).toContainText("Check unlock");
+  await expect(page.getByTestId("sign-strip")).not.toHaveAttribute("data-state", "ready");
+  await expect(page.getByTestId("sign-execute")).toHaveCount(0);
+  await expect(page.getByTestId("sign-cancel")).toHaveCount(0);
+  await page.getByTestId("sign-recheck-execution").click();
+  await expect(page.getByTestId("s11")).toBeVisible();
+  expect(await signed(page)).toBe(1);
 });

@@ -3,9 +3,11 @@
  * No DOM and no network here, so every rule runs under `node --test`.
  */
 import type { Address, DecodedAction, ProposalView, RiskFlag, Sig, WordingTable } from "@opensquadron/contracts";
-import { describe, WORDING } from "@opensquadron/decode";
+import { WORDING } from "@opensquadron/decode";
 import { decimalParts, MINUS, NBSP, tokenPlaces } from "@opensquadron/ui-web";
-import { assetLabel } from "../../app/address.ts";
+import { assetName } from "../../data/market/prices.ts";
+import { cancellationVotes } from "../proposals/timing.ts";
+import { proposalDescription } from "../proposals/model.ts";
 import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
 import type { HoldVerb } from "@opensquadron/ui-web";
 import type { SheetAction, SigningRead } from "./engine.ts";
@@ -13,18 +15,56 @@ import type { SheetAction, SigningRead } from "./engine.ts";
 export const VERB_PLACARD: Record<SheetAction, string> = {
   approve: "Approve",
   reject: "Reject",
-  cancel: "Cancel",
+  cancel: "Vote to cancel",
   execute: "Execute",
   approveAndExecute: "Approve and execute",
 };
 
 export const RESULT_WORD: Record<SheetAction, string> = {
   approve: "Approved",
-  reject: "Rejected",
-  cancel: "Cancelled",
+  reject: "Voted to reject",
+  cancel: "Voted to cancel",
   execute: "Executed",
   approveAndExecute: "Executed",
 };
+
+/** Transaction confirmation proves a vote landed. Only the proposal account
+ * proves a terminal status, and a competing execution can win in the meantime. */
+export function resultWord(action: SheetAction, after?: SigningRead): string {
+  if (action === "cancel" && after?.status === "cancelled") return "Cancelled";
+  if (action === "reject" && after?.status === "rejected") return "Rejected";
+  if (action === "approve" && after?.status !== "approved" && after?.status !== "executed") return "Voted to approve";
+  return RESULT_WORD[action];
+}
+
+export function cancelOutcome(read: SigningRead, key: Address): string {
+  const votes = cancellationVotes(read.cancelled, read.members);
+  const next = votes.length + (votes.includes(key) ? 0 : 1);
+  return next >= read.threshold
+    ? `Cancels the proposal if your vote lands next (${next} of ${read.threshold}).`
+    : `${next} of ${read.threshold} votes to cancel. A partial vote doesn’t pause execution.`;
+}
+
+export function rejectionReceipt(after?: SigningRead): string {
+  if (!after) return "Vote confirmed. Current proposal status unavailable.";
+  if (after.status === "rejected") return "The rejection threshold was reached.";
+  if (after.status === "executed") return "The proposal executed before rejection reached the threshold.";
+  if (after.status === "approved") return "The proposal was approved before rejection reached the threshold.";
+  if (after.status === "cancelled") return "The proposal was cancelled.";
+  if (after.stale) return "Voting closed after a settings change.";
+  if (after.status !== "active" || !after.rejected.length) return "Vote confirmed. Refresh to check the proposal.";
+  return `${after.rejected.length} of ${after.rejectCutoff} votes to reject. Voting is still open.`;
+}
+
+export function cancellationReceipt(after?: SigningRead): string {
+  if (!after) return "Vote confirmed. Current proposal status unavailable.";
+  if (after.status === "executed") return "The proposal executed before cancellation reached the threshold.";
+  if (after.status === "cancelled") return "The cancellation threshold was reached.";
+  const count = cancellationVotes(after.cancelled, after.members).length;
+  if (after.status !== "approved" || !count) return "Vote confirmed. Refresh to check the proposal.";
+  if (after.txKind === "config" && after.stale) return `${count} of ${after.threshold} votes to cancel. Stale settings cannot execute.`;
+  return `${count} of ${after.threshold} votes to cancel. Execution remains possible after the lock.`;
+}
 
 /** The hold verb for each action: approve-and-execute is held as an approval. */
 export const HOLD_VERB: Record<SheetAction, HoldVerb> = {
@@ -92,7 +132,7 @@ export const CLOSED = {
 
 /** True when the verified read contains any undecoded instruction or an unknown-program flag. */
 export function hasUnknownInstruction(read: Pick<SigningRead, "actions" | "flags">): boolean {
-  return read.actions.some((a) => a.kind === "unknown") || read.flags.some((f) => f.code === "UNKNOWN_PROGRAM");
+  return !read.actions.length || read.actions.some((a) => a.kind === "unknown") || read.flags.some((f) => f.code === "UNKNOWN_PROGRAM");
 }
 
 /** True for actions that can authorize or trigger vault or settings execution. */
@@ -248,7 +288,7 @@ export function summaryOf(actions: readonly DecodedAction[]): string {
   const a = mainAction(actions);
   if (!a) return "No actions";
   const more = actions.filter((x) => x !== a && !QUIET_KINDS.has(x.kind)).length;
-  const title = describe(a).title;
+  const title = proposalDescription(a).title;
   return more === 0 ? title : `${title}, and ${more} more ${more === 1 ? "action" : "actions"}`;
 }
 
@@ -264,7 +304,7 @@ export function exactFigure(value: string, places: number): string {
 }
 
 function exactToken(value: string, asset: { mint: string; symbol?: string | undefined; decimals?: number | undefined }): string {
-  const unit = assetLabel(asset);
+  const unit = assetName({ mint: asset.mint, decimals: asset.decimals ?? -1 });
   return `${exactFigure(value, tokenPlaces(unit, asset.decimals ?? 6))}${NBSP}${unit}`;
 }
 
@@ -293,14 +333,15 @@ export function amountOf(actions: readonly DecodedAction[]): string | null {
 
 /** True when two reads show the same thing: the same bytes, decode, warnings and state. */
 export function sameShown(action: SheetAction, a: SigningRead, b: SigningRead): boolean {
-  // blockFor already rules out duplicate votes. Compare the counts behind “After your
-  // signature” even when the other member's vote leaves the proposal status unchanged.
+  // Reconfirm the review if a vote, the roster or the unlock conditions changed,
+  // even when the totals look identical. A regressing slot cannot prove stability.
+  if (b.slot < a.slot || a.statusAt !== b.statusAt ||
+      JSON.stringify([a.members, a.voters, a.executors]) !== JSON.stringify([b.members, b.voters, b.executors])) return false;
   if ((action === "approve" || action === "approveAndExecute") && a.approved.length !== b.approved.length) return false;
-  if (action === "reject" && (a.rejected.length !== b.rejected.length || a.rejectCutoff !== b.rejectCutoff)) return false;
-  if (action === "cancel" && a.cancelled.length !== b.cancelled.length) return false;
+  if (action === "reject" && (a.rejectCutoff !== b.rejectCutoff || JSON.stringify(a.rejected) !== JSON.stringify(b.rejected))) return false;
+  if ((action === "execute" || action === "cancel") && JSON.stringify(a.cancelled) !== JSON.stringify(b.cancelled)) return false;
   if ((a.swap || b.swap) && action !== "reject" && action !== "cancel") {
     if (!a.swap || !b.swap || a.swap.digest !== b.swap.digest || b.swap.slot < a.swap.slot ||
-        b.slot < a.slot || a.statusAt !== b.statusAt ||
         JSON.stringify([a.approved, a.rejected, a.cancelled]) !== JSON.stringify([b.approved, b.rejected, b.cancelled])) return false;
   }
   const same = (x: Uint8Array, y: Uint8Array) => x.length === y.length && x.every((v, i) => v === y[i]);

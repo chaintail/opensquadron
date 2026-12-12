@@ -11,7 +11,7 @@ import type { Address, ProposalView, SquadronSnapshot } from "@opensquadron/cont
 import {
   age, Button, CountdownChip, FlightStrip, Formation, KitStyles, SettlementChip, SourceChip, Tag, ToneTag,
 } from "@opensquadron/ui-web";
-import type { StripState } from "@opensquadron/ui-web";
+import { chainLocked, executionBlock, needsYou, stripState } from "../proposals/model.ts";
 import { errorMessage, explorerUrl, IdentityControl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposal, useSettlement, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
@@ -20,7 +20,8 @@ import { needsPriceAck } from "../intel/priceGate.ts";
 import { useSigningPrice } from "./useSigningPrice.ts";
 import { sameSigningRisk } from "./swapMarket.ts";
 import type { SigningGate } from "./swapMarket.ts";
-import { ACTION_SLUG, sameShown, needsAck, actionFromSlug, amountOf, approveRunsNow, classifySignPageReads, settlesByKeeper, summaryOf } from "./model.ts";
+import { unlockTime } from "../proposals/timing.ts";
+import { hasUnknownInstruction, ACTION_SLUG, sameShown, needsAck, actionFromSlug, amountOf, approveRunsNow, classifySignPageReads, settlesByKeeper, summaryOf } from "./model.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
 import { SignStyles, Skeleton, StatusBlock } from "./parts.tsx";
 import { SignSheet } from "./SignSheet.tsx";
@@ -119,28 +120,25 @@ function kindWord(p: ProposalView): string {
   return "Proposal";
 }
 
-function stripState(p: ProposalView, key: Address | null, now: number): StripState {
-  if (p.status === "executed") return "executed";
-  if (p.status === "rejected" || p.status === "cancelled") return "rejected";
-  if (p.flags.some((f) => f.severity === "danger") || p.simulation?.verdict === "contradicted") return "flagged";
-  if (p.status === "approved") return p.executableAt !== undefined && now >= p.executableAt ? "ready" : "waiting";
-  if (key && !p.approved.includes(key) && !p.rejected.includes(key)) return "you";
-  return "waiting";
-}
-
 function Strip({ p, squadron, keyAddr, now, settlement }: { p: ProposalView; squadron?: SquadronSnapshot; keyAddr: Address | null; now: number; settlement?: ReturnType<typeof useSettlement>["data"] }) {
   const voters = squadron ? squadron.members.filter((m) => m.vote).length : p.threshold + p.rejectCutoff - 1;
   const agent = squadron?.members.find((m) => m.key === p.creator && m.kind === "agent");
   const amount = amountOf(p.actions);
+  const at = squadron ? unlockTime(p, squadron) : undefined;
+  const personal = !!squadron && needsYou(p, squadron, { key: keyAddr, canSign: !!keyAddr }, now);
+  const block = p.status === "approved" && squadron ? executionBlock(p, squadron) : undefined;
   let end: React.ReactNode;
   if (p.status === "executed") end = settlement ? <SettlementChip settlement={settlement} /> : <ToneTag tone="pass">Executed</ToneTag>;
-  else if (p.status === "rejected") end = <Formation voters={voters} threshold={p.threshold} approved={p.approved.length} rejected={p.rejected.length} isRejected />;
+  else if (p.status === "rejected") end = <ToneTag tone="muted" glyph={null}>Rejected</ToneTag>;
   else if (p.status === "cancelled") end = <ToneTag tone="muted" glyph={null}>Cancelled</ToneTag>;
-  else if (p.status === "approved" && p.executableAt !== undefined) end = <CountdownChip executableAt={p.executableAt} testId="sign-countdown" />;
-  else end = <Formation voters={voters} threshold={p.threshold} approved={p.approved.length} rejected={p.rejected.length} yourTurn={!!keyAddr && !p.approved.includes(keyAddr) && !p.rejected.includes(keyAddr) && p.status === "active"} />;
+  else if (p.status === "draft") end = <ToneTag tone="muted" glyph={null}>Draft</ToneTag>;
+  else if (block) end = <ToneTag tone="muted" glyph={null}>{block}</ToneTag>;
+  else if (p.status === "approved" && at !== undefined && now < at) end = <CountdownChip executableAt={at} now={now} testId="sign-countdown" />;
+  else if (p.status === "approved") end = <ToneTag tone="ink" glyph={null}>{at === undefined ? "Approved" : chainLocked(p) ? "Check unlock" : "Unlocked"}</ToneTag>;
+  else end = <Formation voters={voters} threshold={p.threshold} approved={p.approved.length} rejected={p.rejected.length} yourTurn={personal && !hasUnknownInstruction(p)} />;
   return (
     <FlightStrip
-      state={stripState(p, keyAddr, now)}
+      state={stripState(p, personal, now, squadron)}
       index={`#${p.index}`}
       kind={kindWord(p)}
       vault={p.vaultIndex !== undefined ? `Vault ${p.vaultIndex}` : undefined}
@@ -165,11 +163,15 @@ function Dock({ p, squadron, keyAddr, open, now }: { p: ProposalView; squadron?:
       </div>
     );
   }
+  if (!p.read.match) return <StatusBlock wrap>Endpoints disagree. Nothing to sign.</StatusBlock>;
+  if (p.kind === "batch") return <StatusBlock wrap>Batch signing is unavailable here.</StatusBlock>;
   const member = squadron?.members.find((m) => m.key === keyAddr);
   const voter = member?.vote ?? false;
   const executor = member?.execute ?? false;
   const go = (a: SheetAction) => () => open(a);
   if (p.status === "active") {
+    if (p.stale) return <StatusBlock wrap>Settings changed. Voting is closed.</StatusBlock>;
+    if (p.rejected.includes(keyAddr)) return <StatusBlock wrap>You voted to reject.</StatusBlock>;
     if (!voter) return <StatusBlock wrap>Your key cannot vote on this squadron. Nothing to sign.</StatusBlock>;
     if (p.approved.includes(keyAddr)) {
       const more = Math.max(0, p.threshold - p.approved.length);
@@ -182,7 +184,7 @@ function Dock({ p, squadron, keyAddr, open, now }: { p: ProposalView; squadron?:
           <Button tone="secondary" onClick={go("reject")} testId="sign-reject">
             Reject
           </Button>
-          {runNow ? (
+          {hasUnknownInstruction(p) ? <StatusBlock wrap>Unknown instruction. Approval blocked.</StatusBlock> : runNow ? (
             <Button tone="primary" onClick={go("approveAndExecute")} testId="sign-approve-execute">
               Approve and execute
             </Button>
@@ -196,27 +198,35 @@ function Dock({ p, squadron, keyAddr, open, now }: { p: ProposalView; squadron?:
     );
   }
   if (p.status === "approved") {
-    const locked = p.executableAt !== undefined && now < p.executableAt;
+    const at = squadron ? unlockTime(p, squadron) : undefined;
+    const blocked = p.stale && p.kind === "config" ? "Stale settings cannot execute."
+      : hasUnknownInstruction(p) ? "Unknown instruction. Execution blocked."
+      : at === undefined ? "Unlock time unverified." : null;
     return (
       <div className="sg-dock" data-testid="sign-dock">
-        {locked ? (
+        {blocked ? <StatusBlock wrap>{blocked}</StatusBlock> : at !== undefined && now < at ? (
           <StatusBlock>
-            <CountdownChip executableAt={p.executableAt!} testId="sign-dock-countdown" />
+            <CountdownChip executableAt={at} now={now} testId="sign-dock-countdown" />
           </StatusBlock>
+        ) : executor && (chainLocked(p) || (squadron && executionBlock(p, squadron))) ? (
+          <Button tone="secondary" wide onClick={go("execute")} testId="sign-recheck-execution">
+            {chainLocked(p) ? "Check unlock" : "Check execution"}
+          </Button>
         ) : executor ? (
           <Button tone="pass" wide onClick={go("execute")} testId="sign-execute">
             Execute
           </Button>
-        ) : null}
-        {voter ? (
+        ) : <StatusBlock wrap>Your key cannot execute.</StatusBlock>}
+        {p.cancelled.includes(keyAddr) ? <StatusBlock wrap>You voted to cancel.</StatusBlock> : voter ? (
           <Button tone="secondary" wide onClick={go("cancel")} testId="sign-cancel">
-            Cancel
+            Vote to cancel
           </Button>
         ) : null}
       </div>
     );
   }
-  if (p.status === "rejected" || p.status === "cancelled") return <StatusBlock>Rejected. Nothing moved.</StatusBlock>;
+  if (p.status === "cancelled") return <StatusBlock>Cancelled. Nothing moved.</StatusBlock>;
+  if (p.status === "rejected") return <StatusBlock>Rejected. Nothing moved.</StatusBlock>;
   return null;
 }
 
@@ -315,13 +325,13 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
       ) : null}
       <Strip p={view} squadron={squadron.data} keyAddr={keyAddr} now={now} settlement={s} />
       <Dock p={view} squadron={squadron.data} keyAddr={keyAddr} open={open} now={now} />
-      <SheetHost stack={stack} multisig={multisig} index={index} action={action} projection={view} settlement={s} onClose={close} />
+      <SheetHost stack={stack} multisig={multisig} index={index} action={action} projection={view} earlier={old || proposal.isStale} settlement={s} onClose={close} />
     </div>
   );
 }
 
-function SheetHost({ stack, multisig, index, action, projection, settlement, onClose }: {
-  stack: SignStack; multisig: string; index: string; action: SheetAction | null; projection: ProposalView;
+function SheetHost({ stack, multisig, index, action, projection, earlier, settlement, onClose }: {
+  stack: SignStack; multisig: string; index: string; action: SheetAction | null; projection: ProposalView; earlier: boolean;
   settlement: ReturnType<typeof useSettlement>["data"]; onClose: () => void;
 }) {
   // Keep the last action while the sheet animates out.
@@ -331,11 +341,11 @@ function SheetHost({ stack, multisig, index, action, projection, settlement, onC
   }, [action]);
   const shown = action ?? last;
   if (!shown) return null;
-  return <SheetFlow key={`${shown}:${action ? "open" : "closed"}`} stack={stack} multisig={multisig} index={index} action={shown} open={!!action} projection={projection} settlement={settlement} onClose={onClose} />;
+  return <SheetFlow key={`${shown}:${action ? "open" : "closed"}`} stack={stack} multisig={multisig} index={index} action={shown} open={!!action} projection={projection} earlier={earlier} settlement={settlement} onClose={onClose} />;
 }
 
-function SheetFlow({ stack, multisig, index, action, open, projection, settlement, onClose }: {
-  stack: SignStack; multisig: string; index: string; action: SheetAction; open: boolean; projection: ProposalView;
+function SheetFlow({ stack, multisig, index, action, open, projection, earlier, settlement, onClose }: {
+  stack: SignStack; multisig: string; index: string; action: SheetAction; open: boolean; projection: ProposalView; earlier: boolean;
   settlement: ReturnType<typeof useSettlement>["data"]; onClose: () => void;
 }) {
   const { identity } = useIdentity();
@@ -450,6 +460,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, settlemen
       index={index}
       phase={phase}
       projection={projection}
+      earlier={earlier}
       signer={signer}
       settlement={settlement}
       explorer={(kind, value) => explorerUrl(settings, kind, value)}
