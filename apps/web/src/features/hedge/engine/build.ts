@@ -42,7 +42,7 @@ export const QUOTE_TTL = 60_000;
 export function verifyQuote(quote: PerpQuote, now: number, latest: PerpQuote = quote): void {
   for (const item of [quote, latest]) {
     const r = item.request;
-    if (!Number.isSafeInteger(item.observedAt) || now - item.observedAt >= QUOTE_TTL || item.observedAt > now + 5_000) {
+    if (!Number.isSafeInteger(item.observedAt) || now - item.observedAt >= QUOTE_TTL || item.observedAt > now) {
       throw new Error("The quote expired. Refresh the price and review again.");
     }
     if ((item.venue !== "phoenix" && item.venue !== "jupiter") || r.side !== "short" || r.symbol !== "SOL" ||
@@ -67,7 +67,7 @@ export interface Prepared {
   readonly quote: PerpQuote;
   readonly wireHash: string;
   readonly height: number;
-  readonly verifyPlan: (now: number) => Promise<void>;
+  readonly verifyPlan: (clock: () => number) => Promise<void>;
   index: string;
   prepared: PreparedTx;
   checked: CheckedTx;
@@ -247,9 +247,11 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
       }
       action = open;
     }
-    const verifyPlan = async (now: number) => {
+    const verifyPlan = async (clock: () => number) => {
       await holdings();
-      verifyQuote(quote, now, await input.refreshQuote?.());
+      const latest = await input.refreshQuote?.();
+      const now = clock();
+      verifyQuote(quote, now, latest);
       const fresh = { rpc, now };
       const rebuilt = await buildOpen(fresh, quote, env(index));
       const needed = phoenix ? phoenixShortfall(rebuilt) : null;
@@ -373,7 +375,7 @@ export async function submitHedgeProposal(input: SubmitInput): Promise<{ signatu
     rpc: input.rpc, read: review.authority, creator: review.creator, prepared: review.prepared,
     intent: review.intent, reviewedWireHash: review.wireHash, reviewedHeight: review.height,
     sign: input.signTransaction, current, signal: input.signal, broadcast: input.broadcast,
-    verifyPlan: () => review.verifyPlan(now()),
+    verifyPlan: () => review.verifyPlan(now),
   });
   const signedB64 = bytesToBase64(out);
   const lastValidBlockHeight = review.height;
