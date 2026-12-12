@@ -77,6 +77,18 @@ internal class MemberAlerts private constructor(private val app: Context) {
         clearNotifications = { PushNotifier(app).cancelRemote() },
     )
 
+    /** Reuse the single member bridge, never an alert session or any push capability. */
+    suspend fun authenticateReview(
+        scope: AlertScope,
+        proof: MemberAlertSignIn,
+        current: () -> Boolean,
+    ): String {
+        require(trusted && proof.member == scope.member.value && proof.multisig == scope.multisig.value)
+        return bridge.authenticateAgentReview(proof) {
+            AppLock.Main.state.value != LockState.Locked && current() && directory.session().alertScope() == scope
+        }
+    }
+
     fun tokenChanged(token: String) {
         registrar.tokenChanged(token)
         refreshes.value++

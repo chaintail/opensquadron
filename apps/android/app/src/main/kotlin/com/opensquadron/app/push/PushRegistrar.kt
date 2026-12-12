@@ -2,6 +2,7 @@ package com.opensquadron.app.push
 
 import com.opensquadron.app.feature.links.AppLink
 import com.opensquadron.app.wallet.MemberAlertSignIn
+import com.opensquadron.app.wallet.MemberPurpose
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -130,6 +131,7 @@ internal class PushRegistrar(
         val scope = review.scope
         val stamp = review.revision
         change(scope, stamp) { previous ->
+            if (review.proof.purpose != MemberPurpose.Alerts) throw AlertException(AlertFailure.Interrupted)
             val adding = review.events.isNotEmpty()
             if (!adding && !previous.removing) throw AlertException(AlertFailure.Interrupted)
             if (adding && (!allowed() || project() == null || project() != review.project)) {
@@ -149,7 +151,9 @@ internal class PushRegistrar(
             if (!verified()) throw AlertException(AlertFailure.Expired)
             val identity = api.session(scope, review.proof, signature)
             checkScope(scope, stamp)
-            if (identity.scope != scope || now() >= identity.expiresAt || identity.expiresAt > review.proof.expiresAt) {
+            if (identity.scope != scope || identity.purpose != MemberPurpose.Alerts ||
+                !identity.validAt(now()) || identity.expiresAt > review.proof.expiresAt
+            ) {
                 throw AlertException(AlertFailure.Expired)
             }
             session = identity
@@ -184,11 +188,11 @@ internal class PushRegistrar(
         var record = initial
         fun credential(): PushSession {
             checkScope(scope, stamp)
-            return session?.takeIf { it.scope == scope && now() < it.expiresAt }
+            return session?.takeIf { it.scope == scope && it.purpose == MemberPurpose.Alerts && it.validAt(now()) }
                 ?: throw AlertException(AlertFailure.Expired)
         }
         checkScope(scope, stamp)
-        if (session?.let { it.expiresAt <= now() || it.scope != scope } == true) session = null
+        if (session?.let { !it.validAt(now()) || it.scope != scope || it.purpose != MemberPurpose.Alerts } == true) session = null
         var keep: String? = null
         if (record.desired.isNotEmpty()) {
             if (project() != record.project) throw AlertException(AlertFailure.Expired)
