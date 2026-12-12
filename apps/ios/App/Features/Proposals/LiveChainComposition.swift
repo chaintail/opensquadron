@@ -620,7 +620,7 @@ public final class VerifiedDualEndpointReader: Sendable {
         )
     }
 
-    private static func mapStatus(_ status: StoredProposalStatus) -> (ProposalStatus, Int64) {
+    static func mapStatus(_ status: StoredProposalStatus) -> (ProposalStatus, Int64) {
         switch status {
         case .draft(let ts): return (.draft, Int64(ts) ?? 0)
         case .active(let ts): return (.active, Int64(ts) ?? 0)
