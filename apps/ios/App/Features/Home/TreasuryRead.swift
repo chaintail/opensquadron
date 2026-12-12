@@ -36,6 +36,8 @@ struct TreasuryRead: Sendable {
     let coverage: TreasuryCoverage
     /// nil means the optional venue read failed. An empty successful read is distinct.
     var positions: [PerpPosition]? = []
+    var positionVaults: [String: UInt8] = [:]
+    var venueTimes: VenueTimes?
 
     /// Always read governance, proposals and the primary vault locally. A server outage must
     /// neither suppress those results nor turn a failed verification into a successful read.
@@ -52,34 +54,29 @@ struct TreasuryRead: Sendable {
                                       multisig: multisig, resource: "positions")
         let verified = try await reader.loadSquadronHomeAndProposals(multisig: multisig)
         try Task.checkCancellation()
-        if let projected = await remote,
-           let valued = merging(projected, with: verified.overview) {
-            let positions = await venues
-            let owners = Set(valued.snapshot.vaults.map(\.address))
-            let checked = positions.flatMap { rows -> [PerpPosition]? in
-                guard rows.allSatisfy({ owners.contains($0.owner) }),
-                      Set(rows.map(\.account)).count == rows.count else { return nil }
-                return rows
-            }
-            return TreasuryRead(overview: valued, proposals: verified.proposals, coverage: .valued, positions: checked)
-        }
-        return TreasuryRead(
-            overview: verified.overview,
-            proposals: verified.proposals,
-            coverage: settings.serverUrl.isEmpty ? .nativeOnly : .serverUnavailable
+        let (valuation, venue) = await (remote, venues)
+        try Task.checkCancellation()
+        return combining(
+            chain: verified.overview, proposals: verified.proposals, serverConfigured: !settings.serverUrl.isEmpty,
+            projection: valuation?.value, venue: venue
         )
     }
 
-    private static func projection<T: Decodable & Sendable>(
-        _ type: T.Type, shape: String, server: String, multisig: String, resource: String
-    ) async -> T? {
-        guard let origin = SettingsProbe.normalizeOrigin(server),
-              let url = URL(string: "\(origin)/v1/squadrons/\(multisig)/\(resource)") else { return nil }
-        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              let http = response as? HTTPURLResponse, http.statusCode == 200,
-              http.url == url, !Task.isCancelled else { return nil }
-        return try? ContractJson.decode(type, shape: shape, from: data)
+    static func combining(
+        chain: SquadronOverview, proposals: [ProposalView], serverConfigured: Bool,
+        projection: SquadronOverview?, venue: TreasuryProjection<[PerpPosition]>?
+    ) -> TreasuryRead {
+        let valued = projection.flatMap { merging($0, with: chain) }
+        let overview = valued ?? chain
+        let owners = venue.flatMap {
+            positionOwners($0.value, snapshot: overview.snapshot, allowOtherVaults: valued == nil)
+        }
+        return TreasuryRead(
+            overview: overview, proposals: proposals,
+            coverage: valued != nil ? .valued : (serverConfigured ? .serverUnavailable : .nativeOnly),
+            positions: owners == nil ? nil : venue?.value, positionVaults: owners ?? [:],
+            venueTimes: owners == nil ? nil : venue?.times
+        )
     }
 
     /// Never use remote governance, proposal counts or unverified Receive destinations.

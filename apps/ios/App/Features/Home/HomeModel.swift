@@ -552,6 +552,8 @@ public final class TreasuryDataStore: ObservableObject {
     @Published private(set) var coverage: TreasuryCoverage = .valued
     @Published private(set) var mismatch = false
     @Published private(set) var venueDataUnavailable = false
+    @Published private(set) var venueTimes: VenueTimes?
+    @Published private(set) var positionVaults: [String: UInt8] = [:]
     private var refreshedAtMs: Int64?
     private var requestID = UUID()
 
@@ -568,6 +570,8 @@ public final class TreasuryDataStore: ObservableObject {
         referenceNowMs = nil
         refreshedAtMs = nil
         venueDataUnavailable = false
+        venueTimes = nil
+        positionVaults = [:]
         coverage = .valued
         mismatch = false
         hasError = false
@@ -631,6 +635,8 @@ public final class TreasuryDataStore: ObservableObject {
             healthFindings = []
             positions = result.positions ?? []
             venueDataUnavailable = result.positions == nil
+            venueTimes = result.venueTimes
+            positionVaults = result.positionVaults
             solPrice = result.overview.balances.first { $0.asset.mint.value == "SOL" }?.price
             referenceNowMs = nil
             refreshedAtMs = currentNowMs
