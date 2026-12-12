@@ -144,8 +144,8 @@ export function Assets() {
     [balances.data, selection, consistent, now]);
   const venues = useMemo(
     () => consistent && balances.data && positions.data && squadron.data && selection !== null
-      ? venueRows(balances.data, positions.data, squadron.data, selection) : null,
-    [balances.data, positions.data, squadron.data, selection, consistent],
+      ? venueRows(balances.data, positions.data, squadron.data, selection, now, positions.dataUpdatedAt) : null,
+    [balances.data, positions.data, positions.dataUpdatedAt, squadron.data, selection, consistent, now],
   );
 
   const loading = squadron.isPending || balances.isPending;
@@ -308,6 +308,11 @@ export function Assets() {
             ) : venues && venues.rows.length > 0 ? (
               <Group title="Venue accounts" count={venues.rows.length} id="s06-at-venues-head">
                 <div className="os-card s06-surface s06-surface--venues">
+                  {venues.total === undefined && (
+                    <p className="s06-warning os-t-caption" role="status" data-testid="s06-venue-note">
+                      Net equity is unavailable for one or more accounts. Open Positions to check prices, fees and pending trades.
+                    </p>
+                  )}
                   <ul className="s06-vlist" data-testid="s06-at-venues">
                     {venues.rows.map((row, i, all) => (
                       <VenueRowView

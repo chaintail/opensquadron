@@ -4,6 +4,7 @@
  * Nothing here reads a clock, a provider or the DOM.
  */
 import type { Address, Exact, PerpPosition, Reading, SquadronSnapshot, ValuedBalance, VenueId } from "@opensquadron/contracts";
+import { venueTotals } from "../../data/live/equity.ts";
 import { compare, divide, multiply, sum } from "@opensquadron/risk";
 import { NBSP, decimalParts, percent, rawToExact, tokenFromRaw, tokenPlaces, usd } from "@opensquadron/ui-web";
 import { PRICE_FRESH_MS as FRESH_MS, comparePriceExpiry, outdated, positive } from "../../data/market/prices.ts";
@@ -212,40 +213,47 @@ export interface VenueRows {
 }
 
 /**
- * One row per venue account of the selection. Equity is what the venue holds for the vault: the
- * balance read from the venue, else collateral plus unrealised profit of its positions.
+ * An explicit venue balance covers the whole vault. Without one, each open account must
+ * report net equity or every accrued charge. Never infer a complete total from a partial read.
  */
 export function venueRows(
   balances: readonly ValuedBalance[],
   positions: readonly PerpPosition[],
   snapshot: Pick<SquadronSnapshot, "vaults">,
   selection: Selection,
+  now?: number,
+  positionsAt?: number,
 ): VenueRows {
   const vaultOf = (owner: Address) => snapshot.vaults.find((v) => v.address === owner)?.index;
-  const accounts = new Map<string, { venue: VenueId; owner: Address; equity: Exact[]; held: (Exact | undefined)[]; pnl: Exact[] }>();
+  const accounts = new Map<string, { venue: VenueId; owner: Address; positions: PerpPosition[]; held: (Exact | undefined)[] }>();
+  const current = now === undefined || (positionsAt !== undefined && Number.isSafeInteger(positionsAt) &&
+    positionsAt > 0 && positionsAt <= now && now - positionsAt <= 60_000);
   const entry = (venue: VenueId, owner: Address) => {
     const key = `${venue}:${owner}`;
-    const e = accounts.get(key) ?? { venue, owner, equity: [], held: [], pnl: [] };
+    const e = accounts.get(key) ?? { venue, owner, positions: [], held: [] };
     accounts.set(key, e);
     return e;
   };
   for (const b of balances) {
     if (b.holder === "vault" || !inSelection(selection, b.vaultIndex)) continue;
-    entry(b.holder, b.owner).held.push(b.valueUsd);
+    if (vaultOf(b.owner) !== b.vaultIndex) continue;
+    const fresh = !!b.price && positive(b.price.value) && !b.price.stale && (now === undefined || !outdated(b.price, now));
+    entry(b.holder, b.owner).held.push(fresh ? b.valueUsd : undefined);
   }
   for (const p of positions) {
     const vaultIndex = vaultOf(p.owner);
     if (vaultIndex === undefined || !inSelection(selection, vaultIndex)) continue;
-    const e = entry(p.venue, p.owner);
-    e.equity.push(sum([p.collateralUsd, p.unrealizedPnlUsd]));
-    e.pnl.push(p.unrealizedPnlUsd);
+    entry(p.venue, p.owner).positions.push(p);
   }
   const rows = [...accounts.entries()]
     .map(([key, e]): VenueRow => {
-      const equity = e.held.length > 0 && e.held.every((v): v is Exact => v !== undefined)
-        ? sum(e.held)
-        : e.equity.length > 0 ? sum(e.equity) : undefined;
-      const pnl = e.pnl.length > 0 ? sum(e.pnl) : undefined;
+      const filled = e.positions.filter(p => !p.pending || p.pending.state === "filled");
+      const net = current && filled.length && filled.length === e.positions.length ? venueTotals(filled) : null;
+      const equity = e.held.length > 0
+        ? e.held.every((v): v is Exact => v !== undefined) ? sum(e.held) : undefined
+        : net?.equity;
+      const pnl = current && filled.length && filled.every(p => compare(p.markPrice, "0") > 0)
+        ? sum(filled.map(p => p.unrealizedPnlUsd)) : undefined;
       return {
         key,
         venue: e.venue,
