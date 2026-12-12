@@ -39,3 +39,13 @@ export function readDraft(hash: string, multisig: string, now: number): DraftRev
   if (draftPath(multisig, request) + "&expiresAt=" + expiresAt !== "/s/" + multisig + "/draft" + hash) return null;
   return { request, expiresAt };
 }
+
+/** Every destination is an editable review surface, never a signing action. */
+export function reviewPath(hash: string, multisig: string, now: number): string | null {
+  const draft = readDraft(hash, multisig, now);
+  if (!draft) return null;
+  const request = draft.request;
+  const page = request.tool === "draft_transfer" ? "send" : request.tool === "draft_swap" ? "swap"
+    : request.args.op === "open" ? "hedge" : "positions";
+  return "/s/" + multisig + "/" + page + hash;
+}
