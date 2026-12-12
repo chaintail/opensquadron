@@ -23,6 +23,7 @@ import type { LocalSignScenario } from "./support/page.ts";
 import { attachEd25519Wallet } from "./support/wallet.ts";
 
 interface SignFlowScenario extends LocalSignScenario {
+  market?: "pass" | "stop" | "missing";
   changed?: boolean;
   signer?: string;
 }
@@ -38,7 +39,9 @@ async function bootSignPage(page: Page, scenario: SignFlowScenario = {}, wrongNe
     (s) => {
       (globalThis as { __opensquadronLocalChain?: unknown }).__opensquadronLocalChain = s;
     },
-    { ...scenario, signer: kp.publicKey.toBase58() },
+    // Freeze the baseline at the reviewed order price. The static portfolio snapshot
+    // has no current market by design. Missing and changed marks have their own cases.
+    { market: "pass" as const, ...scenario, signer: kp.publicKey.toBase58() },
   );
   await page.addInitScript(([rpcPrimary, rpcSecondary]) => {
     localStorage.setItem("opensquadron.settings.v1", JSON.stringify({ version: 1, network: "mainnet-beta", rpcPrimary, rpcSecondary }));
@@ -61,7 +64,7 @@ async function steerSignChain(page: Page, scenario: SignFlowScenario): Promise<v
   await page.evaluate((s) => {
     const g = globalThis as { __opensquadronLocalChain?: SignFlowScenario };
     const prev = g.__opensquadronLocalChain;
-    g.__opensquadronLocalChain = prev?.signer ? { signer: prev.signer, ...s } : s;
+    g.__opensquadronLocalChain = prev?.signer ? { ...prev, ...s } : s;
   }, scenario);
 }
 
@@ -95,6 +98,21 @@ async function approveThenExecute(page: Page, signedCount: () => number): Promis
 }
 
 test.describe("S11 signing flows with injected wallet", () => {
+  for (const scenario of ["missing", "stop"] as const) {
+    test(`a ${scenario} price requires independent review before a signature`, async ({ page }) => {
+      const { harness, wallet, networkChecks } = await bootSignPage(page, { market: scenario });
+      await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);
+      await expect(page.getByTestId("s11-price")).toContainText(
+        scenario === "missing" ? "could not be verified" : "outside your 0.50% price tolerance",
+      );
+      await expect(page.getByTestId("s11-ack")).not.toBeChecked();
+      await expect(page.getByTestId("s11-hold")).toBeDisabled();
+      expect(wallet.signedSignatures).toHaveLength(0);
+      expect(networkChecks).toHaveLength(0);
+      harness.assertClean();
+    });
+  }
+
   test("approve, countdown, execute, and keeper fill", async ({ page }) => {
     const { harness, wallet, networkChecks } = await bootSignPage(page, { settlement: "filled" });
     await approveThenExecute(page, () => wallet.signedSignatures.length);
