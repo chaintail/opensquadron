@@ -11,6 +11,8 @@ export interface EndpointBatchLimits {
 }
 
 export type TransportOptions = {
+  /** Only opt in on a display-only reader. Never use for transaction review, signing or confirmation. */
+  projectionReads?: boolean;
   fetch?: typeof fetch;
   timeoutMs?: number;
   retries?: number;
@@ -171,8 +173,8 @@ function extractContextSlot(data: unknown): number | undefined {
 }
 
 /**
- * Read sharing, off by default; the web app turns it on with `shareReads()`. While on, every Transport in
- * this JavaScript context sends identical pure reads (same endpoint, method and params) once: a read in
+ * Read sharing requires both `shareReads()` and a display-only transport with `projectionReads: true`.
+ * Such transports send identical pure reads (same endpoint, method and params) once: a read in
  * flight is shared, and a successful answer is reused for `READ_REUSE_MS`. Failures are never kept, nor
  * answers whose context slot is behind the `minContextSlot` the read asked for.
  * Reads with a per-call timeout (slot-lag retries) and every other method always reach the network.
@@ -187,15 +189,15 @@ type SharedRead = { promise: Promise<unknown>; until?: number };
 let readSharing = false;
 const sharedReads = new Map<string, SharedRead>();
 
-/** Turns read sharing on or off for this JavaScript context and forgets every kept answer. */
+/** Enables or disables reuse among opted-in display readers. Signing readers remain isolated. */
 export function shareReads(on = true): void {
   readSharing = on;
   sharedReads.clear();
 }
 
-/** Drops every kept answer, so a read made after a failure reaches the network; reads in flight stay shared. */
+/** Detach all pending and completed reads. Existing waiters can finish but cannot repopulate the cache. */
 export function forgetSharedReads(): void {
-  for (const [key, entry] of sharedReads) if (entry.until !== undefined) sharedReads.delete(key);
+  sharedReads.clear();
 }
 
 /** JSON with object keys sorted, so equal params give one key whatever their key order. */
@@ -223,6 +225,7 @@ export class Transport {
   readonly #retries: number;
   readonly #delay: number;
   readonly #signal: AbortSignal | undefined;
+  readonly #projectionReads: boolean;
   readonly #batchLimits = new Map<string, number>();
   readonly #accountsLimits = new Map<string, number>();
   #id = 0;
@@ -242,6 +245,7 @@ export class Transport {
     this.#retries = options.retries ?? 2;
     this.#delay = options.retryDelayMs ?? 100;
     this.#signal = options.signal;
+    this.#projectionReads = options.projectionReads === true;
     checkRange(this.#timeout, 1);
     checkRange(this.#retries, 0);
     checkRange(this.#delay, 0);
@@ -337,7 +341,7 @@ export class Transport {
       return sent;
     }
     const isolated = signal !== undefined || timeoutMs !== this.#timeout;
-    if (!readSharing || !SHARED_METHODS.has(method) || timeoutMs !== this.#timeout) {
+    if (!this.#projectionReads || !readSharing || !SHARED_METHODS.has(method) || timeoutMs !== this.#timeout) {
       return this.#request(endpoint, method, params, signal, timeoutMs, isolated);
     }
     const key = `${endpoint} ${method} ${stableJson(params)}`;
