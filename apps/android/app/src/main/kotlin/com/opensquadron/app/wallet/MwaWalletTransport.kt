@@ -261,7 +261,7 @@ class MwaWalletTransport internal constructor(
 private class MwaWalletChannel(
     private val operations: AdapterOperations,
     private val protocolVersion: SessionProperties.ProtocolVersion,
-) : WalletChannel {
+) : WalletChannel, MemberAlertChannel {
 
     override suspend fun authorize(identity: AppIdentity, chain: String, authToken: String?): WalletGrant =
         runMapped {
@@ -315,6 +315,19 @@ private class MwaWalletChannel(
                 // MWA 1.0 wallets always implement signTransactions without listing MWA 2.0 feature ids.
                 legacySignTransactionsFlag = protocolVersion == SessionProperties.ProtocolVersion.LEGACY,
             )
+        }
+
+    override suspend fun proveMembership(proof: MemberAlertSignIn, account: WalletAccount): ByteArray =
+        runMapped {
+            if (!proof.matches(account)) throw WalletFailure.NotAuthorized()
+            val reply = operations.signMessagesDetached(
+                messages = arrayOf(proof.message.toByteArray()),
+                addresses = arrayOf(account.publicKey),
+            ).messages.singleOrNull() ?: throw WalletFailure.NotAuthorized()
+            if (!reply.message.contentEquals(proof.message.toByteArray()) ||
+                reply.addresses.size != 1 || !account.sameKey(reply.addresses[0])
+            ) throw WalletFailure.NotAuthorized()
+            reply.signatures.singleOrNull()?.copyOf() ?: throw WalletFailure.NotAuthorized()
         }
 
     override suspend fun signAndSend(release: Release): ByteArray =
