@@ -66,6 +66,8 @@ data class WalletCapabilities(
     val versions: Set<TxVersion>,
     val signAndSend: Boolean,
     val signTransactions: Boolean,
+    /** Legacy MWA can support sign-only without explicitly advertising the optional feature. */
+    val implicitSignOnly: Boolean = false,
 ) {
     companion object {
         /** Feature ids from the Mobile Wallet Adapter 2.0 specification. */
@@ -91,6 +93,7 @@ data class WalletCapabilities(
                 versions = versions,
                 signAndSend = true,
                 signTransactions = FEATURE_SIGN_TRANSACTIONS in features || legacySignTransactionsFlag == true,
+                implicitSignOnly = FEATURE_SIGN_TRANSACTIONS !in features && legacySignTransactionsFlag == true,
             )
         }
     }

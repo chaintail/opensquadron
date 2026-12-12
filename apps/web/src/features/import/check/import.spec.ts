@@ -404,6 +404,24 @@ test.describe("app requests", () => {
     expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
   });
 
+  test("withdrawal during the transfer network check prevents wallet release", async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId("s14-create").click();
+    await page.evaluate(() => {
+      const fetch = window.fetch;
+      window.fetch = async (url, init) => {
+        const reply = await fetch(url, init);
+        if (typeof init?.body === "string" && init.body.includes("getGenesisHash")) window.__s14Site!.revoked = true;
+        return reply;
+      };
+    });
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-stopped")).toBeVisible();
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+  });
+
   for (const issue of ["revocation", "replacement", "stale index"] as const) {
     test(`a late wallet response after ${issue} cannot broadcast or report a result`, async ({ page }) => {
       await openApp(page);

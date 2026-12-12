@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { multisigPda, vaultPda } from "@opensquadron/txcheck";
 import snapshot from "@opensquadron/contracts/fixtures/core/snapshot.json" with { type: "json" };
 import { parseSite, SITES, validVault, labelOf } from "./sites.ts";
-import { requestOf } from "./companion.ts";
+import { freshEvent, requestOf } from "./companion.ts";
 import { transferBytes } from "../import/check/transfer.ts";
 
 const multisig = multisigPda(snapshot.createKey);
@@ -65,4 +65,19 @@ test("refuse altered session, populated signatures and malformed wire data befor
     bytes[offset] = 2;
     assert.equal(requestOf({ ...good, transaction: bytes.toString("base64") }, origin, address), null);
   }
+});
+
+test("the worker receipt must fall within the active grant and recent delivery window", () => {
+  const start = 10_000;
+  const expiry = start + 900_000;
+  const received = start + 500;
+  assert.equal(freshEvent(received, expiry, start, expiry, received), true);
+  assert.equal(freshEvent(received, expiry, start, expiry, received + 29_999), true);
+  for (const stamp of [undefined, "10500", NaN, received + 0.1, start - 1, received + 1]) {
+    assert.equal(freshEvent(stamp, expiry, start, expiry, received), false);
+  }
+  assert.equal(freshEvent(received, expiry, start, expiry, received + 30_000), false);
+  assert.equal(freshEvent(received, expiry + 1, start, expiry, received), false);
+  assert.equal(freshEvent(expiry - 1, expiry, start, expiry, expiry), false);
+  assert.equal(freshEvent(received, expiry + 1000, start, expiry + 1000, received), false);
 });

@@ -61,6 +61,35 @@ test.describe("fixture user flows", () => {
     harness.assertClean();
   });
 
+  test("Agents keeps the watch-only squadron through history and service setup", async ({ page }, info) => {
+    const harness = await bootFixturePage(page, { identity: "watch" });
+    const base = "/s/" + FIXTURE_MULTISIG;
+    await openFixturePage(page, base);
+    if (isPhone(info)) {
+      await page.getByTestId("tab-more").click();
+      await page.getByTestId("more-agents").click();
+    } else {
+      const nav = page.getByRole("navigation", { name: "Main", exact: true });
+      await nav.locator("summary").filter({ hasText: "Squadron" }).click();
+      await nav.getByRole("link", { name: "Agents", exact: true }).click();
+    }
+    const card = page.getByTestId("s22-off");
+    await expect(card).toBeVisible();
+    const tabs = page.getByRole("navigation", { name: "Agent views" });
+    for (const label of ["Runs", "Briefings"]) {
+      await tabs.getByRole("link", { name: label }).click();
+      await expect(tabs.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
+      await expect(page).toHaveURL(new RegExp(base + "/agents/" + label.toLowerCase() + "$"));
+      await expect(card.getByRole("link", { name: "Connection settings" })).toHaveAttribute("href", "/settings");
+      await expect(page.getByTestId("s22-sign-in")).toHaveCount(0);
+      await assertNoHorizontalOverflow(page);
+    }
+    await card.getByRole("link", { name: "View members" }).click();
+    await expect(page).toHaveURL(new RegExp(base + "/members$"));
+    expect(await walletSignedCount(page)).toBe(0);
+    harness.assertClean();
+  });
+
   test("Landing and Proof: public treasury view links to Proof signatures", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "none" });
     await openFixturePage(page, "/");

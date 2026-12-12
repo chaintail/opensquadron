@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deflateRawSync } from 'node:zlib';
-import { checkApk, fixtureMarkers, readZip } from './check-apk.mjs';
+import { DEVICE_CHECK, checkApk, fixtureMarkers, readZip } from './check-apk.mjs';
 
 /** Writes a zip with one deflated and otherwise stored entries. */
 function zip(files) {
@@ -69,10 +69,20 @@ test('a foreign product name fails in any case and encoding', () => {
   }
 });
 
-test('a debug build must show its fixture server, assets and data', () => {
-  assert.equal(checkApk(zip({ 'classes.dex': 'x' }), 'debug', forbidden, markers).findings.length, 3);
+test('a release cannot contain the developer screen, statement, prompt or checklist', () => {
+  for (const code of DEVICE_CHECK) {
+    const apk = zip({ 'classes2.dex': code });
+    assert.deepEqual(checkApk(apk, 'release', forbidden, markers).findings, [`RELEASE_DEVICE_CHECK "${code}"`]);
+  }
+  const docs = zip({ 'assets/CHECKLIST.md': 'x' });
+  assert.deepEqual(checkApk(docs, 'release', forbidden, markers).findings, ['RELEASE_DEVICE_CHECK assets/CHECKLIST.md']);
+});
+
+test('debug requires the hardware gate and its fixture server, assets and data', () => {
+  assert.equal(checkApk(zip({ 'classes.dex': 'x' }), 'debug', forbidden, markers).findings.length, 3 + DEVICE_CHECK.length);
   const apk = zip({
     'classes.dex': 'Lcom/opensquadron/app/fixture/FixtureServer;',
+    'classes2.dex': DEVICE_CHECK.join(''),
     [`assets/fixtures/core/snapshot.json`]: `{"multisig":"${address}"}`,
   });
   assert.deepEqual(checkApk(apk, 'debug', forbidden, markers).findings, []);

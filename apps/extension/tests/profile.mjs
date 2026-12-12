@@ -1,7 +1,7 @@
 /** Run against the unpacked release manifest, in an ephemeral, offline Chromium profile. */
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
-import { mkdtempSync, rmSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, readFileSync } from "node:fs";
 import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,13 @@ import { fileURLToPath } from "node:url";
 import { APP } from "../companion/policy.mjs";
 
 export const id = "bchnjafljcaeaampbhabfhmgknfhflmp";
-const root = fileURLToPath(new URL("../companion", import.meta.url));
+const source = fileURLToPath(new URL("../companion", import.meta.url));
+const root = process.env.OSQ_COMPANION_DIRECTORY || source;
+if (root !== source) {
+  const files = readdirSync(source).sort();
+  assert.deepEqual(readdirSync(root).sort(), files);
+  for (const file of files) assert.ok(readFileSync(join(root, file)).equals(readFileSync(join(source, file))), file);
+}
 export const origin = "https://trade.example.test";
 const siteSource = `<!doctype html><title>Demo swap</title>
 <script>

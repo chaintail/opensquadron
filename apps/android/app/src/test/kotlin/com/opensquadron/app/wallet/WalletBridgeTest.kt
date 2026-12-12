@@ -165,6 +165,49 @@ class WalletBridgeTest {
         assertEquals("new-tok", connected.authorization.authToken)
     }
 
+    @Test fun changedOrClearedGrantsStayUntouchedOnLateConnectAndSignResults() = runTest {
+        val store = connectedStore()
+        val changed = requireNotNull(store.load()).copy(account = otherSigner, authToken = "replacement")
+        val late = FakeChannel(
+            onAuthorize = { _, _, _ ->
+                store.save(changed)
+                WalletGrant("late", listOf(signer), null)
+            },
+            onCapabilities = { defaultCaps },
+        )
+        val bridge = simpleBridge(late, store).first
+        assertIs<ConnectOutcome.Declined>(bridge.connect(null))
+        assertEquals(changed, store.load())
+        store.save(changed.copy(account = signer, authToken = "original"))
+        late.onAuthorize = { _, _, _ ->
+            store.save(changed)
+            throw WalletFailure.NotAuthorized()
+        }
+        val tx = WalletTestData.preparedTx(WalletTestData.buildWireTx(signer.publicKey), signer)
+        assertIs<SignOutcome.NotAuthorized>(bridge.sign(tx, WalletTestData.signIntent()))
+        assertEquals(changed, store.load())
+        assertTrue(late.signOnlyBytes.isEmpty() && late.signAndSendBytes.isEmpty())
+        late.onAuthorize = { _, _, _ -> store.clear(); WalletGrant("late", listOf(signer), null) }
+        assertIs<ConnectOutcome.Declined>(bridge.connect(null))
+        assertNull(store.load())
+    }
+
+    @Test fun deniedOrStaleConnectDoesNotReplaceTheOldGrant() = runTest {
+        val store = connectedStore()
+        val before = store.load()
+        var selected = true
+        val channel = FakeChannel(
+            onAuthorize = { _, _, _ -> WalletGrant("new", listOf(otherSigner), null) },
+            onCapabilities = { selected = false; defaultCaps },
+        )
+        val bridge = simpleBridge(channel, store).first
+        assertIs<ConnectOutcome.Declined>(bridge.connect(null) { selected })
+        assertEquals(before, store.load())
+        channel.onAuthorize = { _, _, _ -> WalletGrant("", listOf(signer), null) }
+        assertIs<ConnectOutcome.Declined>(bridge.connect(null))
+        assertEquals(before, store.load())
+    }
+
     @Test
     fun connectMapsDeclinedNoWalletEmptyAccountsAndBusy() = runTest {
         val declinedChannel = FakeChannel(

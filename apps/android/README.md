@@ -56,6 +56,7 @@ Versions that built on 2026-12-04:
 | `packages/ui-tokens/brand/android/` | launcher icon, as a resource folder (the app otherwise draws in stock Material 3: `shell/theme/OsTheme.kt`) |
 | `packages/contracts/schema/core/DetailPanelId.json` | the panel ids and their order on S10 |
 | `packages/contracts/fixtures/` | debug build only: assets served by the fixture server |
+| `tools/gates/a1/debug/` | debug only, including the entry in the debug navigation registry |
 | `packages/vectors/out/`, `tools/proof/diff/` | chaincore tests: the decode vectors, and the QA-02 differential suite with its 500-message corpus |
 | `app/google-services.json` (gitignored; the release pipeline copies it in) | when present: the google-services plug-in, `firebase-messaging`, `BuildConfig.PUSH_ENABLED` true, the push service enabled and `PushService` built on `FirebaseMessagingService` (`app/src/push-firebase`); when absent, `app/src/push-off` |
 
@@ -72,6 +73,7 @@ Versions that built on 2026-12-04:
 - `com.opensquadron.app.fixture.FixtureServer` starts with the debug app and answers on `http://127.0.0.1:8790` from the contract fixtures: `/v1/health`, `/v1/squadrons/<multisig>/positions`, `/v1/squadrons/<multisig>/health`, and the raw files under `/fixtures/`. Every other path answers 404 with an `ApiError` body.
 - `com.opensquadron.app.data.fixture.FixtureRepositories` and its supplementary JSON files under `app/src/debug/assets/fixtures/android/` live in the `debug` source set only, with tests in `app/src/testDebug/kotlin/com/opensquadron/app/data/fixture/`.
 - The release build carries no fixture code, no fixture assets and no fixture address. `gradle/ci/check-apk.mjs --release` checks that on every CI run.
+- **More → Device checks** is only in the debug source set. See the [G-A1 checklist](../../tools/gates/a1/CHECKLIST.md) bundled alongside the debug APK with both SHA-256 hashes. The CI check requires the developer screen and local wallet message in debug and rejects them in release. A debug APK cannot establish that a physical wallet accepted a transaction.
 
 ## Shell design intent
 

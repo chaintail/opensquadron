@@ -16,7 +16,7 @@ export { createIntelRouter, MAX_AGE_MS } from "./router.ts";
 export type { IntelRouterDeps } from "./router.ts";
 export { proposalFindings, treasuryShare, perpReferenceKey } from "./compute.ts";
 export type { IntelInputs, IntelMarket, IntelTokenClients } from "./compute.ts";
-export { createIntelSource, decodeProposalView, HISTORY_LIMIT, UnsupportedProposal } from "./source.ts";
+export { createIntelSource, decodeProposalView, HISTORY_LIMIT, readIntelTreasury, UnsupportedProposal } from "./source.ts";
 export type { IntelSource } from "./source.ts";
 
 const DEFAULT_M1_GATE = fileURLToPath(new URL("../../../../../proof/gates/m1.json", import.meta.url));

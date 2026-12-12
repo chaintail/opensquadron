@@ -1,20 +1,47 @@
 import { AddressLookupTableAccount, PublicKey } from "@solana/web3.js";
+import { readTreasury } from "@opensquadron/agent";
+import type { TreasuryRead } from "@opensquadron/agent";
+import { PerpPositionSchema, ValuedBalanceSchema } from "@opensquadron/contracts";
 import type { Address, DecodedAction, ProposalView, RiskFlag, RpcClient, SquadronSnapshot, U64 } from "@opensquadron/contracts";
 import { decodeConfigTransaction, decodeInstructions, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
+import { checkedTreasuryTime } from "@opensquadron/risk";
 import { loadProposals } from "@opensquadron/squads";
 import { decode as decodeJupiter } from "@opensquadron/venue-jupiter";
 import { decode as decodePercolator } from "@opensquadron/venue-percolator";
 import type { ReadSource } from "../read/index.ts";
 
-/** Everything the route reads from chain. The router depends on this shape only. */
-export interface IntelSource {
+type TreasuryReaders = Pick<ReadSource, "balances" | "balancesWithEvidence" | "positionsWithEvidence"> &
+  Partial<Pick<ReadSource, "positions">>;
+
+/** Everything the route reads from chain. A missing venue reader leaves the valuation unavailable. */
+export interface IntelSource extends TreasuryReaders {
   snapshot: ReadSource["snapshot"];
   /** The decoded proposal at `index`, or null when the squadron has none there. */
   proposal(snapshot: SquadronSnapshot, index: U64): Promise<ProposalView | null>;
   /** Decoded recent proposals. `unreadable` counts those that could not be decoded; they are left out. */
   history(snapshot: SquadronSnapshot): Promise<{ proposals: ProposalView[]; unreadable: number }>;
-  /** Valued vault balances; throws when a holding cannot be valued. */
-  balances: ReadSource["balances"];
+}
+
+/** Reuse the verified snapshot so all legs, the proposal and its history refer to the same squadron. */
+export async function readIntelTreasury(
+  source: TreasuryReaders, snapshot: SquadronSnapshot, started: number, now: () => number,
+): Promise<TreasuryRead> {
+  const read = await readTreasury({
+    snapshot: async () => snapshot,
+    balances: s => source.balances(s),
+    positions: async s => {
+      if (!source.positions) throw new Error("Venue positions unavailable");
+      return source.positions(s);
+    },
+    ...(source.balancesWithEvidence ? { balancesWithEvidence: source.balancesWithEvidence.bind(source) } : {}),
+    ...(source.positionsWithEvidence ? { positionsWithEvidence: source.positionsWithEvidence.bind(source) } : {}),
+  }, snapshot.multisig, now);
+  return {
+    snapshot,
+    balances: ValuedBalanceSchema.array().parse(read.balances),
+    positions: PerpPositionSchema.array().parse(read.positions),
+    observedAt: Math.min(checkedTreasuryTime({ observedAt: started }, now()), read.observedAt),
+  };
 }
 
 /** Proposals scanned back from the newest for recipient novelty and duplicate checks. */
@@ -56,10 +83,13 @@ export async function decodeProposalView(rpc: RpcClient, snapshot: SquadronSnaps
 }
 
 /** The chain-backed source: Squads reads on two endpoints, decoded here, balances and snapshot from the read path source. */
-export function createIntelSource(rpc: RpcClient, read: Pick<ReadSource, "snapshot" | "balances">): IntelSource {
+export function createIntelSource(rpc: RpcClient, read: Pick<ReadSource, "snapshot"> & TreasuryReaders): IntelSource {
   return {
-    snapshot: read.snapshot,
-    balances: read.balances,
+    snapshot: s => read.snapshot(s),
+    balances: s => read.balances(s),
+    ...(read.positions ? { positions: read.positions.bind(read) } : {}),
+    ...(read.balancesWithEvidence ? { balancesWithEvidence: read.balancesWithEvidence.bind(read) } : {}),
+    ...(read.positionsWithEvidence ? { positionsWithEvidence: read.positionsWithEvidence.bind(read) } : {}),
     async proposal(snapshot, index) {
       const rows = await loadProposals(rpc, snapshot.multisig as Address, { limit: 1, beforeIndex: (BigInt(index) + 1n).toString(), minContextSlot: snapshot.slot });
       const row = rows[0];

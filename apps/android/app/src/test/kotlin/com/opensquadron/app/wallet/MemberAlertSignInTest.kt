@@ -19,7 +19,7 @@ class MemberAlertSignInTest {
     private var requests = 0
     private val store = MemoryAuthorizationStore(Authorization(null, pair.account(), "kept", null,
         WalletCapabilities(1, setOf(TxVersion.V0), true, false)))
-    private val transport = object : WalletTransport, WalletChannel, MemberAlertChannel {
+    private val transport = object : WalletTransport, WalletChannel, StatementChannel {
         override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T) = block()
         override suspend fun authorize(identity: AppIdentity, chain: String, authToken: String?): WalletGrant {
             assertEquals(MemberAlertSignIn.APP, identity.uri)
@@ -30,7 +30,8 @@ class MemberAlertSignInTest {
         override suspend fun capabilities(): WalletCapabilities = error("Unexpected capabilities")
         override suspend fun signAndSend(release: Release): ByteArray = error("Unexpected broadcast")
         override suspend fun signTransactions(release: Release): ByteArray = error("Unexpected transaction")
-        override suspend fun proveMembership(proof: MemberAlertSignIn, account: WalletAccount): ByteArray {
+        override suspend fun prove(proof: WalletStatement, account: WalletAccount): ByteArray {
+            require(proof is MemberAlertSignIn)
             requests++
             assertEquals(pair.account(), account)
             return returned(proof)

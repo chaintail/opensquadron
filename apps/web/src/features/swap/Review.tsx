@@ -12,6 +12,7 @@ import { prepareReview } from "./proposal.ts";
 import type { Review } from "./proposal.ts";
 import { CHANGED, EXPIRED, problem } from "./quote.ts";
 import type { Quote } from "./quote.ts";
+import { SITE_LIFETIME, siteCurrent } from "./siteGuard.ts";
 import { submit } from "./submission.ts";
 import type { Device, Pending } from "./submission.ts";
 
@@ -23,13 +24,14 @@ interface Props {
   checks: Market;
   now: number;
   close: () => void;
-  pending: (p: Pending | null) => void;
+  pending?: (p: Pending | null) => void;
   created: (index: string) => void;
+  unconfirmed?: (index: string) => void;
 }
 
 type Phase = "preparing" | "ready" | "checking" | "wallet" | "confirming" | "error";
 
-export function ReviewSheet({ device, creator, quote, active, checks, now, close, pending, created }: Props) {
+export function ReviewSheet({ device, creator, quote, active, checks, now, close, pending, created, unconfirmed }: Props) {
   const wallet = useWallet();
   const [review, setReview] = useState<Review>();
   const [phase, setPhase] = useState<Phase>("preparing");
@@ -39,10 +41,11 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
   const ongoing = useRef(false);
   const live = useRef(false);
   const { input, env } = quote;
-  const seconds = Math.ceil((quote.started + QUOTE_LIFETIME - now) / 1000);
+  const until = Math.min(quote.started + QUOTE_LIFETIME, quote.site ? quote.site.receivedAt + SITE_LIFETIME : Infinity);
+  const seconds = Math.ceil((until - now) / 1000);
   const changed = !active || checks.blocked || frozen.quote !== quote || frozen.creator !== creator || frozen.device !== device ||
     frozen.marketKey !== checks.key || wallet.publicKey?.toBase58() !== creator;
-  const invalid = changed ? CHANGED : seconds <= 0 ? EXPIRED : "";
+  const invalid = quote.site && !siteCurrent(quote.site) ? "The site request ended. Ask for a new request." : changed ? CHANGED : seconds <= 0 ? EXPIRED : "";
   const mustRead = checks.verdict === "stop";
   const canHold = !invalid && (!mustRead || ack === checks.key);
   const eligible = useRef(false);
@@ -72,18 +75,20 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
     ongoing.current = true;
     setPhase("checking");
     try {
+      let submitted: Pending | undefined;
       const index = await submit({
         device, review, sign: wallet.signTransaction, policy: checks.policyIdentity,
         current: () => live.current && eligible.current && wallet.wallet?.adapter.publicKey?.toBase58() === creator,
         onWallet: () => setPhase("wallet"),
-        onPending: record => { pending(record); setPhase("confirming"); },
+        onPending: record => { submitted = record; pending?.(record); setPhase("confirming"); },
       });
       if (!live.current) return;
       if (index) created(index);
+      else if (submitted && unconfirmed) unconfirmed(submitted.index);
       else close();
     } catch (reason) {
       if (!live.current) return;
-      pending(null);
+      pending?.(null);
       setError(problem(reason));
       setPhase("error");
     }
@@ -94,6 +99,7 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
   return <Sheet open onClose={close} dismissible={!busy} title="Review proposal" label="Review proposal"
     meta={`#${env.transactionIndex}`} heading={action ? describe(action).title : undefined} testId="swap-review">
     <div className="swap-review">
+      {quote.site && <p className="swap-origin os-t-label">Requested by <bdi>{quote.site.origin}</bdi></p>}
       {review && action && <>
         <dl className="swap-list">
           <div><dt>Vault {env.vaultIndex} sells</dt><dd>{action.sellAmount} {unit(action.sell)}</dd></div>
@@ -119,6 +125,10 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
             <div><dt>Buy mint</dt><dd>{input.buy.mint === "SOL" ? "Native SOL" : input.buy.mint}</dd></div>
             <div><dt>Signing key</dt><dd>{creator}</dd></div>
             <div><dt>Maximum priority fee</dt><dd>{fromRaw(review.verified.checked.computeBudget.priorityFeeLamports, 9)} SOL</dd></div>
+            {quote.site && <>
+              <div><dt>Site request hash</dt><dd>{quote.site.requestHash}</dd></div>
+              <div><dt>Lookup tables</dt><dd>{quote.site.tables.length} checked at slot {review.vault.slot}</dd></div>
+            </>}
             <div><dt>Vault message hash</dt><dd>{review.verified.intent.payloadHash}</dd></div>
           </dl>
         </details>

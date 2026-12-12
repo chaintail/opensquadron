@@ -101,9 +101,10 @@ async function positionRead(reader: SquadronReader, snapshot: SquadronSnapshot, 
   const seen = new Map<Address, PerpPosition[]>();
   for (const position of positions) {
     const prior = seen.get(position.account) ?? [];
-    // Different Phoenix markets can share one margin account and its collateral.
+    // Different Phoenix and Percolator markets can share one margin account and its collateral.
     if (!snapshot.vaults.some(v => v.address === position.owner)
-      || prior.some(p => position.venue !== "phoenix" || p.venue !== position.venue || p.symbol === position.symbol
+      || prior.some(p => (position.venue !== "phoenix" && position.venue !== "percolator")
+        || p.venue !== position.venue || p.symbol === position.symbol
         || p.owner !== position.owner || compare(p.collateralUsd, position.collateralUsd) !== 0)
       || compare(position.markPrice, "0") <= 0 || compare(position.notionalUsd, "0") <= 0) {
       throw new HostToolRefusal("incomplete");

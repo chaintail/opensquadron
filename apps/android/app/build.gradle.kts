@@ -17,6 +17,7 @@ val brandRes: Directory = repoRoot.dir("packages/ui-tokens/brand/android")
 val contractFixtures: Directory = repoRoot.dir("packages/contracts/fixtures")
 val panelIdSchema: RegularFile = repoRoot.file("packages/contracts/schema/core/DetailPanelId.json")
 val sourceRoot: Directory = layout.projectDirectory.dir("src/main/kotlin/com/opensquadron/app")
+val deviceCheckDir: Directory = repoRoot.dir("tools/gates/a1/debug")
 
 /**
  * A decision value from docs/decisions/owner.json: the owner's answer once given (whether recorded
@@ -95,6 +96,7 @@ android {
             assets.srcDir("src/main/kotlin/com/opensquadron/app/feature/dapps/assets")
         }
         getByName("debug") {
+            kotlin.srcDir(deviceCheckDir)
             // The debug manifest sits with the fixture server it registers.
             manifest.srcFile("src/debug/kotlin/com/opensquadron/app/fixture/AndroidManifest.xml")
         }
@@ -296,8 +298,10 @@ fun ApplicationVariant.taskName(prefix: String, suffix: String) =
 
 androidComponents {
     onVariants { variant ->
+        val debugVariant = variant.buildType == "debug"
         val registry = tasks.register<GenerateShellRegistry>(variant.taskName("generate", "ShellRegistry")) {
             featureFiles.from(fileTree(sourceRoot.dir("feature")) { include("*/Feature.kt") })
+            if (debugVariant) featureFiles.from(fileTree(deviceCheckDir.dir("feature")) { include("*/Feature.kt") })
             panelFiles.from(fileTree(sourceRoot.dir("panel")) { include("*/Panel.kt") })
             panelIds.set(panelIdSchema)
         }

@@ -19,21 +19,23 @@ export function poolState(accounts: { pubkey: string }[], routed: boolean, rever
     data.set(new PublicKey(owner).toBytes(), 32);
     data[108] = 1;
   }
-  if (routed) {
-    for (const start of [12, 33]) {
+  if (routed || accounts.length === 31 || accounts.length === 25) {
+    for (const start of routed ? [12, 33] : [10]) {
       const program = key(start);
       const pool = key(start + 3);
-      const from = start === 12 ? USDC_MINT : key(25);
-      const to = start === 12 ? key(25) : WSOL_MINT;
+      const from = routed && start === 33 ? key(25) : reverse ? WSOL_MINT : USDC_MINT;
+      const to = routed && start === 12 ? key(25) : reverse ? USDC_MINT : WSOL_MINT;
       const data = store(start + 3, program, 240);
       data.set(new PublicKey(key(start + 8)).toBytes(), 201);
       store(start + 2, program, 32);
       store(start + 8, program, 32);
-      token(start + 4, from, key(0));
-      token(start + 5, to, key(0));
+      if (routed) {
+        token(start + 4, from, key(0));
+        token(start + 5, to, key(0));
+      }
       token(start + 6, from, pool);
       token(start + 7, to, pool);
-      const ticks = start === 12 ? [15, 16, 17] : [10, 12, 13];
+      const ticks = start === 12 || accounts.length === 31 ? [15, 16, 17] : [10, 12, 13];
       ticks.forEach((offset, i) => {
         const index = (i - 1) * 600;
         const seed = new Uint8Array(4);

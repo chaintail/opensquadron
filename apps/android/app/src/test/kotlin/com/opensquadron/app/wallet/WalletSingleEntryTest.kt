@@ -63,12 +63,14 @@ class WalletSingleEntryTest {
         val sourceRoots = listOf(
             repoRoot.resolve("apps/android/app/src/main/kotlin"),
             repoRoot.resolve("apps/android/app/src/debug/kotlin"),
+            repoRoot.resolve("tools/gates/a1/debug"),
         ).filter { it.isDirectory }
 
         val ktFiles = sourceRoots.flatMap { root ->
             root.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
         }
         assertTrue(ktFiles.isNotEmpty(), "Expected Kotlin sources under apps/android/app/src")
+        assertTrue(ktFiles.any { it.name == "LocalSignIn.kt" }, "Expected the debug wallet check in the static scan")
 
         val violations = mutableListOf<String>()
         for (file in ktFiles) {

@@ -21,7 +21,7 @@ export const ENDPOINTS = ["https://one.test", "https://two.example"];
 export const CREATOR = TREASURER;
 export const SLOT = 400_000_000;
 
-export function fixture(routed = false, creator = CREATOR, reverse = false) {
+export function fixture(routed = false, creator = CREATOR, reverse = false, sample?: typeof direct) {
   const bank = createBank({
     createKey: RECIPIENT, threshold: 1, timeLock: 60, members: [{ key: creator, mask: 7 }], rentCollector: null,
     vaultLamports: 7_000_000_000n, tokens: [{ mint: USDC_MINT, decimals: 6, raw: 12_230_000_000n }],
@@ -33,7 +33,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false) {
   };
   const source = associatedTokenAddress(vault, reverse ? WSOL_MINT : USDC_MINT);
   const destination = associatedTokenAddress(vault, reverse ? USDC_MINT : WSOL_MINT);
-  const original = routed ? shared : reverse ? native : direct;
+  const original = sample ?? (routed ? shared : reverse ? native : direct);
   const route = structuredClone(original);
   if (route.swapInstruction.accounts[routed ? 1 : 0]!.pubkey !== vault) throw new Error("Different fixture vault.");
   const pools = poolState(route.swapInstruction.accounts, routed, reverse);
@@ -52,7 +52,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false) {
     quotes: 0, inner: 0, outer: "", sent: 0, fullReads: 0, rpcRequests: 0, disagree: false, moved: false,
     changeAt: Infinity, stale: false, drift: false, reprice: false, tamper: false, noDex: false, low: false,
     wrongProgram: false, wrongToken: false, wrongTick: false, forgedTable: false, changedInstruction: false,
-    signature: "", wire: "", statusReads: 0, genesis: 0, wrongGenesis: false, future: false, badCluster: false,
+    signature: "", wire: "", statusReads: 0, splitStatus: false, genesis: 0, wrongGenesis: false, future: false, badCluster: false,
     fail: false, wrongMint: false, moreRent: false, wrongRoute: false, expired: false, bankSlot: SLOT,
   };
   const account = (owner: Address, lamports: bigint, data = new Uint8Array(0), executable = false) => ({
@@ -174,7 +174,8 @@ export function fixture(routed = false, creator = CREATOR, reverse = false) {
         case "getSignatureStatuses": {
           state.statusReads++;
           return response({ context, value: params[0].map(value => value === state.signature ?
-            { slot: state.bankSlot, confirmations: 2, confirmationStatus: "confirmed", err: null } : null) });
+            { slot: state.bankSlot, confirmations: 2, confirmationStatus: "confirmed",
+              err: state.splitStatus && address.origin === ENDPOINTS[1] ? "InstructionError" : null } : null) });
         }
         default: throw new Error("Unexpected RPC method " + method);
       }
