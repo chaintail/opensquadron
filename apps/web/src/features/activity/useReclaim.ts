@@ -8,10 +8,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VersionedTransaction } from "@solana/web3.js";
 import type { Address, PreparedTx, Sig, U64 } from "@opensquadron/contracts";
-import { TX_REFUSAL_MESSAGES } from "@opensquadron/txcheck";
-import { BROADCAST_EXPIRED_MESSAGE, extractSignature } from "../../data/live/broadcast.ts";
+import { verifySignedTransaction } from "../sign/intent.ts";
+import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BlockedReason } from "./model.ts";
-import { checkBeforeWallet, payerSigned, sameMessage } from "./reclaim.ts";
+import { checkBeforeWallet, sameReclaim } from "./reclaim.ts";
 import type { ReclaimPort, ReclaimRead } from "./reclaim.ts";
 import { W } from "./words.ts";
 import { errorMessage } from "../../app/readError.ts";
@@ -36,14 +36,12 @@ export type Phase =
   | { p: "done"; read: ReclaimRead; signature: Sig }
   | { p: "failed"; read: ReclaimRead; word: string; message: string; signature?: Sig };
 
-/** A prepared transaction older than this is built and checked again before the wallet opens. */
-const FRESH_MS = 20_000;
+const CHANGE = "The proposal or rent destination changed. Open it again to check the details.";
 
 interface Prepared {
   read: ReclaimRead;
   prepared: PreparedTx;
   bytes: Uint8Array;
-  at: number;
 }
 
 export type SignTransaction = (tx: VersionedTransaction) => Promise<VersionedTransaction>;
@@ -182,7 +180,7 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
       setPhase({ p: "blocked", read, block: { kind: "refused", message: verdict.refusal.message } });
       return null;
     }
-    return { read, prepared, bytes: verdict.bytes, at: Date.now() };
+    return { read, prepared, bytes: verdict.bytes };
   }, [port, signer, multisig, index]);
 
   const start = useCallback(() => {
@@ -208,19 +206,22 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
     };
   }, [port, signer, start]);
 
-  /** The hold completed: re-check if the build has aged, then open the wallet. */
+  /** Consume a single hold before any await. Never replace a reviewed intent silently. */
   const confirm = useCallback(async () => {
     const gen = generation.current;
     if (pendingRef.current) {
       await settle(pendingRef.current, true, gen);
       return;
     }
-    let r = ready.current;
-    if (!r || !port || !signTransaction) return;
-    if (Date.now() - r.at > FRESH_MS) {
-      r = await check(gen);
-      if (!r || gen !== generation.current) return;
-      ready.current = r;
+    const shown = ready.current;
+    if (!shown || !port || !signer || !signTransaction) return;
+    ready.current = null;
+    setPhase({ p: "checking" });
+    const r = await check(gen);
+    if (!r || gen !== generation.current) return;
+    if (!sameReclaim(shown.read, r.read)) {
+      setPhase({ p: "blocked", block: { kind: "refused", message: CHANGE } });
+      return;
     }
     const { read, prepared, bytes } = r;
     setPhase({ p: "wallet", read });
@@ -234,16 +235,26 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
       return;
     }
     if (gen !== generation.current) return;
-    if (!sameMessage(bytes, signed) || !payerSigned(signed)) {
-      setPhase({ p: "failed", read, word: W.sheetNotSent, message: TX_REFUSAL_MESSAGES.declarationMismatch });
+    const verified = verifySignedTransaction(bytes, signed, signer);
+    if (!verified.ok) {
+      setPhase({ p: "failed", read, word: W.sheetNotSent, message: verified.reason });
+      return;
+    }
+    try {
+      const finalRead = await port.read(multisig, index);
+      if (gen !== generation.current) return;
+      if (!sameReclaim(read, finalRead)) {
+        setPhase({ p: "failed", read, word: W.sheetNotSent, message: finalRead.kind === "mismatch"
+          ? "The endpoints disagree. Check the proposal again." : CHANGE });
+        return;
+      }
+    } catch {
+      if (gen === generation.current) setPhase({ p: "failed", read, word: W.sheetNotSent,
+        message: "Couldn’t confirm the rent destination again. Check both endpoints and retry." });
       return;
     }
     const signedB64 = b64(signed);
-    const signature = extractSignature(signed);
-    if (!signature) {
-      setPhase({ p: "failed", read, word: W.sheetNotSent, message: TX_REFUSAL_MESSAGES.declarationMismatch });
-      return;
-    }
+    const signature = verified.signature;
     const entry: PendingReclaim = {
       read,
       signedB64,
@@ -252,7 +263,7 @@ export function useReclaim({ port, multisig, index, signer, signTransaction, pen
     };
     setPending(entry);
     await settle(entry, false, gen);
-  }, [port, signTransaction, check, setPending, settle]);
+  }, [port, signer, multisig, index, signTransaction, check, setPending, settle]);
 
   /** "Back" from the wallet step, and "Try again" after a failure. While undecided, re-checks the same signature. */
   const retry = useCallback(() => {
