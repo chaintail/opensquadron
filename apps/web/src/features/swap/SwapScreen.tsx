@@ -20,6 +20,8 @@ import { problem } from "./quote.ts";
 import type { Quote } from "./quote.ts";
 import { pendingFor, pendingKey, settle } from "./submission.ts";
 import type { Device, Pending } from "./submission.ts";
+import { SwapDraft } from "./Draft.tsx";
+import type { SwapPrefill } from "./Draft.tsx";
 import "./swap.css";
 
 function AssetPicker({ label, choice, options, select }: {
@@ -39,7 +41,9 @@ function AssetPicker({ label, choice, options, select }: {
   </label>;
 }
 
-function SwapForm({ multisig, search }: { multisig: string; search: string }) {
+function SwapForm({ multisig, search, initial, reset }: {
+  multisig: string; search: string; initial?: SwapPrefill; reset: () => void;
+}) {
   const selection = useMemo(() => swapSelection(search), [search]);
   const { settings, pair } = useSettings();
   const { identity } = useIdentity();
@@ -49,21 +53,21 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
   const creator = identity.mode === "wallet" ? identity.key : "";
   const now = useClock(1000);
   const squad = useSquadron({ multisig });
-  const [index, setIndex] = useState(selection.vault);
+  const [index, setIndex] = useState(initial?.vault ?? selection.vault);
   const vault = index === null ? squad.data?.vaults[0] : squad.data?.vaults.find(v => String(v.index) === index);
   const vaultIndex = vault?.index ?? 0;
   const balances = useBalances({ multisig, vaultIndex }, { enabled: !!vault });
   const list = choices(balances.data ?? [], vaultIndex, vault?.address ?? "");
-  const [from, setFrom] = useState(selection.from);
-  const [to, setTo] = useState(selection.to);
+  const [from, setFrom] = useState(initial?.from ?? selection.from);
+  const [to, setTo] = useState(initial?.to ?? selection.to);
   const [sell, buy] = choosePair(list, from, to);
   const invalidSelection = selection.reason ?? (index !== null && !vault && squad.data
     ? "The selected vault is unavailable in this squad."
     : balances.data && vault ? selectionProblem(sell, buy, from, to) : null);
   // A portfolio refresh can reorder assets or remove an account. Never move a typed amount
   // onto another vault or token when the original selection disappears.
-  const [draft, setDraft] = useState({ source: "", text: "" });
-  const source = vault?.address + "/" + sell.asset.mint;
+  const [draft, setDraft] = useState({ source: initial?.source ?? "", text: initial?.text ?? "" });
+  const source = vault?.address + "/" + sell.asset.mint + "/" + sell.asset.decimals;
   const amount = draft.source === source ? draft.text : "";
   const setAmount = (text: string) => {
     if (text) {
@@ -73,7 +77,7 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
     }
     setDraft({ source, text });
   };
-  const [slippage, setSlippage] = useState(DEFAULT_SLIPPAGE_BPS);
+  const [slippage, setSlippage] = useState(initial?.slippage ?? DEFAULT_SLIPPAGE_BPS);
   const [reviewing, setReviewing] = useState<Quote>();
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
@@ -88,7 +92,7 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
 
   const network = settings.network === "mainnet-beta";
   const device = useMemo<Device | null>(() => network && pair.ok
-    ? { rpc: new SolanaRpc([...pair.pair]), broadcast: createBroadcastPair(pair.pair) } : null, [network, pair]);
+    ? { settings, rpc: new SolanaRpc([...pair.pair]), broadcast: createBroadcastPair(pair.pair) } : null, [network, pair, settings]);
   const parsed = amountOf(amount, sell);
   const input: SwapInput | null = !invalidSelection && parsed.raw && vault && !squad.isError && balances.data && !balances.isError
     ? { multisig, vaultIndex, vault: vault.address, sell: sell.asset, sellBalance: sell.raw, buy: buy.asset, raw: parsed.raw, slippage }
@@ -102,7 +106,7 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
   const loading = squad.isLoading || balances.isLoading;
   const held = fromRaw(sell.raw, sell.asset.decimals);
   const empty = !loading && !readFailed && !list.some(c => c.raw !== "0");
-  const ready = !!quote && !!input && !response.loading && seconds > 0 && !readFailed && !market.loading;
+  const ready = !!quote && !!input && !response.loading && seconds > 0 && !readFailed && !market.loading && !market.blocked;
   const denied = creator && quote && (!member?.initiate || !wallet.signTransaction);
   const setPair = (a: string, b: string) => {
     setAmount("");
@@ -153,6 +157,10 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
         </select>
       </label>}
     </div>
+    {initial && <div className="swap-row swap-assistant os-t-caption">
+      <span>From an assistant draft. You can edit these details.</span>
+      <Button small onClick={reset}>Start fresh</Button>
+    </div>}
     {receipt && device && <section className="swap-notice" role="status">
       <strong>Proposal #{receipt.index} is awaiting confirmation.</strong>
       <p className="os-t-caption">{receipt.signature}</p>
@@ -257,8 +265,24 @@ function SwapForm({ multisig, search }: { multisig: string; search: string }) {
   </div>;
 }
 
+function Composer({ multisig, search, hash, mainnet }: {
+  multisig: string; search: string; hash: string; mainnet: boolean;
+}) {
+  const [initial, setInitial] = useState<SwapPrefill>();
+  useEffect(() => { if (hash) setInitial(undefined); }, [hash]);
+  if (hash) return <SwapDraft multisig={multisig} hash={hash} search={search} mainnet={mainnet}
+    apply={details => {
+      setInitial(details);
+      navigate("/s/" + multisig + "/swap", { replace: true });
+    }} />;
+  return <SwapForm key={initial ? "assistant" : "new"} multisig={multisig} search={search}
+    initial={initial} reset={() => setInitial(undefined)} />;
+}
+
 export function SwapScreen() {
   const { multisig = "" } = useParams();
-  const { search } = useLocation();
-  return <SwapForm key={multisig + search} multisig={multisig} search={search} />;
+  const { search, hash } = useLocation();
+  const { settings } = useSettings();
+  return <Composer key={settings.network + multisig + search} multisig={multisig} search={search} hash={hash}
+    mainnet={settings.network === "mainnet-beta"} />;
 }

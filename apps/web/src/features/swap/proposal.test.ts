@@ -26,7 +26,7 @@ for (const routed of [false, true]) test(`proposal stores one ${routed ? "routed
   ]) });
   assert.equal(decode?.user, f.vault);
   assert.equal(decode?.action.sellAmount, "2");
-  const expected = routed ? "0.03229314" : "0.032276605";
+  const expected = routed ? "0.034567264" : "0.03456384";
   assert.equal(decode?.action.minBuyAmount, expected);
   assert.equal(decode?.slippageBps, 50);
   assert.equal(review.verified.action.minBuyAmount, expected);
@@ -49,7 +49,7 @@ test("disallow two endpoints on the same provider", async () => {
 });
 
 test("stale quotes, modified instruction amounts and unverified venues are refused", async () => {
-  for (const which of ["stale", "tamper", "noDex"] as const) {
+  for (const which of ["stale", "future", "tamper", "noDex"] as const) {
     const f = fixture();
     f.state[which] = true;
     await assert.rejects(() => loadQuote(f.rpc, f.input, f.client), /expired|disagree|allow-list|DEX/i);
@@ -65,7 +65,7 @@ for (const which of ["disagree", "wrongMint", "low", "fail"] as const) test("blo
   assert.equal(f.state.sent, 0);
 });
 
-for (const which of ["moved", "disagree", "drift", "wrongRoute", "low", "moreRent", "stale", "lastRead", "expiry"] as const) {
+for (const which of ["moved", "disagree", "drift", "changedInstruction", "wrongRoute", "low", "moreRent", "stale", "lastRead", "expiry"] as const) {
   test("hold completion refuses " + which, async () => {
     const f = fixture();
     const q = await loadQuote(f.rpc, f.input, f.client);
@@ -73,7 +73,7 @@ for (const which of ["moved", "disagree", "drift", "wrongRoute", "low", "moreRen
     if (which === "lastRead") f.state.changeAt = f.state.fullReads + 2;
     else if (which === "expiry") q.started -= 31_000;
     else f.state[which] = true;
-    await assert.rejects(() => recheckReview(f.rpc, review, f.client, height => f.rpc.checkBlockhashExpiry(height)), /changed|mismatch|differ|matches|simulat|expired/i);
+    await assert.rejects(() => recheckReview(f.rpc, review, f.client, height => f.rpc.checkBlockhashExpiry(height)), /changed|mismatch|differ|match|simulat|expired/i);
     assert.equal(f.state.sent, 0);
   });
 }
@@ -166,4 +166,38 @@ test("native sells account for rent, with or without a wrapped SOL account left 
   assert.deepEqual(verifyEffects(vault, [lessRent, empty, credited], expected), { rent, received: quoted });
   data.writeBigUInt64LE(1n, 64);
   assert.throws(() => verifyEffects(vault, [lessRent, { ...empty, dataB64: data.toString("base64") }, credited], expected), /simulated/i);
+});
+
+test("SOL input wraps only the exact sell amount, synchronizes and closes back to the vault", async () => {
+  const f = fixture(false, CREATOR, true);
+  const quote = await loadQuote(f.rpc, f.input, f.client);
+  const review = await prepareReview(f.rpc, quote, CREATOR);
+  assert.equal(review.verified.action.sell.mint, "SOL");
+  assert.equal(review.verified.action.sellAmount, "0.01");
+  assert.equal(review.verified.action.minBuyAmount, "0.572999");
+  assert.equal(review.effects.rent, 0n);
+  assert.equal(quote.built.plan.instructions.length, 6);
+  assert.equal(f.state.sent, 0);
+});
+
+for (const corruption of ["wrongProgram", "wrongToken", "wrongTick", "forgedTable"] as const) {
+  test("paired RPCs cannot authorize an invalid " + corruption, async () => {
+    const f = fixture(true);
+    const q = await loadQuote(f.rpc, f.input, f.client);
+    f.state[corruption] = true;
+    await assert.rejects(() => prepareReview(f.rpc, q, CREATOR));
+    assert.equal(f.state.inner, 0);
+    assert.equal(f.state.sent, 0);
+  });
+}
+
+test("an account receipt is bound to the exact presence tag and data", async () => {
+  const f = fixture();
+  const original = f.rpc.readVerified.bind(f.rpc);
+  f.rpc.readVerified = async (...params) => {
+    const result = await original(...params);
+    result.read.accounts[0]!.dataHash = "0".repeat(64);
+    return result;
+  };
+  await assert.rejects(() => verified(f.rpc, [f.multisig]), EndpointMismatchError);
 });

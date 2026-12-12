@@ -40,7 +40,7 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
   const live = useRef(false);
   const { input, env } = quote;
   const seconds = Math.ceil((quote.started + QUOTE_LIFETIME - now) / 1000);
-  const changed = !active || frozen.quote !== quote || frozen.creator !== creator || frozen.device !== device ||
+  const changed = !active || checks.blocked || frozen.quote !== quote || frozen.creator !== creator || frozen.device !== device ||
     frozen.marketKey !== checks.key || wallet.publicKey?.toBase58() !== creator;
   const invalid = changed ? CHANGED : seconds <= 0 ? EXPIRED : "";
   const mustRead = checks.verdict === "stop";
@@ -73,7 +73,7 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
     setPhase("checking");
     try {
       const index = await submit({
-        device, review, sign: wallet.signTransaction,
+        device, review, sign: wallet.signTransaction, policy: checks.policyIdentity,
         current: () => live.current && eligible.current && wallet.wallet?.adapter.publicKey?.toBase58() === creator,
         onWallet: () => setPhase("wallet"),
         onPending: record => { pending(record); setPhase("confirming"); },
@@ -106,6 +106,7 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
           <div><dt>Wallet fees &amp; rent</dt><dd>≈ {fromRaw(review.cost.lamports, 9)} SOL</dd></div>
         </dl>
         <p className="swap-status"><VerdictChip verdict={checks.verdict} />{checks.reason}</p>
+        {checks.localOnly && <p className="os-t-caption">{checks.localOnly}</p>}
         {checks.warning && !mustRead && <p className="os-t-caption">{checks.warning}</p>}
         <p className="os-t-caption">This creates a proposal only. Execution needs {quote.snapshot.threshold} approval{quote.snapshot.threshold === 1 ? "" : "s"}
           {env.timeLockSec ? ` and a ${env.timeLockSec} second wait` : ""}. The minimum stays fixed even if the quote expires.</p>

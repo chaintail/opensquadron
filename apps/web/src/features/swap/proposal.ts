@@ -5,8 +5,9 @@ import { decompileStoredMessage } from "@opensquadron/decode";
 import { fromRaw } from "@opensquadron/risk";
 import { forgetSharedReads } from "@opensquadron/solana";
 import { createSquadsWriteBuilders, SigningReadError } from "@opensquadron/squads";
-import { decodeSwapDetails, JUPITER_AGGREGATOR_PROGRAM_ID } from "@opensquadron/swap";
+import { verifyVaultSwap, parseSwapGate } from "@opensquadron/swap";
 import type { JupiterSwapClient, SwapAction } from "@opensquadron/swap";
+import evidence from "../../../../../proof/gates/s1.json" with { type: "json" };
 import { encodeVaultMessage, sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { base64ToBytes } from "../../data/live/broadcast.ts";
@@ -50,14 +51,17 @@ export function verifyProposal(quote: Quote, vault: Vault, prepared: PreparedTx)
     const encoded = encodeVaultMessage(inner);
     if (sha256Hex(encoded) !== intent.payloadHash) throw new Stop(UNSAFE);
     const instructions = decompileStoredMessage(encoded, { encoding: "compact", lookupTables: tables });
-    const swaps = instructions.filter(i => i.programId === JUPITER_AGGREGATOR_PROGRAM_ID);
-    if (swaps.length !== 1) throw new Stop(UNSAFE);
     const sell = { ...input.sell, mint: spl(input.sell) };
     const buy = { ...input.buy, mint: spl(input.buy) };
-    const details = decodeSwapDetails(swaps[0]!, {
-      assets: new Map<Address, AssetRef>([[sell.mint, sell], [buy.mint, buy]]),
-      tokenAccounts: new Map<Address, AssetRef>([[vault.sell.address, sell], [vault.buy.address, buy]]),
+    const { swap: details, sellNative, buyNative } = verifyVaultSwap({
+      instructions, vault: env.vault, policy: parseSwapGate(evidence), compiled: true, quote: built.quote,
+      state: vault.state,
+      context: {
+        assets: new Map<Address, AssetRef>([[sell.mint, sell], [buy.mint, buy]]),
+        tokenAccounts: new Map<Address, AssetRef>([[vault.sell.address, sell], [vault.buy.address, buy]]),
+      },
     });
+    if (sellNative !== (input.sell.mint === "SOL") || buyNative !== (input.buy.mint === "SOL")) throw new Stop(UNSAFE);
     if (!details || details.user !== env.vault || details.sourceAccount !== vault.sell.address ||
         details.destAccount !== vault.buy.address || details.sourceMint !== sell.mint || details.destMint !== buy.mint ||
         details.inAmountRaw !== input.raw || details.slippageBps !== input.slippage ||
@@ -131,10 +135,12 @@ export async function verifyCurrentState(
  */
 export async function recheckReview(
   rpc: Rpc, review: Review, client: JupiterSwapClient, checkExpiry: BroadcastPairClients["checkBlockhashExpiry"],
+  minSlot = review.effects.slot,
+  checkEvidence?: () => Promise<unknown>,
 ) {
   const { quote, prepared, creator, vault } = review;
   ensureFresh(quote);
-  const before = await readVault(rpc, quote, creator, review.effects.slot);
+  const before = await readVault(rpc, quote, creator, Math.max(minSlot, review.effects.slot));
   if (before.digest !== vault.digest) throw new Stop(CHANGED);
   const verified = verifyProposal(quote, before, prepared);
   if (verified.intent.payloadHash !== review.verified.intent.payloadHash ||
@@ -143,6 +149,7 @@ export async function recheckReview(
     simulate(rpc, quote, before, verified.message),
     payerCost(rpc, prepared, before),
     checkDrift(quote, client, before.slot),
+    checkEvidence?.(),
   ]);
   if (effects.rent !== review.effects.rent || cost.lamports !== review.cost.lamports) throw new Stop(CHANGED);
   // Request a bank strictly newer than the pre-simulation read. Even an identical request

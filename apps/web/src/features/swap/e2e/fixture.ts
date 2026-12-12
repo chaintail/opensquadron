@@ -1,39 +1,43 @@
-/** Offline transport only. Replay the passed G-S1 swaps with the local Send bank's vault.
- * No key material or transaction submission. Both RPC labels read the same test bank.
+/** Offline transport only. Replay anonymous V2 builds against the local Send bank.
+ * v2/*.json are byte-identical copies of the unsigned samples in packages/swap/test/v2.
+ * Test data stays local to this app, outside the production dependency graph.
+ * Both RPC labels read the same test bank. No external network requests or persistent keys.
  */
 import { PublicKey } from "@solana/web3.js";
 import type { Address } from "@opensquadron/contracts";
 import { associatedTokenAddress, SolanaRpc, TOKEN_PROGRAM } from "@opensquadron/solana";
-import { createJupiterClient, JUPITER_AGGREGATOR_PROGRAM_ID, minimumOutRaw, SYSTEM_PROGRAM_ID, USDC_MINT, WSOL_MINT } from "@opensquadron/swap";
+import { createJupiterClient, JUPITER_AGGREGATOR_PROGRAM_ID, JUPITER_BUILD_URL, SYSTEM_PROGRAM_ID, USDC_MINT, WSOL_MINT } from "@opensquadron/swap";
 import { createBank } from "../../send/dev/bank.ts";
 import { RECIPIENT, TREASURER } from "../../send/check/constants.ts";
 import { USDC, SOL } from "../model.ts";
-import directQuote from "../../../../../../tools/gates/s1/receipts/quote-direct.json" with { type: "json" };
-import routedQuote from "../../../../../../tools/gates/s1/receipts/quote-routed.json" with { type: "json" };
-import directIx from "../../../../../../tools/gates/s1/receipts/swap-ix-direct.json" with { type: "json" };
-import routedIx from "../../../../../../tools/gates/s1/receipts/swap-ix-routed.json" with { type: "json" };
+import { verifySignedTransaction } from "../../sign/intent.ts";
+import { poolState } from "./pools.ts";
+import direct from "./v2/direct-1dex.json" with { type: "json" };
+import shared from "./v2/all.json" with { type: "json" };
+import native from "./v2/direct-1dex-reverse.json" with { type: "json" };
 import gate from "../../../../../../proof/gates/s1.json" with { type: "json" };
 
 export const ENDPOINTS = ["https://one.test", "https://two.example"];
 export const CREATOR = TREASURER;
-export const SLOT = directQuote.contextSlot;
+export const SLOT = 400_000_000;
 
-export function fixture(routed = false) {
+export function fixture(routed = false, creator = CREATOR, reverse = false) {
   const bank = createBank({
-    createKey: RECIPIENT, threshold: 1, timeLock: 60, members: [{ key: CREATOR, mask: 7 }], rentCollector: null,
+    createKey: RECIPIENT, threshold: 1, timeLock: 60, members: [{ key: creator, mask: 7 }], rentCollector: null,
     vaultLamports: 7_000_000_000n, tokens: [{ mint: USDC_MINT, decimals: 6, raw: 12_230_000_000n }],
   });
   const { vault, multisig } = bank;
-  const input = { multisig, vault, vaultIndex: 0, sellBalance: "12230000000", sell: USDC, buy: SOL, raw: "2000000", slippage: 50 };
-  const source = associatedTokenAddress(vault, USDC_MINT);
-  const destination = associatedTokenAddress(vault, WSOL_MINT);
-  const original = routed ? routedQuote : directQuote;
-  const route = structuredClone(routed ? routedIx : directIx);
-  const replace = new Map([[gate.vault, vault], [gate.vaultUsdcAccount, source], [gate.vaultWsolAccount, destination]]);
-  for (const ix of [...route.setupInstructions, route.swapInstruction, route.cleanupInstruction]) {
-    for (const key of ix.accounts) key.pubkey = replace.get(key.pubkey) ?? key.pubkey;
-  }
-  const tables = route.addressLookupTableAddresses;
+  const input = {
+    multisig, vault, vaultIndex: 0, sellBalance: reverse ? "7000000000" : "12230000000",
+    sell: reverse ? SOL : USDC, buy: reverse ? USDC : SOL, raw: reverse ? "10000000" : "2000000", slippage: 50,
+  };
+  const source = associatedTokenAddress(vault, reverse ? WSOL_MINT : USDC_MINT);
+  const destination = associatedTokenAddress(vault, reverse ? USDC_MINT : WSOL_MINT);
+  const original = routed ? shared : reverse ? native : direct;
+  const route = structuredClone(original);
+  if (route.swapInstruction.accounts[routed ? 1 : 0]!.pubkey !== vault) throw new Error("Different fixture vault.");
+  const pools = poolState(route.swapInstruction.accounts, routed, reverse);
+  const tables = Object.keys(route.addressesByLookupTableAddress);
   const dexes = gate.dexProgramsPassed.map(d => d.programId);
   const addresses = [...new Set(route.swapInstruction.accounts.map(a => a.pubkey))].filter(k => k !== vault);
   const alts = tables.map((_, i) => {
@@ -47,6 +51,8 @@ export function fixture(routed = false) {
   const state = {
     quotes: 0, inner: 0, outer: "", sent: 0, fullReads: 0, rpcRequests: 0, disagree: false, moved: false,
     changeAt: Infinity, stale: false, drift: false, reprice: false, tamper: false, noDex: false, low: false,
+    wrongProgram: false, wrongToken: false, wrongTick: false, forgedTable: false, changedInstruction: false,
+    signature: "", wire: "", statusReads: 0, genesis: 0, wrongGenesis: false, future: false, badCluster: false,
     fail: false, wrongMint: false, moreRent: false, wrongRoute: false, expired: false, bankSlot: SLOT,
   };
   const account = (owner: Address, lamports: bigint, data = new Uint8Array(0), executable = false) => ({
@@ -56,7 +62,7 @@ export function fixture(routed = false) {
   let amount = input.raw;
   let slippage = input.slippage;
   function read(key: Address, changed = false) {
-    if (key === CREATOR) return account(SYSTEM_PROGRAM_ID, 100000000n);
+    if (key === creator) return account(SYSTEM_PROGRAM_ID, 100000000n);
     if (key === WSOL_MINT) {
       const mint = new Uint8Array(82);
       mint[44] = state.wrongMint ? 6 : 9;
@@ -64,8 +70,15 @@ export function fixture(routed = false) {
       return account(TOKEN_PROGRAM, 1461600n, mint);
     }
     if (key === JUPITER_AGGREGATOR_PROGRAM_ID || dexes.includes(key)) return account(SYSTEM_PROGRAM_ID, 1n, new Uint8Array(), true);
+    const extra = pools.get(key);
+    if (extra) {
+      const data = Uint8Array.from(extra.data);
+      if (state.wrongToken && extra.owner === TOKEN_PROGRAM) data.set(new PublicKey(vault).toBytes(), 32);
+      if (state.wrongTick && data.length === 48) data[41] = data[41]! ^ 1;
+      return account(state.wrongProgram ? SYSTEM_PROGRAM_ID : extra.owner, 10000000n, data);
+    }
     const idx = tables.indexOf(key);
-    if (idx >= 0) return account("AddressLookupTab1e1111111111111111111111111", 2000000n, alts[idx]!);
+    if (idx >= 0) return account("AddressLookupTab1e1111111111111111111111111", 2000000n, state.forgedTable ? new Uint8Array() : alts[idx]!);
     const e = bank.read(key);
     return e ? account(e.owner, e.lamports + (key === vault && changed ? 1n : 0n), Uint8Array.from(e.data)) : null;
   }
@@ -74,8 +87,16 @@ export function fixture(routed = false) {
     if (keys.length === 1) state.outer = tx;
     if (keys.length === 3) state.inner++;
     const accounts = keys.map(key => {
-      if (key === CREATOR) return account(SYSTEM_PROGRAM_ID, state.moreRent ? 90_000_000n : 95_000_000n);
-      if (key === vault) return account(SYSTEM_PROGRAM_ID, 7_000_000_000n + (state.low ? 1n : BigInt(original.outAmount)));
+      if (key === creator) return account(SYSTEM_PROGRAM_ID, state.moreRent ? 90_000_000n : 95_000_000n);
+      const proceeds = state.low ? 1n : BigInt(original.outAmount);
+      if (key === vault) return account(SYSTEM_PROGRAM_ID, 7_000_000_000n + (reverse ? -BigInt(amount) : proceeds));
+      if (reverse) {
+        if (key !== destination) return null;
+        const e = bank.read(destination)!;
+        const data = Uint8Array.from(e.data);
+        new DataView(data.buffer).setBigUint64(64, 12_230_000_000n + proceeds, true);
+        return account(e.owner, e.lamports, data);
+      }
       if (key !== source) return null;
       const e = bank.read(source)!;
       const data = Uint8Array.from(e.data);
@@ -90,34 +111,43 @@ export function fixture(routed = false) {
 
   const fetch: typeof globalThis.fetch = async (url, init) => {
     const address = new URL(String(url));
-    if (address.hostname === "lite-api.jup.ag") {
-      if (address.pathname.endsWith("/quote")) {
-        state.quotes++;
-        slippage = Number(address.searchParams.get("slippageBps"));
-        amount = address.searchParams.get("amount")!;
-        quoted = state.drift ? "10" : state.reprice ? (BigInt(original.outAmount) + 1n).toString() : original.outAmount;
-        const q = structuredClone(original);
-        if (state.noDex) q.routePlan[0]!.swapInfo.label = "Unverified";
-        if (state.wrongRoute) q.routePlan[0]!.swapInfo.ammKey = RECIPIENT;
-        return respond({ ...q, inAmount: amount, outAmount: quoted, slippageBps: slippage,
-          otherAmountThreshold: minimumOutRaw(quoted, slippage).toString(), contextSlot: state.stale ? SLOT - 800 : SLOT });
-      }
+    if (address.origin + address.pathname === JUPITER_BUILD_URL) {
+      if (init?.method !== "GET" || address.searchParams.get("taker") !== vault || init.credentials !== "omit" ||
+          address.searchParams.get("inputMint") !== original.inputMint ||
+          address.searchParams.get("outputMint") !== original.outputMint) throw new Error("Unexpected request");
+      state.quotes++;
+      slippage = Number(address.searchParams.get("slippageBps"));
+      amount = address.searchParams.get("amount")!;
+      quoted = state.drift ? "10" : state.reprice ? (BigInt(original.outAmount) + 1n).toString() : original.outAmount;
       const response = structuredClone(route);
+      const stamp = Date.now() + (state.stale ? -60_000 : state.future ? 60_000 : 0);
+      response.blockhashWithMetadata.fetchedAt = { secs_since_epoch: Math.floor(stamp / 1000), nanos_since_epoch: stamp % 1000 * 1_000_000 };
+      const first = response.routePlan[0]!.swapInfo;
+      if (state.noDex) first.label = "Unverified";
+      if (state.wrongRoute) first.ammKey = RECIPIENT;
+      if (state.changedInstruction) response.setupInstructions = [];
+      first.inAmount = amount;
+      response.routePlan.at(-1)!.swapInfo.outAmount = quoted;
       const bytes = Buffer.from(response.swapInstruction.data, "base64");
-      bytes.writeBigUInt64LE(BigInt(amount) + (state.tamper ? 1n : 0n), bytes.length - 19);
-      bytes.writeBigUInt64LE(BigInt(quoted), bytes.length - 11);
-      bytes.writeUInt16LE(slippage, bytes.length - 3);
+      const start = routed ? 9 : 8;
+      bytes.writeBigUInt64LE(BigInt(amount) + (state.tamper ? 1n : 0n), start);
+      bytes.writeBigUInt64LE(BigInt(quoted), start + 8);
+      bytes.writeUInt16LE(slippage, start + 16);
       response.swapInstruction.data = bytes.toString("base64");
-      return respond(response);
+      const threshold = BigInt(quoted) - BigInt(quoted) * BigInt(slippage) / 10000n;
+      return respond({ ...response, inAmount: amount, outAmount: quoted, slippageBps: slippage,
+        otherAmountThreshold: threshold.toString() });
     }
     if (!ENDPOINTS.includes(address.origin)) throw new Error("Unexpected transport");
     state.rpcRequests++;
     const body = JSON.parse(String(init?.body));
-    const answer = ({ method, params, id }: { method: string; params: [string[] & string, { accounts?: { addresses: string[] } }]; id: string }) => {
+    const answer = async ({ method, params, id }: { method: string; params: [string[] & string, { accounts?: { addresses: string[] } }]; id: string }) => {
       const context = { slot: state.bankSlot };
       const response = (result: unknown) => ({ jsonrpc: "2.0", id, result });
       switch (method) {
-        case "getGenesisHash": return response("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d");
+        case "getGenesisHash":
+          state.genesis++;
+          return response((state.wrongGenesis || state.badCluster && state.genesis > 2) && address.origin === ENDPOINTS[1] ? RECIPIENT : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d");
         case "getMultipleAccounts": {
           state.bankSlot = Math.max(state.bankSlot, (params[1] as { minContextSlot?: number }).minContextSlot ?? 0);
           context.slot = state.bankSlot;
@@ -129,13 +159,29 @@ export function fixture(routed = false) {
         case "getRecentPrioritizationFees": return response([{ slot: SLOT, prioritizationFee: 10000 }]);
         case "getLatestBlockhash": return response({ context, value: { blockhash: RECIPIENT, lastValidBlockHeight: SLOT - 140 } });
         case "simulateTransaction": return response({ context, value: simulate(params[1].accounts?.addresses ?? [], params[0]) });
-        case "sendTransaction": state.sent++; throw new Error("No submissions in the fixture");
+        case "sendTransaction": {
+          const wire = String(params[0]);
+          if (state.wire && state.wire !== wire) throw new Error("Different second proposal.");
+          if (!state.wire) {
+            const checked = verifySignedTransaction(Buffer.from(state.outer, "base64"), Buffer.from(wire, "base64"), creator);
+            if (!checked.ok) throw new Error("Local bank refused the signature.");
+            state.wire = wire;
+            state.sent++;
+            state.signature = await bank.rpc.send(wire);
+          }
+          return response(state.signature);
+        }
+        case "getSignatureStatuses": {
+          state.statusReads++;
+          return response({ context, value: params[0].map(value => value === state.signature ?
+            { slot: state.bankSlot, confirmations: 2, confirmationStatus: "confirmed", err: null } : null) });
+        }
         default: throw new Error("Unexpected RPC method " + method);
       }
     };
-    return respond(Array.isArray(body) ? body.map(answer) : answer(body));
+    return respond(Array.isArray(body) ? await Promise.all(body.map(answer)) : await answer(body));
   };
   const rpc = new SolanaRpc(ENDPOINTS, { fetch, retries: 0 });
-  const client = createJupiterClient({ fetch, minIntervalMs: 0, maxRetries: 1 });
+  const client = createJupiterClient({ fetch, minIntervalMs: 0, maxRetries: 1, now: () => 0, sleep: async () => {} });
   return { rpc, client, fetch, input, state, vault, source, destination, multisig };
 }
