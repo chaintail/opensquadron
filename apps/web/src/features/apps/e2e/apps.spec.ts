@@ -12,7 +12,7 @@ async function bounds(page: Page) {
     const issues: string[] = [];
     if (document.documentElement.scrollWidth > window.innerWidth + 1) issues.push("document");
     for (const element of document.querySelectorAll<HTMLElement>(
-      '.os-apps-page, .os-apps-page :is(button,input,code,summary), .os-apps-review :is(button,a,code,p,h2)')) {
+      '.os-apps-page, .os-apps-page :is(button,input,code,summary,li,p), .os-apps-review :is(button,a,code,p,h2,summary,li)')) {
       const r = element.getBoundingClientRect();
       if (!r.width || !r.height) continue;
       // The editable single-line field may scroll its own value. Its box must stay within the page.
@@ -47,7 +47,21 @@ for (const width of [320, 390, 768, 1280]) for (const scheme of ["light", "dark"
     await expect(review).toContainText("stays disconnected");
     await expect(page.getByTestId("apps-connect")).toHaveCount(0);
     await expect(page.getByTestId("apps-open-site")).toHaveAttribute("rel", "noopener noreferrer");
+    const setup = review.getByTestId("apps-review-setup");
+    const toggle = setup.locator("summary");
+    await expect(setup).not.toHaveAttribute("open");
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(setup).toHaveAttribute("open");
+    await expect(setup).toContainText("Load unpacked");
+    await expect(setup).toContainText("iPhone or Android");
+    await expect(setup).toContainText("Open with companion");
+    await expect(setup).toContainText("app.opensquadron.com");
+    await expect(setup.locator("a,button")).toHaveCount(0);
     await bounds(page);
+    await page.keyboard.press("Space");
+    await expect(setup).not.toHaveAttribute("open");
+    await expect(toggle).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(review).toBeHidden();
     await expect(page.getByTestId("apps-site-swap")).toBeFocused();
@@ -66,7 +80,13 @@ for (const width of [320, 390, 768, 1280]) for (const scheme of ["light", "dark"
     await expect(page.getByTestId("apps-open-site")).toHaveAttribute("href", "https://" + custom + "/");
     await bounds(page);
     await review.getByRole("button", { name: "Cancel" }).click();
+    const directoryHelp = page.getByTestId("apps-setup");
+    await directoryHelp.locator("summary").click();
+    await expect(directoryHelp).toContainText("reload it and refresh Apps");
+    await expect(directoryHelp.locator("code")).toHaveText("bchnjafljcaeaampbhabfhmgknfhflmp");
     await page.getByTestId("apps-guide").locator("summary").click();
+    await expect(page.getByTestId("apps-guide")).toContainText("Batches, login signatures");
+    await expect(page.getByTestId("apps-guide")).toContainText("checked token transfer");
     await expect(page.getByTestId("apps-guide")).toContainText("Voting and execution happen separately");
     await bounds(page);
     expect(leaks).toEqual([]);
