@@ -1,0 +1,149 @@
+/** Run with the connect/e2e config and the same isolated development provider as the switcher. */
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { createFixtureData, FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
+import { go, open, shot, smallTargets } from "../../connect/e2e/harness/open.ts";
+import { BOOK_KEY, addSquadron, emptyBook, openSquadron, renameSquadron, serializeBook } from "../../squadrons/book.ts";
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/^https?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/])/, (route) => route.abort());
+});
+
+async function layout(page: Page) {
+  await expect(page.locator("main h1")).toHaveCount(1);
+  expect(await smallTargets(page)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const primary = page.locator("main .os-btn--primary");
+  await expect(primary).toBeInViewport();
+  const contrast = await primary.evaluate((button) => {
+    // Canvas resolves the shell's light-dark() and color-mix() results to sRGB.
+    const context = document.createElement("canvas").getContext("2d")!;
+    const luminance = (color: string) => {
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const channels = Array.from(context.getImageData(0, 0, 1, 1).data, (byte) => byte / 255);
+      const linear = channels.map((v) => v < 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+      return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722;
+    };
+    const style = getComputedStyle(button);
+    const ink = luminance(style.color);
+    const fill = luminance(style.backgroundColor);
+    return (Math.max(ink, fill) + 0.05) / (Math.min(ink, fill) + 0.05);
+  });
+  expect(contrast).toBeGreaterThanOrEqual(4.5);
+}
+
+async function enter(page: Page, id: string, path: string, destination: string) {
+  const link = page.getByTestId(`landing-${id}`);
+  await expect(link).toHaveAttribute("href", path);
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(path);
+  await expect(page.getByTestId(destination)).toBeVisible();
+}
+
+const storage = {
+  [BOOK_KEY]: serializeBook(renameSquadron(openSquadron(addSquadron(emptyBook(), FIXTURE_MULTISIG), FIXTURE_MULTISIG), FIXTURE_MULTISIG, "Reserve")),
+};
+
+test("welcome opens all setup routes by keyboard without a wallet", async ({ page }, info) => {
+  await open(page, "/", { scenario: { list: "empty" } });
+  await expect(page.getByTestId("landing-welcome")).toContainText("without signing");
+  await expect(page.getByTestId("landing-hero")).toHaveCount(0);
+  await expect(page.locator("main .os-btn--primary")).toHaveCount(1);
+  await layout(page);
+  await shot(page, `${info.project.name}-welcome`);
+  await page.locator("main").focus();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("landing-add")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("landing-connect")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("landing-create")).toBeFocused();
+  await enter(page, "connect", "/connect", "s01");
+  await go(page, "/");
+  await enter(page, "create", "/create", "s04");
+  await go(page, "/");
+  await enter(page, "add", "/squadrons", "s03");
+  await page.getByTestId("s03-add").click();
+  await page.getByTestId("s03-add-paste").click();
+  await page.getByLabel("Address", { exact: true }).fill(FIXTURE_MULTISIG);
+  await page.getByTestId("s03-preview-add").click();
+  await expect(page.getByTestId(`s03-row-${FIXTURE_MULTISIG}`)).toBeVisible();
+  await page.goto("/");
+  await expect(page.getByTestId("landing-overview")).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}`);
+  await expect(page.getByTestId("landing-watch-only")).toBeVisible();
+});
+
+test("saved squadron and switcher work without waiting for discovery", async ({ page }, info) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, "/", { scenario: { list: "never" }, storage });
+  const heading = page.getByRole("heading", { name: /Reserve/ });
+  await expect(heading).toBeVisible();
+  const name = await heading.locator("bdi").boundingBox();
+  const key = await heading.locator("[dir=ltr]").boundingBox();
+  expect(name && key && key.x > name.x + name.width).toBeTruthy();
+  await expect(page.getByTestId("landing-nav")).toHaveAttribute("aria-label", "$16,587.43");
+  await expect(page.getByTestId("landing-watch-only")).toContainText("Watch only");
+  await expect(page.getByTestId("landing-proposals")).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}/proposals`);
+  await layout(page);
+  await shot(page, `${info.project.name}-returning`);
+  await enter(page, "overview", `/s/${FIXTURE_MULTISIG}`, "s05");
+  await go(page, "/");
+  await enter(page, "switch", "/squadrons", "s03");
+});
+
+test("loading and unavailable discovery leave setup usable", async ({ page }) => {
+  await open(page, "/", { scenario: { list: "error" } });
+  await expect(page.getByTestId("landing-add")).toBeVisible();
+  await expect(page.getByTestId("landing-error")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByTestId("landing-nav")).toHaveCount(0);
+  await layout(page);
+  await enter(page, "connect", "/connect", "s01");
+});
+
+test("a public preview keeps setup visible and proof lists every fixture explorer link", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await open(page, "/", { scenario: { list: "one" } });
+  await expect(page.getByTestId("landing-welcome")).toBeVisible();
+  await expect(page.getByTestId("landing-hero")).toContainText("Featured squadron");
+  await expect(page.getByTestId("landing-nav")).toHaveAttribute("aria-label", "$16,587.43");
+  await layout(page);
+  await enter(page, "proof", "/proof", "proof");
+  const links = page.getByTestId(/^proof-explorer-/);
+  await expect(links).toHaveCount(12);
+  const urls = await links.evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+  for (const url of urls) expect(url).toMatch(/^https:\/\/[^/]+\/tx\/[1-9A-HJ-NP-Za-km-z]{80,90}/);
+});
+
+test("a failed refresh labels retained values and can recover without switching squadron", async ({ page }) => {
+  await open(page, "/", { clock: true, storage });
+  await page.clock.runFor(2_000);
+  const amount = page.getByTestId("landing-nav");
+  await expect(amount).toHaveAttribute("aria-label", "$16,587.43");
+  await page.evaluate(() => void (window.__scenario!.failReads = true));
+  await page.clock.fastForward(20_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await page.clock.runFor(10_000);
+  const stale = page.getByTestId("landing-stale");
+  await expect(stale).toContainText("Showing the last available values.");
+  await expect(amount).toHaveAttribute("aria-label", "$16,587.43");
+  await layout(page);
+  await page.evaluate(() => void (window.__scenario!.failReads = false));
+  await stale.getByRole("button", { name: "Try again" }).click();
+  await page.clock.runFor(2_000);
+  await expect(stale).toHaveCount(0);
+  await expect(amount).toHaveAttribute("aria-label", "$16,587.43");
+});
+
+test("a saved address with no available overview never borrows fixture values", async ({ page }) => {
+  const unknown = createFixtureData().snapshot.vaults[0]!.address;
+  const book = renameSquadron(addSquadron(emptyBook(), unknown), unknown, "R".repeat(40));
+  await open(page, "/", { storage: { [BOOK_KEY]: serializeBook(book) } });
+  await expect(page.getByTestId("landing-error")).toContainText("Couldn’t load treasury data.");
+  await expect(page.getByTestId("landing-nav")).toHaveCount(0);
+  await expect(page.getByTestId("landing-overview")).toHaveAttribute("href", `/s/${unknown}`);
+  await layout(page);
+  await enter(page, "switch", "/squadrons", "s03");
+});

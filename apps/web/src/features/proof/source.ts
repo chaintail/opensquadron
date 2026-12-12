@@ -12,7 +12,7 @@ import { useQuery } from "@tanstack/react-query";
 import { loadFrom, proofSquadron } from "./extract.ts";
 import type { Loaders, ProofFile } from "./extract.ts";
 
-/** Lazy: a visitor who never opens the Proof page never downloads a proof file. */
+/** Only screens that request proof data load the files. */
 const repoFiles = import.meta.glob("../../../../../proof/cut1/*.json", { import: "default" }) as Loaders;
 
 export async function loadProof(): Promise<ProofFile[]> {
