@@ -1,0 +1,357 @@
+import ChainCore
+import SwiftUI
+
+/// Present as a sheet. Importers supply a trusted navigation-origin snapshot and a
+/// predicate that checks the live navigation again at each wallet boundary.
+@MainActor
+public struct NativeProposalReview: View {
+    @StateObject private var session: ProposalCreationSession
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.proposalHandoffAllowed) private var handoffAllowed
+    @State private var acknowledged = false
+    @State private var delivered = false
+    private let imported: Bool
+    private let onResult: @MainActor (NativeProposalOutcome) -> Void
+
+    public init(
+        request: VaultProposalRequest, source: String,
+        isCurrent: @escaping @MainActor () -> Bool = { true },
+        onResult: @escaping @MainActor (NativeProposalOutcome) -> Void
+    ) {
+        _session = StateObject(wrappedValue: ProposalCreationSession(
+            intent: .imported(request, source: source), isCurrent: isCurrent
+        ))
+        imported = true
+        self.onResult = onResult
+    }
+
+    init(input: VaultTransferRequest, onResult: @escaping @MainActor (NativeProposalOutcome) -> Void) {
+        _session = StateObject(wrappedValue: ProposalCreationSession(intent: .transfer(input), isCurrent: { true }))
+        imported = false
+        self.onResult = onResult
+    }
+
+    public var body: some View {
+        NavigationStack {
+            Group {
+                switch session.phase {
+                case .idle, .preparing: progress("Verifying accounts and simulating…")
+                case .ready:
+                    if let review = session.review {
+                        ProposalReviewDetails(
+                            review: review, walletName: session.walletName, origin: session.intent.origin,
+                            acknowledged: $acknowledged, confirm: session.confirm
+                        )
+                    }
+                case .checking: progress("Rechecking the reviewed transaction…")
+                case .wallet: progress("Waiting for \(session.walletName)…")
+                case .unlocking: progress("Waiting for unlock…")
+                case .sending: progress("Checking confirmation…")
+                case .confirmed(let entry): result(entry, confirmed: true)
+                case .pending(let entry): result(entry, confirmed: false)
+                case .failed(let message): stopped("Review stopped", message)
+                case .cancelled: stopped("Request cancelled", "The app did not submit a transaction.")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(TreasuryStyle.paper)
+            .navigationTitle(imported ? "Review proposal" : "Review transfer")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if session.phase.outcome == nil {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(session.phase == .sending ? "Close" : "Cancel") { close() }
+                    }
+                }
+            }
+            .interactiveDismissDisabled(session.phase.busy)
+        }
+        .tint(TreasuryStyle.accent)
+        .task {
+            session.foreground.update(handoffAllowed)
+            await session.start()
+        }
+        .onChange(of: handoffAllowed) { allowed in
+            session.foreground.update(allowed)
+            if allowed && session.phase == .idle { Task { await session.start() } }
+            if allowed && imported { deliver() }
+        }
+        .onChange(of: session.phase) { _ in
+            if imported && handoffAllowed { deliver() }
+        }
+        .onDisappear {
+            session.close()
+            deliver()
+        }
+    }
+
+    private func close() {
+        session.close()
+        dismiss()
+        deliver()
+    }
+
+    private func deliver() {
+        guard !delivered, let outcome = session.phase.outcome else { return }
+        delivered = true
+        onResult(outcome)
+    }
+
+    private func progress(_ message: String) -> some View {
+        VStack(spacing: TreasuryStyle.inset) {
+            ProgressView()
+            Text(message).font(.headline).multilineTextAlignment(.center)
+            if session.phase == .sending {
+                Text("You can close this view and check the signature later in Send.")
+                    .foregroundStyle(TreasuryStyle.muted)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(TreasuryStyle.section)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func stopped(_ title: String, _ message: String) -> some View {
+        VStack(spacing: TreasuryStyle.inset) {
+            Image(systemName: "exclamationmark.circle").font(.largeTitle).foregroundStyle(TreasuryStyle.muted)
+            Text(title).font(.headline)
+            Text(message).foregroundStyle(TreasuryStyle.muted).multilineTextAlignment(.center)
+            closeButton(imported ? "Close" : "Back to transfer")
+        }
+        .padding(TreasuryStyle.section)
+    }
+
+    private func result(_ entry: CreationReceipt, confirmed: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: TreasuryStyle.inset) {
+                Image(systemName: confirmed ? "checkmark.circle.fill" : "clock")
+                    .font(.largeTitle).foregroundStyle(TreasuryStyle.accent).accessibilityHidden(true)
+                Text(confirmed ? "Proposal #\(entry.index) created" : "Confirmation pending")
+                    .font(.title2.bold())
+                Text(confirmed
+                     ? "Members can now review the proposal. Execution is a separate step."
+                     : "Check the signature in Send before trying again. The app won’t open your wallet again.")
+                    .foregroundStyle(TreasuryStyle.muted)
+                if let signature = entry.signature {
+                    ReviewKey("Proposal creation signature", signature)
+                    Link("View transaction", destination: SignRules.explorerTransactionURL(signature))
+                        .frame(minHeight: TreasuryStyle.target)
+                }
+                ReviewKey("Proposal address", entry.proposal)
+                closeButton(!imported && confirmed ? "View proposal" : "Done")
+            }
+            .padding(TreasuryStyle.section)
+        }
+    }
+
+    private func closeButton(_ title: String) -> some View {
+        Button { close() } label: {
+            Text(title).font(.headline).frame(maxWidth: .infinity, minHeight: TreasuryStyle.target)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(TreasuryStyle.solid)
+    }
+}
+
+private struct ProposalReviewDetails: View {
+    let review: ReviewedVaultProposal
+    let walletName: String
+    let origin: String?
+    @Binding var acknowledged: Bool
+    let confirm: () -> Void
+    @Environment(\.proposalHandoffAllowed) private var handoffAllowed
+
+    private var built: BuiltVaultProposal { review.built }
+    private var name: String? {
+        guard let transfer = review.transfer else { return nil }
+        return (try? SendAddressBook.shared.contacts(in: transfer.request.balance.multisig))?
+            .first(where: { $0.address == transfer.request.recipient })?.name
+    }
+
+    private var warnings: [String] {
+        var rows: [String] = []
+        if origin != nil { rows.append("Check the requesting site and every vault action.") }
+        if let transfer = review.transfer {
+            if name == nil { rows.append("This recipient isn’t saved in your address book.") }
+            if !transfer.recipientExists { rows.append("The recipient has no SOL account yet.") }
+            if !transfer.recipientOnCurve {
+                rows.append("This address is off the signing curve. Verify which program controls it.")
+            }
+            if transfer.raw > transfer.remaining {
+                rows.append("This transfer uses more than half the vault’s balance of this asset.")
+            }
+        }
+        for flag in review.built.decoded.flags {
+            rows.append(flag.code.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)
+        }
+        return rows
+    }
+
+    var body: some View {
+        List {
+            if let origin {
+                Section { ReviewKey("Requested by", origin) }
+            }
+            if let transfer = review.transfer {
+                transferSummary(transfer)
+            } else {
+                Section("Vault actions") {
+                    ForEach(Array(built.decoded.actions.enumerated()), id: \.offset) { _, action in
+                        let summary = SignRules.describeAction(action)
+                        VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+                            Text(summary.title).font(.headline)
+                            ForEach(Array(summary.lines.enumerated()), id: \.offset) { _, line in
+                                Text(line).font(.subheadline).foregroundStyle(TreasuryStyle.muted)
+                            }
+                            ExactActionReview(action: action)
+                        }
+                    }
+                }
+            }
+            effects
+            feeSection
+            proofSection
+            if !warnings.isEmpty {
+                Section {
+                    ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
+                        Label(warning, systemImage: "exclamationmark.triangle")
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Toggle("I checked these details", isOn: $acknowledged)
+                        .frame(minHeight: TreasuryStyle.target)
+                        .kitTestId("send-acknowledge")
+                }
+            }
+            Section {
+                VStack(alignment: .leading, spacing: TreasuryStyle.inset) {
+                    Text("Create proposal #\(built.transactionIndex)")
+                        .font(.headline)
+                    Text("Requires \(review.threshold) \(review.threshold == 1 ? "approval" : "approvals"). This signature creates the proposal only.")
+                        .font(.subheadline).foregroundStyle(TreasuryStyle.muted)
+                    if review.timeLock != 0 {
+                        Text("Execution delay after approval · \(review.timeLock) seconds")
+                            .font(.subheadline).foregroundStyle(TreasuryStyle.muted)
+                    }
+                    HoldToConfirm(
+                        .propose, object: "proposal \(built.transactionIndex)", long: !warnings.isEmpty,
+                        done: "Checking transaction", testId: "send-hold", onConfirm: confirm
+                    )
+                    .disabled(!handoffAllowed || (!warnings.isEmpty && !acknowledged))
+                }
+            }
+            .listRowBackground(Color.clear)
+        }
+        .treasuryList()
+    }
+
+    private func transferSummary(_ transfer: VerifiedVaultTransfer) -> some View {
+        let asset = transfer.request.balance
+        let unit = SendSelection.label(asset.mint)
+        return Section {
+            VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+                Text("\(transfer.amountText) \(unit)")
+                    .font(.title.bold().monospacedDigit())
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if let name { Text(name).font(.headline) }
+                ReviewKey("Recipient", transfer.request.recipient)
+            }
+            ReviewKey("From Vault \(asset.vaultIndex)", asset.vault)
+            if let program = asset.tokenProgram {
+                ReviewKey("Mint · \(asset.decimals) decimal places", asset.mint)
+                ReviewKey(program == DecodePrograms.token ? "Token program" : "Token-2022 program", program)
+                ReviewKey("Source token account", asset.source)
+                ReviewKey(transfer.createsTokenAccount ? "New recipient token account" : "Recipient token account",
+                          transfer.destination)
+            }
+            if let memo = transfer.request.memo { ReviewKey("Public memo", memo) }
+        }
+    }
+
+    private var effects: some View {
+        Section {
+            if let transfer = review.transfer {
+                let asset = transfer.request.balance
+                let remaining = VaultTransferAmount.format(transfer.remaining, decimals: asset.decimals)
+                amount("Vault balance after transfer", "\(remaining) \(SendSelection.label(asset.mint))")
+                if transfer.createsTokenAccount {
+                    amount("Token account reserve", SendAmount.sol(transfer.accountRentLamports))
+                    amount("Vault SOL after reserve", SendAmount.sol(asset.vaultLamports - transfer.accountRentLamports))
+                }
+            } else {
+                ReviewKey("Vault \(built.request.vaultIndex)", built.vault)
+                ForEach(review.changes, id: \.address) { change in
+                    VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+                        ReviewKey("Writable account", change.address)
+                        Text("\(change.before?.lamports ?? "0") → \(change.after?.lamports ?? "0") lamports")
+                            .font(.footnote.monospacedDigit()).foregroundStyle(TreasuryStyle.muted)
+                        if change.before?.dataB64 != change.after?.dataB64 {
+                            Text("Account data changes").font(.caption)
+                        }
+                    }
+                }
+                if let memo = built.request.memo { ReviewKey("Public memo", memo) }
+            }
+        } header: {
+            Text("Simulated execution")
+        } footer: {
+            Text("These changes happen only if the proposal is approved and executed. Balances can change before then.")
+        }
+    }
+
+    private var feeSection: some View {
+        Section {
+            ReviewKey("Signing wallet · \(walletName)", built.request.creator)
+            amount("Network fee", SendAmount.sol(review.feeLamports))
+            amount("Vault transaction reserve", SendAmount.sol(review.transactionRentLamports))
+            amount("Proposal reserve", SendAmount.sol(review.proposalRentLamports))
+            amount("Total from your wallet", SendAmount.sol(review.walletCostLamports)).fontWeight(.semibold)
+        } header: { Text("Proposal costs") }
+    }
+
+    private func amount(_ title: String, _ value: String) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: TreasuryStyle.inset) {
+                Text(title).fixedSize()
+                Spacer()
+                Text(value).monospacedDigit().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+                Text(title)
+                Text(value).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var proofSection: some View {
+        Section {
+            Label("Simulated on both providers", systemImage: "checkmark.shield.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(TreasuryStyle.accent)
+            ReviewKey("Squadron", built.request.multisig)
+            DisclosureGroup("Verification details") {
+                ForEach(Array(review.blockhash.endpoints.enumerated()), id: \.offset) { number, value in
+                    ReviewKey("Provider \(number + 1)", URL(string: value)?.host ?? "Verified provider")
+                }
+                ReviewKey("Verified slot", String(review.slot))
+                ReviewKey("Last valid block height", String(review.blockhash.lastValidBlockHeight))
+                ReviewKey("Transaction account", built.transactionAddress)
+                ReviewKey("Proposal account", built.proposalAddress)
+                if let bytes = try? ByteCodec.hexDecode(review.transaction.messageHex) {
+                    ReviewKey("Wallet message SHA-256", ByteCodec.sha256Hex(bytes))
+                }
+                ForEach(Array(built.request.instructions.enumerated()), id: \.offset) { i, ix in
+                    ReviewKey("Program \(i + 1)", ix.programId)
+                    ForEach(Array(ix.accounts.enumerated()), id: \.offset) { _, key in
+                        ReviewKey((key.isWritable ? "Writable" : "Read only") + (key.isSigner ? " · signer" : ""), key.pubkey)
+                    }
+                    ReviewKey("Instruction bytes", ix.dataHex)
+                }
+            }
+            .frame(minHeight: TreasuryStyle.target)
+        }
+    }
+}
