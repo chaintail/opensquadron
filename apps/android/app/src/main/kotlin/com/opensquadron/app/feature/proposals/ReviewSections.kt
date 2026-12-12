@@ -99,16 +99,20 @@ internal fun DecodedInstructions(actions: List<RenderedAction>) {
     if (actions.isEmpty()) Note("No decoded instructions.")
     actions.forEachIndexed { i, item ->
         if (i > 0) HorizontalDivider()
-        Text("${i + 1}. ${item.description.title}", style = MaterialTheme.typography.titleMedium)
-        item.description.lines.forEach { Note(it) }
+        if (item.action !is DecodedActionTransfer) {
+            Text("${i + 1}. ${item.description.title}", style = MaterialTheme.typography.titleMedium)
+            item.description.lines.forEach { Note(it) }
+        }
         when (val action = item.action) {
             is DecodedActionTransfer -> {
-                Text("${action.amount.value} ${action.asset.unit()}", style = MaterialTheme.typography.titleMedium)
-                AssetKey(action.asset)
-                Note("From")
+                val token = action.asset.mint.value != "SOL"
+                Text("${i + 1}. Send ${action.amount.value} ${action.asset.unit()}",
+                    Modifier.testTag("payment-amount-$i"), style = MaterialTheme.typography.titleMedium)
+                Note(if (token) "Destination token account" else "Destination address")
+                KeyText(action.to.value, Modifier.testTag("payment-to-$i"), full = true)
+                Note(if (token) "Source token account" else "Source address")
                 KeyText(action.from.value, full = true)
-                Note("To")
-                KeyText(action.to.value, full = true)
+                AssetKey(action.asset)
             }
             is DecodedActionSwap -> {
                 Text("Sell ${action.sellAmount.value} ${action.sell.unit()}")

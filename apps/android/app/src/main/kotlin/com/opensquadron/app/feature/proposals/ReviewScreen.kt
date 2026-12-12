@@ -119,6 +119,7 @@ internal fun ReviewContent(
     val snapshot = review.snapshot
     val view = review.proposal
     val display = remember(review) { SignRules.toSummary(snapshot, projection = review.projection) }
+    val payments = remember(view) { paymentReview(view.actions) }
     val chainNow = snapshot.chainTimeAt(now)
     val unlock = view.statusAt + snapshot.timeLockSec * 1_000L
     var raw by rememberSaveable(view.multisig.value, view.index.value) { mutableStateOf(false) }
@@ -154,7 +155,11 @@ internal fun ReviewContent(
                         ToneTag(TagTone.You, view.stateLabel(chainNow, unlock))
                     }
                     Text(display.summaryTitle, style = MaterialTheme.typography.headlineSmall)
-                    display.amountDisplay?.let { Text(it, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary) }
+                    display.amountDisplay?.let {
+                        if (payments?.heading != null) Note("Transfer total")
+                        Text(it, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+                    }
+                    payments?.notes?.forEach { Note(it) }
                     if (view.status == ProposalStatus.V_approved) {
                         when {
                             !view.isOpen() -> Note("A settings change prevents this proposal from running.")
