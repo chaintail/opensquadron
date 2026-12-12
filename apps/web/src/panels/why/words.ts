@@ -1,13 +1,14 @@
 /** On-screen words of the "Why" panel (docs/design/screens/cut23/S24-agent-run.md). */
 export const WORDS = {
   title: "Why",
-  before: "Before",
-  after: "After",
-  poolImpact: "Pool impact",
+  before: "At proposal",
+  after: "Projected",
+  poolImpact: "Est. pool impact",
   reason: "Agent's reason",
   more: "More",
   less: "Less",
   fullRun: "Full run",
+  agents: "Agents",
   readError: "Could not read this run.",
   tryAgain: "Try again",
   max: "max",

@@ -148,7 +148,7 @@ export async function chain(wallet = WALLET_KEY, mode: "direct" | "alt" | "buffe
       address: a.toBase58(), slot, dataHash: await verifiedDataHash(Buffer.from(account(a.toBase58())!.data[0]!, "base64")),
     }))) },
   };
-  const snapshot = squadronSnapshot({ address: MULTISIG, dataB64: squad().toString("base64"), owner: SQUADS_PROGRAM_ID, lamports: "10", executable: false, slot }, []);
+  const snapshot = squadronSnapshot({ address: MULTISIG, dataB64: squad().toString("base64"), owner: SQUADS_PROGRAM_ID, lamports: "10", executable: false, slot }, [], [1]);
   const settings = { ...defaultSettings({ serverUrl: "https://service.invalid" }), rpcPrimary: endpoints[0], rpcSecondary: endpoints[1] };
   const scope = { request, settings, agent, wallet, multisig: MULTISIG };
   return { scope, agent, run, chosen, tx, counter, options, view, snapshot, reply, tableData };

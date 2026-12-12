@@ -8,6 +8,7 @@ import { AGENT_PROPOSAL, HUMAN_PROPOSALS, KEYS, PINNED_NOW, SWAP_PROPOSAL, WALLE
 import type { Scenario } from "./support.ts";
 
 async function open(page: Page, scenario: Scenario, index: string, who: "member" | "watch" = "member"): Promise<void> {
+  await page.route("**/*", route => new URL(route.request().url()).hostname === "localhost" ? route.continue() : route.abort());
   await page.clock.setFixedTime(PINNED_NOW);
   if (who === "watch") await page.addInitScript(injectWatch, KEYS.director);
   else await page.addInitScript(injectWallet, { key: KEYS.controller, name: WALLET_NAME });
