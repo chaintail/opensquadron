@@ -1388,10 +1388,13 @@ class SubmitSignedActionUseCase(
                 val read = view.read
                 val tx = SquadsPda.transaction(multisig.value, index.value).pubkey
                 val proposal = SquadsPda.proposal(multisig.value, index.value).pubkey
+                val evidence = read.accounts.associateBy { it.address.value }
                 fresh.slot >= minimumSlot && view.multisig == multisig && view.index == index &&
                     view.pdas.transaction.value == tx && view.pdas.proposal.value == proposal &&
                     read.match && read.endpoints.size == 2 && read.endpoints[0] != read.endpoints[1] &&
-                    read.accounts.map { it.address.value }.containsAll(listOf(multisig.value, tx, proposal)) &&
+                    view.flags.none { it.code == RiskCode.V_ENDPOINT_MISMATCH } &&
+                    read.accounts.size == evidence.size &&
+                    listOf(multisig.value, tx, proposal).all { (evidence[it]?.slot ?: -1L) >= minimumSlot } &&
                     (expected == null || (expected.proposal.read.endpoints == read.endpoints &&
                         expected.proposal.kind == view.kind && expected.proposal.vaultIndex == view.vaultIndex &&
                         expected.payloadHashHex == fresh.payloadHashHex))

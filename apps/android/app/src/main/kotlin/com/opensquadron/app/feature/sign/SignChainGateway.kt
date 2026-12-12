@@ -621,8 +621,14 @@ class LiveSignChainGateway(
             .filter { (it.permissions.mask and 4) != 0 }
             .map { Address(it.key) }
 
+        // Bind the displayed account slots to the reread whose bytes matched the original
+        // decode. Unrelated lookup and token metadata keep their own receipt slots.
+        val latest = rawResult.read.accounts.associateBy { it.address }
+        val verified = proposalView.read.copy(accounts = proposalView.read.accounts.map {
+            latest[it.address] ?: it
+        })
         val snapshot = VerifiedProposalSnapshot(
-            proposal = proposalView,
+            proposal = proposalView.copy(read = verified),
             voters = voters,
             executors = executors,
             members = multisigAccount.members.map { Address(it.key) },
