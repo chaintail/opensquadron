@@ -77,6 +77,8 @@
   }
 
   async function disconnect() {
+    // Never forget a live grant unless the native side can receive the revocation.
+    if (busy) throw new Error("Finish the current request first.");
     if (!session) return;
     try { await send({ action: "disconnect", session }); } finally { forget(); }
   }

@@ -168,11 +168,13 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         finish(error: BrowserIssue.session)
     }
 
-    func disconnect() {
+    func disconnect() { revokeGrant(notifyPage: true) }
+
+    private func revokeGrant(notifyPage: Bool) {
         grant = nil
         connected = false
         finish(error: BrowserIssue.session)
-        if open, committed {
+        if notifyPage, open, committed {
             view.evaluateJavaScript("window.dispatchEvent(new Event('opensquadron:disconnect'))", completionHandler: nil)
         }
     }
@@ -276,7 +278,9 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             let input = try BrowserRequest.read(message.body)
             if input.action == .disconnect {
                 guard grant?.matches(input, page: page, origin: site) == true else { throw BrowserIssue.session }
-                disconnect()
+                // The request already causes a JS change event. A second native signal can
+                // race its reply and make a successful disconnect look like a cancelled one.
+                revokeGrant(notifyPage: false)
                 respond([String: String](), nil)
                 return
             }
