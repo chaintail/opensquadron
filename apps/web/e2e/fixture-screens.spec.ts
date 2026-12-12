@@ -178,6 +178,43 @@ test.describe("fixture user flows", () => {
     harness.assertClean();
   });
 
+  test("Home, navigation and Needs you agree while a time lock awaits a fresh read", async ({ page }) => {
+    const harness = await bootFixturePage(page, { identity: "wallet", clock: true });
+    await page.route(/\/src\/app\/devProvider\.ts(?:\?.*)?$/, route => route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        import { createFixtureData, createFixtureProvider } from "/src/data/fixture/index.ts";
+        export function createDevProvider() {
+          const data = createFixtureData();
+          const unlock = Date.now() + 60_000;
+          const swap = data.proposals.find(p => p.index === "5");
+          swap.statusAt = unlock - data.snapshot.timeLockSec * 1000;
+          swap.executableAt = unlock;
+          const base = createFixtureProvider(data);
+          return { async read(name, params, context) {
+            const rows = await base.read(name, params, context);
+            if (name === "useProposals" && Date.now() >= unlock) delete rows.find(p => p.index === "5").executeCheck;
+            return rows;
+          }};
+        }
+      `,
+    }));
+    await openFixturePage(page, "/s/" + FIXTURE_MULTISIG);
+    const title = page.locator("#s05-needs-title");
+    const badge = page.getByRole("navigation", { name: "Main", exact: true }).locator('[aria-label$="your attention"]');
+    await expect(badge).toHaveText("2");
+    await expect(title).toContainText("2");
+    await page.clock.fastForward("01:01");
+    await expect(badge).toHaveText("3");
+    await expect(title).toContainText("3");
+    await page.getByTestId("s05-all-proposals").click();
+    await expect(page.getByTestId("s09-tab-needs-count")).toHaveText("3");
+    await expect(page.getByTestId("s09-row-5")).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+    expect(await walletSignedCount(page)).toBe(0);
+    harness.assertClean();
+  });
+
   test("S09 Proposals, S10 Proposal Detail with venue/intel/why panels, and S18 Checks", async ({ page }) => {
     const harness = await bootFixturePage(page, { identity: "wallet" });
     await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals`);
