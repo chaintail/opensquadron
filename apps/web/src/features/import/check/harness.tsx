@@ -7,7 +7,9 @@
  */
 import "../../../data/live/runtime.ts";
 import "../../../app/shell.css";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { multisigPda, vaultPda } from "@opensquadron/txcheck";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
 import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
@@ -17,20 +19,35 @@ import { SettingsProvider } from "../../../app/SettingsProvider.tsx";
 import { IdentityProvider } from "../../../app/identity.tsx";
 import { RouterProvider } from "../../../app/router.tsx";
 import { routes } from "../../../app/discover.ts";
+import { parsePath } from "../../../app/registry.ts";
 import { Shell } from "../../../app/Shell.tsx";
 import { registerMobileWallet } from "../../../app/wallet.tsx";
 import type { WalletControl } from "../../send/check/fakeWallet.ts";
 import { MULTISIG, TREASURER } from "../../send/check/constants.ts";
+import { AppRequestReview } from "../ImportScreen.tsx";
+import type { AppRequest, AppResult } from "../request.ts";
 
 registerMobileWallet();
 const which = new URLSearchParams(window.location.search).get("case") ?? "default";
 
+const site = which === "app";
 const control = { fail: false };
 const data = createFixtureData();
-if (which === "vault") {
+// The local bank derives its addresses from the fixture's create key. Match those
+// addresses in the mock read provider so app review can enforce the real PDA check.
+const multisig = site ? multisigPda(data.snapshot.createKey) : MULTISIG;
+if (site) {
+  data.snapshot.multisig = multisig;
+  for (const vault of data.snapshot.vaults) vault.address = vaultPda(multisig, vault.index);
+  for (const balance of data.overview.balances) {
+    if (balance.holder === "vault") balance.owner = vaultPda(multisig, balance.vaultIndex);
+  }
+}
+if (which === "vault" || site) {
   const owner = data.snapshot.vaults.find((v) => v.index === 1)!.address;
   data.overview.balances.push({ holder: "vault", vaultIndex: 1, owner, asset: { mint: "SOL", decimals: 9 }, amount: "7000000000" });
 }
+if (site && window.__s14Site?.mismatch) data.snapshot.vaults.find(v => v.index === 1)!.address = vaultPda(multisig, 0);
 if (which === "propose") {
   for (const member of data.snapshot.members) if (member.key === TREASURER) member.vote = false;
 }
@@ -50,7 +67,22 @@ const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000,
 declare global {
   interface Window {
     __s14: { failNow(): Promise<void>; recover(): void };
+    __s14Site?: {
+      request: AppRequest; results: AppResult[]; declines: number; mismatch: boolean;
+      replace?: (request: AppRequest | null) => void;
+    };
   }
+}
+function MockSite() {
+  const client = window.__s14Site!;
+  const [request, setRequest] = useState<AppRequest | null>(client.request);
+  useEffect(() => {
+    client.replace = setRequest;
+    return () => { delete client.replace; };
+  }, [client]);
+  if (!request) return <p data-testid="s14-cancelled">Closed</p>;
+  return <AppRequestReview {...request} onReject={() => { client.declines++; setRequest(null); }}
+    onResult={result => { client.results.push(result); setRequest(null); }} />;
 }
 window.__s14 = {
   async failNow() {
@@ -63,13 +95,17 @@ window.__s14 = {
 };
 
 // The screen is reached by its own address; the page file only hosts the app.
-window.history.replaceState(null, "", `/s/${MULTISIG}/import${window.location.search}`);
+const path = "/s/:multisig/app-review";
+const segments = parsePath(path);
+if (typeof segments === "string") throw new Error(segments);
+const screens = site ? [...routes, { feature: "import", path, segments, title: "App review", element: <MockSite /> }] : routes;
+window.history.replaceState(null, "", `/s/${multisig}/${site ? "app-review" : "import"}${window.location.search}`);
 createRoot(document.getElementById("root") as HTMLElement).render(
   <SettingsProvider>
     <QueryClientProvider client={client}>
       <DataProviderRoot provider={provider}>
         <IdentityProvider>
-          <RouterProvider routes={routes}>
+          <RouterProvider routes={screens}>
             <Shell />
           </RouterProvider>
         </IdentityProvider>

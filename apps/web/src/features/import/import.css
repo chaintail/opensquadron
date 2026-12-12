@@ -545,3 +545,28 @@
 .im-over {
   color: var(--color-verdict-stop);
 }
+
+/* A site can name a request. The connected wallet always reviews the complete origin and vault. */
+.im-app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-2) var(--spacing-3);
+  padding: var(--spacing-4);
+  margin-bottom: var(--spacing-4);
+}
+.im-app > .im-keyrow {
+  grid-column: 1 / -1;
+}
+.im-app-site {
+  display: grid;
+  min-width: 0;
+  gap: var(--spacing-1);
+  overflow-wrap: anywhere;
+}
+.im-app-site > .os-t-caption {
+  color: var(--color-text-secondary);
+}
+.im-app-site > bdi {
+  user-select: all;
+}

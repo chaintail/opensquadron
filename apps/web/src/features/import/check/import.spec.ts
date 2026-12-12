@@ -7,9 +7,11 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { ComputeBudgetProgram, PublicKey, Keypair } from "@solana/web3.js";
 import { decodeStoredMessage } from "@opensquadron/decode";
-import { encodeVaultMessage, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
+import { encodeVaultMessage, multisigPda, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import { VersionedTransaction, TransactionMessage } from "@solana/web3.js";
 import type { SignIntent } from "@opensquadron/contracts";
+import snapshot from "@opensquadron/contracts/fixtures/core/snapshot.json" with { type: "json" };
+import type { AppRequest } from "../request.ts";
 import { MULTISIG, READ_AT, RECIPIENT } from "../../send/check/constants.ts";
 import type { WalletControl } from "../../send/check/fakeWallet.ts";
 import type { Bank as DevBank } from "../../send/dev/bank.ts";
@@ -27,7 +29,7 @@ async function open(page: Page, o: { case?: string; wallet?: boolean; query?: st
   page.on("requestfailed", (r) => failures.push(r.url().split("?")[0] + " " + r.failure()?.errorText));
   page.on("response", (r) => { if (r.status() >= 400) failures.push(r.url().split("?")[0] + " " + r.status()); });
   await page.goto(`${PAGE}?case=${o.case ?? "default"}&${o.query ?? ""}`);
-  await page.getByTestId("s14").waitFor({ timeout: 15_000 }).catch(() => {
+  await page.getByTestId("s14").or(page.getByTestId("s14-app-invalid")).waitFor({ timeout: 15_000 }).catch(() => {
     throw new Error("Import harness failed to mount " + page.url() + " " + failures.slice(0, 4).join("\n"));
   });
   if (o.wallet !== false) {
@@ -302,6 +304,178 @@ async function review(page: Page) {
   await page.getByTestId("s14-create").click();
   await expect(page.getByTestId("s14-hold")).toBeEnabled();
 }
+
+const appMultisig = multisigPda(snapshot.createKey);
+const appVault = vaultPda(appMultisig, 1);
+const appTransfer = { vault: appVault, to: RECIPIENT, lamports: 1_234_567_890n };
+const appRequest: AppRequest = {
+  multisig: appMultisig, vaultAddress: appVault, vaultIndex: 1,
+  origin: "https://treasury-operations-international.payments-and-reporting.staging.example:8443",
+  transaction: toBase64(transferBytes(appTransfer)),
+};
+
+async function openApp(page: Page, options: { wallet?: boolean; devnet?: boolean; mismatch?: boolean; request?: AppRequest } = {}) {
+  await page.addInitScript(({ request, devnet, mismatch }) => {
+    window.__s14Site = { request, results: [], declines: 0, mismatch };
+    if (devnet) localStorage.setItem("opensquadron.settings.v1", JSON.stringify({ version: 1, network: "devnet" }));
+  }, { request: options.request ?? appRequest, devnet: !!options.devnet, mismatch: !!options.mismatch });
+  // Route parameters cannot edit what the site asked the member to review.
+  await open(page, { case: "app", query: "vault=0&origin=https://example.org&transaction=BAD", wallet: options.wallet !== false });
+}
+
+function siteReplies(page: Page) {
+  return page.evaluate(() => {
+    const { results, declines } = window.__s14Site!;
+    return { results, declines };
+  });
+}
+
+test.describe("app requests", () => {
+  test("the complete origin and vault stay visible through a human proposal-only review", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await openApp(page);
+    const banner = page.getByTestId("s14-app");
+    await expect(banner).toContainText("Vault 1");
+    await expect(banner).toContainText(appVault);
+    await expect(page.getByTestId("s14-action")).toContainText("Send 1.23456789 SOL");
+    for (const field of ["text", "file", "vault", "paste", "create-menu"]) await expect(page.getByTestId("s14-" + field)).toHaveCount(0);
+    for (const id of ["s14-app-origin", "s14-review-origin"]) {
+      const site = page.getByTestId(id);
+      await expect(site).toHaveText(appRequest.origin);
+      expect(await site.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1 &&
+        el.getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (id === "s14-app-origin") await page.getByTestId("s14-create").click();
+    }
+    const holdButton = page.getByTestId("s14-hold");
+    await expect(holdButton).toHaveAccessibleName("Hold to create");
+    await expect(holdButton).toBeEnabled();
+    await expect(page.getByRole("dialog")).toContainText(appVault);
+    expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+    await holdButton.focus();
+    await page.keyboard.down("Space");
+    await expect(page).toHaveURL(new RegExp(`/s/${appMultisig}/proposals/1$`));
+    await page.keyboard.up("Space");
+    expect(await siteReplies(page)).toEqual({ results: [{ status: "submitted", index: "1" }], declines: 0 });
+    expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+    await checkSent(page, await bank(page), "vault.create", expectedHash(appVault, appTransfer.lamports), 1);
+  });
+
+  test("a disconnected visitor can decline without starting a wallet or sending a result", async ({ page }) => {
+    await openApp(page, { wallet: false });
+    await expect(page.getByTestId("s14-stop")).toContainText("Connect a wallet");
+    await expect(page.getByTestId("s14-create")).toHaveCount(0);
+    await page.getByTestId("s14-decline").click();
+    await expect(page.getByTestId("s14-cancelled")).toBeVisible();
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 1 });
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  test("malformed, signed, non-vault and mismatched requests never expose a creation control", async ({ page }) => {
+    const signed = transferBytes(appTransfer);
+    signed[1] = 9;
+    const invalid = [
+      { transaction: "AAAA" }, { transaction: toBase64(signed) }, { transaction: toBase64(transferBytes({ ...appTransfer, payer: RECIPIENT })) },
+      { vaultIndex: 0 }, { origin: "http://example.org" },
+    ];
+    await openApp(page, { wallet: false });
+    for (const change of invalid) {
+      await page.evaluate(next => window.__s14Site!.replace!(next), { ...appRequest, ...change });
+      await expect(page.getByTestId("s14-app-invalid")).toBeVisible();
+      await expect(page.getByTestId("s14-create")).toHaveCount(0);
+      await page.evaluate(next => window.__s14Site!.replace!(next), appRequest);
+      await expect(page.getByTestId("s14-app")).toBeVisible();
+    }
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+  });
+
+  test("a request cannot be reviewed on devnet", async ({ page }) => {
+    await openApp(page, { devnet: true, wallet: false });
+    await expect(page.getByTestId("s14-app-invalid")).toContainText("Mainnet");
+    await expect(page.getByTestId("s14-create")).toHaveCount(0);
+    await page.getByTestId("s14-decline").click();
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 1 });
+  });
+
+  test("a different vault reported by the current provider blocks the request", async ({ page }) => {
+    await openApp(page, { mismatch: true });
+    await expect(page.getByTestId("s14-app-vault-changed")).toBeVisible();
+    await expect(page.getByTestId("s14-create")).toBeDisabled();
+    expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+  });
+
+  for (const issue of ["revocation", "replacement", "stale index"] as const) {
+    test(`a late wallet response after ${issue} cannot broadcast or report a result`, async ({ page }) => {
+      await openApp(page);
+      await page.getByTestId("s14-create").click();
+      await page.evaluate(() => { (window as unknown as Controls).__sendWallet.next = "delay"; });
+      await hold(page, "s14-hold");
+      await expect(page.getByTestId("s14-sign-wallet")).toBeVisible();
+      await page.mouse.up();
+      if (issue === "stale index") {
+        await page.evaluate(() => {
+          const bank = [...(window as unknown as Controls).__opensquadronBanks.values()][0]!;
+          const read = bank.rpc.readVerified;
+          bank.rpc.readVerified = async (keys, options) => {
+            const result = await read(keys, options);
+            const account = result.accounts[keys.indexOf(bank.multisig)];
+            if (account) {
+              const bytes = Uint8Array.from(atob(account.dataB64), c => c.charCodeAt(0));
+              bytes[8 + 32 + 32 + 2 + 4] = 1; // another member has already used the proposed index
+              account.dataB64 = btoa(String.fromCharCode(...bytes));
+            }
+            return result;
+          };
+        });
+      } else {
+        const replacement = issue === "replacement" ? { ...appRequest, transaction: toBase64(transferBytes({ ...appTransfer, lamports: 1n })) } : null;
+        await page.evaluate(next => window.__s14Site!.replace!(next), replacement);
+        await expect(page.getByTestId("s14-sign-wallet")).toHaveCount(0);
+        if (!replacement) await expect(page.getByTestId("s14-cancelled")).toBeVisible();
+        else await expect(page.getByTestId("s14-action")).toContainText("0.000000001");
+      }
+      await page.evaluate(() => (window as unknown as Controls).__sendWallet.release?.());
+      await page.waitForFunction(() => (window as unknown as { __walletSigned?: number }).__walletSigned === 1);
+      if (issue === "stale index") await expect(page.getByTestId("s14-sign-stopped")).toBeVisible();
+      expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
+      expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+      expect(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("opensquadron.import.pending.")))).toBe(false);
+    });
+  }
+
+  for (const next of ["status", "different request"] as const) {
+    test(`pending reports once and stays separate from ${next}`, async ({ page }) => {
+      await openApp(page);
+      await page.getByTestId("s14-create").click();
+      await page.evaluate(() => {
+        const bank = [...(window as unknown as Controls).__opensquadronBanks.values()][0]!;
+        const confirm = bank.rpc.confirm;
+        bank.rpc.confirm = async () => {
+          bank.rpc.confirm = confirm;
+          throw new Error("No confirmation yet.");
+        };
+      });
+      await hold(page, "s14-hold");
+      await expect(page).toHaveURL(new RegExp(`/s/${appMultisig}/import\\?vault=1$`));
+      await page.mouse.up();
+      await expect(page.getByTestId("s14-recovery")).toContainText("Proposal #1");
+      expect(await siteReplies(page)).toEqual({ results: [{ status: "pending", index: "1" }], declines: 0 });
+      expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+      await checkSent(page, await bank(page), "vault.create", expectedHash(appVault, appTransfer.lamports), 1);
+      if (next === "different request") {
+        await page.evaluate(() => { window.__s14Site!.request.origin = "https://another.example"; });
+        await page.goBack();
+        await expect(page.getByTestId("s14-app-origin")).toHaveText("https://another.example");
+        await expect(page.getByTestId("s14-recovery")).toContainText("previous proposal");
+        await expect(page.getByTestId("s14-create")).toBeDisabled();
+      }
+      await page.getByTestId("s14-resume").click();
+      await expect(page).toHaveURL(new RegExp(`/s/${appMultisig}/proposals/1$`));
+      expect(await siteReplies(page)).toEqual({ results: [{ status: "pending", index: "1" }], declines: 0 });
+      expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+    });
+  }
+});
 
 test.describe("source and input recovery", () => {
   test("explicit nonzero vault, binary file, discarded signatures and a keyboard hold use the reviewed accounts", async ({ page }) => {
