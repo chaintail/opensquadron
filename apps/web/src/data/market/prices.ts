@@ -48,6 +48,16 @@ export function outdated(q: QuoteTime, now: number, maxAgeMs?: number): boolean 
   return priceAge(q, now, maxAgeMs).old;
 }
 
+/** A summary has space for one chip. Show a bad clock, a marked stale quote, then the first expiry. */
+export function comparePriceExpiry(a: QuoteTime, b: QuoteTime, now?: number): number {
+  if (now !== undefined) {
+    const invalid = Number(priceAge(b, now).invalid) - Number(priceAge(a, now).invalid);
+    if (invalid) return invalid;
+  }
+  if (a.stale !== b.stale) return a.stale ? -1 : 1;
+  return millis(a) + PRICE_FRESH_MS[a.source] - (millis(b) + PRICE_FRESH_MS[b.source]);
+}
+
 const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x === "object" && !Array.isArray(x);
 const integer = (x: unknown): x is number => typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
 const timestamp = (value: unknown): value is number => integer(value) && value > 0 && value <= 8_640_000_000_000_000;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Quote } from "./prices.ts";
-import { PRICE_FRESH_MS, priceAge, outdated, assetName, balanceReadings, basisPoints, comparePrice, parseComposite, positive, priceKey, quote } from "./prices.ts";
+import { PRICE_FRESH_MS, priceAge, comparePriceExpiry, outdated, assetName, balanceReadings, basisPoints, comparePrice, parseComposite, positive, priceKey, quote } from "./prices.ts";
 import { VERIFIED_USDC_MINT, WRAPPED_SOL_MINT } from "../live/tokens.ts";
 import { createFixtureData } from "../fixture/index.ts";
 
@@ -109,4 +109,15 @@ test("price freshness follows each source through the exact boundary and never e
     assert.equal(priceAge({ ...q, observedAt: now - max, sourceAt: now }, now).elapsedMs, max);
     assert.equal(outdated(q, now, NaN), true);
   }
+});
+
+test("a single chip cannot hide an invalid clock or short-lived quote under a slower feed", () => {
+  const fast = reading("pyth", "1", 60_001);
+  const slow = reading("cmc", "1", 110_000);
+  const bad = { ...slow, observedAt: now + 1 };
+  const stale = { ...slow, stale: true };
+  const sorted = [slow, stale, fast, bad].sort((a, b) => comparePriceExpiry(a, b, now));
+  assert.deepEqual(sorted, [bad, stale, fast, slow]);
+  const late = { ...fast, observedAt: now - 60_002, sourceAt: now };
+  assert.ok(comparePriceExpiry(late, fast, now) < 0);
 });
