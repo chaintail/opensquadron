@@ -117,8 +117,9 @@ struct ExactActionReview: View {
             ReviewKey("From", item.from.value)
             if item.asset.mint.value != "SOL" { ReviewKey("Mint", item.asset.mint.value) }
         case .swap(let item):
-            ReviewKey("Sell", "\(item.sellAmount.value) · \(item.sell.mint.value)")
-            ReviewKey("Minimum received", "\(item.minBuyAmount.value) · \(item.buy.mint.value)")
+            ReviewKey("Route", item.route)
+            ReviewKey("Sell", "\(item.sellAmount.value) \(item.sell.symbol ?? "") · \(item.sell.mint.value)")
+            ReviewKey("Minimum received", "\(item.minBuyAmount.value) \(item.buy.symbol ?? "") · \(item.buy.mint.value)")
         case .perpOpen(let item):
             ReviewKey("Position account", item.account.value)
             ReviewKey("Limit price", item.limitPrice.value)

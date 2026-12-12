@@ -86,6 +86,11 @@ public enum SignBlockReason: Equatable, Sendable {
 
 /// The proposal as this device read and decoded it from two independent RPC endpoints.
 public struct VerifiedSigningRead: Equatable, Sendable {
+    var requiresSwapProof: Bool {
+        actions.contains(where: { $0.kind == "swap" }) ||
+        verifiedState?.resolvedInstructions.contains(where: { $0.programId == JupiterSwap.program }) == true
+    }
+
     public let endpoints: [String]
     public let slot: UInt64
     public let multisig: String
