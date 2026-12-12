@@ -117,6 +117,7 @@ internal fun proveCreation(
     require(a == b && a.slot in 1..snapshot.slot)
     require(run.status == "proposed" && run.multisig == agent.multisig && agent.createdAt <= run.at)
     require(runIdPattern.matches(run.id) && plan.memo == "agent:${run.id}" && target.matches(proposal))
+    require(plan.actions.isNotEmpty() && plan.actions == proposal.actions)
     require(proposal.hasPair() && agent.key == proposal.creator && proposal.vaultIndex == plan.vaultIndex &&
         proposal.kind == ProposalViewKind.V_vault && agent.key !in snapshot.voters && agent.key !in snapshot.executors)
     require(proposal.pdas.proposal.value == SquadsPda.proposal(agent.multisig.value, claim.index.value).pubkey &&

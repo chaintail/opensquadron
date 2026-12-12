@@ -56,7 +56,7 @@ private fun JsonObject.flag(key: String) = getValue(key).jsonPrimitive.also { re
 private fun JsonObject.address(key: String) = Address(text(key)).also { Base58.address(it.value) }
 private fun JsonObject.u64(key: String) = U64(text(key)).also { it.value.toULong() }
 private fun JsonObject.digest(key: String) = text(key).also { require(shaPattern.matches(it)) }
-private fun JsonObject.enum(key: String, vararg options: String) = text(key).also { require(it in options) }
+private fun JsonObject.oneOf(key: String, vararg options: String) = text(key).also { require(it in options) }
 private fun JsonObject.list(key: String) = getValue(key).jsonArray.also { require(it.size <= 512) }
 private fun JsonObject.enums(key: String, vararg options: String) = list(key).map { item ->
     item.jsonPrimitive.also { require(it.isString && it.content in options) }.content
@@ -66,9 +66,9 @@ internal fun parseAgent(json: JsonObject, squad: Address, now: Long): Agent = wi
     val key = address("key")
     require(address("multisig") == squad && key != squad)
     val created = number("createdAt", now)
-    Agent(squad, key, text("label", 64), enum("state", "active", "paused", "notMember"),
-        enums("duties", "watch", "audit", "briefing"), enum("mode", "rule", "model"),
-        enum("provider", "none", "openai-compatible", "anthropic"), optional("model"),
+    Agent(squad, key, text("label", 64), oneOf("state", "active", "paused", "notMember"),
+        enums("duties", "watch", "audit", "briefing"), oneOf("mode", "rule", "model"),
+        oneOf("provider", "none", "openai-compatible", "anthropic"), optional("model"),
         get("lastRunId")?.let { id("lastRunId") }, get("lastRunAt")?.let { number("lastRunAt", now, created) },
         number("proposalsCreated"), u64("rentLamports"), created)
 }
@@ -118,7 +118,7 @@ private fun parseOption(item: JsonObject): Option = with(item) {
 internal fun parseRun(json: JsonObject, squad: Address, now: Long, expected: String? = null): Run = with(json) {
     val id = id("runId")
     require(address("multisig") == squad && (expected == null || expected == id))
-    val status = enum("status", "advised", "proposed", "refused-by-guard", "error")
+    val status = oneOf("status", "advised", "proposed", "refused-by-guard", "error")
     val inputsHash = digest("inputsHash")
     val inputs = list("inputs")
     require(agentHash(inputs) == inputsHash)
@@ -128,13 +128,13 @@ internal fun parseRun(json: JsonObject, squad: Address, now: Long, expected: Str
     }
     val evaluations = list("evaluations").map {
         val row = it.jsonObject
-        Evaluation(row.text("rule"), row.enum("state", "pass", "breach"),
+        Evaluation(row.text("rule"), row.oneOf("state", "pass", "breach"),
             Exact(row.text("current")), Exact(row.text("limit")), row.flag("onChain"))
     }
     val options = list("options").map { parseOption(it.jsonObject) }
     require(options.distinctBy { it.id }.size == options.size)
     val chosen = get("chosen")?.jsonObject?.let {
-        Choice(it.text("id"), it.enum("by", "model", "rule"), it.text("reason", 1000), it.optional("model"))
+        Choice(it.text("id"), it.oneOf("by", "model", "rule"), it.text("reason", 1000), it.optional("model"))
     }
     require(chosen == null || options.any { it.id == chosen.id })
     val claim = get("proposal")?.jsonObject?.let {
