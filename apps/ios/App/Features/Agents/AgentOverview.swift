@@ -105,9 +105,10 @@ struct AgentOverview: View {
     }
 
     private func permissions(_ mask: UInt8) -> String {
-        let labels = [(1, "Propose"), (2, "Vote"), (4, "Execute")].compactMap { bit, value in
-            Int(mask) & bit != 0 ? value : nil
-        }
+        var labels: [String] = []
+        if mask & 1 != 0 { labels.append("Propose") }
+        if mask & 2 != 0 { labels.append("Vote") }
+        if mask & 4 != 0 { labels.append("Execute") }
         return labels.isEmpty ? "None" : labels.joined(separator: ", ")
     }
 }
