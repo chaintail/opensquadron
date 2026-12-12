@@ -154,6 +154,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.zxing.core)
     // chaincore (contract model, decoders, transaction builders) through the composite build.
     implementation("opensquadron:chaincore:0.1.0")
     // Mobile Wallet Adapter 2.0.8: its POM lists androidx.test.ext:junit-ktx as a runtime dep,
