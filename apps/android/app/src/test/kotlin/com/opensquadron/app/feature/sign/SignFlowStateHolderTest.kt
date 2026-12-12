@@ -488,23 +488,19 @@ class SignFlowStateHolderTest {
             approved = mutableListOf(member1),
             chainNowMs = nowMs,
         )
-        val (holder, wallet, _) = createHarness(
-            chain = chain,
-            nowMs = { nowMs },
-            onSignTransactions = { release ->
-                val signed = member2Pair.signTransaction(release.transaction())
-                // Apply on-chain transition when the app submits the locally verified signed tx.
-                if (chain.status == ProposalStatus.V_active) {
-                    chain.approved.add(member2)
-                    chain.status = ProposalStatus.V_approved
-                    chain.statusAtMs = chain.chainNowMs
-                } else if (chain.status == ProposalStatus.V_approved) {
-                    chain.status = ProposalStatus.V_executed
-                    chain.statusAtMs = chain.chainNowMs
-                }
-                signed
-            },
-        )
+        // Signing alone cannot change the chain. Apply each transition when the app sends.
+        chain.onSendSignedTransaction = {
+            if (chain.status == ProposalStatus.V_active) {
+                chain.approved.add(member2)
+                chain.status = ProposalStatus.V_approved
+                chain.statusAtMs = chain.chainNowMs
+            } else if (chain.status == ProposalStatus.V_approved) {
+                chain.status = ProposalStatus.V_executed
+                chain.statusAtMs = chain.chainNowMs
+            }
+            null
+        }
+        val (holder, wallet, _) = createHarness(chain = chain, nowMs = { nowMs })
 
         // Step 1: Approve
         holder.approve(multisig, proposalIndex)
@@ -606,13 +602,16 @@ class SignFlowStateHolderTest {
             chainNowMs = nowMs,
         )
         var shouldDecline = true
+        chain.onSendSignedTransaction = {
+            chain.approved.add(member2)
+            chain.status = ProposalStatus.V_approved
+            null
+        }
         val (holder, wallet, _) = createHarness(
             chain = chain,
             nowMs = { nowMs },
             onSignTransactions = { release ->
                 if (shouldDecline) throw WalletFailure.Declined()
-                chain.approved.add(member2)
-                chain.status = ProposalStatus.V_approved
                 member2Pair.signTransaction(release.transaction())
             },
         )
@@ -700,13 +699,16 @@ class SignFlowStateHolderTest {
             chainNowMs = nowMs,
         )
         val walletGate = CompletableDeferred<Unit>()
+        chain.onSendSignedTransaction = {
+            chain.approved.add(member2)
+            chain.status = ProposalStatus.V_approved
+            null
+        }
         val (holder, wallet, _) = createHarness(
             chain = chain,
             nowMs = { nowMs },
             onSignTransactions = { release ->
                 walletGate.await()
-                chain.approved.add(member2)
-                chain.status = ProposalStatus.V_approved
                 member2Pair.signTransaction(release.transaction())
             },
         )
@@ -786,14 +788,11 @@ class SignFlowStateHolderTest {
                 diffs = emptyList(),
             ),
         )
-        val (holder, wallet, _) = createHarness(
-            chain = chain,
-            nowMs = { nowMs },
-            onSignTransactions = { release ->
-                chain.status = ProposalStatus.V_executed
-                member2Pair.signTransaction(release.transaction())
-            },
-        )
+        chain.onSendSignedTransaction = {
+            chain.status = ProposalStatus.V_executed
+            null
+        }
+        val (holder, wallet, _) = createHarness(chain = chain, nowMs = { nowMs })
 
         holder.execute(multisig, proposalIndex)
         advanceUntilIdle()
@@ -897,15 +896,11 @@ class SignFlowStateHolderTest {
             actions = listOf(jupiterOpenAction),
             chainNowMs = nowMs,
         )
-        val (holder, _, _) = createHarness(
-            chain = chain,
-            nowMs = { nowMs },
-            settlementTracker = tracker,
-            onSignTransactions = { release ->
-                chain.status = ProposalStatus.V_executed
-                member2Pair.signTransaction(release.transaction())
-            },
-        )
+        chain.onSendSignedTransaction = {
+            chain.status = ProposalStatus.V_executed
+            null
+        }
+        val (holder, _, _) = createHarness(chain = chain, nowMs = { nowMs }, settlementTracker = tracker)
 
         holder.execute(multisig, proposalIndex)
         advanceUntilIdle()
@@ -1966,6 +1961,96 @@ class SignFlowStateHolderTest {
         assertFalse(ownUnknown.isOtherMember(member2))
         assertEquals("Check proposal", ownUnknown.headline)
         ownGate.cancel()
+    }
+
+
+    @Test
+    fun rapidHoldAlwaysRechecksPermissionsVotesAndEndpoints() = runTest {
+        val changes: List<(MutableChainState) -> Unit> = listOf(
+            { it.voters = listOf(member1) },
+            { it.rejected.add(member2) },
+            { it.executors = emptyList() },
+            { it.endpointMismatch = true },
+        )
+        for (change in changes) {
+            val chain = MutableChainState()
+            val (holder, wallet, _) = createHarness(chain = chain, nowMs = { chain.chainNowMs })
+            holder.approve(multisig, proposalIndex)
+            advanceUntilIdle()
+            assertTrue(holder.state.value.hold.enabled)
+            val reads = chain.readCalls
+            change(chain)
+            // The clock has not advanced. A 20-second cache would release these transactions.
+            holder.onHoldProgress(1f)
+            advanceUntilIdle()
+            assertTrue(chain.readCalls > reads)
+            assertIs<SignPhase.Blocked>(holder.state.value.phase)
+            assertFalse(holder.state.value.hold.enabled)
+            assertEquals(0, wallet.sessionCount)
+            assertEquals(0, chain.sendCalls)
+        }
+    }
+
+    @Test
+    fun changedProposalBetweenDetailAndSheetRequiresAnotherReview() = runTest {
+        val chain = MutableChainState()
+        val seen = chain.snapshot(chain.chainNowMs)
+        val (holder, wallet, _) = createHarness(chain = chain, nowMs = { chain.chainNowMs })
+        chain.approved.clear()
+        holder.selectAction(multisig, proposalIndex, SignFlowAction.Approve, seen.proposal, seen)
+        advanceUntilIdle()
+        val blocked = assertIs<SignPhase.Blocked>(holder.state.value.phase)
+        assertEquals("changed", assertIs<SignBlock.VerificationRefused>(blocked.block).code)
+        holder.acknowledge(true)
+        holder.onHoldProgress(1f)
+        advanceUntilIdle()
+        assertEquals(0, wallet.sessionCount)
+        assertEquals(0, chain.sendCalls)
+    }
+
+    @Test
+    fun slowReturnLosingVotingPermissionDiscardsTheSignature() = runTest {
+        val chain = MutableChainState()
+        val (holder, wallet, _) = createHarness(
+            chain = chain, nowMs = { chain.chainNowMs },
+            onSignTransactions = { release ->
+                chain.chainNowMs += 45_000
+                chain.voters = listOf(member1)
+                member2Pair.signTransaction(release.transaction())
+            },
+        )
+        holder.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        assertEquals(5_000L.toBigInteger(), holder.state.value.feePreview?.estimatedLamports)
+        holder.onHoldProgress(1f)
+        holder.onHoldProgress(1f)
+        advanceUntilIdle()
+        assertEquals(1, wallet.sessionCount)
+        assertIs<SignPhase.Blocked>(holder.state.value.phase)
+        assertFalse(holder.state.value.sessionActive)
+        assertEquals(0, chain.sendCalls)
+        assertEquals(0, chain.confirmCalls)
+    }
+
+    @Test
+    fun executionSimulationRunsAgainAtTheEndOfTheHold() = runTest {
+        val chain = MutableChainState(
+            status = ProposalStatus.V_approved,
+            approved = mutableListOf(member1, member2),
+            statusAtMs = 1_700_000_000_000L,
+            chainNowMs = 1_700_001_000_000L,
+            timeLockSec = 60L,
+        )
+        val (holder, wallet, _) = createHarness(chain = chain, nowMs = { chain.chainNowMs })
+        holder.execute(multisig, proposalIndex)
+        advanceUntilIdle()
+        assertTrue(holder.state.value.hold.enabled)
+        chain.executeSimulation = chain.executeSimulation.copy(verdict = SimulationCheckVerdict.V_contradicted)
+        holder.onHoldProgress(1f)
+        advanceUntilIdle()
+        assertIs<SignBlock.ExecuteCheckFailed>(assertIs<SignPhase.Blocked>(holder.state.value.phase).block)
+        assertEquals(0, wallet.sessionCount)
+        assertEquals(0, chain.sendCalls)
     }
 
     private fun hexToBytes(hex: String): ByteArray {

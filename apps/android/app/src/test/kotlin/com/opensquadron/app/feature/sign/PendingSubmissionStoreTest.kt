@@ -190,7 +190,7 @@ class PendingSubmissionStoreTest {
                 cancelled = emptyList(),
                 creator = signerAddress,
                 vaultIndex = 0L,
-                actions = emptyList(),
+                actions = listOf(opensquadron.chaincore.model.DecodedActionMemo(detail = "Persistence test")),
                 flags = emptyList(),
                 read = VerifiedRead(emptyList(), listOf("https://rpc.alpha.example", "https://rpc.beta.test"), true),
                 pdas = ProposalViewPdas(txPda, proposalPda),
