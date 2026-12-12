@@ -5,10 +5,10 @@ import type { SimulationCheck } from "@opensquadron/contracts";
 import { forgetSharedReads } from "@opensquadron/solana";
 import { Button, NBSP, Sheet, Tag } from "@opensquadron/ui-web";
 import { navigate, readErrorLine } from "../../app/index.ts";
-import { BROADCAST_EXPIRED_MESSAGE, extractSignature } from "../../data/live/broadcast.ts";
+import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
-import { verifySignedTransaction } from "../sign/intent.ts";
-import { isEndpointMismatch, sameMessage, toBase64, toTransaction } from "../send/engine.ts";
+import { forgetSubmission, readSubmission, RECEIPT_REQUIRED, reserveSubmission } from "../send/pending.ts";
+import { isEndpointMismatch, toTransaction, verifiedReply } from "../send/engine.ts";
 import type { DeviceRpc, Prepared } from "../send/engine.ts";
 import { networkFee, PROPOSAL_RENT } from "../send/model.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
@@ -50,9 +50,10 @@ export function ImportSheet(props: {
   current: boolean;
   onClose: () => void;
   onRefresh: () => void;
-  onPendingChange: (pending: PendingImport | null) => void;
+  receiptKey: string;
+  onPendingChange: () => void;
 }) {
-  const { review, current } = props;
+  const { review, current, receiptKey } = props;
   const { rpc, broadcast, input, planned, alsoApprove, routeMultisig, check, walletName, network, signatures } = review;
   const queries = useQueryClient();
   const wallet = useWallet();
@@ -113,6 +114,10 @@ export function ImportSheet(props: {
       await recheckImport(rpc, input, planned, alsoApprove, check, value, broadcast);
       if (mine !== serial.current) return;
       if (!matches()) throw new ImportStop("changed", CHANGED);
+      if (readSubmission(receiptKey).kind !== "empty") {
+        callbacks.current.onPendingChange();
+        throw new ImportStop("changed", RECEIPT_REQUIRED);
+      }
     } catch (error) {
       if (mine === serial.current) setPhase({ at: "stopped", message: stopMessage(error) });
       return;
@@ -125,25 +130,37 @@ export function ImportSheet(props: {
       const signed = await request(toTransaction(value.prepared)).catch(() => { throw new ImportStop("changed", STATES.walletClosed); });
       if (mine !== serial.current) return;
       if (!matches()) throw new ImportStop("changed", CHANGED);
-      if (!sameMessage(value.prepared, signed)) throw new ImportStop("changed", STATES.walletChanged);
-      const signedB64 = toBase64(signed);
-      const signature = extractSignature(signedB64);
-      if (!signature) throw new ImportStop("changed", STATES.walletChanged);
-      // Only the isolated in-memory development bank accepts a nonzero fixture marker.
-      if (broadcast || !import.meta.env.DEV) {
-        const verified = verifySignedTransaction(value.checked.bytes, signed.serialize(), input.creator);
-        if (!verified.ok || verified.signature !== signature) throw new ImportStop("changed", STATES.walletChanged);
-      }
-      entry = { value, signedB64, signature };
+      const verified = verifiedReply(value, input.creator, signed);
+      if (!verified) throw new ImportStop("changed", STATES.walletChanged);
+      entry = verified;
     } catch (error) {
       if (mine === serial.current) setPhase({ at: "stopped", message: error instanceof ImportStop ? error.message : STATES.walletChanged });
       return;
     }
 
-    // Persist the public receipt before the first broadcast. After navigation only status checks can resume.
+    // The prompt may have remained open while permissions, balances or destination accounts changed.
+    const stillCurrent = () => mine === serial.current && Boolean(matches());
+    setPhase({ at: "checking", value });
+    try {
+      await recheckImport(rpc, input, planned, alsoApprove, check, value, broadcast);
+      if (!stillCurrent()) throw new ImportStop("changed", CHANGED);
+      if (!await reserveSubmission(receiptKey, entry, stillCurrent)) {
+        if (stillCurrent()) callbacks.current.onPendingChange();
+        throw new ImportStop("changed", RECEIPT_REQUIRED);
+      }
+      if (!stillCurrent()) {
+        forgetSubmission(receiptKey, entry.signature);
+        throw new ImportStop("changed", CHANGED);
+      }
+    } catch (error) {
+      if (mine === serial.current) setPhase({ at: "stopped", message: stopMessage(error) });
+      return;
+    }
+
+    // The public receipt is durable. After navigation only status checks can resume.
     const abort = new AbortController();
     controller.current = abort;
-    callbacks.current.onPendingChange(entry);
+    callbacks.current.onPendingChange();
     setPhase({ at: "sending", value });
     try {
       const result = await broadcastPreparedImport({
@@ -155,7 +172,8 @@ export function ImportSheet(props: {
         setPhase({ at: "pending", message: pendingMessage });
         return;
       }
-      callbacks.current.onPendingChange(null);
+      forgetSubmission(receiptKey, entry.signature);
+      callbacks.current.onPendingChange();
       if (result.state === "confirmed") {
         const index = value.intent.transactionIndex!;
         forgetSharedReads();

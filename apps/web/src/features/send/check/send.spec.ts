@@ -15,6 +15,7 @@ import { READ_AT, RECIPIENT, TREASURER } from "./constants.ts";
 import type { WalletControl } from "./fakeWallet.ts";
 import type { Bank } from "../dev/bank.ts";
 import { walletInit } from "./fakeWallet.ts";
+import { changeBeforeRelease, installTransferWallet, verifiedPayer } from "./signingWallet.ts";
 import { ADDRESS_BOOK_KEY as LEGACY, scopedKey } from "../../addressbook/book.ts";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -22,7 +23,7 @@ const PAGE = "/src/features/send/check/harness.html";
 const nbsp = (s: string) => s.replace(/ /g, " ");
 
 async function open(page: Page, o: { case?: string; wallet?: boolean; query?: string } = {}) {
-  if (o.wallet !== false) await page.addInitScript(walletInit, { address: TREASURER, payerMark: true });
+  if (o.wallet !== false) await installTransferWallet(page);
   await page.clock.setFixedTime(READ_AT + 4_000);
   await page.goto(`${PAGE}?case=${o.case ?? "default"}&${o.query ?? ""}`);
   await page.getByTestId("s07").waitFor();
@@ -180,28 +181,27 @@ function expectedHash(multisig: string, vault: string, asset: "usdc" | "sol", am
   return sha256Hex(Uint8Array.from(squads.utils.transactionMessageToMultisigTransactionMessageBytes({ message, addressLookupTableAccounts: [], vaultPda: vaultKey })));
 }
 
-async function created(page: Page): Promise<{ txB64: string; multisig: string; vault: string }> {
-  return page.evaluate(() => {
+async function created(page: Page) {
+  const sent = await page.evaluate(() => {
     const banks = (window as unknown as { __opensquadronBanks: Map<string, { sent: string[]; multisig: string; vault: string }> }).__opensquadronBanks;
     const bank = [...banks.values()][0]!;
     return { txB64: bank.sent[0]!, multisig: bank.multisig, vault: bank.vault };
   });
+  return { ...sent, payer: await verifiedPayer(page, sent.txB64) };
 }
 
-function checkSent(sent: { txB64: string; multisig: string; vault: string }, action: SignIntent["action"], hash: string, vaultIndex = 0) {
+function checkSent(sent: Awaited<ReturnType<typeof created>>, action: SignIntent["action"], hash: string, vaultIndex = 0) {
   const tx = VersionedTransaction.deserialize(Buffer.from(sent.txB64, "base64"));
   const ix = TransactionMessage.decompile(tx.message).instructions;
   // The declared limits are read back from the compute budget instructions the transaction carries.
   const budget = ix.find((i) => i.programId.equals(ComputeBudgetProgram.programId) && i.data[0] === 2);
   const heap = ix.find((i) => i.programId.equals(ComputeBudgetProgram.programId) && i.data[0] === 1);
   const names = ["vault_transaction_create", "proposal_create", ...(action === "vault.createAndApprove" ? ["proposal_approve"] : [])];
-  // The fixture marks the wallet slot. verifyPrepared exclusively accepts the pre-wallet form.
-  expect(tx.signatures).toHaveLength(1);
-  expect(tx.signatures[0]!.every(byte => byte === 1)).toBe(true);
+  // The wire has passed independent Ed25519 verification. Decode the original unsigned proposal too.
   tx.signatures[0]!.fill(0);
-  const prepared = { txB64: Buffer.from(tx.serialize()).toString("base64"), purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: TREASURER, requiredSigners: [TREASURER],
+  const prepared = { txB64: Buffer.from(tx.serialize()).toString("base64"), purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: sent.payer, requiredSigners: [sent.payer],
     squadsInstructions: names, preludePrograms: [], computeUnitLimit: budget ? budget.data.readUInt32LE(1) : 0, ...(heap ? { heapBytes: heap.data.readUInt32LE(1) } : {}), lastValidBlockHeight: 1 };
-  const result = verifyPrepared(prepared, TREASURER, { action, multisig: sent.multisig, vaultIndex, transactionIndex: "1", payloadHash: hash });
+  const result = verifyPrepared(prepared, sent.payer, { action, multisig: sent.multisig, vaultIndex, transactionIndex: "1", payloadHash: hash });
   expect(result.ok, result.ok ? "" : result.refusal.message).toBe(true);
   if (!result.ok) throw new Error("unreachable");
   const inner = result.tx.squads[0]!.innerMessage!;
@@ -384,13 +384,14 @@ test.describe("review and recovery", () => {
     expect(await counts(page)).toEqual({ requests: 1, submitted: 0 });
   });
 
-  test("a declined or unsigned request always needs a fresh hold", async ({ page }) => {
+  test("declined, unsigned, corrupt, wrong-key and changed wallet results always need a fresh hold", async ({ page }) => {
     await open(page);
     await review(page);
-    for (const [index, next] of (["reject", "unsigned"] as const).entries()) {
+    for (const [index, next] of (["reject", "unsigned", "corrupt", "wrongSigner", "changed"] as const).entries()) {
       await page.evaluate(mode => { (window as unknown as FixtureWindow).__sendWallet.next = mode; }, next);
       await hold(page, "s07-hold");
-      await expect(page.getByTestId("s07-sign-failed")).toBeVisible();
+      await expect(page.getByTestId("s07-sign-failed")).toContainText(next === "reject" ? "wallet closed" : "wallet signature");
+      expect(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("opensquadron.send.pending.")))).toBe(false);
       await page.mouse.up();
       await page.getByTestId("s07-sign-retry").click();
       await expect(page.getByTestId("s07-hold")).toHaveAttribute("data-phase", "idle");
@@ -399,7 +400,8 @@ test.describe("review and recovery", () => {
     await hold(page, "s07-hold");
     await expect(page.getByTestId("s07-toast")).toBeVisible();
     await page.mouse.up();
-    expect(await counts(page)).toEqual({ requests: 3, submitted: 1 });
+    expect(await counts(page)).toEqual({ requests: 6, submitted: 1 });
+    await created(page);
   });
 
   test("pending confirmation reopens the same payment without a second wallet request or broadcast", async ({ page }) => {
@@ -436,10 +438,19 @@ test("reloading a tab with a pending transfer restores only a status check", asy
   await expect(page.getByTestId("s07-sign-failed")).toContainText("Confirmation pending");
   await page.mouse.up();
   const persisted = await page.evaluate(() => {
-    const key = Object.keys(sessionStorage).find(k => k.startsWith("opensquadron.send.pending.v1:"))!;
-    return Object.keys(JSON.parse(sessionStorage.getItem(key)!)).sort();
+    const key = Object.keys(localStorage).find(k => k.startsWith("opensquadron.send.pending.v1:"))!;
+    return Object.keys(JSON.parse(localStorage.getItem(key)!)).sort();
   });
   expect(persisted).toEqual(["index", "lastValidBlockHeight", "signature"]);
+  const sibling = await page.context().newPage();
+  try {
+    // The second tab inherits the saved wallet name and may auto-connect.
+    await installTransferWallet(sibling);
+    await open(sibling, { wallet: false });
+    await expect(sibling.getByTestId("s07-recovery")).toContainText("proposal #1");
+    await expect(sibling.getByTestId("s07-amount")).toBeDisabled();
+    await expect(sibling.locator('[data-testid="s07-create"]:enabled')).toHaveCount(0);
+  } finally { await sibling.close(); }
   await page.goto(PAGE);
   await expect(page.getByTestId("s07-recovery")).toContainText("proposal #1");
   await expect(page.getByTestId("s07-amount")).toBeDisabled();
@@ -555,9 +566,10 @@ test.describe("contact and balance provenance", () => {
   });
 
   test("only the wallet's scoped contacts are used and changing a saved selection stops its open review", async ({ page }) => {
-    const active = scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER });
-    const books = [LEGACY, scopedKey("mainnet-beta", { mode: "none" }), scopedKey("devnet", { mode: "wallet", key: TREASURER }),
-      scopedKey("mainnet-beta", { mode: "watch", key: TREASURER })];
+    const payer = await installTransferWallet(page);
+    const active = scopedKey("mainnet-beta", { mode: "wallet", key: payer });
+    const books = [LEGACY, scopedKey("mainnet-beta", { mode: "none" }), scopedKey("devnet", { mode: "wallet", key: payer }),
+      scopedKey("mainnet-beta", { mode: "watch", key: payer })];
     await page.addInitScript(({ active, books, address }) => {
       for (const key of books) localStorage.setItem(key, JSON.stringify([{ label: "Different list", address }]));
       localStorage.setItem(active, JSON.stringify([{ label: "Payroll ops", address }]));
@@ -584,7 +596,8 @@ test.describe("contact and balance provenance", () => {
   });
 
   test("a linked address stays literal while a changed label invalidates its open review", async ({ page }) => {
-    const key = scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER });
+    const payer = await installTransferWallet(page);
+    const key = scopedKey("mainnet-beta", { mode: "wallet", key: payer });
     await page.addInitScript(({ key, address }) => {
       localStorage.setItem(key, JSON.stringify([{ label: "Operations", address }]));
     }, { key, address: RECIPIENT });
@@ -606,7 +619,8 @@ test.describe("contact and balance provenance", () => {
   });
 
   test("unreadable contacts and earlier lists supply no automatic label", async ({ page }) => {
-    const active = scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER });
+    const payer = await installTransferWallet(page);
+    const active = scopedKey("mainnet-beta", { mode: "wallet", key: payer });
     await page.addInitScript(({ active, legacy, address }) => {
       localStorage.setItem(active, "{bad");
       localStorage.setItem(legacy, JSON.stringify([{ label: "Earlier", address }]));
@@ -632,4 +646,55 @@ test.describe("contact and balance provenance", () => {
     await expect(page.getByTestId("s07-sign")).toContainText("0.123456789 OTK");
     expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
   });
+});
+
+test.describe("after a wallet prompt", () => {
+  for (const issue of ["vault balance", "recipient account", "endpoint pair"] as const) {
+    test(`a changed ${issue} stops a valid signature before handoff`, async ({ page }) => {
+      await open(page);
+      await review(page);
+      await page.evaluate(() => { (window as unknown as FixtureWindow).__sendWallet.next = "delay"; });
+      await hold(page, "s07-hold");
+      await expect(page.getByTestId("s07-sign-wallet")).toBeVisible();
+      await page.mouse.up();
+      await changeBeforeRelease(page, issue, RECIPIENT);
+      await expect(page.getByTestId("s07-sign-stopped")).toBeVisible();
+      if (issue === "endpoint pair") await expect(page.getByTestId("s07-sign-stopped")).toContainText("Endpoints disagree");
+      expect(await counts(page)).toEqual({ requests: 1, submitted: 0 });
+      expect(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("opensquadron.send.pending.")))).toBe(false);
+    });
+  }
+
+  test("a failed recovery write stops the handoff", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith("opensquadron.send.pending.")) throw new DOMException("Full", "QuotaExceededError");
+        write.call(this, key, value);
+      };
+    });
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-sign-stopped")).toContainText("recovery receipt");
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 0 });
+  });
+});
+
+test("editing the recipient while the wallet is open invalidates its late reply", async ({ page }) => {
+  await open(page);
+  await review(page);
+  await page.evaluate(() => { (window as unknown as FixtureWindow).__sendWallet.next = "delay"; });
+  await hold(page, "s07-hold");
+  await expect(page.getByTestId("s07-sign-wallet")).toBeVisible();
+  await page.mouse.up();
+  await page.getByTestId("s07-recipient").evaluate((el, text) => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, text);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }, TREASURER);
+  await expect(page.getByTestId("s07-sign-stopped")).toBeVisible();
+  await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.release?.());
+  await page.waitForFunction(() => (window as unknown as { __walletSigned?: number }).__walletSigned === 1);
+  expect(await counts(page)).toEqual({ requests: 1, submitted: 0 });
 });

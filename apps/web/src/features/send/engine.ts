@@ -18,6 +18,7 @@ import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
 import { broadcastTransaction } from "../../data/live/broadcast.ts";
 import type { BroadcasterConfig, BroadcastPairClients, BroadcastResult } from "../../data/live/broadcast.ts";
 
+import { verifySignedTransaction } from "../sign/intent.ts";
 import { rawOf, readRecipient, VAULT_RESERVE_LAMPORTS } from "./model.ts";
 
 export { EndpointMismatchError };
@@ -426,6 +427,31 @@ export interface PendingSend {
   readonly value: Prepared;
   readonly signedB64: string;
   readonly signature: string;
+}
+
+/** Capture the wallet wire once. Verify exactly those bytes, then retain only immutable strings. */
+export function verifiedReply(value: Prepared, payer: Address, signed: VersionedTransaction): PendingSend | null {
+  try {
+    if (value.prepared.feePayer !== payer || !sameMessage(value.prepared, signed)) return null;
+    const wire = Uint8Array.from(signed.serialize());
+    const result = verifySignedTransaction(value.checked.bytes, wire, payer);
+    if (!result.ok) return null;
+    return { value, signedB64: b64(wire), signature: result.signature };
+  } catch {
+    return null;
+  }
+}
+
+/** Only a verified wallet result may reserve a durable receipt. */
+export function verifiedSubmission(entry: PendingSend): boolean {
+  try {
+    const { prepared, checked, intent } = entry.value;
+    if (prepared.transactionIndex !== intent.transactionIndex || b64(checked.bytes) !== prepared.txB64) return false;
+    const result = verifySignedTransaction(checked.bytes, fromB64(entry.signedB64), prepared.feePayer);
+    return result.ok && result.signature === entry.signature;
+  } catch {
+    return false;
+  }
 }
 
 export interface BroadcastTransferOptions {

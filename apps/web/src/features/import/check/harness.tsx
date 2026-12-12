@@ -19,6 +19,7 @@ import { RouterProvider } from "../../../app/router.tsx";
 import { routes } from "../../../app/discover.ts";
 import { Shell } from "../../../app/Shell.tsx";
 import { registerMobileWallet } from "../../../app/wallet.tsx";
+import type { WalletControl } from "../../send/check/fakeWallet.ts";
 import { MULTISIG, TREASURER } from "../../send/check/constants.ts";
 
 registerMobileWallet();
@@ -33,6 +34,8 @@ if (which === "vault") {
 if (which === "propose") {
   for (const member of data.snapshot.members) if (member.key === TREASURER) member.vote = false;
 }
+const payer = (window as unknown as { __sendWallet?: WalletControl }).__sendWallet?.testPayer;
+if (payer) data.snapshot.members.find(m => m.key === TREASURER)!.key = payer;
 const base = createFixtureProvider(data);
 const provider: DataProvider = {
   async read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {

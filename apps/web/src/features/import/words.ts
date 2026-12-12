@@ -64,7 +64,7 @@ export const STATES = {
   sending: "Sending",
   notSent: "Not sent",
   walletClosed: "The wallet closed before signing.",
-  walletChanged: "The wallet changed the transaction. Nothing was sent.",
+  walletChanged: "Couldn’t verify the transaction or wallet signature. Nothing was sent.",
   notCarried: "The proposal does not carry the transaction pasted.",
   moreOptions: "More ways to create",
 } as const;

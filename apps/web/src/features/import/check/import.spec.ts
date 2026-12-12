@@ -10,17 +10,17 @@ import { decodeStoredMessage } from "@opensquadron/decode";
 import { encodeVaultMessage, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import { VersionedTransaction, TransactionMessage } from "@solana/web3.js";
 import type { SignIntent } from "@opensquadron/contracts";
-import { MULTISIG, READ_AT, RECIPIENT, TREASURER } from "../../send/check/constants.ts";
+import { MULTISIG, READ_AT, RECIPIENT } from "../../send/check/constants.ts";
 import type { WalletControl } from "../../send/check/fakeWallet.ts";
 import type { Bank as DevBank } from "../../send/dev/bank.ts";
-import { walletInit } from "../../send/check/fakeWallet.ts";
+import { changeBeforeRelease, installTransferWallet, verifiedPayer } from "../../send/check/signingWallet.ts";
 import { toBase58, toBase64, transferBytes } from "./transfer.ts";
 
 const PAGE = "/src/features/import/check/harness.html";
 const nbsp = (s: string) => s.replace(/ /g, " ");
 
 async function open(page: Page, o: { case?: string; wallet?: boolean; query?: string } = {}) {
-  if (o.wallet !== false) await page.addInitScript(walletInit, { address: TREASURER, payerMark: true });
+  if (o.wallet !== false) await installTransferWallet(page);
   await page.clock.setFixedTime(READ_AT + 4_000);
   const failures: string[] = [];
   page.on("pageerror", (error) => failures.push(error.message));
@@ -220,7 +220,8 @@ function expectedHash(vault: string, lamports: bigint): string {
   }));
 }
 
-function checkSent(sent: Bank, action: SignIntent["action"], hash: string, vaultIndex = 0) {
+async function checkSent(page: Page, sent: Bank, action: SignIntent["action"], hash: string, vaultIndex = 0) {
+  const payer = await verifiedPayer(page, sent.sent[0]!);
   const tx = VersionedTransaction.deserialize(Buffer.from(sent.sent[0]!, "base64"));
   const ix = TransactionMessage.decompile(tx.message).instructions;
   const budget = ix.find((i) => i.programId.equals(ComputeBudgetProgram.programId) && i.data[0] === 2);
@@ -228,9 +229,9 @@ function checkSent(sent: Bank, action: SignIntent["action"], hash: string, vault
   const names = ["vault_transaction_create", "proposal_create", ...(action === "vault.createAndApprove" ? ["proposal_approve"] : [])];
   expect(tx.signatures[0]!.some(Boolean)).toBe(true);
   tx.signatures[0]!.fill(0);
-  const prepared = { txB64: toBase64(tx.serialize()), purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: TREASURER, requiredSigners: [TREASURER],
+  const prepared = { txB64: toBase64(tx.serialize()), purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: payer, requiredSigners: [payer],
     squadsInstructions: names, preludePrograms: [], computeUnitLimit: budget ? budget.data.readUInt32LE(1) : 0, ...(heap ? { heapBytes: heap.data.readUInt32LE(1) } : {}), lastValidBlockHeight: 1 };
-  const result = verifyPrepared(prepared, TREASURER, { action, multisig: sent.multisig, vaultIndex, transactionIndex: "1", payloadHash: hash });
+  const result = verifyPrepared(prepared, payer, { action, multisig: sent.multisig, vaultIndex, transactionIndex: "1", payloadHash: hash });
   expect(result.ok, result.ok ? "" : result.refusal.message).toBe(true);
   if (!result.ok) throw new Error("unreachable");
   return decodeStoredMessage(encodeVaultMessage(result.tx.squads[0]!.innerMessage!), { encoding: "compact" });
@@ -253,7 +254,7 @@ test.describe("creating", () => {
 
     const sent = await bank(page);
     expect(sent.sent.length).toBe(1);
-    const { actions, flags } = checkSent(sent, "vault.create", expectedHash(sent.vault, 1_500_000_000n));
+    const { actions, flags } = await checkSent(page, sent, "vault.create", expectedHash(sent.vault, 1_500_000_000n));
     expect(flags).toEqual([]);
     expect(actions).toEqual([{ kind: "transfer", asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, from: sent.vault, to: RECIPIENT, amount: "1.5" }]);
   });
@@ -269,7 +270,7 @@ test.describe("creating", () => {
     await expect(page.getByTestId("s14-toast")).toHaveText("Proposal #1 created", { timeout: 10_000 });
     await page.mouse.up();
     const sent = await bank(page);
-    checkSent(sent, "vault.createAndApprove", expectedHash(sent.vault, 2_000_000_000n));
+    await checkSent(page, sent, "vault.createAndApprove", expectedHash(sent.vault, 2_000_000_000n));
   });
 
   test("releasing the hold early sends nothing", async ({ page }) => {
@@ -316,7 +317,7 @@ test.describe("source and input recovery", () => {
     await expect(page.getByTestId("s14-changes")).toContainText("5.76543211");
     await page.getByTestId("s14-create").click();
     const dialog = page.getByRole("dialog");
-    for (const value of ["Vault 1", dev.multisig, dev.vault, RECIPIENT, "1.23456789", TREASURER]) await expect(dialog).toContainText(value);
+    for (const value of ["Vault 1", dev.multisig, dev.vault, RECIPIENT, "1.23456789", await installTransferWallet(page)]) await expect(dialog).toContainText(value);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     const confirm = page.getByTestId("s14-hold");
     await expect(confirm).toBeEnabled();
@@ -325,7 +326,7 @@ test.describe("source and input recovery", () => {
     await expect(page.getByTestId("s14-toast")).toHaveText("Proposal #1 created");
     await page.keyboard.up("Space");
     const sent = await bank(page);
-    checkSent(sent, "vault.create", expectedHash(sent.vault, 1_234_567_890n), 1);
+    await checkSent(page, sent, "vault.create", expectedHash(sent.vault, 1_234_567_890n), 1);
     expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
   });
 
@@ -420,14 +421,15 @@ test.describe("review is bound to a current wallet and fresh state", () => {
     expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
   });
 
-  test("declined, altered and unsigned answers require a fresh review and hold", async ({ page }) => {
+  test("declined, altered, corrupt, wrong-key and unsigned answers require a fresh review and hold", async ({ page }) => {
     await open(page);
     await pasteTransfer(page);
-    for (const [i, next] of (["reject", "changed", "unsigned"] as const).entries()) {
+    for (const [i, next] of (["reject", "changed", "corrupt", "wrongSigner", "unsigned"] as const).entries()) {
       await page.getByTestId("s14-create").click();
       await page.evaluate((mode) => { (window as unknown as Controls).__sendWallet.next = mode; }, next);
       await hold(page, "s14-hold");
-      await expect(page.getByTestId("s14-sign-stopped")).toBeVisible();
+      await expect(page.getByTestId("s14-sign-stopped")).toContainText(next === "reject" ? "wallet closed" : "wallet signature");
+      expect(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("opensquadron.import.pending.")))).toBe(false);
       await page.mouse.up();
       await page.getByTestId("s14-sign-retry").click();
       expect(await counts(page)).toEqual({ calls: i + 1, sends: 0 });
@@ -447,8 +449,8 @@ test.describe("review is bound to a current wallet and fresh state", () => {
     await page.mouse.up();
     expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
     const keys = await page.evaluate(() => {
-      const key = Object.keys(sessionStorage).find((key) => key.startsWith("opensquadron.import.pending.v1:"))!;
-      return Object.keys(JSON.parse(sessionStorage.getItem(key)!)).sort();
+      const key = Object.keys(localStorage).find((key) => key.startsWith("opensquadron.import.pending.v1:"))!;
+      return Object.keys(JSON.parse(localStorage.getItem(key)!)).sort();
     });
     expect(keys).toEqual(["index", "lastValidBlockHeight", "signature"]);
     await page.goto(PAGE);
@@ -472,4 +474,57 @@ test("a member with create permission alone can never approve while creating", a
   await expect(page.getByTestId("s14-hold")).toHaveAccessibleName("Hold to create");
   await page.keyboard.press("Escape");
   expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+});
+
+test.describe("after a wallet prompt", () => {
+  for (const issue of ["vault balance", "recipient account", "endpoint pair"] as const) {
+    test(`a changed ${issue} stops a valid signature before handoff`, async ({ page }) => {
+      await open(page);
+      await review(page);
+      await page.evaluate(() => { (window as unknown as Controls).__sendWallet.next = "delay"; });
+      await hold(page, "s14-hold");
+      await expect(page.getByTestId("s14-sign-wallet")).toBeVisible();
+      await page.mouse.up();
+      await changeBeforeRelease(page, issue, RECIPIENT);
+      await expect(page.getByTestId("s14-sign-stopped")).toBeVisible();
+      if (issue === "endpoint pair") await expect(page.getByTestId("s14-sign-stopped")).toContainText("Endpoints disagree");
+      expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
+      expect(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("opensquadron.import.pending.")))).toBe(false);
+    });
+  }
+
+  test("an unsaved recovery receipt blocks broadcast", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key.startsWith("opensquadron.import.pending.")) throw new DOMException("Full", "QuotaExceededError");
+        write.call(this, key, value);
+      };
+    });
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-stopped")).toContainText("recovery receipt");
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
+  });
+
+  test("a changed source transaction invalidates the open wallet result", async ({ page }) => {
+    await open(page);
+    await review(page);
+    const dev = await bank(page);
+    const edited = toBase58(transferBytes({ vault: dev.vault, to: MULTISIG, lamports: 123n }));
+    await page.evaluate(() => { (window as unknown as Controls).__sendWallet.next = "delay"; });
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-wallet")).toBeVisible();
+    await page.mouse.up();
+    await page.getByTestId("s14-text").evaluate((el, text) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(el, text);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    }, edited);
+    await expect(page.getByTestId("s14-sign-stopped")).toBeVisible();
+    await page.evaluate(() => (window as unknown as Controls).__sendWallet.release?.());
+    await page.waitForFunction(() => (window as unknown as { __walletSigned?: number }).__walletSigned === 1);
+    expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
+  });
 });

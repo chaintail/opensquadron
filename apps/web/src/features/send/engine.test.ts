@@ -6,10 +6,10 @@ import { decodeStoredMessage, describe } from "@opensquadron/decode";
 import { associatedTokenAddress } from "@opensquadron/solana";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { encodeVaultMessage, verifyPrepared } from "@opensquadron/txcheck";
-import { extractSignature } from "../../data/live/broadcast.ts";
+import { Keypair } from "@solana/web3.js";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { createBank } from "./dev/bank.ts";
-import { accountRent, broadcastPreparedTransfer, carriedTransfer, EndpointMismatchError, recheckForWallet, planTransfer, prepareCreate, SendStop, simulatePlanned, sameMessage, toBase64, toTransaction } from "./engine.ts";
+import { accountRent, broadcastPreparedTransfer, carriedTransfer, EndpointMismatchError, recheckForWallet, planTransfer, prepareCreate, SendStop, simulatePlanned, sameMessage, verifiedReply, toTransaction } from "./engine.ts";
 import type { TransferInput } from "./engine.ts";
 
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -161,19 +161,21 @@ test("endpoints that disagree inside the proposal builder stop as an endpoint mi
 });
 
 test("FIX-SEND2: send proposal broadcasts through the shared broadcaster, watches same signature while undecided, and rebuilds on fresh index after expiry", async () => {
+  const signer = Keypair.generate();
+  const payer = signer.publicKey.toBase58();
   const b = createBank({
     createKey: "4LJfXPQHiY2koXGY7MnNuBup1czAkFAcy15uQQooD18f",
     threshold: 2,
     timeLock: 60,
     members: [
-      { key: recipient, mask: 7 },
+      { key: payer, mask: 7 },
       { key: "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL", mask: 7 },
     ],
     rentCollector: null,
     vaultLamports: 10_000_000_000n,
     tokens: [],
   }, { confirmDelayMs: 0 });
-  const i = { multisig: b.multisig, vaultIndex: 0, creator: recipient, asset: sol, amount: "1", recipient: "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58", memo: "" };
+  const i = { multisig: b.multisig, vaultIndex: 0, creator: payer, asset: sol, amount: "1", recipient: "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58", memo: "" };
   const planned = await planTransfer(b.rpc, i);
   const made = await prepareCreate(b.rpc, i, planned, true);
   assert.equal(made.ok, true);
@@ -181,9 +183,10 @@ test("FIX-SEND2: send proposal broadcasts through the shared broadcaster, watche
   assert.equal(made.value.intent.transactionIndex, "1");
 
   const tx = toTransaction(made.value.prepared);
-  tx.signatures[0]!.fill(42); // Nonzero fixture marker. No signing.
-  const signedB64 = toBase64(tx);
-  const sig = extractSignature(signedB64)!;
+  tx.sign([signer]);
+  const entry = verifiedReply(made.value, payer, tx);
+  assert.ok(entry);
+  const { signedB64, signature: sig } = entry;
 
   let clock = 0;
   let landed = false;

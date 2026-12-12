@@ -10,13 +10,13 @@ import {
 } from "../../app/index.ts";
 import { useChain } from "../send/chain.ts";
 import { networkFee, PROPOSAL_RENT } from "../send/model.ts";
-import { previousSubmission, rememberSubmission } from "../send/pending.ts";
+import { forgetSubmission, readSubmission, recoveryProblem } from "../send/pending.ts";
 import { Actions, FullKey, VaultChanges } from "./Details.tsx";
 import { ImportSheet } from "./ImportSheet.tsx";
 import type { ImportReview } from "./ImportSheet.tsx";
 import { MAX_PASTE_CHARS, readPasted, readTransactionFile } from "./parse.ts";
 import { analyse, broadcastPreparedImport, ImportStop, PACKET_DATA_SIZE } from "./plan.ts";
-import type { ImportInput, PendingImport } from "./plan.ts";
+import type { ImportInput } from "./plan.ts";
 import { useImportChecks } from "./useImport.ts";
 import { showToast } from "./toast.ts";
 import { STATES, WORDS } from "./words.ts";
@@ -93,7 +93,16 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
   const [menuOpen, setMenuOpen] = useState(false);
   const [review, setReview] = useState<ImportReview | null>(null);
   const receiptKey = `opensquadron.import.pending.v1:${network}:${multisig}`;
-  const [previous, setPrevious] = useState(() => previousSubmission(receiptKey));
+  const [recovery, setRecovery] = useState(() => readSubmission(receiptKey));
+  const previous = recovery.kind === "pending" ? recovery.receipt : null;
+  const storageError = recoveryProblem(recovery);
+  useEffect(() => {
+    const update = (event: StorageEvent) => {
+      if (event.key === receiptKey || event.key === null) setRecovery(readSubmission(receiptKey));
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, [receiptKey]);
   const [resuming, setResuming] = useState(false);
   const [status, setStatus] = useState("");
   const resume = useRef<AbortController | null>(null);
@@ -144,7 +153,7 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
     }
   }, [pasted, signingMultisig, waitingChain, vault, vaultIndex]);
   const analysis = decoded instanceof ImportStop ? null : decoded;
-  const active = canSign && !!me?.initiate && !loading && !failed && !stale && !reading && !!rpc && !previous;
+  const active = canSign && !!me?.initiate && !loading && !failed && !stale && !reading && !!rpc && !previous && !storageError;
   const reviewedVault = broadcast ? vault?.address : undefined;
   const input = useMemo<ImportInput | null>(() =>
     analysis && active && key && vaultIndex !== undefined && !analysis.restriction
@@ -185,16 +194,19 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
   }
   function begin(alsoApprove: boolean) {
     setMenuOpen(false);
-    if (!ready || !done || !input || !rpc || (alsoApprove && !canApprove) || pasted.kind !== "ok" || previousSubmission(receiptKey)) return;
+    if (!ready || !done || !input || !rpc || (alsoApprove && !canApprove) || pasted.kind !== "ok") return;
+    if (readSubmission(receiptKey).kind !== "empty") {
+      refreshReceipt();
+      return;
+    }
     setReview({ rpc, broadcast, input, planned: done.planned, check: done.check, alsoApprove, routeMultisig: multisig,
       network, walletName, signatures: pasted.signatures });
   }
   const current = !!review && ready && rpc === review.rpc && broadcast === review.broadcast && input === review.input &&
     review.planned === done?.planned && walletName === review.walletName && (!review.alsoApprove || canApprove);
 
-  function remember(entry: PendingImport | null) {
-    rememberSubmission(receiptKey, entry);
-    setPrevious(previousSubmission(receiptKey));
+  function refreshReceipt() {
+    setRecovery(readSubmission(receiptKey));
     setStatus("");
   }
   async function resumeStatus() {
@@ -209,13 +221,15 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
         resumeOnly: true, signal: controller.signal });
       if (controller.signal.aborted) return;
       if (outcome.state === "confirmed") {
-        remember(null);
+        forgetSubmission(receiptKey, signature);
+        refreshReceipt();
         forgetSharedReads();
         void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] });
         showToast(WORDS.created(index));
         navigate(`/s/${encodeURIComponent(multisig)}/proposals/${index}`);
       } else if (outcome.state === "expired" || outcome.state === "failed") {
-        remember(null);
+        forgetSubmission(receiptKey, signature);
+        refreshReceipt();
         setStatus("The last proposal failed or expired. Review the transfer again.");
         again();
       } else setStatus("Confirmation is still pending. Check again shortly.");
@@ -264,6 +278,10 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
       {missingVault && <div className="im-note im-note--stop" role="alert" data-testid="s14-unavailable-vault">
         The requested vault is unavailable. Choose a listed vault or refresh.
         <Button small onClick={retry}>{STATES.tryAgain}</Button>
+      </div>}
+      {storageError && <div className="im-note im-note--stop" role="alert" data-testid="s14-recovery-error">
+        <p>{storageError}</p>
+        <Button small onClick={refreshReceipt}>{STATES.tryAgain}</Button>
       </div>}
       {previous && <div className="im-note im-note--review" role="status" data-testid="s14-recovery">
         <p className="os-t-label">Check the last proposal before creating another.</p>
@@ -393,7 +411,7 @@ function ImportForm({ multisig, network, requested }: { multisig: string; networ
           {key && <p className="im-keyline os-t-mono-small" data-testid="s14-keyline">{WORDS.signsWith(walletName, shortKey(key))}</p>}
         </aside>
       </div>
-      {review && <ImportSheet onClose={() => setReview(null)} onRefresh={retry} review={review} current={current} onPendingChange={remember} />}
+      {review && <ImportSheet onClose={() => setReview(null)} onRefresh={retry} review={review} current={current} receiptKey={receiptKey} onPendingChange={refreshReceipt} />}
     </div>
   );
 }
