@@ -2,7 +2,8 @@ import type { Address, ProposalStatus, Rpc } from "@opensquadron/contracts";
 import type { AuditNotifier, WatcherTriggerEvent } from "@opensquadron/agent";
 import { createStoreNotificationPublisher } from "@opensquadron/agent/server";
 import type { CoreServices } from "../core/index.ts";
-import { Notifier, NotificationStore, createDeviceRouter, createSinkFactory, notificationMessage } from "../notify/index.ts";
+import { Notifier, NotificationStore, createDeviceRouter, createSinkFactory, notificationMessage, telegramBinding } from "../notify/index.ts";
+import type { MemberReader } from "../core/membership.ts";
 import type { SenderOptions } from "../notify/index.ts";
 import { squadsProposalSource } from "./source.ts";
 import type { ProposalSource } from "./source.ts";
@@ -16,12 +17,17 @@ export function createNotificationRuntime(core: CoreServices, options: {
   rpc: Rpc;
   webOrigin: string;
   senders: SenderOptions;
+  readMember?: MemberReader;
   now?: () => number;
   onEvent?: (event: WatcherTriggerEvent) => void;
 }) {
   const now = options.now ?? Date.now;
   const store = new NotificationStore(core.store.db);
-  const notifier = new Notifier(store, createSinkFactory(options.senders), now);
+  const notifier = new Notifier(store, createSinkFactory({ ...options.senders, webOrigin: options.webOrigin, now }), now,
+    async device => {
+      if (!options.readMember) throw new Error("Membership checks are unavailable.");
+      return (await options.readMember(device.multisig, device.owner))?.key === device.owner;
+    });
   const auditPublisher: AuditNotifier = createStoreNotificationPublisher(store, now);
 
   const listeners = new Set<(event: WatcherTriggerEvent) => void>();
@@ -81,12 +87,15 @@ export function createNotificationRuntime(core: CoreServices, options: {
     return activePoll;
   };
 
+  const telegram = telegramBinding(options.senders.telegram);
   const channels = [
-    ...(options.senders.telegram ? ["telegram" as const] : []),
+    ...(telegram ? ["telegram" as const] : []),
+    ...(options.senders.apns ? ["apns" as const] : []),
     ...(options.senders.fcm ? ["fcm" as const] : []),
     ...(options.senders.webhook ? ["webhook" as const] : []),
   ];
-  const router = createDeviceRouter(core, store, { channels, webhookOrigins: options.senders.webhook?.origins });
+  const router = createDeviceRouter(core, store, { channels, webhookOrigins: options.senders.webhook?.origins,
+    telegram, apnsScope: options.senders.apns?.scope, now });
   let schedule: ReturnType<ProposalWatcher["start"]> | undefined;
   return {
     store,
@@ -131,6 +140,7 @@ export function createNotificationRuntime(core: CoreServices, options: {
       await schedule?.close();
       // Also drain a manually requested poll/flush before the shared database is closed.
       await watcher.drain(); await notifier.drain();
+      options.senders.apns?.close();
     },
   };
 }

@@ -43,24 +43,35 @@ and database without starting polling. Repeated starts and closes do not create 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | absent | Telegram bot credential from the host secret environment |
+| `TELEGRAM_BOT_USERNAME` | absent | Public bot username ending in `bot`, without `@` |
+| `TELEGRAM_WEBHOOK_SECRET` | absent | Separate random secret of 32–256 URL-safe characters for authenticated updates |
+| `APNS_ENVIRONMENT` | absent | `sandbox` or `production`, chosen for the app build |
+| `APNS_TOPIC` | absent | App bundle identifier |
+| `APNS_TEAM_ID`, `APNS_KEY_ID` | absent | Apple developer team and signing key identifiers |
+| `APNS_PRIVATE_KEY_BASE64` | absent | Base64 of the PEM P-256 provider key from the host secret environment |
 | `FCM_SERVICE_ACCOUNT_JSON` | absent | Service account JSON containing `project_id`, `client_email` and an RSA `private_key` |
 | `HELIUS_RPC_URL` | `RPC_URL` | First watcher read endpoint |
 | `ORBITFLARE_RPC_URL` | absent | Second watcher read endpoint, with a different hostname |
 | `WATCHER_POLL_INTERVAL_MS` | `15000` | Time between completed polling cycles, from 1000 to 3600000 ms |
 
-When both notification credentials are absent or empty, the runtime is disabled: no polling,
-provider requests, notification tables or device routes are created. Configured notifications
-require two independent RPC hosts and an HTTPS `SIWS_ORIGIN`, which supplies proposal links.
-FCM tokens are obtained from Google's fixed OAuth endpoint using a service account JWT; the
+An empty setup starts without provider calls, polling or new notification tables. The public
+`GET /v1/notify/telegram/availability` then reports `available: false` and `management: false`.
+An existing notification database still permits authenticated removal when all channels are off.
+Configured notifications require two independent RPC hosts and an HTTPS `SIWS_ORIGIN`.
+FCM obtains tokens from Google's fixed OAuth endpoint using a service account JWT. The
 bounded token provider shares concurrent refreshes and refreshes one minute before expiry.
-No wallet key, signing operation, paid API or submitted chain transaction is involved.
 
-Core mounts the runtime's existing device router at `/v1` with the same database and configured
-channels. `POST /v1/devices` and `DELETE /v1/devices/:id` retain the notifier's session and membership
-checks. No separate device router or second runtime is constructed. The integration log's requested
-`src/routes/devices/index.ts` discovery adapter is a change request outside this task's permitted
-`src/core/**` paths; device registration works through the core mount in this change.
-Webhook and APNs environment configuration are outside this Telegram/FCM wiring task.
+All three Telegram settings and an authenticated webhook are required for
+[private pairing](../notify/README.md). A legacy bot token alone leaves Telegram dormant.
+Raw chat IDs cannot enroll a person. The web flow requires a member session, a private
+code and a separate confirmation. Keep webhook updates, authorization headers and
+all destination data out of proxy logs.
+
+For [Apple push](../notify-apns/README.md), supply all five APNs settings. An authorized
+member registers the app’s current token and selected events via `POST /v1/devices`.
+A change of team, topic or environment requires a fresh registration. `DELETE /v1/devices/:id`
+lets the owner remove a private destination even after leaving the squadron. APNs and
+Telegram recheck membership immediately before delivery. They send a generic alert.
 
 The frozen health schema has no watcher field. Its existing `providers` array now includes
 `{ id: "proposal-watcher", kind: "rpc", ok, reason }`, describing the read-side polling service.
@@ -73,9 +84,9 @@ this is watcher activity, not proof of a live chain read or physical device deli
 `notifications.test.ts` boots the real server over Unix sockets with local LiteSVM account bytes
 and fake provider sinks. It observes one new-proposal delivery, reopens the same SQLite database
 through a full server restart and proves no duplicate. It also covers an in-flight send at shutdown,
-disabled operation, listener refusal, failure health, authorized device registration, FCM-only startup
-and OAuth token signing/refresh. Live Telegram/FCM delivery remains unchecked without provider
-credentials and destinations; the offline tests establish composition and persistence only.
+disabled operation, listener refusal, failure health, authorized APNs device registration,
+authenticated Telegram pairing, revocation, FCM-only startup and OAuth token signing and
+refresh. Provider delivery and physical devices require separate authorized validation.
 
 ## Wallet sessions
 

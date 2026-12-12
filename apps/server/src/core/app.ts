@@ -99,7 +99,7 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
     });
     const agentEnv = options.agent?.env ?? process.env;
     const core: CoreServices = { config, store, auth, env: agentEnv };
-    notifications = configureNotifications(core, options.notifications, options.fetcher, now);
+    notifications = configureNotifications(core, options.notifications, options.fetcher, now, readMember);
     const watcher = notifications;
     const watcherRuntime = watcher.runtime;
 
@@ -271,7 +271,10 @@ export async function createApp(config: ServerConfig, options: AppOptions = {}) 
       res.json(auth.issueVerifiedSession(verified));
     });
     const mountedRoutes = await mountRoutes(app, options.routesDirectory ?? fileURLToPath(new URL("../routes/", import.meta.url)), core);
-    if (watcherRuntime) app.use("/v1", watcherRuntime.router);
+    if (watcher.router) app.use("/v1", watcher.router);
+    else app.get("/v1/notify/telegram/availability", (_req, res) => {
+      res.set("Cache-Control", "no-store").json({ available: false, management: false });
+    });
     app.use(notFound);
     app.use(errorHandler);
     let closing: Promise<void> | undefined;

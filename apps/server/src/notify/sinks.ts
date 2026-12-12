@@ -1,11 +1,15 @@
 import { createHmac } from "node:crypto";
-import type { NotificationSink } from "@opensquadron/contracts";
+import type { ApnsProvider } from "../notify-apns/index.ts";
+import { telegramBinding, type TelegramConfig } from "./telegram.ts";
 import type { SinkFactory } from "./dispatch.ts";
 import type { Device } from "./store.ts";
 
 export interface SenderOptions {
   fetcher?: typeof fetch;
-  telegram?: { botToken: string };
+  telegram?: TelegramConfig;
+  apns?: ApnsProvider;
+  webOrigin?: string;
+  now?: () => number;
   fcm?: { projectId: string; accessToken: () => Promise<string> };
   /** Operator-approved origins prevent member-supplied webhook URLs reaching internal services. */
   webhook?: { origins: readonly string[]; secretFor: (device: Device) => string; now?: () => number };
@@ -22,23 +26,39 @@ export function webhookUrl(target: string, origins: readonly string[]): URL {
 /** Credentials are supplied by the server environment; no signing key or transaction enters a sink. */
 export function createSinkFactory(options: SenderOptions): SinkFactory {
   const fetcher = options.fetcher ?? fetch;
+  const paired = telegramBinding(options.telegram);
   const post = (url: string, body: unknown, headers: Record<string, string> = {}) => fetcher(url, {
     method: "POST", headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10_000),
   });
-  return (device, payload): NotificationSink | undefined => {
+  return (device, payload, queuedAt) => {
     switch (device.channel) {
       case "telegram": {
         const config = options.telegram;
-        if (!config) return undefined;
+        const origin = options.webOrigin;
+        if (!config || !paired || !origin || new URL(origin).origin !== origin || !origin.startsWith("https://")
+          || device.binding?.scope !== paired.scope || !/^[1-9][0-9]{0,15}$/.test(device.target)
+          || payload.multisig !== device.multisig || !device.events.includes(payload.type)) return undefined;
+        const link = origin + "/s/" + payload.multisig + (payload.index === undefined ? "" : "/p/" + payload.index);
         return { channel: "telegram", async send(notification) {
+          if (notification.link !== link || notification.type !== payload.type) return { delivered: false, action: "drop" };
+          const started = (options.now ?? Date.now)();
           const response = await post(`https://api.telegram.org/bot${config.botToken}/sendMessage`, {
-            chat_id: device.target, text: `${payload.title}\n${payload.body}\n${notification.link}`,
-            link_preview_options: { is_disabled: true },
+            chat_id: device.target, text: "OpenSquadron\nOpen the app to review an update.",
+            protect_content: true, link_preview_options: { is_disabled: true },
+            reply_markup: { inline_keyboard: [[{ text: "Review update", url: link }]] },
           });
-          if (!response.ok) return { delivered: false };
-          const result = await response.json() as { ok?: unknown };
-          return { delivered: result.ok === true };
+          if (response.status === 403) return { delivered: false, action: "retire", invalidatedAt: started };
+          if (response.status >= 400 && response.status < 500 && response.status !== 429) {
+            return { delivered: false, action: "drop" };
+          }
+          const result = await response.json().catch(() => null) as { ok?: unknown; parameters?: { retry_after?: number } } | null;
+          if (response.status === 429) {
+            const delay = result?.parameters?.retry_after;
+            return { delivered: false, action: "retry", retryAfterMs: delay && Number.isSafeInteger(delay)
+              && delay > 0 ? Math.min(delay, 3600) * 1000 : 60_000 };
+          }
+          return { delivered: response.ok && result?.ok === true };
         } };
       }
       case "fcm": {
@@ -74,7 +94,15 @@ export function createSinkFactory(options: SenderOptions): SinkFactory {
           return { delivered: response.ok };
         } };
       }
-      case "apns": return undefined; // SRV-10 supplies an APNs sink through the same factory contract.
+      case "apns": {
+        const provider = options.apns;
+        const binding = device.binding;
+        if (!provider || !binding || provider.scope !== binding.scope || queuedAt === undefined
+          || payload.multisig !== device.multisig || !device.events.includes(payload.type)) return undefined;
+        return { channel: "apns", send(notification) {
+          return provider.send({ target: device.target, payload, dedupeKey: notification.dedupeKey, queuedAt, ...binding });
+        } };
+      }
     }
   };
 }
