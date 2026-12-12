@@ -13,12 +13,14 @@ public enum NativeProposalOutcome: Equatable, Sendable {
 
 enum CreationIntent: Sendable, Equatable {
     case transfer(VaultTransferRequest)
+    case swap(SwapRequest)
     case imported(VaultProposalRequest, source: String)
     case configuration(ConfigProposalRequest)
 
     var multisig: String {
         switch self {
         case .transfer(let input): return input.balance.multisig
+        case .swap(let request): return request.quote.input.multisig
         case .imported(let request, _): return request.multisig
         case .configuration(let request): return request.multisig
         }
@@ -27,6 +29,7 @@ enum CreationIntent: Sendable, Equatable {
     var creator: String {
         switch self {
         case .transfer(let input): return input.creator
+        case .swap(let request): return request.creator
         case .imported(let request, _): return request.creator
         case .configuration(let request): return request.creator
         }
@@ -51,18 +54,21 @@ enum CreationIntent: Sendable, Equatable {
 
 enum PreparedCreation: Equatable, Sendable {
     case vault(ReviewedVaultProposal)
+    case swap(ReviewedSwapProposal)
     case configuration(ReviewedConfigProposal)
 
     var transaction: UnsignedTransaction {
         switch self {
         case .vault(let review): return review.transaction
+        case .swap(let review): return review.proposal.transaction
         case .configuration(let review): return review.transaction
         }
     }
 
-    func revalidate(rpc: SolanaRpcClient) async throws {
+    func revalidate(rpc: SolanaRpcClient, swaps: JupiterBuildClient) async throws {
         switch self {
         case .vault(let review): try await VaultProposalComposer(rpc: rpc).revalidate(review)
+        case .swap(let review): try await SwapProposalComposer(rpc: rpc, client: swaps).revalidate(review)
         case .configuration(let review): try await ConfigProposalComposer(rpc: rpc).revalidate(review)
         }
     }
@@ -148,12 +154,18 @@ final class ProposalCreationSession: ObservableObject {
     @Published private(set) var prepared: PreparedCreation?
     var review: ReviewedVaultProposal? {
         if case .vault(let value) = prepared { return value }
+        return swapReview?.proposal
+    }
+    var swapReview: ReviewedSwapProposal? {
+        if case .swap(let value) = prepared { return value }
         return nil
     }
     @Published private(set) var walletName = ""
 
     private let wallet: any SignWallet
     private let journal: CreationJournal
+    private let swaps: JupiterBuildClient
+    private var settings: AppSettings?
     private let current: @MainActor () -> Bool
     private let environment: @MainActor () -> CreationEnvironment
     private var rpc: SolanaRpcClient?
@@ -165,12 +177,14 @@ final class ProposalCreationSession: ObservableObject {
     init(
         intent: CreationIntent, wallet: any SignWallet = DeeplinkWalletManager.shared,
         journal: CreationJournal? = nil, environment: @escaping @MainActor () -> CreationEnvironment = { .live },
+        swaps: JupiterBuildClient = JupiterBuildClient(),
         isCurrent: @escaping @MainActor () -> Bool
     ) {
         self.intent = intent
         self.wallet = wallet
         self.journal = journal ?? .shared
         self.environment = environment
+        self.swaps = swaps
         current = isCurrent
     }
 
@@ -178,6 +192,7 @@ final class ProposalCreationSession: ObservableObject {
         switch error {
         case let error as MainnetVerificationError: return error.localizedDescription
         case let error as VaultProposalError: return error.localizedDescription
+        case let error as SwapError: return error.localizedDescription
         case let error as GovernanceError: return error.localizedDescription
         case let error as CreationError: return error.localizedDescription
         case let error as LiveCompositionError: return error.localizedDescription
@@ -201,6 +216,10 @@ final class ProposalCreationSession: ObservableObject {
               case .wallet(let app, let key) = context.mode,
               key == intent.creator, let identity, identity.publicKey == key, identity.walletName == app.displayName,
               wallet.identity == identity else { throw CreationError.stale }
+        if case .swap(let request) = intent {
+            guard settings == context.settings else { throw CreationError.stale }
+            guard request.quote.isFresh() else { throw SwapError.expired }
+        }
     }
 
     func start() async {
@@ -210,6 +229,7 @@ final class ProposalCreationSession: ObservableObject {
             if case .imported = intent, intent.origin == nil { throw CreationError.invalidSource }
             let context = environment()
             scope = context.scope
+            settings = context.settings
             identity = wallet.identity
             guard let identity else { throw CreationError.disconnected }
             walletName = identity.walletName
@@ -227,6 +247,8 @@ final class ProposalCreationSession: ObservableObject {
             let checked: PreparedCreation
             switch intent {
             case .transfer(let input): checked = .vault(try await composer.prepareTransfer(input))
+            case .swap(let request):
+                checked = .swap(try await SwapProposalComposer(rpc: client, client: swaps).prepare(request))
             case .imported(let request, _): checked = .vault(try await composer.prepare(request))
             case .configuration(let request):
                 checked = .configuration(try await ConfigProposalComposer(rpc: client).prepare(request))
@@ -252,7 +274,7 @@ final class ProposalCreationSession: ObservableObject {
     private func submit(_ review: PreparedCreation, rpc: SolanaRpcClient) async {
         do {
             try checkScope()
-            try await review.revalidate(rpc: rpc)
+            try await review.revalidate(rpc: rpc, swaps: swaps)
             try checkScope()
             guard foreground.allowed else { throw CreationError.stale }
             try wallet.preflightPayloadSize(review.transaction)
@@ -273,7 +295,7 @@ final class ProposalCreationSession: ObservableObject {
                 try await foreground.wait()
                 try checkScope()
                 phase = .checking
-                try await review.revalidate(rpc: rpc)
+                try await review.revalidate(rpc: rpc, swaps: swaps)
                 try checkScope()
             } while !foreground.allowed
             let pending = try journal.attach(signature: signature, to: entry)

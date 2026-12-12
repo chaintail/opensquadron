@@ -90,7 +90,7 @@ public struct VaultProposalComposer: Sendable {
         }
         guard !actions.isEmpty, actions.allSatisfy({ action in
             switch action {
-            case .swap, .perpOpen, .perpClose, .perpCollateral, .perpAccount, .memo: return true
+            case .perpOpen, .perpClose, .perpCollateral, .perpAccount, .memo: return true
             default: return false
             }
         }), !request.instructions.flatMap(\.accounts).contains(where: { $0.pubkey == request.creator })
@@ -161,7 +161,7 @@ public struct VaultProposalComposer: Sendable {
         return try nextIndex(account: result.accounts[0], creator: creator)
     }
 
-    private func nextIndex(account: RpcAccountInfo?, creator: String) throws -> String {
+    func nextIndex(account: RpcAccountInfo?, creator: String) throws -> String {
         guard let account else { throw VaultProposalError.vault }
         let squad = try SquadsAccounts.decodeVerifiedMultisig(account)
         guard squad.members.contains(where: { $0.key == creator && $0.permissions.canInitiate }),

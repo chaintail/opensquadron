@@ -31,19 +31,22 @@ public struct PreparedSigningTransaction: Equatable, Sendable {
     public let voteChecked: Bool
     public let vaultChecked: Bool
     public let lastValidBlockHeight: UInt64
+    public let swapReview: StoredSwapReview?
 
     public init(
         transaction: UnsignedTransaction,
         executeChecked: Bool,
         voteChecked: Bool = false,
         vaultChecked: Bool = false,
-        lastValidBlockHeight: UInt64
+        lastValidBlockHeight: UInt64,
+        swapReview: StoredSwapReview? = nil
     ) {
         self.transaction = transaction
         self.executeChecked = executeChecked
         self.voteChecked = voteChecked
         self.vaultChecked = vaultChecked
         self.lastValidBlockHeight = lastValidBlockHeight
+        self.swapReview = swapReview
     }
 }
 
@@ -65,6 +68,7 @@ public enum SignatureCheckOutcome: Equatable, Sendable {
 /// confirmation and keeper settlement status.
 public protocol SignChainBackend: Sendable {
     func verifyMainnet() async throws
+    func revalidateSwap(_ review: StoredSwapReview, state: VerifiedProposalState) async throws
     func readProposal(multisig: String, index: String) async throws -> SignReadOutcome
     func prepareTransaction(
         action: SignSheetAction,
@@ -98,6 +102,9 @@ public protocol SignChainBackend: Sendable {
 public extension SignChainBackend {
     // A disconnected or preview backend cannot establish a network identity.
     func verifyMainnet() async throws { throw MainnetVerificationError.unavailable }
+    func revalidateSwap(_ review: StoredSwapReview, state: VerifiedProposalState) async throws {
+        throw SwapError.unsafe
+    }
 
     func prepareTransactionWithExpiry(
         action: SignSheetAction,
@@ -167,6 +174,7 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
     public let pollIntervalNanoseconds: UInt64
     public let confirmTimeoutMs: Int64
     private let core: EmbeddedCore?
+    private let swapClient: JupiterBuildClient
     private let statsLock = NSLock()
     private var latestBroadcastStats: TransactionBroadcastStats?
 
@@ -177,6 +185,7 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         decodeContext: DecodeContext = DecodeContext(),
         configContext: ConfigContext = ConfigContext(),
         core: EmbeddedCore? = nil,
+        swapClient: JupiterBuildClient = JupiterBuildClient(),
         pollIntervalNanoseconds: UInt64 = UInt64(TransactionBroadcastConfig.defaultPollIntervalMs) * 1_000_000,
         confirmTimeoutMs: Int64 = TransactionBroadcastConfig.defaultConfirmTimeoutMs,
         resendIntervalMs: Int64 = TransactionBroadcastConfig.defaultResendIntervalMs,
@@ -206,6 +215,7 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         self.programId = programId
         self.decodeContext = decodeContext
         self.configContext = configContext
+        self.swapClient = swapClient
         self.core = core
         self.pollIntervalNanoseconds = pollIntervalNanoseconds
         self.confirmTimeoutMs = confirmTimeoutMs
@@ -308,13 +318,17 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
             }
 
             let resolved = try StoredMessageCodec.decompile(decodedVt.message, lookupTables: lookupTables, core: core)
-            let decodeResult = try StoredMessages.decode(
-                decodedVt.message,
-                lookupTables: lookupTables,
-                context: decodeContext,
-                registry: createDecoderRegistry(core: core)
-            )
             let vaultPda = try SquadsPda.vault(multisig: multisig, index: decodedVt.vaultIndex, programId: programId, core: core)
+            let decodeResult: DecodeResult
+            if programId == SquadsPda.programId, decodedVt.ephemeralSignerBumps.isEmpty,
+               let swap = try? JupiterSwap.authenticate(resolved, vault: vaultPda.address, form: .stored) {
+                decodeResult = try swap.decoded
+            } else {
+                decodeResult = try StoredMessages.decode(
+                    decodedVt.message, lookupTables: lookupTables, context: decodeContext,
+                    registry: createDecoderRegistry(core: core)
+                )
+            }
             let state = VerifiedProposalState(
                 multisigAddress: multisig,
                 transactionIndex: index,
@@ -506,6 +520,10 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
 
     public func verifyMainnet() async throws { try await rpc.verifyMainnet() }
 
+    public func revalidateSwap(_ review: StoredSwapReview, state: VerifiedProposalState) async throws {
+        try await SwapProposalComposer(rpc: rpc, client: swapClient).revalidateStored(review, state: state)
+    }
+
     /// Confirms the recent blockhash and its `lastValidBlockHeight` across both independent RPC
     /// endpoints before constructing the transaction (AND-07).
     public func prepareTransactionWithExpiry(
@@ -524,6 +542,21 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         }
         let blockhash = verifiedBlock.blockhash
         do {
+            if (action == .approve || action == .execute), read.requiresSwapProof {
+                guard let state = read.verifiedState, state.multisigAddress == read.multisig,
+                      state.transactionIndex == read.index, programId == SquadsPda.programId
+                else { throw SignPrepareError.refused(SwapError.unsafe.localizedDescription) }
+                let review = try await SwapProposalComposer(rpc: rpc, client: swapClient).prepareStored(
+                    state, member: member, action: action == .approve ? .approve : .execute, hash: verifiedBlock
+                )
+                guard try review.swap.decoded.actions == read.actions, review.effects.slot >= read.slot
+                else { throw SignPrepareError.refused(SwapError.changed.localizedDescription) }
+                return PreparedSigningTransaction(
+                    transaction: review.transaction, executeChecked: action == .execute,
+                    voteChecked: action == .approve, vaultChecked: true,
+                    lastValidBlockHeight: verifiedBlock.lastValidBlockHeight, swapReview: review
+                )
+            }
             switch action {
             case .approveAndExecute:
                 throw SignPrepareError.refused("Approve first, then review execution separately.")
@@ -590,6 +623,8 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
             }
         } catch let mismatch as VerificationMismatchError {
             throw SignPrepareError.endpointMismatch(endpoints: mismatch.read.endpoints)
+        } catch let refusal as SwapError {
+            throw SignPrepareError.refused(refusal.localizedDescription)
         } catch let txErr as TransactionBuildError {
             switch txErr {
             case .timeLockNotReleased(let releaseTimestamp):
@@ -823,8 +858,15 @@ public final class SignSessionController: ObservableObject {
     private var awaitingRecord: PendingSubmissionRecord?
     @Published private(set) var voteChecked = false
     @Published private(set) var vaultChecked = false
+    @Published private(set) var swapReview: StoredSwapReview?
+    let swapForeground = CreationForeground()
     var isCurrentScope: @MainActor () -> Bool = { true }
     var onSubmissionChange: (@MainActor () -> Void)?
+
+    func updateForeground(_ allowed: Bool) {
+        if swapReview != nil, allowed != swapForeground.allowed { objectWillChange.send() }
+        swapForeground.update(allowed)
+    }
 
     func owns(_ record: PendingSubmissionRecord) -> Bool {
         guard !invalidated, record.multisig == multisig, record.index == index,
@@ -840,6 +882,7 @@ public final class SignSessionController: ObservableObject {
         guard !invalidated else { return }
         invalidated = true
         operationID = nil
+        swapForeground.cancel()
         broadcastLifecycle.cancelCurrent()
         cancelWalletRequest()
         acknowledged = false
@@ -947,6 +990,9 @@ public final class SignSessionController: ObservableObject {
         if blocksUnknownInstructions && SignRules.hasUnknownInstruction(read.actions, flags: read.flags) {
             return false
         }
+        if blocksUnknownInstructions && read.requiresSwapProof {
+            guard let swapReview, swapReview.marketQuote.isFresh(), swapForeground.allowed else { return false }
+        }
         if SignRules.needsAcknowledgement(action: action, read: read, projection: projection) {
             return acknowledged
         }
@@ -960,6 +1006,7 @@ public final class SignSessionController: ObservableObject {
         defer { if operationID == ticket { operationID = nil } }
         voteChecked = false
         vaultChecked = false
+        swapReview = nil
         acknowledged = false
         phase = .checking
         // AND-08: disconnected sessions never reconcile another member's pending record.
@@ -1087,6 +1134,9 @@ public final class SignSessionController: ObservableObject {
         do {
             walletResult = try await sessionGuard.runSingleTransaction { @MainActor in
                 guard self.operationID == ticket, self.stillCurrent(identity) else { throw CancellationError() }
+                if let swap = self.swapReview {
+                    guard self.swapForeground.allowed, swap.marketQuote.isFresh() else { throw SwapError.expired }
+                }
                 return try await wallet.signTransaction(prepared)
             }
         } catch let walletErr as SignWalletError {
@@ -1209,8 +1259,22 @@ public final class SignSessionController: ObservableObject {
                     phase = .blocked(read: read, reason: block)
                     return nil
                 }
+                if blocksUnknownInstructions && (shown.requiresSwapProof || read.requiresSwapProof) {
+                    guard let proof = swapReview, let state = read.verifiedState,
+                          proof.member == identity.publicKey, SignRules.sameShown(shown, read)
+                    else { throw SwapError.changed }
+                    repeat {
+                        try await swapForeground.wait()
+                        try await backend.revalidateSwap(proof, state: state)
+                        guard operationID == ticket, stillCurrent(identity) else { return nil }
+                    } while !swapForeground.allowed
+                    guard proof.marketQuote.isFresh() else { throw SwapError.expired }
+                }
                 return read
             }
+        } catch let swap as SwapError {
+            guard operationID == ticket, stillCurrent(identity) else { return nil }
+            phase = .blocked(read: nil, reason: .refused(swap.localizedDescription))
         } catch let network as MainnetVerificationError {
             guard operationID == ticket, stillCurrent(identity) else { return nil }
             phase = .blocked(read: nil, reason: .refused(network.localizedDescription))
@@ -1759,6 +1823,18 @@ public final class SignSessionController: ObservableObject {
                 phase = .blocked(read: nil, reason: .refused("The signer did not match the reviewed wallet."))
                 return
             }
+            if blocksUnknownInstructions && read.requiresSwapProof {
+                guard let review = prepared.swapReview, review.transaction == prepared.transaction,
+                      review.action == (action == .approve ? .approve : .execute),
+                      review.member == identity.publicKey, review.marketQuote.isFresh(),
+                      review.swap.vault == read.vaultAddress, review.blockhash.lastValidBlockHeight == prepared.lastValidBlockHeight,
+                      try review.swap.decoded.actions == read.actions, prepared.vaultChecked
+                else {
+                    phase = .blocked(read: read, reason: .refused(SwapError.unsafe.localizedDescription))
+                    return
+                }
+                swapReview = review
+            } else { swapReview = nil }
             voteChecked = prepared.voteChecked
             vaultChecked = prepared.vaultChecked
             preparedLastValidBlockHeight = prepared.lastValidBlockHeight

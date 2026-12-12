@@ -13,8 +13,10 @@ public struct SignSheetView: View {
     private let previewHoldProgress: CGFloat?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.proposalHandoffAllowed) private var handoffAllowed
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var copiedSignature = false
+    @State private var priceExpired = false
 
     public init(
         controller: SignSessionController,
@@ -65,6 +67,16 @@ public struct SignSheetView: View {
         .tint(TreasuryStyle.accent)
         .kitImmediateTouches()
         .interactiveDismissDisabled(phase.isBusy)
+        .onAppear { controller.updateForeground(handoffAllowed) }
+        .onChange(of: handoffAllowed) { controller.updateForeground($0) }
+        .task(id: controller.swapReview?.marketQuote.started) {
+            priceExpired = false
+            guard let quote = controller.swapReview?.marketQuote else { return }
+            while quote.isFresh() {
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+            if !Task.isCancelled { priceExpired = true }
+        }
         .onOpenURL { url in
             _ = DeeplinkWalletManager.shared.handleRedirect(url)
         }
@@ -155,6 +167,13 @@ public struct SignSheetView: View {
 
             kvCard(actions: read.actions, vaultIndex: read.vaultIndex)
 
+            if let review = controller.swapReview {
+                VerifiedSwapReview(
+                    swap: review.swap, quote: review.marketQuote, effects: review.effects,
+                    memberFee: review.feeLamports, purpose: review.action == .approve ? .approval : .execution
+                )
+            }
+
             if !combinedFlags.isEmpty || (needsAck && isConfig) {
                 warningsCard(
                     flags: combinedFlags,
@@ -232,7 +251,7 @@ public struct SignSheetView: View {
             let needsAck = SignRules.needsAcknowledgement(action: controller.action, read: read, projection: controller.projection)
             let walletName = controller.wallet?.identity?.walletName ?? "wallet"
             let doneLabel = "Opening \(walletName)"
-            let longHold = SignRules.usesLongHold(action: controller.action, needsAck: needsAck)
+            let longHold = controller.swapReview != nil || SignRules.usesLongHold(action: controller.action, needsAck: needsAck)
             let isDanger = controller.action == .reject || (needsAck && controller.action.holdVerb == .approve)
 
             footerChrome {
@@ -244,6 +263,11 @@ public struct SignSheetView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                } else if controller.swapReview != nil && priceExpired {
+                    Button("Refresh expired price") { Task { await controller.load() } }
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                        .kitTestId("s11-swap-refresh")
                 } else {
                     if needsAck {
                         Toggle(isOn: $controller.acknowledged) {
@@ -280,7 +304,7 @@ public struct SignSheetView: View {
                         ) {
                             Task { await controller.confirmHold() }
                         }
-                        .disabled(!controller.canConfirmHold)
+                        .disabled(!controller.canConfirmHold || (controller.swapReview != nil && !handoffAllowed))
                     }
                 }
 
