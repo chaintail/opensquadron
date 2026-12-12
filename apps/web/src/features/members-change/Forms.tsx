@@ -133,6 +133,11 @@ export function AddForm({ draft, patch, message, disabled }: { draft: Draft; pat
             </li>
           ))}
         </ul>
+        <p className="wc-access-help os-t-body-small">
+          For an agent, grant Propose only. Keep voting and execution with human members.
+        </p>
+        <button type="button" className="wc-restrict os-t-label" data-testid="wc-propose-only" disabled={disabled || (draft.addPropose && !draft.addVote && !draft.addExecute)}
+          onClick={() => patch({ addPropose: true, addVote: false, addExecute: false })}>Set Propose only</button>
       </Field>
     </>
   );
@@ -190,6 +195,11 @@ export function ThresholdForm({ draft, patch, snapshot, message, disabled }: { d
           <Glyph name="plus" />
         </button>
       </div>
+      <p className="wc-math os-t-body-small" data-testid="wc-voting-math">
+        {v - value + 1} {v - value === 0 ? "rejection stops" : "rejections stop"} an active proposal.{" "}
+        {value === 1 ? "One key can approve alone. " : ""}
+        {value === v ? "Losing one voter blocks approval." : `Approval can proceed with ${v - value} ${v - value === 1 ? "voter" : "voters"} offline.`}
+      </p>
     </Field>
   );
 }
