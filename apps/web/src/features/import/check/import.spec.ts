@@ -11,17 +11,25 @@ import { encodeVaultMessage, sha256Hex, vaultPda, verifyPrepared } from "@opensq
 import { VersionedTransaction, TransactionMessage } from "@solana/web3.js";
 import type { SignIntent } from "@opensquadron/contracts";
 import { MULTISIG, READ_AT, RECIPIENT, TREASURER } from "../../send/check/constants.ts";
+import type { WalletControl } from "../../send/check/fakeWallet.ts";
+import type { Bank as DevBank } from "../../send/dev/bank.ts";
 import { walletInit } from "../../send/check/fakeWallet.ts";
 import { toBase58, toBase64, transferBytes } from "./transfer.ts";
 
 const PAGE = "/src/features/import/check/harness.html";
 const nbsp = (s: string) => s.replace(/ /g, " ");
 
-async function open(page: Page, o: { case?: string; wallet?: boolean } = {}) {
-  if (o.wallet !== false) await page.addInitScript(walletInit, { address: TREASURER });
+async function open(page: Page, o: { case?: string; wallet?: boolean; query?: string } = {}) {
+  if (o.wallet !== false) await page.addInitScript(walletInit, { address: TREASURER, payerMark: true });
   await page.clock.setFixedTime(READ_AT + 4_000);
-  await page.goto(`${PAGE}?case=${o.case ?? "default"}`);
-  await page.getByTestId("s14").waitFor();
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+  page.on("requestfailed", (r) => failures.push(r.url().split("?")[0] + " " + r.failure()?.errorText));
+  page.on("response", (r) => { if (r.status() >= 400) failures.push(r.url().split("?")[0] + " " + r.status()); });
+  await page.goto(`${PAGE}?case=${o.case ?? "default"}&${o.query ?? ""}`);
+  await page.getByTestId("s14").waitFor({ timeout: 15_000 }).catch(() => {
+    throw new Error("Import harness failed to mount " + page.url() + " " + failures.slice(0, 4).join("\n"));
+  });
   if (o.wallet !== false) {
     await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
@@ -54,6 +62,7 @@ async function pasteTransfer(page: Page, o: { lamports?: bigint; computeBudget?:
 async function hold(page: Page, testId: string) {
   const btn = page.getByTestId(testId);
   await expect(btn).toBeEnabled();
+  await btn.scrollIntoViewIfNeeded();
   const box = (await btn.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
@@ -136,6 +145,8 @@ test.describe("reading the paste", () => {
     await expect(page.getByTestId("s14-flag-UNKNOWN_PROGRAM")).toContainText("Unknown program");
     await expect(page.getByTestId("s14-action")).toHaveCount(2);
     await expect(page.getByTestId("s14-unmeasured")).toHaveText("Balance changes could not be measured.");
+    await expect(page.getByTestId("s14-create")).toBeDisabled();
+    await expect(page.getByTestId("s14-problem")).toContainText("Review only");
   });
 
   test("a vault that cannot cover the transfer fails the simulation and cannot be created", async ({ page }) => {
@@ -209,15 +220,17 @@ function expectedHash(vault: string, lamports: bigint): string {
   }));
 }
 
-function checkSent(sent: Bank, action: SignIntent["action"], hash: string) {
+function checkSent(sent: Bank, action: SignIntent["action"], hash: string, vaultIndex = 0) {
   const tx = VersionedTransaction.deserialize(Buffer.from(sent.sent[0]!, "base64"));
   const ix = TransactionMessage.decompile(tx.message).instructions;
   const budget = ix.find((i) => i.programId.equals(ComputeBudgetProgram.programId) && i.data[0] === 2);
   const heap = ix.find((i) => i.programId.equals(ComputeBudgetProgram.programId) && i.data[0] === 1);
   const names = ["vault_transaction_create", "proposal_create", ...(action === "vault.createAndApprove" ? ["proposal_approve"] : [])];
-  const prepared = { txB64: sent.sent[0]!, purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: TREASURER, requiredSigners: [TREASURER],
+  expect(tx.signatures[0]!.some(Boolean)).toBe(true);
+  tx.signatures[0]!.fill(0);
+  const prepared = { txB64: toBase64(tx.serialize()), purpose: "proposal.create" as const, multisig: sent.multisig, transactionIndex: "1", feePayer: TREASURER, requiredSigners: [TREASURER],
     squadsInstructions: names, preludePrograms: [], computeUnitLimit: budget ? budget.data.readUInt32LE(1) : 0, ...(heap ? { heapBytes: heap.data.readUInt32LE(1) } : {}), lastValidBlockHeight: 1 };
-  const result = verifyPrepared(prepared, TREASURER, { action, multisig: sent.multisig, vaultIndex: 0, transactionIndex: "1", payloadHash: hash });
+  const result = verifyPrepared(prepared, TREASURER, { action, multisig: sent.multisig, vaultIndex, transactionIndex: "1", payloadHash: hash });
   expect(result.ok, result.ok ? "" : result.refusal.message).toBe(true);
   if (!result.ok) throw new Error("unreachable");
   return decodeStoredMessage(encodeVaultMessage(result.tx.squads[0]!.innerMessage!), { encoding: "compact" });
@@ -272,4 +285,191 @@ test.describe("creating", () => {
     expect((await bank(page)).sent.length).toBe(0);
     await expect(page.getByTestId("s14-hold")).toHaveAttribute("data-phase", "idle");
   });
+});
+
+type Controls = { __sendWallet: WalletControl; __opensquadronBanks: Map<string, DevBank> };
+
+async function counts(page: Page) {
+  return page.evaluate(() => {
+    const w = window as unknown as Controls;
+    return { calls: w.__sendWallet.calls, sends: [...w.__opensquadronBanks.values()].reduce((n, bank) => n + bank.sent.length, 0) };
+  });
+}
+
+async function review(page: Page) {
+  await pasteTransfer(page);
+  await page.getByTestId("s14-create").click();
+  await expect(page.getByTestId("s14-hold")).toBeEnabled();
+}
+
+test.describe("source and input recovery", () => {
+  test("explicit nonzero vault, binary file, discarded signatures and a keyboard hold use the reviewed accounts", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await open(page, { case: "vault", query: "vault=1" });
+    await expect(page.getByTestId("s14-vault")).toHaveValue("1");
+    const dev = await bank(page);
+    expect(dev.vault).toBe(vaultPda(dev.multisig, 1));
+    const tx = VersionedTransaction.deserialize(transferBytes({ vault: dev.vault, to: RECIPIENT, lamports: 1_234_567_890n }));
+    tx.signatures[0]!.fill(17);
+    await page.getByTestId("s14-file").setInputFiles({ name: "transfer.tx", mimeType: "application/octet-stream", buffer: Buffer.from(tx.serialize()) });
+    await expect(page.getByTestId("s14-signatures")).toBeVisible();
+    await expect(page.getByTestId("s14-changes")).toContainText("5.76543211");
+    await page.getByTestId("s14-create").click();
+    const dialog = page.getByRole("dialog");
+    for (const value of ["Vault 1", dev.multisig, dev.vault, RECIPIENT, "1.23456789", TREASURER]) await expect(dialog).toContainText(value);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    const confirm = page.getByTestId("s14-hold");
+    await expect(confirm).toBeEnabled();
+    await confirm.focus();
+    await page.keyboard.down("Space");
+    await expect(page.getByTestId("s14-toast")).toHaveText("Proposal #1 created");
+    await page.keyboard.up("Space");
+    const sent = await bank(page);
+    checkSent(sent, "vault.create", expectedHash(sent.vault, 1_234_567_890n), 1);
+    expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+  });
+
+  test("ambiguous, malformed and unavailable vault links cannot fall back to the first vault", async ({ page }) => {
+    for (const query of ["vault=00", "vault=1&vault=0", "vault=256", "vault=-1"]) {
+      await page.goto(`${PAGE}?${query}`);
+      await expect(page.getByTestId("s14-invalid-selection")).toBeVisible();
+      await expect(page.getByTestId("s14-text")).toHaveCount(0);
+    }
+    await open(page, { query: "vault=239" });
+    await expect(page.getByTestId("s14-unavailable-vault")).toBeVisible();
+    await expect(page.getByTestId("s14-create")).toBeDisabled();
+    await page.getByTestId("s14-vault").selectOption("0");
+    await pasteTransfer(page);
+    await expect(page.getByTestId("s14-create")).toBeEnabled();
+    await page.getByTestId("s14-vault").selectOption("1");
+    await expect(page.getByTestId("s14-problem")).toContainText("another key");
+    await expect(page.getByTestId("s14-create")).toBeDisabled();
+    expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+  });
+
+  test("oversized paste, clipboard denial and late callbacks never unlock an old review", async ({ page }) => {
+    await open(page);
+    const bytes = await pasteTransfer(page);
+    await expect(page.getByTestId("s14-create")).toBeEnabled();
+    await paste(page, toBase64(bytes) + " ".repeat(4097));
+    await expect(page.getByTestId("s14-input-error")).toContainText("too long");
+    await expect(page.getByTestId("s14-create")).toBeDisabled();
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+      configurable: true, value: { readText: () => Promise.reject(new Error("no clipboard")) },
+    }));
+    await page.getByTestId("s14-paste").click();
+    await expect(page.getByTestId("s14-input-error")).toContainText("Paste directly");
+    await expect(page.getByTestId("s14-text")).toBeFocused();
+    await page.evaluate(() => Object.defineProperty(navigator, "clipboard", { configurable: true,
+      value: { readText: () => new Promise((resolve) => { (window as unknown as { finish: typeof resolve }).finish = resolve; }) },
+    }));
+    await page.getByTestId("s14-paste").click();
+    await paste(page, "editing");
+    await page.evaluate((value) => (window as unknown as { finish: (s: string) => void }).finish(value), toBase58(bytes));
+    await expect(page.getByTestId("s14-text")).toHaveValue("editing");
+    await expect(page.getByTestId("s14-create")).toBeDisabled();
+  });
+});
+
+test.describe("review is bound to a current wallet and fresh state", () => {
+  test("a refresh failure blocks the old review and retry can verify it again", async ({ page }) => {
+    await open(page);
+    await pasteTransfer(page);
+    await expect(page.getByTestId("s14-create")).toBeEnabled();
+    await page.evaluate(() => window.__s14.failNow());
+    await expect(page.getByTestId("s14-create")).toBeDisabled();
+    await page.evaluate(() => window.__s14.recover());
+    await page.getByTestId("s14-stale").getByRole("button").click();
+    await expect(page.getByTestId("s14-create")).toBeEnabled();
+    await page.getByTestId("s14-create-menu").focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.getByTestId("s14-create-approve")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("s14-create-menu")).toBeFocused();
+  });
+
+  test("the two endpoints must still agree after the hold", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => {
+      const bank = [...(window as unknown as Controls).__opensquadronBanks.values()][0]!;
+      const verified = bank.rpc.readVerified;
+      bank.rpc.readVerified = async (addresses, options) => {
+        const result = await verified(addresses, options);
+        result.read.match = false;
+        return result;
+      };
+    });
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-stopped")).toContainText("Endpoints disagree");
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+  });
+
+  test("a disconnected wallet cannot broadcast its late result", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => { (window as unknown as Controls).__sendWallet.next = "delay"; });
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-wallet")).toBeVisible();
+    await page.mouse.up();
+    await page.evaluate(() => (window as unknown as Controls).__sendWallet.disconnect());
+    await expect(page.getByTestId("s14-sign-stopped")).toContainText("changed");
+    await page.evaluate(() => (window as unknown as Controls).__sendWallet.release?.());
+    await page.waitForFunction(() => (window as unknown as { __walletSigned?: number }).__walletSigned === 1);
+    expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
+  });
+
+  test("declined, altered and unsigned answers require a fresh review and hold", async ({ page }) => {
+    await open(page);
+    await pasteTransfer(page);
+    for (const [i, next] of (["reject", "changed", "unsigned"] as const).entries()) {
+      await page.getByTestId("s14-create").click();
+      await page.evaluate((mode) => { (window as unknown as Controls).__sendWallet.next = mode; }, next);
+      await hold(page, "s14-hold");
+      await expect(page.getByTestId("s14-sign-stopped")).toBeVisible();
+      await page.mouse.up();
+      await page.getByTestId("s14-sign-retry").click();
+      expect(await counts(page)).toEqual({ calls: i + 1, sends: 0 });
+      await expect(page.getByTestId("s14-create")).toBeEnabled();
+    }
+  });
+
+  test("reloading a pending proposal retains only public status and never resends", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => {
+      const bank = [...(window as unknown as Controls).__opensquadronBanks.values()][0]!;
+      bank.rpc.confirm = async () => { throw new Error("No confirmation yet."); };
+    });
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-pending")).toBeVisible();
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+    const keys = await page.evaluate(() => {
+      const key = Object.keys(sessionStorage).find((key) => key.startsWith("opensquadron.import.pending.v1:"))!;
+      return Object.keys(JSON.parse(sessionStorage.getItem(key)!)).sort();
+    });
+    expect(keys).toEqual(["index", "lastValidBlockHeight", "signature"]);
+    await page.goto(PAGE);
+    await expect(page.getByTestId("s14-recovery")).toContainText("Proposal #1");
+    if (await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().isVisible()) {
+      await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
+      await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
+      await page.getByRole("dialog").getByText("Connected").waitFor();
+      await page.keyboard.press("Escape");
+    }
+    await page.getByTestId("s14-resume").click();
+    await expect(page).toHaveURL(/\/proposals\/1$/);
+    expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+  });
+});
+
+test("a member with create permission alone can never approve while creating", async ({ page }) => {
+  await open(page, { case: "propose" });
+  await review(page);
+  await expect(page.getByTestId("s14-create-menu")).toHaveCount(0);
+  await expect(page.getByTestId("s14-hold")).toHaveAccessibleName("Hold to create");
+  await page.keyboard.press("Escape");
+  expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
 });

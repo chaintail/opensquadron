@@ -20,7 +20,7 @@ export const WORDS = {
   undo: "Undo",
   saved: "Saved",
   emptyTitle: "Nothing saved yet.",
-  emptyFix: "Add a label for a key you pay often. It shows when you send.",
+  emptyFix: "Add a label for a key you pay often. Check the full address before you send.",
   unreadable: "The address book could not be read.",
   unreadableFix: "The saved list is not in the expected form. It has not been changed.",
   blocked: "This browser does not keep site data.",
@@ -35,6 +35,6 @@ export const WORDS = {
   removed: (label: string) => `Removed ${label}.`,
   imported: (added: number, skipped: number) => (skipped === 0 ? `${added} added.` : `${added} added, ${skipped} skipped.`),
   importBad: "That file is not an address book.",
-  importBadFix: "Choose a file made by Export.",
+  importBadFix: "Choose a JSON export with up to 1,000 contacts and 512 KB.",
   placeholderLabel: "Treasury ops",
 } as const;

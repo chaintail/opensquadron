@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addEntry, LABEL_MAX, mergeBook, parseBook, removeEntry, renameEntry, serializeBook } from "./book.ts";
+import { addEntry, ADDRESS_BOOK_KEY, LABEL_MAX, MAX_CONTACTS, MAX_FILE_BYTES, mergeBook, parseBook, removeEntry, renameEntry, scopedKey, searchEntries, serializeBook, storedEntries } from "./book.ts";
 import type { Entry } from "./book.ts";
-import { readAddressBook } from "../send/addressbook.ts";
 
 const A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const B = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
@@ -91,8 +90,55 @@ test("the list is read in label order, whatever order it was saved in", () => {
   assert.deepEqual(parseBook(text)!.map((e) => e.label), ["Landlord", "Payroll"]);
 });
 
-test("Send's reader finds every saved entry with its label", () => {
+test("the strict scoped reader finds every saved entry with its label", () => {
   const e = must(addEntry(must(addEntry([], { label: "Acme", address: A })), { label: "Beta", address: B }));
-  const mem = { getItem: () => serializeBook(e) };
-  assert.deepEqual(readAddressBook(mem).map((c) => [c.label, c.address]), [["Acme", A], ["Beta", B]]);
+  assert.deepEqual(storedEntries(serializeBook(e))!.map((c) => [c.label, c.address]), [["Acme", A], ["Beta", B]]);
+});
+
+test("network, identity mode, wallet and an anonymous list have independent keys", () => {
+  const keys = ["mainnet-beta", "devnet"].flatMap((network) => [
+    scopedKey(network, { mode: "none" }),
+    scopedKey(network, { mode: "watch", key: A }),
+    scopedKey(network, { mode: "wallet", key: A }),
+    scopedKey(network, { mode: "wallet", key: B }),
+  ]);
+  assert.equal(new Set(keys).size, 8);
+  assert.ok(!keys.includes(ADDRESS_BOOK_KEY));
+});
+
+test("a corrupted, partial or duplicate saved book is never silently rewritten", () => {
+  const contact = { label: "Acme", address: A };
+  assert.deepEqual(storedEntries(null), []);
+  assert.deepEqual(storedEntries(serializeBook([contact])), [contact]);
+  for (const raw of ["", "  ", "{", "{}", JSON.stringify([contact, null]), JSON.stringify([contact, contact]),
+    JSON.stringify([{ ...contact, note: "unknown data" }]), JSON.stringify([{ label: " ", address: A }])])
+    assert.equal(storedEntries(raw), null);
+});
+
+test("labels reject hidden characters, normalize equivalent names and cannot override a different address", () => {
+  const e = must(addEntry([], { label: "Cafe\u0301", address: A }));
+  assert.equal(e[0]!.label, "Café");
+  assert.ok(!addEntry(e, { label: "Ｃａｆé", address: B }).ok);
+  for (const label of ["Pay\u202Eroll", "Pay\u0000roll", "\u200B", "\uFEFFnew", "Pay\u2066roll"]) {
+    assert.ok(!addEntry(e, { label, address: B }).ok);
+    assert.ok(!renameEntry(e, A, label).ok);
+  }
+  assert.ok(!renameEntry(e, C, "Missing").ok);
+  assert.ok(!addEntry(e, { label: "System program", address: "11111111111111111111111111111111" }).ok);
+  assert.ok(!addEntry(e, { label: "Two", address: B + "\n" + C }).ok);
+});
+
+test("file and row bounds reject oversized input without a partial merge", () => {
+  const saved = [{ label: "Saved", address: A }];
+  assert.equal(mergeBook(saved, "[]".padEnd(MAX_FILE_BYTES + 1)), null);
+  assert.equal(mergeBook(saved, JSON.stringify(Array(MAX_CONTACTS + 1).fill({ label: "Duplicate", address: B }))), null);
+  assert.deepEqual(saved, [{ label: "Saved", address: A }]);
+});
+
+test("search is case-insensitive for labels and case-sensitive for addresses", () => {
+  const entries = [{ label: "Café", address: A }, { label: "Payroll", address: B }];
+  assert.deepEqual(searchEntries(entries, "  PaYRO  "), [entries[1]]);
+  assert.deepEqual(searchEntries(entries, "7xKX"), [entries[0]]);
+  assert.deepEqual(searchEntries(entries, "7Xkx"), []);
+  assert.deepEqual(searchEntries(entries, "Cafe\u0301"), [entries[0]]);
 });
