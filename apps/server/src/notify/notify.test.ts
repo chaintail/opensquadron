@@ -12,6 +12,7 @@ import { createApp, loadConfig } from "../core/index.ts";
 import { Store } from "../core/store.ts";
 import { Notifier, NotificationStore, createSinkFactory, notificationMessage, webhookUrl } from "./index.ts";
 import type { Device } from "./index.ts";
+import { fakeTelegram } from "./fakeTelegram.spec.ts";
 
 const multisig = "11111111111111111111111111111111";
 const owner = "So11111111111111111111111111111111111111112";
@@ -77,16 +78,19 @@ test("signed webhook carries exact contract JSON and authenticates timestamp, id
 
 test("HTTP success alone does not acknowledge a provider error; failures and redirects remain pending", async () => {
   const { payload, notification } = message();
-  const senders = { telegram: { botToken: "test-token" }, fcm: { projectId: "treasury-test", accessToken: async () => "test-token" } };
+  const telegram = fakeTelegram();
+  const paired = { ...device("telegram"), binding: { scope: telegram.binding.scope, registeredAt: 1 } };
+  const senders = { telegram: telegram.config, webOrigin, fcm: { projectId: "treasury-test", accessToken: async () => "test-token" } };
   for (const response of [Response.json({ ok: false }), new Response(null, { status: 503 }), Response.json({})]) {
     const sinks = createSinkFactory({ ...senders, fetcher: async () => response.clone() });
-    assert.equal((await sinks(device("telegram"), payload)!.send(notification)).delivered, false);
+    assert.equal(sinks(device("telegram"), payload), undefined);
+    assert.equal((await sinks(paired, payload)!.send(notification)).delivered, false);
     assert.equal((await sinks(device("fcm"), payload)!.send(notification)).delivered, false);
   }
   const sinks = createSinkFactory({ ...senders, fetcher: async (_url, init) => {
     assert.equal(init!.redirect, "error"); throw new Error("redirect or timeout");
   } });
-  await assert.rejects(sinks(device("telegram"), payload)!.send(notification));
+  await assert.rejects(sinks(paired, payload)!.send(notification));
   assert.equal(createSinkFactory({})(device("apns"), payload), undefined);
 });
 
@@ -162,7 +166,8 @@ async function routerFixture(t: TestContext) {
 
 test("device routes enforce session, current membership and registration ownership through core router discovery", async t => {
   const f = await routerFixture(t);
-  const registration = { multisig, channel: "telegram", target: "12345", events: ["proposal.new"] };
+  const registration = { multisig, channel: "fcm", target: "12345", events: ["proposal.new"] };
+  assert.equal((await f.call("POST", "/v1/devices", { ...registration, channel: "telegram" })).status, 400);
   assert.equal((await f.call("POST", "/v1/devices", registration, "invalid")).status, 401);
   const registered = await f.call("POST", "/v1/devices", registration);
   assert.equal(registered.status, 201);

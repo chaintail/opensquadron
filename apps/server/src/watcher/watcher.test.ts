@@ -16,8 +16,11 @@ import { ProposalWatcher } from "./watcher.ts";
 import { squadsProposalSource } from "./source.ts";
 import { localRpc } from "./test-rpc.ts";
 import { createNotificationRuntime } from "./runtime.ts";
+import { fakeTelegram } from "../notify/fakeTelegram.spec.ts";
 
 const webOrigin = "https://treasury.example";
+const telegram = fakeTelegram();
+const consent = { scope: telegram.binding.scope, registeredAt: 0 };
 const multisig = "11111111111111111111111111111111";
 const owner = "So11111111111111111111111111111111111111112";
 const allEvents: PushType[] = ["proposal.new", "proposal.approved", "proposal.unlocked", "proposal.executed"];
@@ -28,8 +31,8 @@ function view(overrides: Partial<ProposalView> = {}): ProposalView {
     read: { match: true, endpoints: ["https://a.test", "https://b.test"], accounts: [{ address: owner, slot: 100, dataHash: "a".repeat(64) }] },
     pdas: { transaction: multisig, proposal: owner }, ...overrides };
 }
-function register(store: NotificationStore, address = multisig, events = allEvents) {
-  store.register(owner, { multisig: address, channel: "telegram", target: "12345", events });
+function register(store: NotificationStore, address = multisig, events = allEvents, paired = false) {
+  store.register(owner, { multisig: address, channel: "telegram", target: "12345", events }, paired ? consent : undefined);
   store.register(owner, { multisig: address, channel: "fcm", target: "fcm-test-token", events });
 }
 
@@ -39,11 +42,11 @@ test("SRV-05 acceptance: testkit proposal calls Telegram and FCM once with contr
   const address = squad.multisigPda.toBase58();
   const core = new Store(":memory:"); t.after(() => core.close());
   const store = new NotificationStore(core.db);
-  register(store, address);
+  register(store, address, allEvents, true);
   let now = Number(svm.getClock().unixTimestamp) * 1000;
   const requests: { url: string; init: RequestInit; body: Record<string, unknown> }[] = [];
   const calls: { channel: string; payload: PushPayload }[] = [];
-  const realSinks = createSinkFactory({ telegram: { botToken: "test-token" },
+  const realSinks = createSinkFactory({ telegram: telegram.config, webOrigin,
     fcm: { projectId: "treasury-test", accessToken: async () => "test-access" },
     fetcher: async (url, init) => {
       const target = String(url);
@@ -58,7 +61,7 @@ test("SRV-05 acceptance: testkit proposal calls Telegram and FCM once with contr
     } };
   };
   const source = squadsProposalSource(localRpc(svm));
-  const notifier = new Notifier(store, sinkFor, () => now);
+  const notifier = new Notifier(store, sinkFor, () => now, async () => true);
   const watcher = new ProposalWatcher({ store, source, notifier, webOrigin, now: () => now });
   assert.deepEqual(await watcher.poll(), { squadrons: 1, proposals: 0, queued: 0, delivered: 0, failed: 0, errors: [] });
   svm.airdrop(squad.vaultPda, 100_000_000n);
@@ -72,7 +75,9 @@ test("SRV-05 acceptance: testkit proposal calls Telegram and FCM once with contr
   const wording = describePush("proposal.new", { index: "1" });
   const payload = { type: "proposal.new", multisig: address, index: "1", title: wording.title, body: wording.lines.join("\n") };
   assert.deepEqual(calls, [{ channel: "telegram", payload }, { channel: "fcm", payload }]);
-  assert.equal(requests[0]!.body.text, `${payload.title}\n${payload.body}\n${webOrigin}/s/${address}/p/1`);
+  assert.equal(requests[0]!.body.text, "OpenSquadron\nOpen the app to review an update.");
+  assert.deepEqual(requests[0]!.body.reply_markup,
+    { inline_keyboard: [[{ text: "Review update", url: `${webOrigin}/s/${address}/p/1` }]] });
   const fcm = requests[1]!.body.message as { token: string; data: unknown };
   assert.deepEqual(fcm.data, payload);
   assert.equal(fcm.token, "fcm-test-token");
@@ -81,7 +86,7 @@ test("SRV-05 acceptance: testkit proposal calls Telegram and FCM once with contr
   assert.equal(calls.length, 2);
   // Restarting the watcher and notifier retains both lifecycle and per-destination dedupe.
   const restarted = new ProposalWatcher({ store: new NotificationStore(core.db), source,
-    notifier: new Notifier(store, sinkFor, () => now), webOrigin, now: () => now });
+    notifier: new Notifier(store, sinkFor, () => now, async () => true), webOrigin, now: () => now });
   assert.equal((await restarted.poll()).queued, 0);
   assert.equal(calls.length, 2);
   requireSuccess(approve(svm, squad));
@@ -212,14 +217,15 @@ test("runtime composes configured senders, publishes external events once and dr
   const svm = makeSvm();
   const squad = setupMultisig(svm);
   const runtime = createNotificationRuntime(core.core, { rpc: localRpc(svm), webOrigin,
-    senders: { telegram: { botToken: "test-token" }, fetcher: async (_url, init) => {
-      // Telegram is plain text; publishing still passes through the shared wording renderer.
+    readMember: async (_address, key) => ({ key, initiate: true, vote: true, execute: true }),
+    senders: { telegram: telegram.config, fetcher: async (_url, init) => {
+      // Private chat displays only a generic alert, even for detailed audit events.
       const body = JSON.parse(init!.body as string) as { text: string };
-      assert.ok(body.text.startsWith(describePush("audit.verdict").title));
+      assert.equal(body.text, "OpenSquadron\nOpen the app to review an update.");
       return Response.json({ ok: true });
     } } });
   const address = squad.multisigPda.toBase58();
-  runtime.store.register(owner, { multisig: address, channel: "telegram", target: "12345", events: ["audit.verdict"] });
+  runtime.store.register(owner, { multisig: address, channel: "telegram", target: "12345", events: ["audit.verdict"] }, consent);
   const event = {
     type: "audit.verdict" as const,
     multisig: address,
