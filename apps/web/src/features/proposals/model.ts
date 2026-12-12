@@ -14,6 +14,7 @@ import { verifiedSymbol } from "../../data/live/tokens.ts";
 import { assetName as assetLabel } from "../../data/market/prices.ts";
 import { isEndpointBehindError } from "../../data/live/index.ts";
 import { isExecuteCheckBehind } from "./executeCheck.ts";
+import { paymentReview } from "./payments.ts";
 import { duration, unlockTime } from "./timing.ts";
 import { VENUE_WORDS, W } from "./words.ts";
 import type { KindWord } from "./words.ts";
@@ -37,7 +38,12 @@ export function proposalDescription(a: DecodedAction) {
   const named = (asset: AssetRef) => ({ ...asset, symbol: assetLabel(asset) });
   switch (a.kind) {
     case "swap": return describe({ ...a, sell: named(a.sell), buy: named(a.buy) });
-    case "transfer":
+    case "transfer": {
+      const verified = describe({ ...a, asset: named(a.asset) });
+      if (a.asset.mint === "SOL") return verified;
+      return { ...verified, lines: verified.lines.map(line => line === "From " + a.from
+        ? "From token account " + a.from : line === "To " + a.to ? "To token account " + a.to : line) };
+    }
     case "perp.collateral": return describe({ ...a, asset: named(a.asset) });
     case "perp.open":
     case "perp.close": return describe(a.collateral ? { ...a, collateral: { ...a.collateral, asset: named(a.collateral.asset) } } : a);
@@ -106,6 +112,13 @@ export function leadAction(p: ProposalView): DecodedAction | undefined {
   return p.actions.find((a) => !SETUP.has(a.kind)) ?? p.actions[0];
 }
 
+export function actionHeading(p: ProposalView): string {
+  const payment = paymentReview(p.actions);
+  if (payment?.heading) return payment.heading;
+  const lead = leadAction(p);
+  return lead ? proposalDescription(lead).title : `#${p.index}`;
+}
+
 export function kindWord(p: ProposalView): KindWord {
   if (p.kind === "config") return "Settings change";
   const a = leadAction(p);
@@ -168,11 +181,11 @@ function collateralLine(p: ProposalView, a: Perp): string | undefined {
 
 /** A leveraged position size and the funds committed to it have different units. */
 export function stripAmount(p: ProposalView): string | undefined {
+  const payments = paymentReview(p.actions);
+  if (payments) return payments.total?.display;
   const a = leadAction(p);
   if (!a) return undefined;
   switch (a.kind) {
-    case "transfer":
-      return tokenAmount(a.amount, assetLabel(a.asset), a.asset.decimals, "halfEven");
     case "swap":
       return tokenAmount(a.sellAmount, assetLabel(a.sell), a.sell.decimals, "halfEven");
     case "perp.open":
@@ -190,6 +203,11 @@ export function stripAmount(p: ProposalView): string | undefined {
 
 /** The S10 amount line: "1.0000 SOL short, $130.00 notional" for a perp, the strip amount otherwise. */
 export function amountLine(p: ProposalView, mark: Exact | undefined): string | undefined {
+  const payments = paymentReview(p.actions);
+  if (payments) {
+    if (!payments.total) return undefined;
+    return payments.lines.length > 1 ? "Transfer total · " + payments.total.display : payments.total.display;
+  }
   const a = leadAction(p);
   if (a && (a.kind === "perp.open" || a.kind === "perp.close")) {
     const base = perpBase(a, mark);

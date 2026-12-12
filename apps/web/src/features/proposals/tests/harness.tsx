@@ -9,7 +9,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";
 import { App } from "../../../app/App.tsx";
-import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
+import { createFixtureData, createFixtureProvider, FIXTURE_USDC } from "../../../data/fixture/index.ts";
 import type { DataProvider } from "../../../data/api/index.ts";
 import type { FixtureData } from "../../../data/fixture/index.ts";
 import { KEYS, OBSERVED_AT } from "./support.ts";
@@ -26,6 +26,21 @@ type HarnessScenario = Scenario | "flaggedKnown" | "unknownApproved";
 function edit(scenario: HarnessScenario): FixtureData {
   const data = createFixtureData();
   switch (scenario) {
+    case "payments":
+    case "paymentRepeat":
+    case "paymentMixed": {
+      const p = proposal(data, "6");
+      const source = data.snapshot.vaults[0]!.address;
+      const token = { mint: FIXTURE_USDC, decimals: 6, symbol: "Arbitrary" };
+      const sol = { mint: "SOL", decimals: 9, symbol: "SOL" };
+      p.actions = [
+        { kind: "token.account.create", detail: "Create a destination token account" },
+        { kind: "transfer", amount: "100", asset: token, from: source, to: KEYS.director },
+        { kind: "transfer", amount: "0.000001", asset: scenario === "paymentMixed" ? sol : token,
+          from: source, to: scenario === "paymentRepeat" ? KEYS.director : KEYS.treasurer },
+      ];
+      break;
+    }
     case "search":
       proposal(data, "5").memo = "Market maker reserve";
       break;
