@@ -37,5 +37,6 @@ for (const r of Object.values(data.prices)) {
   r.observedAt = Date.now();
 }
 for (const pool of data.pools[FIXTURE_USDC]!) pool.observedAt = Date.now();
-window.history.replaceState(null, "", `/s/${f.multisig}/swap?from=${FIXTURE_USDC}&to=SOL`);
+const query = params.get("selection") ?? `from=${FIXTURE_USDC}&to=SOL`;
+window.history.replaceState(null, "", `/s/${f.multisig}/swap?${query}`);
 createRoot(document.getElementById("root")!).render(<App dataProvider={createFixtureProvider(data)} />);
