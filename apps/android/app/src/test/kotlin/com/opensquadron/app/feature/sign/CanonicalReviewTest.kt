@@ -37,7 +37,7 @@ class CanonicalReviewTest {
         assertFalse(same(view.copy(cancelled = listOf(f.voter))))
         assertFalse(same(view.copy(statusAt = view.statusAt + 1)))
         assertFalse(same(view.copy(executableAt = f.now)))
-        assertFalse(same(view.copy(creator = f.squad.members.last().key)))
+        assertFalse(same(view.copy(creator = f.squad.members.first { it.key != view.creator }.key)))
         assertFalse(same(view.copy(multisig = f.voter)))
         assertFalse(SignRules.sameShown(original, f.snapshot(view, f.squad.timeLockSec + 1)))
         assertTrue(SignRules.hasIncompleteDecode(view.copy(actions = emptyList())))
