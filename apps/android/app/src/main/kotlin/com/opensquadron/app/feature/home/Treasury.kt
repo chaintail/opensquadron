@@ -91,7 +91,9 @@ internal fun attention(
         proposal.status == ProposalStatus.V_active && !proposal.stale && member in identity.voters ->
             if (member in proposal.approved || member in proposal.rejected || member in proposal.cancelled) Attention.Voted
             else Attention.Vote
-        proposal.status == ProposalStatus.V_approved && !proposal.stale && member in identity.executors ->
+        proposal.status == ProposalStatus.V_approved && member in identity.executors &&
+            (proposal.kind == opensquadron.chaincore.model.ProposalViewKind.V_vault ||
+                (proposal.kind == opensquadron.chaincore.model.ProposalViewKind.V_config && !proposal.stale)) ->
             if (chainTimeMs != null && proposal.executableAt?.let { it <= chainTimeMs } == true) Attention.Execute
             else Attention.Waiting
         else -> Attention.Watch
