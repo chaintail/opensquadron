@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "OpenSquadron Companion",
+  "description": "Connect a vault to a site you choose. Review its proposal requests in OpenSquadron.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAly8DBCBSDHBK1S67fBZzB8kvCEFdnIAWJt1kB/ZOGQkXyn2MQY+SNl+9AAEkg+AW677F7rLf62Wb+OaauxSr8P8c4Wc5zgO0DqesgyJEtbHtPCAamjCd6BF2u2izbg0R1bbJFQV05srqkLb+ge/aRh+00sh0Oit1bBcQPkTnmWYDE6BsuY1ILEOEGz20hG04JMdLrHzKCVYe0HzoQXYf+D26rVsChtBi3yn6R0MlDIgkNHizPToqasZUHm6l6pzHi03SV+zWs+6M3HDhLo9T3fJWYG5WkhtF9/1CU47iusXJOPZ/lNghI7wGX7qtFtIKzwYo9hk+UCMdfQvleieTFwIDAQAB",
+  "action": {
+    "default_title": "OpenSquadron Companion",
+    "default_popup": "popup.html"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://app.opensquadron.com/*"
+    ]
+  },
+  "background": {
+    "service_worker": "worker.mjs",
+    "type": "module"
+  }
+}
