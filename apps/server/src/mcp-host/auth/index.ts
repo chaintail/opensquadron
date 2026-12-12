@@ -174,7 +174,7 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
       ON CONFLICT(uid) DO UPDATE SET csrf_hash=excluded.csrf_hash, expires_at=excluded.expires_at, address=NULL, message=NULL, multisig=NULL`)
       .run(interaction.uid, digest(csrf), now() + 300_000);
     res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-    res.type("html").send(loginPage(interaction.uid, csrf, client?.clientName ?? "Wallet connection", requested));
+    res.type("html").send(loginPage(interaction.uid, csrf, client?.clientName ?? "Wallet connection", requested, String(interaction.params.client_id)));
   });
   const login = async (req: Request, res: Response) => {
     limit(req, "proof", 20);
