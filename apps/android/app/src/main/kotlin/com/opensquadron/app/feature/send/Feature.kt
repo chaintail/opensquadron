@@ -27,6 +27,8 @@ import com.opensquadron.app.feature.members.CONFIG_PENDING
 import com.opensquadron.app.feature.members.MembersFeature
 import com.opensquadron.app.feature.links.AppLinks
 import com.opensquadron.app.feature.settings.SettingsFeature
+import com.opensquadron.app.feature.swap.SWAP_PENDING
+import com.opensquadron.app.feature.swap.SwapFeature
 import com.opensquadron.app.feature.squadrons.Message
 import com.opensquadron.app.feature.squadrons.Note
 import com.opensquadron.app.feature.squadrons.Page
@@ -70,10 +72,16 @@ object SendFeature : Feature {
         val app = LocalContext.current.applicationContext
         key(multisig, index, session.member, session.endpoints) {
             val prior = remember { runCatching { DeviceTransferJournal(app).load(multisig.value) } }
-            val member = session.member ?: prior.getOrNull()?.let { Address(it.proposal.creator) }
+            val member = session.member
+            val previous = prior.getOrNull()?.proposal
             when {
                 prior.isFailure -> Page {
                     Message("Couldn’t read the previous transfer. Check proposal history before trying again.")
+                }
+                previous != null && previous.creator != member?.value -> Page {
+                    Note("Connect the wallet that started transfer proposal #${previous.index} to check its status.")
+                    com.opensquadron.app.ui.kit.KeyText(previous.creator, full = true)
+                    OsButton("Connect wallet", { nav.open(ConnectFeature.route) }, wide = true)
                 }
                 member == null -> Page {
                     Note("Connect an initiating wallet to propose a transfer.")
@@ -212,6 +220,9 @@ internal fun SendScreen(
                     }
                     if (detail == CONFIG_PENDING) {
                         OsButton("Check settings proposal", { nav.open(MembersFeature.route) }, wide = true)
+                    }
+                    if (detail == SWAP_PENDING) {
+                        OsButton("Check swap status", { nav.open(SwapFeature.route) }, wide = true)
                     }
                     if (detail == NOT_INITIATOR) {
                         OsButton("Change wallet", { nav.open(ConnectFeature.route) }, wide = true)

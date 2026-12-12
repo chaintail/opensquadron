@@ -60,7 +60,7 @@ ssh "${SSH_OPTS[@]}" "$HOST" "mkdir -p $REMOTE_REL/src $REMOTE_REL/gate opensqua
   || { cp "$LOCAL_LOG.driver" "$LOCAL_LOG"; echo "STOP: ssh $HOST failed" >>"$LOCAL_LOG"; finish FAIL not-run:ssh not-run:ssh not-run:ssh; }
 
 # What the Gradle builds read (apps/android/README.md, "What the build reads"): the Android
-# sources, the token outputs, fonts and launcher icon, the vectors, the contract schema and
+# sources, the token outputs, fonts and launcher icon, vectors, V2 swap fixtures, the contract schema and
 # fixtures, owner.json, the decode wording table that chaincore decoders render from, and the
 # QA-02 differential suite with its corpus (tools/proof/diff), which chaincore's tests include.
 # Build outputs and local Gradle state are never sent; --delete keeps the copy exact.
@@ -73,6 +73,8 @@ rsync -a --delete --prune-empty-dirs \
   --include='/packages/ui-tokens/' --include='/packages/ui-tokens/out/***' \
   --include='/packages/ui-tokens/fonts/***' --include='/packages/ui-tokens/brand/***' \
   --include='/packages/vectors/' --include='/packages/vectors/out/***' \
+  --include='/packages/swap/' --include='/packages/swap/test/' --include='/packages/swap/test/v2/' \
+  --include='/packages/swap/test/v2/*.json' \
   --include='/packages/contracts/' --include='/packages/contracts/schema/***' \
   --include='/packages/contracts/fixtures/***' \
   --include='/packages/decode/' --include='/packages/decode/src/' \
