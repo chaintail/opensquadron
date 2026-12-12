@@ -142,7 +142,7 @@ public enum VaultProposalBuilder {
         )
     }
 
-    private static func resolved(_ ix: TransactionInstruction) -> ResolvedInstruction {
+    static func resolved(_ ix: TransactionInstruction) -> ResolvedInstruction {
         ResolvedInstruction(
             programId: ix.programId,
             accounts: ix.accounts.map {
@@ -178,7 +178,7 @@ public enum VaultProposalBuilder {
 
     /// Solana v0 shortvec framing, with a zeroed signature for each required signer.
     /// Imports have already been resolved. No lookup tables are consulted during signing.
-    private static func unsigned(
+    static func unsigned(
         instructions: [ResolvedInstruction], payer: String, blockhash: String, signers: [String], names: [String]?
     ) throws -> UnsignedTransaction {
         let message = try StoredMessageCodec.compile(

@@ -140,6 +140,16 @@ enum VaultTransferPlanner {
         return data[64..<72].reversed().reduce(0) { $0 << 8 | UInt64($1) }
     }
 
+    static func mintPrecision(_ info: RpcAccountInfo) throws -> (decimals: UInt8, state: Data) {
+        guard programs.contains(info.owner), !info.executable else { throw VaultProposalError.mint }
+        var bytes = try info.decodedData()
+        guard bytes.count == 82, bytes[45] == 1, validOption(bytes, 0), validOption(bytes, 46)
+        else { throw VaultProposalError.mint }
+        // Circulating supply changes cannot change the token's precision or authority.
+        bytes.replaceSubrange(36..<44, with: Data(repeating: 0, count: 8))
+        return (bytes[44], bytes)
+    }
+
     static func balance(
         multisig: String, index: UInt8, mint: String, accounts: [String: RpcAccountInfo], reserve: UInt64
     ) throws -> VaultTransferBalance {
@@ -152,16 +162,10 @@ enum VaultTransferPlanner {
         var program: String?
         var state: Data?
         if mint != "SOL" {
-            guard let info = accounts[mint], programs.contains(info.owner), !info.executable else {
-                throw VaultProposalError.mint
-            }
-            var bytes = try info.decodedData()
-            guard bytes.count == 82, bytes[45] == 1, validOption(bytes, 0), validOption(bytes, 46)
-            else { throw VaultProposalError.mint }
-            decimals = bytes[44]
-            // Circulating supply changes cannot change the token's precision or authority.
-            bytes.replaceSubrange(36..<44, with: Data(repeating: 0, count: 8))
-            state = bytes
+            guard let info = accounts[mint] else { throw VaultProposalError.mint }
+            let precision = try mintPrecision(info)
+            decimals = precision.decimals
+            state = precision.state
             program = info.owner
             source = try associated(owner: vault, mint: mint, program: info.owner)
             raw = try tokens(accounts[source], program: info.owner, mint: mint, owner: vault)
