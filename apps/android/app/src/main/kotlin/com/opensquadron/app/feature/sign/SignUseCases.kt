@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.PreparedTx
 import opensquadron.chaincore.model.ProposalStatus
+import opensquadron.chaincore.model.RiskCode
 import opensquadron.chaincore.model.Settlement
 import opensquadron.chaincore.model.SettlementFailed
 import opensquadron.chaincore.model.SettlementFilled
@@ -32,6 +33,7 @@ data class PreparedSignContext(
     val intent: SignIntent,
     val executeCheck: SimulationCheck?,
     val preparedAtLocalMs: Long,
+    val feePreview: FeePreview? = null,
 )
 
 /** Result of [PrepareSignUseCase]. */
@@ -97,7 +99,13 @@ class PrepareSignUseCase(
             }
         }
 
-        if (!snapshot.proposal.read.match) {
+        val view = snapshot.proposal
+        if (view.multisig != multisig || view.index != index) {
+            return PrepareSignOutcome.Error("The verified squadron or proposal number changed. Reopen the proposal.")
+        }
+        if (!view.read.match || view.read.endpoints.distinct().size != 2 ||
+            view.read.endpoints.size != 2 || view.flags.any { it.code == RiskCode.V_ENDPOINT_MISMATCH }
+        ) {
             return PrepareSignOutcome.Blocked(
                 snapshot = null,
                 block = SignBlock.EndpointMismatch(snapshot.proposal.read.endpoints, snapshot.proposal.read),
@@ -204,6 +212,7 @@ class PrepareSignUseCase(
                             intent = intent,
                             executeCheck = executeCheck,
                             preparedAtLocalMs = nowMsProvider(),
+                            feePreview = (verifier as? SignTransactionVerifier)?.feePreview(preparedTx),
                         ),
                     )
                 }
@@ -312,7 +321,7 @@ sealed interface ReconcilePendingOutcome {
 }
 
 /**
- * Use-case 2: re-checks freshness if aged, opens exactly one wallet session for one transaction
+ * Use-case 2: refreshes verification at each handoff, opens exactly one wallet session for one transaction
  * through [WalletBridge.sign], confirms the returned signature through both independent RPC
  * endpoints, re-reads the proposal from both endpoints, and observes initial keeper settlement for
  * execute actions.
@@ -326,6 +335,8 @@ class SubmitSignedActionUseCase(
     private val pendingSubmissionStore: PendingSubmissionStore? = null,
     private val signRoute: SignRoute? = null,
     private val nowMsProvider: () -> Long = System::currentTimeMillis,
+    private val reviewStillValid: suspend (PreparedSignContext) -> Boolean = { true },
+    private val scopeStillValid: (beforeWallet: Boolean) -> Boolean = { true },
 ) {
     suspend fun execute(
         context: PreparedSignContext,
@@ -469,7 +480,7 @@ class SubmitSignedActionUseCase(
             null -> Unit
         }
         val ageMs = nowMsProvider() - context.preparedAtLocalMs
-        if (ageMs > SignRules.PREPARED_FRESH_MS) {
+        if (ageMs !in 0L..SignRules.PREPARED_FRESH_MS || active.action.executesProposal) {
             when (
                 val refreshed = prepareUseCase.execute(
                     multisig = context.snapshot.proposal.multisig,
@@ -479,7 +490,10 @@ class SubmitSignedActionUseCase(
                 )
             ) {
                 is PrepareSignOutcome.Ready -> {
-                    if (!SignRules.sameShown(context.snapshot, refreshed.context.snapshot)) {
+                    if (!SignRules.sameShown(context.snapshot, refreshed.context.snapshot) ||
+                        context.feePreview?.priorityLamports != refreshed.context.feePreview?.priorityLamports ||
+                        context.executeCheck?.diffs != refreshed.context.executeCheck?.diffs
+                    ) {
                         return SubmitSignOutcome.ProposalChanged(refreshed.context)
                     }
                     active = refreshed.context
@@ -535,6 +549,18 @@ class SubmitSignedActionUseCase(
         } else {
             null
         }
+
+        // Preparing the transaction, simulating and capturing a venue baseline can take seconds.
+        // A short-lived blockhash is no proof that membership or votes are still current.
+        val reviewMatches = try {
+            reviewStillValid(active)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+        if (!reviewMatches) return SubmitSignOutcome.Error("The proposal preview changed. Review it again.")
+        handoffBlock(active, signer, beforeWallet = true)?.let { return it }
 
         evidenceStore?.record(
             active.snapshot.proposal.multisig,
@@ -621,6 +647,9 @@ class SubmitSignedActionUseCase(
                         walletSessionOccurred = true,
                     )
                 }
+                // A slow wallet round trip can span a permission change, vote or cancellation.
+                // SignOnly still lets us discard the signature before the first broadcast.
+                handoffBlock(active, signer, beforeWallet = false)?.let { return it }
                 // AND-06: once the wallet returns a verified signature, persist the sending state
                 // and switch to SignPhase.Sending BEFORE broadcasting so Back, timeout, or process
                 // death can never turn it into "Not sent" or allow a second wallet session.
@@ -807,6 +836,51 @@ class SubmitSignedActionUseCase(
                 walletSessionOccurred = true,
             )
         }
+    }
+
+    private suspend fun handoffBlock(
+        active: PreparedSignContext,
+        signer: Address,
+        beforeWallet: Boolean,
+    ): SubmitSignOutcome.Blocked? {
+        val view = active.snapshot.proposal
+        fun blocked(why: SignBlock) = SubmitSignOutcome.Blocked(
+            snapshot = null,
+            block = why,
+            walletSessionOccurred = !beforeWallet,
+        )
+        val mismatch = SignBlock.EndpointMismatch(view.read.endpoints)
+        val read = try {
+            gateway.readVerifiedProposal(view.multisig, view.index)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        val snapshot = when (read) {
+            is SignReadResult.Success -> read.snapshot
+            is SignReadResult.EndpointMismatch -> return blocked(mismatch)
+            else -> return blocked(SignBlock.VerificationRefused(
+                "unavailable", "Could not refresh the proposal on both RPCs.",
+            ))
+        }
+        if (!snapshot.proposal.read.match || snapshot.proposal.read.endpoints != view.read.endpoints) {
+            return blocked(mismatch)
+        }
+        if (!SignRules.sameShown(active.snapshot, snapshot)) {
+            return blocked(SignBlock.VerificationRefused(
+                "changed", "The proposal or squadron changed. Review it again.",
+            ))
+        }
+        SignRules.blockFor(active.action, snapshot, signer, nowMsProvider())?.let { return blocked(it) }
+        if (active.preparedTx.feePayer != signer || walletBridge.authorization?.account?.address != signer.value ||
+            !scopeStillValid(beforeWallet)
+        ) {
+            return blocked(SignBlock.VerificationRefused(
+                "sessionChanged", "The wallet or active session changed. Review it again.",
+            ))
+        }
+        return null
     }
 
     private fun verifySignedBytesBeforeSend(

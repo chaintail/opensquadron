@@ -99,6 +99,8 @@ public enum PendingConflict: Equatable, Sendable {
 /// Durable storage contract for pending submissions across Back, timeouts, and process death.
 public protocol PendingSubmissionStoring: Sendable {
     func load(multisig: String, index: String, action: SignSheetAction, signer: String) -> PendingSubmissionRecord?
+    func loadPending(multisig: String, signer: String) -> [PendingSubmissionRecord]
+    @discardableResult func clearIfMatching(_ record: PendingSubmissionRecord) -> Bool
     func loadForProposal(multisig: String, index: String, signer: String) -> [PendingSubmissionRecord]
     func loadPendingExecutions(multisig: String, index: String) -> [PendingSubmissionRecord]
     func findConflict(multisig: String, index: String, action: SignSheetAction, signer: String) -> PendingConflict?
@@ -183,10 +185,11 @@ private enum DecodedPendingStore: Equatable, Sendable {
 private enum PendingSubmissionLogic {
     static func relatedOwnActions(_ action: SignSheetAction) -> [SignSheetAction] {
         switch action {
-        case .approve: return [.approveAndExecute]
-        case .execute: return [.approveAndExecute]
-        case .approveAndExecute: return [.approve, .execute]
-        case .reject, .cancel: return []
+        case .approve: return [.approveAndExecute, .reject]
+        case .reject: return [.approve, .approveAndExecute]
+        case .execute: return [.approveAndExecute, .cancel]
+        case .cancel: return [.execute, .approveAndExecute]
+        case .approveAndExecute: return [.approve, .execute, .reject, .cancel]
         }
     }
 
@@ -451,6 +454,13 @@ public final class FilePendingSubmissionStore: PendingSubmissionStoring, @unchec
         }
     }
 
+    public func loadPending(multisig: String, signer: String) -> [PendingSubmissionRecord] {
+        lock.withLock {
+            validEntriesLocked().filter { $0.multisig == multisig && $0.signer == signer }
+                .sorted { $0.recordedAtMs > $1.recordedAtMs }
+        }
+    }
+
     public func loadForProposal(multisig: String, index: String, signer: String) -> [PendingSubmissionRecord] {
         lock.withLock {
             validEntriesLocked().filter {
@@ -530,6 +540,25 @@ public final class FilePendingSubmissionStore: PendingSubmissionStoring, @unchec
         }
     }
 
+    /// A delayed status result must never erase a newer transaction for the same action.
+    @discardableResult
+    public func clearIfMatching(_ record: PendingSubmissionRecord) -> Bool {
+        lock.withLock {
+            guard case .parsed(let valid, let unreadable) = readRawStateLocked(),
+                  PendingSubmissionLogic.mergeValidEntries(diskValid: valid, fallback: inMemoryFallback)
+                    .first(where: { $0.key == record.key }) == record
+            else { return false }
+            let remaining = valid.filter { $0.key != record.key }
+            do {
+                try writeRemainingLocked(valid: remaining, unreadable: unreadable)
+            } catch {
+                return false
+            }
+            inMemoryFallback.removeValue(forKey: record.key)
+            return true
+        }
+    }
+
     public func clearUnreadableEntry(rawEntry: String) {
         lock.withLock {
             guard case .parsed(let existingValid, let unreadable) = readRawStateLocked() else { return }
@@ -564,6 +593,10 @@ public final class FilePendingSubmissionStore: PendingSubmissionStoring, @unchec
             return .wholeBlobCorrupt
         }
         return PendingSubmissionCodec.decodeAll(data)
+    }
+
+    private func writeRemainingLocked(valid: [PendingSubmissionRecord], unreadable: [UnreadablePendingEntry]) throws {
+        try writeAllLocked(valid: valid, preservedRaw: unreadable.map(\.raw))
     }
 
     private func writeAllLocked(valid: [PendingSubmissionRecord], preservedRaw: [JSONValue]) throws {
@@ -624,6 +657,14 @@ public final class InMemoryPendingSubmissionStore: PendingSubmissionStoring, @un
         }
     }
 
+    private func writeRemainingLocked(valid: [PendingSubmissionRecord], unreadable: [UnreadablePendingEntry]) throws {
+        if failWritesFlag {
+            throw PendingSubmissionPersistenceError("Simulated pending submission write failure.")
+        }
+        rawBytes = valid.isEmpty && unreadable.isEmpty
+            ? nil : PendingSubmissionCodec.encode(valid: valid, preservedRaw: unreadable.map(\.raw))
+    }
+
     public func recordedSaves() -> [PendingSubmissionRecord] {
         lock.withLock { savedHistory }
     }
@@ -633,6 +674,13 @@ public final class InMemoryPendingSubmissionStore: PendingSubmissionStoring, @un
             validEntriesLocked().first {
                 $0.multisig == multisig && $0.index == index && $0.action == action && $0.signer == signer
             }
+        }
+    }
+
+    public func loadPending(multisig: String, signer: String) -> [PendingSubmissionRecord] {
+        lock.withLock {
+            validEntriesLocked().filter { $0.multisig == multisig && $0.signer == signer }
+                .sorted { $0.recordedAtMs > $1.recordedAtMs }
         }
     }
 
@@ -716,6 +764,25 @@ public final class InMemoryPendingSubmissionStore: PendingSubmissionStoring, @un
                 }
                 inMemoryFallback.removeValue(forKey: target)
             }
+        }
+    }
+
+    /// A delayed status result must never erase a newer transaction for the same action.
+    @discardableResult
+    public func clearIfMatching(_ record: PendingSubmissionRecord) -> Bool {
+        lock.withLock {
+            guard case .parsed(let valid, let unreadable) = readRawStateLocked(),
+                  PendingSubmissionLogic.mergeValidEntries(diskValid: valid, fallback: inMemoryFallback)
+                    .first(where: { $0.key == record.key }) == record
+            else { return false }
+            let remaining = valid.filter { $0.key != record.key }
+            do {
+                try writeRemainingLocked(valid: remaining, unreadable: unreadable)
+            } catch {
+                return false
+            }
+            inMemoryFallback.removeValue(forKey: record.key)
+            return true
         }
     }
 

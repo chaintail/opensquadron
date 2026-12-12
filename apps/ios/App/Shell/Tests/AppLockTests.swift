@@ -2,6 +2,20 @@
 import XCTest
 
 final class AppLockTests: XCTestCase {
+    func testResumeOnlyInAnActiveVisibleSession() throws {
+        var lock = AppLockState()
+        XCTAssertFalse(lock.mayResume(enabled: false, active: false))
+        XCTAssertTrue(lock.mayResume(enabled: false, active: true))
+        XCTAssertFalse(lock.mayResume(enabled: true, active: true))
+        let request = try XCTUnwrap(lock.start(manual: false))
+        XCTAssertFalse(lock.mayResume(enabled: true, active: true))
+        lock.finish(request, success: true)
+        XCTAssertTrue(lock.mayResume(enabled: true, active: true))
+        XCTAssertFalse(lock.mayResume(enabled: true, active: false))
+        lock.background()
+        XCTAssertFalse(lock.mayResume(enabled: true, active: true))
+    }
+
     func testCancellationWaitsForExplicitRetryAndDoesNotStackPrompts() throws {
         var lock = AppLockState()
         XCTAssertFalse(lock.unlocked)
