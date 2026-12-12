@@ -19,7 +19,7 @@ import { accountRent, broadcastPreparedTransfer, plannedFor } from "./engine.ts"
 import type { PendingSend, TransferInput } from "./engine.ts";
 import { Caret, PasteIcon, ScanIcon } from "./icons.tsx";
 import {
-  holdingAmount, holdings, knownRecipients, labelOf, previewOf, quickAmount, readAmount, readRecipient,
+  holdingAmount, transferSources, knownRecipients, labelOf, previewOf, quickAmount, readAmount, readRecipient,
   sendLabel, sendSelection, shownAmount, suggest, valueUsd,
 } from "./model.ts";
 import type { QuickKey } from "./model.ts";
@@ -115,7 +115,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
   const squadron = useSquadron({ multisig });
   const balances = useBalances({ multisig, vaultIndex });
   const key = identity.mode === "wallet" ? identity.key : null;
-  const rows = useMemo(() => holdings(balances.data ?? [], vaultIndex), [balances.data, vaultIndex]);
+  const { rows, multiple } = useMemo(() => transferSources(balances.data ?? [], vaultIndex), [balances.data, vaultIndex]);
   // Pin the first selection. A price refresh may reorder rows, or a balance may disappear.
   const [mint, setMint] = useState(initialMint);
   const holding = mint === null ? rows[0] : rows.find(row => row.asset.mint === mint);
@@ -167,7 +167,8 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
   const label = recipient.kind === "ok" ? labelOf(contacts, recipient.address) : null;
   const loading = squadron.isPending || balances.isPending;
   const failed = (squadron.isError && !squadron.data) || (balances.isError && !balances.data);
-  const empty = !loading && !failed && rows.length === 0;
+  const empty = !loading && !failed && rows.length === 0 && multiple.size === 0;
+  const splitSource = mint === null ? multiple.size > 0 && rows.length === 0 : multiple.has(mint);
   const missing = !empty && !loading && !failed && !holding;
   const refreshFailed = !failed && (squadron.isRefetchError || balances.isRefetchError);
   const unavailable = loading || failed || empty || missing;
@@ -322,11 +323,19 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, network }
       ) : null}
       {empty || missing ? (
         <div className="s07-note" role="status" data-testid={empty ? "s07-empty" : "s07-missing"}>
-          <p className="os-t-label">{empty ? `${vault} has no funds to send.` : `The selected token is unavailable in ${vault}.`}</p>
-          {empty ? <p className="os-t-caption">Receive funds into {vault} first.</p> :
-            <Button small onClick={() => setPickAsset(true)}>{ADDED.pickAsset}</Button>}
+          <p className="os-t-label">{empty ? `${vault} has no funds to send.` :
+            splitSource ? `This balance is split across multiple token accounts in ${vault}.` :
+            `The selected token is unavailable in ${vault}.`}</p>
+          {splitSource ? <p className="os-t-caption">Send requires one funded source account per token.</p> : null}
+          {empty ? <p className="os-t-caption">Receive funds into {vault} first.</p> : rows.length > 0 ?
+            <Button small onClick={() => setPickAsset(true)}>{ADDED.pickAsset}</Button> : null}
           <Link to={assetsPath} className="os-btn os-btn--small os-btn--secondary">{ADDED.openAssets}</Link>
         </div>
+      ) : null}
+      {!missing && !loading && !failed && multiple.size > 0 ? (
+        <p className="s07-note s07-note--review os-t-caption" role="status" data-testid="s07-split-accounts">
+          Tokens held across multiple funded accounts are unavailable for this transfer.
+        </p>
       ) : null}
       {refreshFailed ? (
         <div className="s07-note s07-note--review" role="status" data-testid="s07-stale">

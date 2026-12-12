@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ValuedBalance } from "@opensquadron/contracts";
-import { atReserve, rawOf, sendLabel, sendSelection, holdings, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd } from "./model.ts";
+import { atReserve, rawOf, sendLabel, sendSelection, holdings, transferSources, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd } from "./model.ts";
 
 const SOL = { mint: "SOL", symbol: "SOL", decimals: 9 } as const;
 const USDC = { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", decimals: 6 } as const;
@@ -87,6 +87,11 @@ test("holdings list the vault's own assets by value", () => {
     { holder: "vault", vaultIndex: 1, owner: vault, asset: USDC, amount: "3000000000", valueUsd: "3000" },
   ];
   assert.deepEqual(holdings(rows, 0).map((h) => h.asset.symbol), ["USDC", "SOL"]);
+  const empty = { ...rows[1]!, amount: "0" };
+  assert.equal(transferSources([...rows, empty], 0).rows.length, 2);
+  const split = transferSources([...rows, { ...empty, amount: "1" }], 0);
+  assert.deepEqual(split.rows.map((h) => h.asset.symbol), ["SOL"]);
+  assert.deepEqual([...split.multiple], [USDC.mint]);
 });
 
 test("an amount is shown with at least the asset's places and never fewer digits than it has", async () => {

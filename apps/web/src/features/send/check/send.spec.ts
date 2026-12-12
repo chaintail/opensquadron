@@ -469,3 +469,17 @@ test("keyboard menu closes with Escape and switching networks discards the old h
   await expect(page.getByTestId("s07-amount")).toHaveValue("");
   expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
 });
+
+test("multiple funded accounts cannot silently resolve to one balance", async ({ page }) => {
+  await open(page, { case: "multiple", query: `vault=0&mint=${USDC}` });
+  await expect(page.getByTestId("s07-missing")).toContainText("multiple token accounts");
+  await expect(page.getByTestId("s07-create")).toHaveCount(0);
+  await page.getByRole("button", { name: "Choose an asset" }).click();
+  const options = page.getByTestId("s07-asset-sheet").getByRole("option");
+  await expect(options).toHaveCount(1);
+  await expect(options).toContainText("Native SOL");
+  await options.click();
+  await expect(page.getByTestId("s07-amount")).toHaveValue("");
+  await expect(page.getByTestId("s07-split-accounts")).toBeVisible();
+  await expect(page.getByTestId("s07-create")).toBeDisabled();
+});
