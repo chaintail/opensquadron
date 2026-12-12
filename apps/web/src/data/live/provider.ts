@@ -147,8 +147,9 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
     });
     const ordered = options.rpcEndpoints ? orderEndpointsForDiscovery(options.rpcEndpoints) : undefined;
-    const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal });
-    const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch, signal });
+    // Projection queries may coalesce. Signing flows always construct their own uncached clients.
+    const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal, projectionReads: true });
+    const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch, signal, projectionReads: true });
     const rpc = verifiedRpc(discovery, signal, listing);
     // SQ-01 treats its GPA rows as discovery only and verifies the selected page itself.
     const proposalRpc = { ...rpc, getProgramAccounts: (...args: Parameters<LiveRpc["getProgramAccounts"]>) => {

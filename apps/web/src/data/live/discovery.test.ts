@@ -113,3 +113,26 @@ test("one discovery per key while its result is fresh: a second list read does n
   // The second read only re-reads the squadron's own spending limits and proposals, never the member offsets.
   assert.ok(second < first, `first=${first} second=${second}`);
 });
+
+test("only display queries can reuse account reads, even with the same pair and parameters", async () => {
+  const { SolanaRpc, shareReads } = await import("@opensquadron/solana");
+  const { fetch, calls } = chain();
+  const reader = provider({ member: MEMBERS[0]! }, fetch);
+  const endpoints = [LISTING, PUBLIC];
+  const count = (host: string) => calls.filter(c => c.host === host && c.method === "getMultipleAccounts").length;
+  shareReads();
+  try {
+    await Promise.all([reader.read("useSquadron", { multisig: MULTISIG }, context()),
+      reader.read("useSquadron", { multisig: MULTISIG }, context())]);
+    const counts = endpoints.map(url => count(new URL(url).host));
+    assert.ok(counts.every(n => n >= 1), "both independent providers observed");
+    await reader.read("useSquadron", { multisig: MULTISIG }, context());
+    assert.deepEqual(endpoints.map(url => count(new URL(url).host)), counts);
+    const signer = new SolanaRpc(endpoints, { batchSize: 1, fetch });
+    await signer.readVerified([MULTISIG]);
+    await signer.readVerified([MULTISIG]);
+    assert.deepEqual(endpoints.map(url => count(new URL(url).host)), counts.map(n => n + 2));
+  } finally {
+    shareReads(false);
+  }
+});
