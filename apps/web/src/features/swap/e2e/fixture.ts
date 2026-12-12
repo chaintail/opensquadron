@@ -117,6 +117,7 @@ export function fixture(routed = false) {
       const context = { slot: state.bankSlot };
       const response = (result: unknown) => ({ jsonrpc: "2.0", id, result });
       switch (method) {
+        case "getGenesisHash": return response("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d");
         case "getMultipleAccounts": {
           state.bankSlot = Math.max(state.bankSlot, (params[1] as { minContextSlot?: number }).minContextSlot ?? 0);
           context.slot = state.bankSlot;
