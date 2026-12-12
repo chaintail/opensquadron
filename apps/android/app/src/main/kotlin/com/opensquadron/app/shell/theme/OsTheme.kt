@@ -2,14 +2,13 @@ package com.opensquadron.app.shell.theme
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
@@ -25,17 +24,19 @@ private val NARROW_MAX = 359.dp
 private val DESKTOP_MIN = 840.dp
 
 private val StockTypography = Typography()
-private val StockShapes = Shapes()
+internal val SquadronShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp),
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(14.dp),
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(28.dp),
+)
 
-/**
- * Stock Material 3 app theme. Uses dynamic colour on Android 12+ and the Material 3 baseline
- * light/dark schemes otherwise, with default Material 3 typography (system font) and shapes.
- * Light and dark follow the system setting.
- */
+/** Native typography and system dark mode, with a consistent vault palette on every device. */
 @Composable
 fun OsTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val colorScheme = when {
@@ -43,8 +44,8 @@ fun OsTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-        darkTheme -> darkColorScheme()
-        else -> lightColorScheme()
+        darkTheme -> NightColors
+        else -> DayColors
     }
     val semantic = if (darkTheme) DarkSemanticColors else LightSemanticColors
     val width = LocalConfiguration.current.screenWidthDp.dp
@@ -56,7 +57,7 @@ fun OsTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = StockTypography,
-        shapes = StockShapes,
+        shapes = SquadronShapes,
     ) {
         CompositionLocalProvider(
             LocalSemanticColors provides semantic,

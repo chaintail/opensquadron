@@ -238,6 +238,7 @@ export function createConfiguredLiveProvider(config: StartupProviderConfig): Dat
     watching,
     ...(config.discoveryGate === undefined ? {} : { gate: config.discoveryGate }),
     listingRpc: signal => new SolanaRpc(listingEndpoints, {
+      projectionReads: true,
       batchSize: 1,
       signal,
       fetch: (url, init) => (baseFetch ?? globalThis.fetch)(url, { ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }),
