@@ -12,6 +12,11 @@ public struct SettingsFeature: Feature {
     public var glyph: KitGlyph? { .settings }
 
     public func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View {
-        SettingsScreen(store: .shared)
+        SettingsScreen(store: .shared, openNotifications: Self.notificationsAction(nav))
+    }
+
+    static func notificationsAction(_ nav: ShellNavigator) -> (() -> Void)? {
+        guard nav.layout.entry("notifications")?.feature.placement == .pushed else { return nil }
+        return { nav.open("notifications") }
     }
 }
