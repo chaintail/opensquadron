@@ -10,6 +10,7 @@ export interface HedgeEngine {
   quote(request: HedgeRequest, market: PerpMarket): Promise<PerpQuote>;
   /** A fresh client over the two endpoints the signing path compares. */
   rpc(): Rpc;
+  registration?(vault: string): Promise<"missing" | "restricted" | "ready">;
   /** Optional single-attempt endpoint pair for the shared web broadcaster. */
   broadcastPair?(): BroadcastPairClients;
   now(): number;

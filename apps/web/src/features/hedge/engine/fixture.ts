@@ -17,9 +17,12 @@ import type {
 } from "@opensquadron/contracts";
 import { add, divide, multiply, subtract } from "@opensquadron/risk";
 import { SQUADS_PROGRAM_ID, sha256Hex, squadsInstructionName } from "@opensquadron/txcheck";
+import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
+import { LEDGER } from "../ledger.ts";
+import { FIXTURE_USDC } from "../../../data/fixture/data.ts";
 import type { HedgeEngine } from "./types.ts";
 
-const FIXTURE_ENDPOINTS: [string, string] = ["fixture://chain-a", "fixture://chain-b"];
+const FIXTURE_ENDPOINTS: [string, string] = ["https://fixture-a.invalid", "https://fixture-b.invalid"];
 const UNITS_CONSUMED = 52_000;
 
 function hexBytes(hex: string): number[] {
@@ -112,7 +115,21 @@ export function createFixtureChain(snapshot: SquadronSnapshot): FixtureChain {
     address: snapshot.multisig, owner: SQUADS_PROGRAM_ID, lamports: "5000000", executable: false,
     dataB64: base64(encodeMultisigAccount(snapshot, index)), slot: slot(),
   });
-  const accounts = (addresses: Address[]) => addresses.map((a) => (a === snapshot.multisig ? multisigAccount() : null));
+  const vault = snapshot.vaults.find(v => v.index === 0)?.address;
+  const ata = vault && associatedTokenAddress(vault, FIXTURE_USDC, TOKEN_PROGRAM);
+  const accounts = (addresses: Address[]) => addresses.map((a): AccountInfo | null => {
+    if (a === snapshot.multisig) return multisigAccount();
+    if (a === vault) return { address: a, owner: PublicKey.default.toBase58(), lamports: LEDGER.heldLamports, executable: false, dataB64: "", slot: slot() };
+    if (vault && a === ata) {
+      const data = new Uint8Array(165);
+      data.set(new PublicKey(FIXTURE_USDC).toBytes());
+      data.set(new PublicKey(vault).toBytes(), 32);
+      new DataView(data.buffer).setBigUint64(64, BigInt(LEDGER.usdcRaw), true);
+      data[108] = 1;
+      return { address: a, owner: TOKEN_PROGRAM, lamports: "2039280", executable: false, dataB64: base64(data), slot: slot() };
+    }
+    return null;
+  });
   const refuse = async (): Promise<never> => { throw new Error("The fixture chain has no program accounts"); };
   return {
     endpoint: FIXTURE_ENDPOINTS[0],
@@ -127,7 +144,10 @@ export function createFixtureChain(snapshot: SquadronSnapshot): FixtureChain {
       return {
         accounts: list,
         read: {
-          accounts: list.flatMap((a) => (a ? [{ address: a.address, dataHash: sha256Hex(fromBase64(a.dataB64)), slot: a.slot }] : [])),
+          accounts: list.map((a, i) => ({
+            address: as[i]!, slot: a?.slot ?? slot(),
+            dataHash: sha256Hex(a ? Uint8Array.of(1, ...fromBase64(a.dataB64)) : Uint8Array.of(0)),
+          })),
           endpoints: FIXTURE_ENDPOINTS, match: true,
         },
       };
@@ -145,7 +165,7 @@ export function createFixtureChain(snapshot: SquadronSnapshot): FixtureChain {
         keys[ix.programIdIndex] === SQUADS_PROGRAM_ID && squadsInstructionName(Uint8Array.from(ix.data)) === "vault_transaction_create");
       sent.push(txB64);
       if (creates) index += 1n;
-      const signature = base58(Uint8Array.from([...hexBytes(sha256Hex(fromBase64(txB64))), ...hexBytes(sha256Hex(textBytes(txB64)))]));
+      const signature = base58(tx.signatures[0]!);
       statuses.set(signature, { signature, slot: slot(), confirmationStatus: "confirmed", err: null });
       return signature;
     },

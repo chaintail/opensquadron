@@ -16,7 +16,7 @@ function fromBase64(text: string): Uint8Array {
 export function phoenixChain(snapshot: SquadronSnapshot, trader?: AccountInfo | null): FixtureChain {
   const chain = createFixtureChain(snapshot);
   const phoenix = makeChainCtx(trader === undefined ? { vault: snapshot.vaults[0]!.address } : { vault: snapshot.vaults[0]!.address, trader }).rpc;
-  const read = async (list: readonly Address[]) => Promise.all(list.map((a) => (a === snapshot.multisig ? chain.getAccount(a) : phoenix.getAccount(a))));
+  const read = async (list: readonly Address[]) => Promise.all(list.map((a) => (a === snapshot.multisig || snapshot.vaults.some(v => v.address === a) ? chain.getAccount(a) : phoenix.getAccount(a))));
   return {
     ...chain,
     getAccount: async (a) => (await read([a]))[0] ?? null,
@@ -26,8 +26,13 @@ export function phoenixChain(snapshot: SquadronSnapshot, trader?: AccountInfo | 
       return {
         accounts,
         read: {
-          match: true, endpoints: ["fixture://chain-a", "fixture://chain-b"],
-          accounts: accounts.flatMap((a) => (a ? [{ address: a.address, slot: a.slot, dataHash: sha256Hex(fromBase64(a.dataB64)) }] : [])),
+          match: true, endpoints: ["https://fixture-a.invalid", "https://fixture-b.invalid"],
+          accounts: accounts.map((a, i) => {
+            const data = a ? fromBase64(a.dataB64) : new Uint8Array();
+            const tagged = new Uint8Array(data.length + 1);
+            if (a) { tagged[0] = 1; tagged.set(data, 1); }
+            return { address: list[i]!, slot: a?.slot ?? snapshot.slot, dataHash: sha256Hex(tagged) };
+          }),
         },
       };
     },

@@ -18,10 +18,29 @@ import "../../../app/shell.css";
 import { App } from "../../../app/App.tsx";
 import { createFixtureProvider } from "../../../data/fixture/index.ts";
 import type { DataProvider } from "../../../data/api/index.ts";
+import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
+import { STORAGE_KEY } from "../../../app/settings.ts";
+import { quote as phoenixQuote } from "@opensquadron/venue-phoenix";
+import type { Rpc } from "@opensquadron/contracts";
+import { verifiedRpc } from "../../../data/live/verified.ts";
+import { selectFixtureEngine } from "../engine/dev.ts";
+import { createFixtureEngine } from "../engine/fixture.ts";
+import { registrationState } from "../engine/onboard.ts";
 import { ledgerData } from "../ledger.ts";
 
 const data = ledgerData();
-const kase = new URLSearchParams(window.location.search).get("case");
+const params = new URLSearchParams(location.search);
+const kase = params.get("case");
+const member = (window as unknown as { __s20Member?: { address: string; replace: string } }).__s20Member;
+if (member) {
+  for (const row of data.snapshot.members) if (row.key === member.replace) row.key = member.address;
+  data.overview.snapshot = data.snapshot;
+}
+localStorage.setItem(STORAGE_KEY, JSON.stringify({
+  version: 1, network: "mainnet-beta", serverUrl: params.has("hosted") ? location.origin : "", theme: params.get("theme") ?? "day",
+}));
+installSigningNetwork();
+if (kase === "stale-balance") data.overview.balances[0]!.amount = "2000000000";
 if (kase === "empty") {
   data.overview.balances = data.overview.balances.filter((b) => b.asset.symbol !== "SOL");
   data.overview.exposure = [];
@@ -45,6 +64,50 @@ if (kase === "phoenix-setup") {
     ...data.venueStatus.phoenix, ok: true, tradable: false, closePath: true, onboarded: false,
     reasons: ["Vault Phoenix trader account is not onboarded", "Vault onboarding is required"],
   };
+}
+const control = window as unknown as {
+  __s20PhoenixRead?: Rpc["readVerified"];
+  __s20PhoenixMark?: string;
+  __s20Pending?: string;
+  __s20Resume?: string;
+};
+if (control.__s20PhoenixRead && control.__s20PhoenixMark) {
+  data.prices.SOL!.value = control.__s20PhoenixMark;
+  data.markets.find(m => m.venue === "phoenix")!.mark.value = control.__s20PhoenixMark;
+  data.venueStatus.phoenix = { ...data.venueStatus.phoenix, ok: true, tradable: true, closePath: true, onboarded: true, reasons: [] };
+  selectFixtureEngine(snapshot => {
+    const local = createFixtureEngine(snapshot);
+    const primary = local.rpc();
+    const rpc: Rpc = {
+      ...primary,
+      readVerified(keys, options) {
+        return keys.includes(snapshot.multisig) || keys.includes(snapshot.vaults[0]!.address) ?
+          primary.readVerified(keys, options) : control.__s20PhoenixRead!(keys, options);
+      },
+    };
+    return {
+      ...local, rpc: () => rpc,
+      registration: vault => registrationState(rpc, vault),
+      quote: (request, market) => market.venue === "phoenix" ?
+        phoenixQuote({ rpc: verifiedRpc(rpc, new AbortController().signal), now: Date.now() }, request) : local.quote(request, market),
+    };
+  });
+} else if (kase === "pending" || kase === "resume") {
+  selectFixtureEngine(snapshot => {
+    const local = createFixtureEngine(snapshot);
+    const primary = local.rpc();
+    const rpc: Rpc = {
+      ...primary,
+      send: async (wire, opts) => {
+        const signature = await primary.send(wire, opts);
+        control.__s20Pending = signature;
+        return signature;
+      },
+      getSignatureStatuses: async signatures => signatures.map(signature => signature === control.__s20Resume ?
+        { signature, slot: snapshot.slot, confirmationStatus: "confirmed", err: null } : null),
+    };
+    return { ...local, rpc: () => rpc, confirmPollMs: 10 };
+  });
 }
 const base = createFixtureProvider(data);
 const provider: DataProvider = {

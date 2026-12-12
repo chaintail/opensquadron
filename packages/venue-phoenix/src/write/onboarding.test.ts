@@ -167,6 +167,20 @@ test('fee payer signs v0 onboarding tx and buildOnboardingSubmitRequest prepares
   });
 
   // Exercise submitOnboarding against recorded response via offline fetch (nothing hits the network).
+  // Independent base-256 to base-58 conversion of this throwaway wallet's signature.
+  const digits = [0];
+  for (const byte of tx.signatures[0]!) {
+    let carry = byte;
+    for (let i = 0; i < digits.length; i++) {
+      carry += digits[i]! * 256;
+      digits[i] = carry % 58;
+      carry = Math.floor(carry / 58);
+    }
+    while (carry > 0) { digits.push(carry % 58); carry = Math.floor(carry / 58); }
+  }
+  const signature = '1'.repeat(tx.signatures[0]!.findIndex(b => b !== 0)) +
+    digits.reverse().map(d => '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz'[d]).join('');
+  const reply = { ...recording.sendRegisterResponse, txFeePayer: payerAddr, signature };
   const receipt = await submitOnboarding(request, async (url, init) => {
     assert.equal(url, request.url);
     assert.equal(init?.method, 'POST');
@@ -174,12 +188,32 @@ test('fee payer signs v0 onboarding tx and buildOnboardingSubmitRequest prepares
     return {
       ok: true,
       status: 200,
-      text: async () => JSON.stringify({ ...recording.sendRegisterResponse, txFeePayer: payerAddr }),
+      text: async () => JSON.stringify(reply),
     };
   });
-  assert.equal(receipt.signature, recording.sendRegisterResponse.signature);
+  assert.equal(receipt.signature, signature);
   assert.equal(receipt.traderPda, traderPda);
   assert.equal(receipt.txFeePayer, payerAddr);
+  for (const invalid of [
+    { signature: recording.sendRegisterResponse.signature }, { traderPda: vault }, { txFeePayer: vault },
+    { traderOnboarder: vault }, { maxPositions: 31 }, { includeRegisterTrader: false },
+  ]) {
+    await assert.rejects(submitOnboarding(request, async () => ({
+      ok: true, status: 200, text: async () => JSON.stringify({ ...reply, ...invalid }),
+    })), /receipt does not match/);
+  }
+  let requests = 0;
+  const refuseFetch = async () => { requests++; throw new Error('No submit expected'); };
+  const tamper = (change: (tx: VersionedTransaction) => void) => {
+    const edited = VersionedTransaction.deserialize(tx.serialize());
+    change(edited);
+    return { ...request, body: { ...request.body, transaction: Buffer.from(edited.serialize()).toString('base64') } };
+  };
+  await assert.rejects(submitOnboarding(tamper(t => t.signatures[0]!.fill(3)), refuseFetch), /signature did not verify/);
+  await assert.rejects(submitOnboarding(tamper(t => t.signatures[1]!.fill(2)), refuseFetch), /wire format/);
+  await assert.rejects(submitOnboarding(tamper(t => t.message.compiledInstructions[1]!.data.fill(0)), refuseFetch), /differs/);
+  await assert.rejects(submitOnboarding({ ...request, body: { ...request.body, traderAuthority: payerAddr } }, refuseFetch), /distinct/);
+  assert.equal(requests, 0);
 });
 
 test('verifyRegisterInstructions rejects tampered API instructions before the fee payer signs', () => {
@@ -222,6 +256,32 @@ test('verifyRegisterInstructions rejects tampered API instructions before the fe
   const verifiedCapOnly = verifyRegisterInstructions(capOnly, expected);
   assert.equal(verifiedCapOnly.length, 1);
   assert.equal(verifiedCapOnly[0]!.keys[1]!.pubkey.toBase58(), PHOENIX_LOG_AUTHORITY);
+});
+
+test('capability profile binds all eight account addresses, roles, changes and the six enabled capabilities', () => {
+  const response = recording.buildRegisterResponse;
+  const cap = response.instructions[1]!;
+  const expected = { vault: recording.vault, feePayer: recording.feePayer };
+  const verify = (patch: Partial<typeof cap>) => verifyRegisterInstructions({
+    ...response, instructions: [response.instructions[0]!, { ...cap, ...patch }],
+  }, expected);
+  for (const index of cap.keys.keys()) {
+    const key = cap.keys[index]!;
+    for (const mutation of [
+      { pubkey: recording.vault }, { isSigner: !key.isSigner }, { isWritable: !key.isWritable },
+      { isWritable: String(key.isWritable) as unknown as boolean },
+    ]) {
+      assert.throws(() => verify({ keys: cap.keys.with(index, { ...key, ...mutation }) }));
+    }
+  }
+  for (const index of cap.data.keys()) {
+    assert.throws(() => verify({ data: cap.data.with(index, cap.data[index]! ^ 1) }));
+  }
+  assert.throws(() => verify({ keys: [...cap.keys, cap.keys[5]!] }));
+  assert.throws(() => verify({ keys: cap.keys.slice(0, -1) }));
+  assert.throws(() => verify({ data: [...cap.data, 1] }));
+  assert.throws(() => verifyRegisterInstructions({ ...response, maxPositions: 31 }, expected));
+  assert.throws(() => verifyRegisterInstructions({ ...response, traderOnboarder: recording.vault }, expected));
 });
 
 test('onboarding.confirm checks chain-only Trader authority and capability flags', async () => {

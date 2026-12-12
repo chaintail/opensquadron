@@ -5,7 +5,7 @@
  * 2. The quote's venue (Jupiter Perps or Phoenix) turns it into the inner plan; its decoded action must be
  *    the planned open. A Phoenix open that first needs collateral becomes a deposit-only proposal: deposit
  *    and open together do not fit one create transaction, so the open is the next proposal.
- * 3. SQ-02's `createProposal` prepares `vault_transaction_create`, `proposal_create`, `proposal_approve`.
+ * 3. SQ-02's `createProposal` prepares `vault_transaction_create` and `proposal_create`. Approval is separate.
  * 4. `verifyPrepared` checks the bytes against a `SignIntent` built from what the planner showed: the
  *    multisig, vault 0, the index read in step 1 and the hash of the vault message this device compiled.
  * 5. The vault message inside the checked bytes is decoded again and must equal the planned open.
@@ -15,9 +15,9 @@
 import "../../../data/live/runtime.ts";
 import { PublicKey, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import type { Address, BuildEnv, DecodedAction, InnerPlan, PerpQuote, PerpsVenue, PreparedTx, Rpc, SquadronSnapshot } from "@opensquadron/contracts";
-import { compare } from "@opensquadron/risk";
-import { createSquadsWriteBuilders, decodeSquadsAccount } from "@opensquadron/squads";
-import { encodeVaultMessage, sha256Hex, transactionPda, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
+import { compare, multiply } from "@opensquadron/risk";
+import { createSquadsWriteBuilders } from "@opensquadron/squads";
+import { encodeVaultMessage, sha256Hex, transactionPda, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, SignIntent, TxRefusal } from "@opensquadron/txcheck";
 import { createDecoderRegistry, decodeInstructions, decompileStoredMessage, describe } from "@opensquadron/decode";
 import type { Description } from "@opensquadron/decode";
@@ -25,7 +25,6 @@ import {
   BROADCAST_EXPIRED_MESSAGE,
   broadcastTransaction,
   bytesToBase64,
-  extractSignature,
 } from "../../../data/live/broadcast.ts";
 import type { BroadcasterConfig, BroadcastPairClients, BroadcastResult } from "../../../data/live/broadcast.ts";
 import { buildOpen as jupiterBuildOpen, decode as jupiterDecode, JUPITER_PROGRAM_ID } from "@opensquadron/venue-jupiter";
@@ -33,9 +32,42 @@ import { buildDeposit as phoenixBuildDeposit, buildOpen as phoenixBuildOpen, pho
 import { phoenixWebDecode } from "../../../app/venueAdapters.ts";
 import { errorMessage } from "../../../app/readError.ts";
 
+import { authority, CHANGED, proposalIntent, releaseProposal, requireProposer } from "./guard.ts";
+import { verifyHoldings } from "./holdings.ts";
+import type { Authority } from "./guard.ts";
+
 export const HEDGE_VAULT_INDEX = 0;
+export const QUOTE_TTL = 60_000;
+
+export function verifyQuote(quote: PerpQuote, now: number, latest: PerpQuote = quote): void {
+  for (const item of [quote, latest]) {
+    const r = item.request;
+    if (!Number.isSafeInteger(item.observedAt) || now - item.observedAt >= QUOTE_TTL || item.observedAt > now + 5_000) {
+      throw new Error("The quote expired. Refresh the price and review again.");
+    }
+    if ((item.venue !== "phoenix" && item.venue !== "jupiter") || r.side !== "short" || r.symbol !== "SOL" ||
+        !Number.isInteger(r.maxSlippageBps) || r.maxSlippageBps < 0 || r.maxSlippageBps > 100 ||
+        compare(r.notionalUsd, "0") <= 0 || compare(r.collateralUsd, "0") <= 0 ||
+        compare(item.limitPrice, "0") <= 0 || compare(item.expectedPrice, "0") <= 0 ||
+        compare(item.sizeBase, "0") <= 0 || compare(item.feeUsd, "0") < 0) throw new Error(CHANGED);
+  }
+  const req = quote.request;
+  if (quote.venue !== latest.venue || req.maxSlippageBps !== latest.request.maxSlippageBps ||
+      compare(req.notionalUsd, latest.request.notionalUsd) || compare(req.collateralUsd, latest.request.collateralUsd) ||
+      compare(latest.expectedPrice, quote.limitPrice) < 0 ||
+      compare(multiply(latest.expectedPrice, "10000"), multiply(quote.expectedPrice, String(10000 + req.maxSlippageBps))) > 0 ||
+      compare(latest.feeUsd, quote.feeUsd) > 0) {
+    throw new Error("The price or fee changed outside the reviewed terms. Refresh the quote.");
+  }
+}
 
 export interface Prepared {
+  readonly creator: Address;
+  readonly authority: Authority;
+  readonly quote: PerpQuote;
+  readonly wireHash: string;
+  readonly height: number;
+  readonly verifyPlan: (now: number) => Promise<void>;
   index: string;
   prepared: PreparedTx;
   checked: CheckedTx;
@@ -151,27 +183,30 @@ export interface PrepareInput {
   quote: PerpQuote;
   creator: Address;
   buildOpen?: PerpsVenue["buildOpen"];
+  refreshQuote?: () => Promise<PerpQuote>;
+  heldSol?: string;
+  ratioPct?: number;
 }
 
 export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepared> {
-  const { rpc, snapshot, quote, creator } = input;
+  const { rpc, snapshot, creator } = input;
+  const quote = Object.freeze({ ...input.quote, request: Object.freeze({ ...input.quote.request }), warnings: [...input.quote.warnings] });
   const phoenix = quote.venue === "phoenix";
   const buildOpen = input.buildOpen ?? (phoenix ? phoenixBuildOpen : jupiterBuildOpen);
   const ctx = { rpc, now: input.now };
   const multisig = snapshot.multisig;
   try {
-    const read = await rpc.readVerified([multisig]);
-    const { match, endpoints } = read.read;
-    if (!match || endpoints[0] === endpoints[1]) throw new PrepareError({ kind: "endpoints", message: "endpoints disagree" });
-    const account = read.accounts[0];
-    if (!account) throw new PrepareError({ kind: "error", message: "the multisig account is missing" });
-    // Owner and discriminator checked; the Squads program only writes a Multisig at its own PDA.
-    const state = decodeSquadsAccount(account, "Multisig");
-    const index = BigInt(state.transactionIndex.toString()) + 1n;
-    const vault = vaultPda(multisig, HEDGE_VAULT_INDEX);
+    verifyQuote(quote, input.now);
+    const read = await authority(rpc, multisig, HEDGE_VAULT_INDEX);
+    requireProposer(read, creator);
+    const holdings = () => input.heldSol === undefined ? undefined : verifyHoldings(rpc, read, snapshot.vaults, input.heldSol, quote, input.ratioPct);
+    await holdings();
+    const index = BigInt(read.index);
+    const vault = read.vault;
+    if (snapshot.vaults.find(v => v.index === HEDGE_VAULT_INDEX)?.address !== vault) throw new Error(CHANGED);
     const env = (i: bigint) => ({
       multisig, vault, vaultIndex: HEDGE_VAULT_INDEX, transactionIndex: i.toString(), transactionPda: transactionPda(multisig, i),
-      ephemeralSigners: [], timeLockSec: state.timeLock,
+      ephemeralSigners: [], timeLockSec: read.timeLockSec,
     });
     let plan = await buildOpen(ctx, quote, env(index));
     // Phoenix: when the trader account holds less than the planned collateral, this proposal deposits
@@ -189,13 +224,10 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
       throw new PrepareError({ kind: "mismatch", message: "the venue plan does not match the planned open" });
     }
     const builders = createSquadsWriteBuilders(rpc, rebuild);
-    const txs = await builders.createProposal({ multisig, creator, plan, alsoApprove: true });
+    const txs = await builders.createProposal({ multisig, creator, plan, alsoApprove: false });
     if (txs.length !== 1) throw new PrepareError({ kind: "error", message: "the proposal needs a buffer" });
     const prepared = txs[0]!;
-    const intent: SignIntent = {
-      action: "vault.createAndApprove", multisig, vaultIndex: HEDGE_VAULT_INDEX, transactionIndex: index.toString(),
-      payloadHash: sha256Hex(compileVaultMessage(plan, vault)),
-    };
+    const intent = proposalIntent(read, compileVaultMessage(plan, vault));
     const result = verifyPrepared(prepared, creator, intent);
     if (!result.ok) throw new PrepareError({ kind: "refused", refusal: result.refusal });
     const create = result.tx.squads.find((s) => s.name === "vault_transaction_create");
@@ -215,7 +247,21 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
       }
       action = open;
     }
-    return { index: index.toString(), prepared, checked: result.tx, intent, plan, step, action, description: describe(action) };
+    const verifyPlan = async (now: number) => {
+      await holdings();
+      verifyQuote(quote, now, await input.refreshQuote?.());
+      const fresh = { rpc, now };
+      const rebuilt = await buildOpen(fresh, quote, env(index));
+      const needed = phoenix ? phoenixShortfall(rebuilt) : null;
+      if (shortfall !== needed || sha256Hex(compileVaultMessage(plan, vault)) !== intent.payloadHash) throw new Error(CHANGED);
+      const actual = needed === null ? rebuilt : await phoenixBuildDeposit(fresh, needed, env(index));
+      if (sha256Hex(compileVaultMessage(actual, vault)) !== intent.payloadHash) throw new Error(CHANGED);
+    };
+    return Object.freeze({
+      index: index.toString(), prepared, checked: result.tx, intent, plan, step, action,
+      creator, authority: read, quote, wireHash: sha256Hex(result.tx.bytes), height: prepared.lastValidBlockHeight,
+      verifyPlan, description: describe(action),
+    });
   } catch (e) {
     if (e instanceof PrepareError) throw e;
     if (isEndpointError(e)) throw new PrepareError({ kind: "endpoints", message: (e as Error).message });
@@ -251,6 +297,8 @@ export interface SubmitInput {
   /** Optional broadcaster timing overrides (used by tests). */
   broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;
   prepared: Prepared;
+  current?: () => boolean;
+  now?: () => number;
   /** The wallet: signs the exact bytes it is given. */
   signTransaction(tx: VersionedTransaction): Promise<VersionedTransaction>;
   pollMs: number;
@@ -282,7 +330,7 @@ function handleHedgeBroadcast(
     case "notSent":
       throw new HedgeSubmitError("notSent", result.message);
     case "failed":
-      throw new HedgeSubmitError("failed", `The transaction failed: ${result.err}`);
+      throw new HedgeSubmitError("failed", "The transaction failed on chain. Review the latest state.");
     case "expired":
       throw new HedgeSubmitError("expired", BROADCAST_EXPIRED_MESSAGE);
     case "cancelled":
@@ -315,21 +363,21 @@ export async function watchHedgeProposal(input: WatchInput): Promise<{ signature
 
 /** Signs the checked bytes, broadcasts them through the shared web broadcaster and waits until decided. */
 export async function submitHedgeProposal(input: SubmitInput): Promise<{ signature: string }> {
-  const bytes = input.prepared.checked.bytes;
-  const signed = await input.signTransaction(VersionedTransaction.deserialize(bytes));
-  const out = signed.serialize();
-  // The wallet may add its signature and nothing else: the message must be the one that was checked.
-  const sent = VersionedTransaction.deserialize(out);
-  const checked = VersionedTransaction.deserialize(bytes);
-  const a = sent.message.serialize();
-  const b = checked.message.serialize();
-  if (a.length !== b.length || a.some((x, i) => x !== b[i])) throw new Error("The wallet changed the transaction");
+  const review = input.prepared;
+  const now = input.now ?? Date.now;
+  const current = () => {
+    verifyQuote(review.quote, now());
+    return input.current?.() ?? true;
+  };
+  const { signature, signed: out } = await releaseProposal({
+    rpc: input.rpc, read: review.authority, creator: review.creator, prepared: review.prepared,
+    intent: review.intent, reviewedWireHash: review.wireHash, reviewedHeight: review.height,
+    sign: input.signTransaction, current, signal: input.signal, broadcast: input.broadcast,
+    verifyPlan: () => review.verifyPlan(now()),
+  });
   const signedB64 = bytesToBase64(out);
-  const lastValidBlockHeight = input.prepared.prepared.lastValidBlockHeight;
-  const signature = extractSignature(out);
-  if (signature) {
-    input.onSigned?.({ prepared: input.prepared, signedB64, signature, lastValidBlockHeight });
-  }
+  const lastValidBlockHeight = review.height;
+  input.onSigned?.({ prepared: review, signedB64, signature, lastValidBlockHeight });
   const hasConfirm = typeof (input.rpc as { confirm?: unknown }).confirm === "function";
   const result = await broadcastTransaction({
     rpc: input.rpc,
@@ -339,9 +387,10 @@ export async function submitHedgeProposal(input: SubmitInput): Promise<{ signatu
       : {}),
     ...input.broadcastOptions,
     signed: out,
-    ...(signature ? { signature } : {}),
+    signature,
     lastValidBlockHeight,
     ...(input.signal ? { signal: input.signal } : {}),
   });
+  if (result.state === "confirmed" && (result.signature !== signature || result.status.signature !== signature)) throw new Error(CHANGED);
   return handleHedgeBroadcast(result, input.prepared, signedB64, lastValidBlockHeight);
 }

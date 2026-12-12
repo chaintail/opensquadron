@@ -5,18 +5,25 @@ import { decodeSquadsAccount } from "@opensquadron/squads";
 import { usd, leverage, percent, tokenAmount } from "@opensquadron/ui-web";
 import { computePlan, liquidationOf, shownPlan, stepLeverage, LIMITS } from "./plan.ts";
 import type { PlanInput } from "./plan.ts";
-import { capText, carryText, feeText, plannedVenue, statusText, statusWord, venueRows, VENUE_ORDER } from "./venues.ts";
+import { capText, carryText, feeText, registrationRow, statusText, statusWord, venueRows, VENUE_ORDER } from "./venues.ts";
 import { createVenueRegistry } from "@opensquadron/venues";
 import { PERCOLATOR_MARKETS_CLOSED } from "@opensquadron/venue-percolator";
 import { ledgerData, LEDGER } from "./ledger.ts";
 import { createFixtureChain, encodeMultisigAccount, fixtureQuote } from "./engine/fixture.ts";
 import { decodeVaultMessage, HedgeSubmitError, PrepareError, prepareHedgeProposal, submitHedgeProposal, watchHedgeProposal } from "./engine/build.ts";
-import { Keypair } from "@solana/web3.js";
+import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import type { PerpQuote, Rpc } from "@opensquadron/contracts";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 
 const data = ledgerData();
+const payer = Keypair.generate();
+data.snapshot.members[0]!.key = payer.publicKey.toBase58();
+const sign = async (tx: VersionedTransaction) => {
+  tx.sign([payer]);
+  return tx;
+};
+const fixedTime = () => 1796385600000;
 const jupiter = data.markets.find((m) => m.venue === "jupiter")!;
 
 function plan(ratioPct: number, movePct = -20, lev: string = LIMITS.leverageCap) {
@@ -163,7 +170,7 @@ test("venue status words blame the app, not the venue, for a close the app does 
   const rows = venueRows(data.markets, data.venueStatus);
   assert.deepEqual(rows.filter((r) => r.venue !== "percolator").map((r) => [r.venue, r.word, statusText(r.word!, r.venue)]), [
     ["jupiter", "ready", { text: "Ready", why: null }],
-    ["phoenix", "dataOnly", { text: "Data only", why: "Vault trading opens when its check passes" }],
+    ["phoenix", "dataOnly", { text: "Data only", why: "Trading is unavailable for this vault." }],
   ]);
   assert.equal(rows.find((r) => r.venue === "percolator")!.market, null);
 });
@@ -188,7 +195,7 @@ test("Phoenix registered: setup, ready and choosable, data only, by its status",
     reasons: ["Vault Phoenix trader account is not onboarded", "Vault onboarding is required"] };
   assert.equal(statusWord(notOnboarded), "needsSetup");
   assert.deepEqual(statusText("needsSetup", "phoenix"), {
-    text: "Needs setup", why: "Phoenix opens a trading account for Vault 0 first. Your wallet pays about 0.0084 SOL of account rent; no vault funds move.",
+    text: "Needs setup", why: "Vault 0 needs a Phoenix trading account. Your wallet pays rent and fees.",
   });
   // Onboarded and tradable: ready and choosable; Jupiter stays the default choice.
   const ready = { ok: true, tradable: true, closePath: true, onboarded: true, pins, reasons: [] };
@@ -196,17 +203,20 @@ test("Phoenix registered: setup, ready and choosable, data only, by its status",
   assert.deepEqual(rows.map((r) => [r.venue, r.word, r.choosable, r.selected]), [
     ["jupiter", "ready", true, true], ["phoenix", "ready", true, false], ["percolator", "marketsClosed", false, false],
   ]);
-  assert.equal(plannedVenue(rows, "jupiter"), "jupiter");
+  assert.equal(registrationRow(rows[1]!, "ready", false).word, "ready");
   const chosen = venueRows(data.markets, { ...data.venueStatus, phoenix: ready }, "phoenix");
   assert.deepEqual(chosen.map((r) => r.selected), [false, true, false]);
-  assert.equal(plannedVenue(chosen, "phoenix"), "phoenix");
-  // A gate that is missing keeps it data only, onboarded or not, and the choice falls back to Jupiter.
+  assert.equal(registrationRow(chosen[1]!, "missing", false).selected, false);
+  // An outage must not select a different venue or ask twice for setup.
   const gateMissing = { ...notOnboarded, reasons: [...notOnboarded.reasons, "G-X1b (proof/gates/x1b.json): gate evidence is missing"] };
   assert.equal(statusWord(gateMissing), "dataOnly");
   const off = venueRows(data.markets, { ...data.venueStatus, phoenix: gateMissing }, "phoenix");
-  assert.equal(plannedVenue(off, "phoenix"), "jupiter");
+  assert.equal(registrationRow(off[1]!, "ready", false).word, "registered");
+  assert.equal(registrationRow(off[1]!, "missing", true).word, "needsSetup");
+  assert.equal(registrationRow(off[1]!, undefined, true).word, "unread");
+  assert.equal(registrationRow(off[1]!, "restricted", false).word, "needsSetup");
   assert.deepEqual(off.map((r) => r.selected), [false, false, false]);
-  // A trader account without trading capabilities is not something setup fixes.
+  // The server status alone cannot authorize a capabilities update.
   assert.equal(statusWord({ ...notOnboarded, reasons: ["Vault Phoenix trader account lacks required trading capabilities", "Vault onboarding is required"] }), "dataOnly");
   // Percolator stays out of the planner even when ready.
   const percReady = venueRows(data.markets, { ...data.venueStatus, percolator: ready });
@@ -234,8 +244,8 @@ test("the built proposal passes verifyPrepared and decodes to the planned perp.o
   const creator = data.snapshot.members[0]!.key;
   const prepared = await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator });
   assert.equal(prepared.index, "3");
-  assert.equal(prepared.intent.action, "vault.createAndApprove");
-  assert.deepEqual(prepared.checked.squads.map((s) => s.name), ["vault_transaction_create", "proposal_create", "proposal_approve"]);
+  assert.equal(prepared.intent.action, "vault.create");
+  assert.deepEqual(prepared.checked.squads.map((s) => s.name), ["vault_transaction_create", "proposal_create"]);
   const create = prepared.checked.squads[0]!;
   assert.equal(create.decoded.name, "vault_transaction_create");
   if (create.decoded.name !== "vault_transaction_create") return;
@@ -249,7 +259,7 @@ test("the built proposal passes verifyPrepared and decodes to the planned perp.o
   assert.equal(a.side, "short");
   assert.equal(a.sizeUsd, "130");
   assert.equal(a.collateral?.amount, "43.5");
-  const sent = await submitHedgeProposal({ rpc: chain, prepared, signTransaction: async (tx) => tx, pollMs: 0 });
+  const sent = await submitHedgeProposal({ now: fixedTime, rpc: chain, prepared, signTransaction: sign, pollMs: 0 });
   assert.ok(sent.signature.length > 40);
   assert.equal(chain.transactionIndex(), 3n);
 });
@@ -282,12 +292,12 @@ test("a sent hedge waits through blockhash expiry with the client's confirm (QA-
       return { signature, slot: 1, confirmationStatus: "confirmed" as const, err: null };
     },
   });
-  const sent = await submitHedgeProposal({ rpc: confirming, prepared, signTransaction: async (tx) => tx, pollMs: 0 });
+  const sent = await submitHedgeProposal({ now: fixedTime, rpc: confirming, prepared, signTransaction: sign, pollMs: 0 });
   assert.deepEqual(asked, [{ signature: sent.signature, lastValidBlockHeight: prepared.prepared.lastValidBlockHeight }]);
-  const failing = Object.assign(Object.create(chain) as typeof chain, {
+  const failing = Object.assign(createFixtureChain(data.snapshot), {
     confirm: async () => { throw new Error("Transaction blockhash expired"); },
   });
-  await assert.rejects(submitHedgeProposal({ rpc: failing, prepared, signTransaction: async (tx) => tx, pollMs: 0 }), /expired/);
+  await assert.rejects(submitHedgeProposal({ now: fixedTime, rpc: failing, prepared, signTransaction: sign, pollMs: 0 }), /expired/);
 });
 
 test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches same signature while undecided, and rebuilds on fresh index after expiry", async () => {
@@ -341,7 +351,7 @@ test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches sam
     }),
   };
 
-  const sent = await submitHedgeProposal({
+  const sent = await submitHedgeProposal({ now: fixedTime,
     rpc: chainWithMember,
     broadcast,
     broadcastOptions: {
@@ -384,7 +394,7 @@ test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches sam
   };
   let caught: unknown;
   try {
-    await submitHedgeProposal({
+    await submitHedgeProposal({ now: fixedTime,
       rpc: chainWithMember,
       broadcast: broadcast2,
       broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
@@ -415,7 +425,7 @@ test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches sam
   assert.equal(walletCalls, 2);
 
   // If another proposal took index 3 on chain, rebuilding after expiry builds on fresh index 4.
-  await submitHedgeProposal({ rpc: chain, prepared: await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key }), signTransaction: async (tx) => tx, pollMs: 0 });
+  await submitHedgeProposal({ now: fixedTime, rpc: chain, prepared: await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key }), signTransaction: sign, pollMs: 0 });
   const rebuilt = await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key });
   assert.equal(rebuilt.index, "4");
 });
