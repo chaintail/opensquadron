@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Quote } from "./prices.ts";
-import { assetName, balanceReadings, basisPoints, comparePrice, parseComposite, positive, priceKey, quote } from "./prices.ts";
+import { PRICE_FRESH_MS, priceAge, outdated, assetName, balanceReadings, basisPoints, comparePrice, parseComposite, positive, priceKey, quote } from "./prices.ts";
 import { VERIFIED_USDC_MINT, WRAPPED_SOL_MINT } from "../live/tokens.ts";
 import { createFixtureData } from "../fixture/index.ts";
 
@@ -91,4 +91,22 @@ test("only valid mint identities get names and queries, with native SOL distingu
 test("no endpoint or extra payload escapes validation", () => {
   assert.deepEqual(quote({ ...cmc, endpoint: "https://invalid.invalid/path?test=redact", extra: "ignore" }), cmc);
   for (const bad of [null, { ...cmc, observedAt: -1 }, { ...cmc, source: "unknown" }, { ...cmc, slot: 1.5 }, { ...cmc, stale: 1 }]) assert.equal(quote(bad), null);
+});
+
+test("price freshness follows each source through the exact boundary and never extends a stricter limit", () => {
+  for (const source of ["cmc", "coingecko", "chain", "pyth", "jupiter", "percolator", "phoenix"] as const) {
+    const max = source === "cmc" || source === "coingecko" ? 120_000 : 60_000;
+    assert.equal(PRICE_FRESH_MS[source], max);
+    const q = reading(source, "1", max);
+    assert.equal(outdated(q, now), false);
+    assert.equal(outdated(q, now + 1), true);
+    assert.equal(outdated(q, now + 1, max * 2), true);
+    assert.equal(outdated(q, now, max - 1), true);
+    assert.equal(outdated({ ...q, observedAt: now - max - 1, sourceAt: now }, now), true);
+    assert.equal(outdated({ ...q, stale: true }, now), true);
+    assert.equal(priceAge({ ...q, sourceAt: now + 1 }, now).invalid, true);
+    assert.equal(priceAge({ ...q, observedAt: now + 1 }, now).invalid, true);
+    assert.equal(priceAge({ ...q, observedAt: now - max, sourceAt: now }, now).elapsedMs, max);
+    assert.equal(outdated(q, now, NaN), true);
+  }
 });
