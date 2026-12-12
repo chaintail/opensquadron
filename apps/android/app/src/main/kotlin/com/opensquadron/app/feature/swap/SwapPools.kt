@@ -104,7 +104,13 @@ internal fun Accounts.checkPools(quote: SwapQuote) {
         val accounts = keys.subList(offset, offset + length)
         val vault = quote.order.scope.vault
         if (leg.venue == SwapVenue.ONE) onePool(accounts, leg, vault, minimum)
-        else concentrated(accounts, leg, vault, minimum)
+        else {
+            if (keys.first() != vault) {
+                reserve(accounts[4], leg.input, vault, keys.first(), BigInteger.ZERO)
+                reserve(accounts[5], leg.output, vault, keys.first(), BigInteger.ZERO)
+            }
+            concentrated(accounts, leg, vault, minimum)
+        }
         offset += length
     }
 }
