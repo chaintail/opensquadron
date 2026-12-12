@@ -3,7 +3,7 @@ import { NotificationStore } from "./store.ts";
 import type { Device, Outcome } from "./store.ts";
 
 interface DeliverySink extends NotificationSink {
-  send(notification: Notification): Promise<Outcome>;
+  send(notification: Notification, current?: () => boolean): Promise<Outcome>;
 }
 export type SinkFactory = (device: Device, payload: PushPayload, queuedAt?: number) => DeliverySink | undefined;
 type Authorize = (device: Device) => Promise<boolean>;
@@ -45,7 +45,7 @@ export class Notifier {
             this.store.remove(device.id, device.owner);
             continue;
           }
-          outcome = await sink.send(delivery.notification);
+          outcome = await sink.send(delivery.notification, () => this.store.current(delivery, claim, this.now()));
         }
       } catch { /* Credentials and target URLs must not enter diagnostics. Retry only this delivery. */ }
       this.store.transaction(() => this.store.finish(delivery, claim, outcome, this.now()));

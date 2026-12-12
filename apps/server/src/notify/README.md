@@ -17,9 +17,23 @@ The private destination and selected events are stored in the server's protected
 
 ## Delivery and recovery
 
+For a registered device, send `DELETE /v1/devices/{id}` using the owner’s session.
+Before registering an Apple or Firebase device, the app can retain a SHA-256 digest of the
+exact UTF-8 target string in protected storage. Hash the lowercase APNs hex text, without
+decoding it first. This lets the owner recover if registration succeeded but the response
+was lost and the device token has since rotated.
+
+Use `POST /v1/devices/revoke` with a member session and JSON fields `multisig`,
+`channel` (`apns` or `fcm`) and `targetSha256` (64 lowercase hex characters).
+This idempotent operation returns 204 for a valid request, including an absent match.
+It only affects that wallet, squadron, channel and exact target. An owner can remove
+their own destination after leaving the squadron or after the channel goes offline.
+The digest is sensitive and belongs outside logs and analytics.
+
 - Only configured channels are exposed. APNs requires a validated lowercase byte token and matching environment, team and topic. See [Apple transport](../notify-apns/README.md). Telegram binds consent to a specific bot account.
 - At dispatch, recheck current membership and the database claim before a private alert leaves the queue. A confirmed departure removes this subscription. An unavailable reader delays delivery. Unsubscribing from an event or removing a destination cancels pending work. A request already accepted by a provider cannot be recalled.
 - Events and destination deliveries are written with the observed transition. Claims expire after 60 seconds. A successful acknowledgment suppresses repeats. A crash between acceptance and acknowledgment may cause a duplicate. APNs receives the same collapse ID on retries. Private requests expire after one hour or eight attempts. Provider backoff floors apply. Invalid tokens are retired only for registrations no newer than the provider's invalidation.
-- FCM uses HTTP v1 with a refreshed OAuth token, the existing payload data and notification title and body. Approved HTTPS webhooks use the exact JSON payload. Verify `X-OpenSquadron-Signature` as `sha256=` plus hex HMAC-SHA256 over `timestamp + "." + id + "." + rawRequestBody`, with the Unix seconds and ID headers `X-OpenSquadron-Timestamp` and `X-OpenSquadron-Id`. Reject stale timestamps, compare in constant time and deduplicate by ID. Use operator-controlled origins and separate secrets of at least 32 bytes.
+- FCM binds a registration to one Firebase project. A project change or legacy unbound registration requires fresh consent. The HTTP v1 sender uses [data messages](https://firebase.google.com/docs/cloud-messaging/customize-messages/set-message-type) with only `type`, `multisig` and optional decimal `index`. [Android TTL](https://firebase.google.com/docs/cloud-messaging/customize-messages/setting-message-lifespan) is the remaining queue lifetime. Android checks the account before posting generic local copy. Older clients that require title or body ignore the event. No notification block, financial wording, action or URL reaches Firebase. [Unregistered tokens](https://firebase.google.com/docs/cloud-messaging/error-codes) are retired after a provider acknowledgment.
+- Approved HTTPS webhooks use the exact JSON payload. Verify `X-OpenSquadron-Signature` as `sha256=` plus hex HMAC-SHA256 over `timestamp + "." + id + "." + rawRequestBody`, with the Unix seconds and ID headers `X-OpenSquadron-Timestamp` and `X-OpenSquadron-Id`. Reject stale timestamps, compare in constant time and deduplicate by ID. Use operator-controlled origins and separate secrets of at least 32 bytes.
 
 Run `node --test --test-concurrency=1 apps/server/src/{notify,notify-apns,watcher}/*.test.ts` in Bash with Node 24. The tests use synthetic private chats, temporary keys, Unix sockets, disposable databases and mock provider responses. They do not establish live bot configuration, APNs acceptance or device delivery.

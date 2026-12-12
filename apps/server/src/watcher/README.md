@@ -27,39 +27,18 @@ optional proposal index/market and severity. Different source ids permit repeate
 events; retries reuse the same id. The watcher does not infer agent identity from member permissions
 or manufacture position/risk readings.
 
-## Integration change request
+## Integration
 
-Ownership permits edits only under `src/watcher/**` and `src/notify/**`. Core currently discovers
-only `src/routes/<area>/index.ts` and has no notification lifecycle hook. The owned composition
-function is ready for the integration owner:
+[Server core](../core/README.md) owns one watcher and the shared SQLite connection.
+It creates a runtime only when at least one sender is fully configured. The listener
+starts before polling. Each subsequent poll runs after the previous one finishes.
+Shutdown drains active delivery and polling before closing the database.
 
-```ts
-import { createNotificationRuntime } from "../../watcher/index.ts";
-
-// Construct once with core's existing services, before mounting the final error handlers.
-const notifications = createNotificationRuntime(core, {
-  rpc,                         // Rpc configured with two independent endpoint hosts
-  webOrigin,                   // HTTPS origin used in proposal links
-  senders: {
-    telegram: { botToken },     // read from the host secret environment
-    fcm: { projectId, accessToken }, // bounded, refreshing OAuth access-token provider
-    webhook: { origins, secretFor }, // operator-controlled allowlist and per-recipient secrets
-  },
-});
-app.use("/v1", notifications.router);
-notifications.start();
-
-// During shutdown, before core closes its database:
-await notifications.close();
-```
-
-The integration owner adds `src/routes/devices/index.ts`, exporting a configured router using this
-runtime, and wires exactly one watcher startup and awaited shutdown in core. The router must share
-the runtime's database and sender configuration. No unowned file has been modified here. Merely
-importing these modules starts no polling and makes no external calls. The runtime and direct
-watcher both expose polling for a one-shot job. `close()` drains active polling and delivery work;
-the caller owns the shared SQLite connection. Scheduling uses an unreferenced timer and schedules
-the next poll only after completion.
+The runtime uses two independent endpoints for proposal reads, the approved HTTPS app
+origin for links and a fresh membership check for private delivery. Management routes use
+the same registration store and sender scopes. [Consent and recovery](../notify/README.md)
+cover private Telegram pairing, device-token rotation and owner revocation. Importing
+the modules alone starts no polling or external calls.
 
 ## Verification
 
@@ -81,12 +60,5 @@ read receipts for local bytes; it does not establish independence of live endpoi
 
 HTTP route tests run over Unix sockets with temporary route folders and clean up listeners,
 databases and temporary files. No TCP port, VM lease, live chain transaction, live notification,
-paid endpoint or API key is used. Telegram/FCM delivery to a physical device and the production
-webhook endpoint remain unchecked; provider credentials and the integration startup wiring settle
-those checks. All offline test sends use injected transports.
-
-The repository-wide guard run currently rejects three pre-existing text-gate findings in
-`packages/market/src/coingecko/README.md`, `index.ts` and `smoke.ts`. The same command with
-`--head main` reproduces them. These files are outside SRV-05 ownership and require the market
-owner's correction. `check-guards.py` compares the current and control diagnostics and fails on
-any added finding; it does not claim the full repository guard is green.
+paid endpoint or API key is used. All offline test sends use injected transports.
+Physical device delivery and live webhook acceptance require separate authorized validation.

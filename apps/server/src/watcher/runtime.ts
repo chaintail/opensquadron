@@ -2,7 +2,7 @@ import type { Address, ProposalStatus, Rpc } from "@opensquadron/contracts";
 import type { AuditNotifier, WatcherTriggerEvent } from "@opensquadron/agent";
 import { createStoreNotificationPublisher } from "@opensquadron/agent/server";
 import type { CoreServices } from "../core/index.ts";
-import { Notifier, NotificationStore, createDeviceRouter, createSinkFactory, notificationMessage, telegramBinding } from "../notify/index.ts";
+import { Notifier, NotificationStore, createDeviceRouter, createSinkFactory, fcmScope, notificationMessage, telegramBinding } from "../notify/index.ts";
 import type { MemberReader } from "../core/membership.ts";
 import type { SenderOptions } from "../notify/index.ts";
 import { squadsProposalSource } from "./source.ts";
@@ -95,6 +95,7 @@ export function createNotificationRuntime(core: CoreServices, options: {
     ...(options.senders.webhook ? ["webhook" as const] : []),
   ];
   const router = createDeviceRouter(core, store, { channels, webhookOrigins: options.senders.webhook?.origins,
+    fcmScope: options.senders.fcm && fcmScope(options.senders.fcm.projectId),
     telegram, apnsScope: options.senders.apns?.scope, now });
   let schedule: ReturnType<ProposalWatcher["start"]> | undefined;
   return {

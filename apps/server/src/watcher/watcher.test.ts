@@ -10,7 +10,7 @@ import { advance, approve, createVaultTransaction, execute, makeSvm, propose, re
 import { describePush } from "@opensquadron/decode";
 import { Store } from "../core/store.ts";
 import { createApp, loadConfig } from "../core/index.ts";
-import { Notifier, NotificationStore, createSinkFactory, notificationMessage } from "../notify/index.ts";
+import { Notifier, NotificationStore, createSinkFactory, fcmScope, notificationMessage } from "../notify/index.ts";
 import type { SinkFactory } from "../notify/index.ts";
 import { ProposalWatcher } from "./watcher.ts";
 import { squadsProposalSource } from "./source.ts";
@@ -33,7 +33,8 @@ function view(overrides: Partial<ProposalView> = {}): ProposalView {
 }
 function register(store: NotificationStore, address = multisig, events = allEvents, paired = false) {
   store.register(owner, { multisig: address, channel: "telegram", target: "12345", events }, paired ? consent : undefined);
-  store.register(owner, { multisig: address, channel: "fcm", target: "fcm-test-token", events });
+  store.register(owner, { multisig: address, channel: "fcm", target: "fcm-test-token", events },
+    paired ? { scope: fcmScope("treasury-test"), registeredAt: 0 } : undefined);
 }
 
 test("SRV-05 acceptance: testkit proposal calls Telegram and FCM once with contract payload; repeat poll sends nothing", async t => {
@@ -46,15 +47,15 @@ test("SRV-05 acceptance: testkit proposal calls Telegram and FCM once with contr
   let now = Number(svm.getClock().unixTimestamp) * 1000;
   const requests: { url: string; init: RequestInit; body: Record<string, unknown> }[] = [];
   const calls: { channel: string; payload: PushPayload }[] = [];
-  const realSinks = createSinkFactory({ telegram: telegram.config, webOrigin,
+  const realSinks = createSinkFactory({ telegram: telegram.config, webOrigin, now: () => now,
     fcm: { projectId: "treasury-test", accessToken: async () => "test-access" },
     fetcher: async (url, init) => {
       const target = String(url);
       requests.push({ url: target, init: init!, body: JSON.parse(init!.body as string) });
       return Response.json(target.includes("telegram") ? { ok: true } : { name: "projects/treasury-test/messages/1" });
     } });
-  const sinkFor: SinkFactory = (device, payload) => {
-    const sink = realSinks(device, payload)!;
+  const sinkFor: SinkFactory = (device, payload, queuedAt) => {
+    const sink = realSinks(device, payload, queuedAt)!;
     return { channel: sink.channel, async send(notification) {
       calls.push({ channel: device.channel, payload: PushPayloadSchema.strict().parse(payload) });
       return sink.send(notification);
@@ -78,9 +79,9 @@ test("SRV-05 acceptance: testkit proposal calls Telegram and FCM once with contr
   assert.equal(requests[0]!.body.text, "OpenSquadron\nOpen the app to review an update.");
   assert.deepEqual(requests[0]!.body.reply_markup,
     { inline_keyboard: [[{ text: "Review update", url: `${webOrigin}/s/${address}/p/1` }]] });
-  const fcm = requests[1]!.body.message as { token: string; data: unknown };
-  assert.deepEqual(fcm.data, payload);
-  assert.equal(fcm.token, "fcm-test-token");
+  assert.deepEqual(requests[1]!.body.message, {
+    token: "fcm-test-token", data: { type: "proposal.new", multisig: address, index: "1" }, android: { ttl: "3600s" },
+  });
   assert.equal(new Headers(requests[1]!.init.headers).get("authorization"), "Bearer test-access");
   assert.equal((await watcher.poll()).delivered, 0);
   assert.equal(calls.length, 2);
