@@ -330,6 +330,24 @@ private final class WiringChainTransport: RpcTransport, @unchecked Sendable {
                     ]),
                 ]), sortedKeys: false)
 
+            case "simulateTransaction":
+                let txB64 = parsed["params"]?.arrayValue?.first?.stringValue ?? ""
+                guard try ByteCodec.decodeCanonicalBase64(txB64).count >= 65 else {
+                    throw RpcError.rpcResponse(code: -32002, message: "Malformed simulation transaction")
+                }
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"),
+                    "id": id,
+                    "result": .object([
+                        "context": .object(["slot": .uint64(900)]),
+                        "value": .object([
+                            "err": .null,
+                            "logs": .array([.string("Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success")]),
+                            "unitsConsumed": .uint64(42000),
+                        ]),
+                    ]),
+                ]), sortedKeys: false)
+
             case "sendTransaction":
                 let txB64 = parsed["params"]?.arrayValue?.first?.stringValue ?? ""
                 let raw = try ByteCodec.decodeCanonicalBase64(txB64)
