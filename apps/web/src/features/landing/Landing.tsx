@@ -3,6 +3,7 @@ import type { SquadronOverview } from "@opensquadron/contracts";
 import { Button, Glyph, MoneyDisplay, SourceChip, ToneTag, clock } from "@opensquadron/ui-web";
 import { Link, ReadErrorText, isAddress, readWait, shortAddress, useIdentity, useStickyParams } from "../../app/index.ts";
 import { useOverview, useSquadrons } from "../../data/api/index.ts";
+import { PRICE_FRESH_MS } from "../../data/market/prices.ts";
 import { useBook } from "../squadrons/useBook.ts";
 import { readLinks } from "./links.ts";
 import { homeTarget, treasuryFacts } from "./model.ts";
@@ -106,17 +107,18 @@ function Problem({ failure, text, retry, stale = false }: {
 }
 
 function Summary({ data }: { data: SquadronOverview }) {
-  const [now, setNow] = useState(Date.now);
+  const [tick, setNow] = useState(Date.now);
   useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
   }, []);
-  const { valuation, voters, price } = treasuryFacts(data);
+  const now = Math.max(tick, Date.now());
+  const { valuation, voters, price } = treasuryFacts(data, now);
   return (
     <div className="lp-summary">
       <div className="lp-line os-t-body-small os-muted">
         <span>{valuation === "partial" ? "Priced holdings only" : "Net asset value"}</span>
-        {price ? <SourceChip reading={price} now={now} freshMs={120_000} testId="landing-source" /> : null}
+        {price ? <SourceChip reading={price} now={now} freshMs={PRICE_FRESH_MS[price.source]} testId="landing-source" /> : null}
       </div>
       {valuation === "unavailable" ? (
         <p className="os-t-heading">Prices unavailable</p>
