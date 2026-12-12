@@ -168,7 +168,7 @@ const draft: DraftCard = {
   expiresAt: STATE_NOW + 272_000,
   observedAt: OBSERVED,
 };
-draft.link = `https://opensquadron.pages.dev${draftPath(MULTISIG, draft.request)}`;
+draft.link = `https://opensquadron.pages.dev${draftPath(MULTISIG, draft.request)}&expiresAt=${draft.expiresAt}`;
 
 const stopDraft: DraftCard = {
   ...draft,
@@ -177,7 +177,7 @@ const stopDraft: DraftCard = {
   verdict: "stop",
   findings: [stopFinding],
 };
-stopDraft.link = `https://opensquadron.pages.dev${draftPath(MULTISIG, stopDraft.request)}`;
+stopDraft.link = `https://opensquadron.pages.dev${draftPath(MULTISIG, stopDraft.request)}&expiresAt=${stopDraft.expiresAt}`;
 
 const perpDraft: DraftCard = {
   ...draft,
@@ -186,7 +186,7 @@ const perpDraft: DraftCard = {
   verdict: "pass",
   findings: [finding("market.perpLimit", "pass", "Limit price is within the tolerance of the reference", { adversePct: "0.2" }, [reading("129.86", "coingecko", 12_000)])],
 };
-perpDraft.link = `https://opensquadron.pages.dev${draftPath(MULTISIG, perpDraft.request)}`;
+perpDraft.link = `https://opensquadron.pages.dev${draftPath(MULTISIG, perpDraft.request)}&expiresAt=${perpDraft.expiresAt}`;
 
 const holding: DraftUi = { ack: false, phase: "holding", hold: 0.5 };
 const submitted: DraftUi = { ack: false, phase: "done", hold: 0, result: { index: "11", link: `${LINK}/p/11` } };
