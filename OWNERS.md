@@ -278,6 +278,9 @@ I-13: apps/ios/App/Features/Activity/** apps/ios/App/Features/Members/** apps/io
 I-14: apps/ios/App/Features/Create/**
 I-15: apps/ios/App/Features/Positions/** apps/ios/App/Features/Risk/** apps/ios/App/Features/Swap/**
 I-16: apps/ios/App/Features/Agents/** apps/ios/App/Features/Notifications/**
+I-17: apps/ios/App/Features/More/**
+A-29: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/more/**
+EXT-01: apps/extension/**
 WEB-30: apps/web/src/features/apps/**
 WEB-31: apps/web/src/features/limits/**
 WEB-32: apps/web/src/data/market/**
