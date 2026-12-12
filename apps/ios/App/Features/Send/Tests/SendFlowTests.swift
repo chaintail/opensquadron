@@ -43,9 +43,11 @@ private actor SendRPC: RpcTransport {
     private let active = "1a5ebdbb74883521915ee17b66d49034efa32b49360e65a18c67f321bfb7d6111646dfda99b8c2d701000000000020000100f1536500000000ff000000000000000000000000"
     var confirmed = false
     var changed = false
+    private var wrongNetwork = false
     private(set) var methods: [String] = []
 
     func confirmStatus() { confirmed = true }
+    func changeNetwork(_ wrong: Bool) { wrongNetwork = wrong }
     func changeMembership() { changed = true }
 
     func post(endpoint: URL, body: Data) async throws -> Data {
@@ -70,6 +72,8 @@ private actor SendRPC: RpcTransport {
         func rent(_ size: Int) -> UInt64 { UInt64(128 + size) * 6_960 }
         let wallet: UInt64 = 20_000_000
         switch method {
+        case "getGenesisHash":
+            return reply(.string(wrongNetwork ? "other" : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
         case "getProgramAccounts" where policy: return context(.array([]))
         case "getSignatureStatuses":
             let value: JSONValue = confirmed ? .object([
@@ -313,6 +317,24 @@ final class SendFlowTests: XCTestCase {
         XCTAssertTrue(calls.isEmpty)
     }
 
+    func testProviderSwitchBeforeHoldPreventsWalletAndBroadcast() async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let rpc = SendRPC()
+        let wallet = SendWallet()
+        let journal = CreationJournal(directory: directory)
+        let session = await prepare(rpc: rpc, wallet: wallet, journal: journal)
+        await rpc.changeNetwork(true)
+        session.confirm()
+        await session.task?.value
+        guard case .failed(let detail) = session.phase else { return XCTFail("Expected mainnet requirement") }
+        XCTAssertTrue(detail.contains("mainnet"))
+        let calls = await wallet.calls
+        let methods = await rpc.methods
+        XCTAssertTrue(calls.isEmpty)
+        XCTAssertFalse(methods.contains("sendTransaction"))
+        XCTAssertNil(try journal.load(multisig: SendFixture.multisig, creator: SendFixture.creator))
+    }
+
     func testStatusOnlyReloadPreservesAmbiguousSubmissionThenClearsOnBothConfirmations() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let journal = CreationJournal(directory: directory)
@@ -329,12 +351,17 @@ final class SendFlowTests: XCTestCase {
         XCTAssertTrue(tracker.blocked)
         XCTAssertEqual(tracker.entry, pending)
         await rpc.confirmStatus()
+        await rpc.changeNetwork(true)
+        await tracker.refresh(multisig: entry.multisig, creator: entry.creator, settings: SendFixture.settings, transport: rpc)
+        XCTAssertTrue(tracker.blocked)
+        XCTAssertEqual(try reloaded.load(multisig: entry.multisig, creator: entry.creator), pending)
+        await rpc.changeNetwork(false)
         await tracker.refresh(multisig: entry.multisig, creator: entry.creator, settings: SendFixture.settings, transport: rpc)
         XCTAssertFalse(tracker.blocked)
         XCTAssertEqual(tracker.confirmed, pending)
         XCTAssertNil(try reloaded.load(multisig: entry.multisig, creator: entry.creator))
         let methods = await rpc.methods
-        XCTAssertTrue(Set(methods).isSubset(of: ["getSignatureStatuses", "getEpochInfo"]))
+        XCTAssertTrue(Set(methods).isSubset(of: ["getGenesisHash", "getSignatureStatuses", "getEpochInfo"]))
     }
 
     func testPartialHandoffAndCorruptJournalFailClosed() async throws {

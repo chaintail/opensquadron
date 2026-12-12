@@ -120,7 +120,7 @@ final class PendingCreationTracker: ObservableObject {
         } catch {
             guard token == run, !Task.isCancelled else { return }
             blocked = true
-            message = error is CreationError ? error.localizedDescription :
+            message = error is CreationError || error is MainnetVerificationError ? error.localizedDescription :
                 "The previous proposal is still unconfirmed. Check its status before creating another."
         }
     }

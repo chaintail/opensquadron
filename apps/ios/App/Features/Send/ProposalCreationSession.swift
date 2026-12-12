@@ -176,6 +176,7 @@ final class ProposalCreationSession: ObservableObject {
 
     static func explain(_ error: Error) -> String {
         switch error {
+        case let error as MainnetVerificationError: return error.localizedDescription
         case let error as VaultProposalError: return error.localizedDescription
         case let error as GovernanceError: return error.localizedDescription
         case let error as CreationError: return error.localizedDescription
