@@ -77,8 +77,10 @@ test('a local recording marks results and errors, strips hosted card metadata an
     assert.deepEqual(tools.map(t => t.name), TOOL_NAMES);
     assert.ok(tools.every(t => !t._meta?.['openai/outputTemplate'] && !t._meta?.securitySchemes));
     assert.equal(tools.at(-1)?._meta?.['openai/visibility'], 'private');
+    const disabled = ['draft_transfer', 'draft_swap', 'draft_perp_order', 'submit_proposal'];
+    assert.deepEqual(tools.filter(t => t.title?.startsWith('Unavailable')).map(t => t.name), disabled);
     for (const tool of tools) {
-      if (tool.annotations?.readOnlyHint) {
+      if (!disabled.includes(tool.name)) {
         assert.match(tool.title!, /Offline example/);
         assert.ok(tool.description?.includes(notice));
         continue;
@@ -109,7 +111,9 @@ test('custom local reads stay distinct from examples and from hosted app resourc
     assert.match(client.getInstructions()!, /read-only/);
     const { tools } = await client.listTools();
     assert.doesNotMatch(JSON.stringify(tools), /Offline example|openai\/outputTemplate/);
-    assert.equal((await client.callTool({ name: 'submit_proposal', arguments: { ...inputs.submit_proposal } })).isError, true);
+    for (const name of ['draft_transfer', 'draft_swap', 'draft_perp_order', 'submit_proposal'] as const) {
+      assert.equal((await client.callTool({ name, arguments: { ...inputs[name] } })).isError, true);
+    }
   }, { presentation: { mode: 'local' } });
   await connected(async client => {
     assert.equal(client.getInstructions(), undefined);

@@ -24,9 +24,20 @@ export interface LocalRecording {
 type Presentation = 'contract' | 'mcp-app' | { mode: 'local'; recording?: LocalRecording };
 const readOnly = 'This local connection is read-only. It cannot draft or submit proposals.';
 
+// Hosted drafts carry read scope because preparing one makes no transaction.
+// The local reader has neither a live simulation nor a wallet review flow.
+const localReads = new Set<string>([
+  'list_squadrons', 'get_treasury', 'get_positions', 'get_exposure', 'list_proposals',
+  'analyze_proposal', 'get_policies', 'check_compliance', 'simulate_hedge',
+] satisfies ToolName[]);
+
+export function isLocalRead(name: string): boolean {
+  return localReads.has(name);
+}
+
 function localDescriptor(tool: Tool, index: number, recording?: LocalRecording): Tool {
   const { scope, name, visibility } = TOOL_CONTRACT.tools[index]!;
-  const available = scope === 'read';
+  const available = scope === 'read' && isLocalRead(name);
   const title = [!available ? 'Unavailable' : recording ? 'Offline example' : '', tool.title ?? name].filter(Boolean).join(' · ');
   const description = !available ? readOnly : recording
     ? [recording.notice, recording.descriptions[name] ?? tool.title ?? name].join(' ')
@@ -70,7 +81,9 @@ export function createMcpToolRegistry(options: McpToolOptions, presentation: Pre
       const tool = entries.get(request.params.name as ToolName);
       if (!tool) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool.');
       // Enforce local mode before authorization or dispatch, even for an overly broad principal.
-      if (local && tool.entry.scope !== 'read') return { isError: true, content: [{ type: 'text', text: readOnly }] };
+      if (local && (tool.entry.scope !== 'read' || !isLocalRead(tool.entry.name))) {
+        return { isError: true, content: [{ type: 'text', text: readOnly }] };
+      }
       const args = request.params.arguments ?? {};
       if (!tool.input(args).valid || !AGENTIC_SCHEMAS[tool.entry.input as AgenticSchemaName].safeParse(args).success) {
         throw new McpError(ErrorCode.InvalidParams, 'Arguments do not match the tool contract.');
