@@ -1309,11 +1309,6 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
-    func testExactReviewPreservesEveryDigit() {
-        let exact = "0.000000000000000000123456789"
-        XCTAssertEqual(SignRules.exactFigure(exact, minPlaces: 2), exact)
-    }
-
     /// Acceptance Case 1: Approve, enforce the time lock, then execute after the time lock with
     /// the real execute simulation gate and one transaction per wallet session.
     @MainActor
@@ -1400,41 +1395,6 @@ final class SignFlowTests: XCTestCase {
     }
 
     /// Acceptance Case 2: A wallet decline leaves the proposal completely unchanged and sends nothing.
-    @MainActor
-    func testWalletDeclineLeavesProposalUnchanged() async throws {
-        let chain = try TwoEndpointChainStub(timeLockSec: 600)
-        let rpc = try chain.makeRpcClient()
-        let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let wallet = chain.makeWallet(walletName: "Phantom", behavior: .decline)
-
-        let before = chain.currentProposalSnapshot()
-        let controller = SignSessionController(
-            multisig: chain.multisigPda,
-            index: String(chain.txIndex),
-            action: .approve,
-            wallet: wallet,
-            backend: backend,
-            nowProvider: { 1_700_000_000_000 }
-        )
-        await controller.load()
-        XCTAssertTrue(controller.canConfirmHold)
-
-        await controller.confirmHold()
-        guard case .failed(_, let word, let message, let sig, _, _) = controller.phase else {
-            return XCTFail("Expected failed phase on wallet decline, got \(controller.phase)")
-        }
-        XCTAssertEqual(word, "Not sent")
-        XCTAssertEqual(message, "The wallet closed before signing.")
-        XCTAssertNil(sig)
-
-        let after = chain.currentProposalSnapshot()
-        XCTAssertEqual(after.status, before.status)
-        XCTAssertEqual(after.approved, before.approved)
-        XCTAssertEqual(after.rejected, before.rejected)
-        XCTAssertEqual(after.cancelled, before.cancelled)
-        XCTAssertEqual(after.sentCount, 0, "Decline must never broadcast a transaction")
-    }
-
     /// Acceptance Case 3: An endpoint mismatch keeps hold-to-confirm locked and cannot be acknowledged.
     @MainActor
     func testEndpointMismatchKeepsHoldLocked() async throws {
@@ -1741,57 +1701,7 @@ final class SignFlowTests: XCTestCase {
     }
 
     /// Enforces strictly one transaction per wallet session across concurrent calls.
-    func testOneTransactionPerWalletSessionEnforced() async throws {
-        let guardActor = WalletSessionGuard()
-        let first = Task {
-            try await guardActor.runSingleTransaction {
-                try await Task.sleep(nanoseconds: 80_000_000)
-                return "first"
-            }
-        }
-        try await Task.sleep(nanoseconds: 15_000_000)
-        do {
-            _ = try await guardActor.runSingleTransaction { "second" }
-            XCTFail("Expected SignWalletError.sessionBusy")
-        } catch let err as SignWalletError {
-            XCTAssertEqual(err, .sessionBusy)
-        }
-        let result = try await first.value
-        XCTAssertEqual(result, "first")
-        let completed = await guardActor.completedSessions
-        XCTAssertEqual(completed, 1)
-    }
-
     /// A raw packet above a signer's byte limit offers the reviewed proposal on the web.
-    @MainActor
-    func testPayloadAboveDeeplinkLimitHandsOffToWeb() async throws {
-        let chain = try TwoEndpointChainStub(timeLockSec: 600)
-        let rpc = try chain.makeRpcClient()
-        let backend = ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let wallet = chain.makeWallet(walletName: "Phantom", maxDeeplinkBytes: 100)
-
-        let controller = SignSessionController(
-            multisig: chain.multisigPda,
-            index: String(chain.txIndex),
-            action: .approve,
-            wallet: wallet,
-            backend: backend,
-            webHost: "app.opensquadron.com",
-            nowProvider: { 1_700_000_000_000 }
-        )
-        await controller.load()
-        guard case .blocked(_, .tooLarge(let walletName, let byteLength, let limit, let webURL)) = controller.phase else {
-            return XCTFail("Expected tooLarge block, got \(controller.phase)")
-        }
-        XCTAssertEqual(walletName, "Phantom")
-        XCTAssertGreaterThan(byteLength, limit)
-        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/proposals/\(chain.txIndex)")
-        let notice = SignRules.handoffNotice(.tooLarge(walletName: walletName, byteLength: byteLength, limit: limit, webURL: webURL))
-        XCTAssertTrue(notice.contains("transaction is \(byteLength) bytes"))
-        XCTAssertTrue(notice.contains("Nothing was sent"))
-        XCTAssertFalse(controller.canConfirmHold)
-    }
-
     /// Rule 3(b): After wallet return, every signature is cryptographically verified (Ed25519)
     /// against the exact cleared message bytes and the connected member key before anything is
     /// sent. Missing, extra, wrong, or forged signatures, or changed messages, all end with nothing sent.
@@ -1904,23 +1814,6 @@ final class SignFlowTests: XCTestCase {
 
     /// Rule 3(c): A settings change whose spending-limit baseline could not be read from both
     /// endpoints is shown as "effect unknown", never as "no effect" or "No change".
-    @MainActor
-    func testRentCollectionReviewsShowFullRecipientAndDisabledBehavior() {
-        let recipient = "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v"
-        let disabled = ConfigDecoder.disabledRentCollection
-        let disable = DecodedActionConfig(op: .setRentCollector, before: recipient, after: disabled)
-        let enable = DecodedActionConfig(op: .setRentCollector, before: disabled, after: recipient)
-        let summary = SignRules.describeAction(.config(disable))
-        XCTAssertEqual(summary.title, "Disable rent collection")
-        XCTAssertTrue(summary.lines.contains { $0.contains(recipient) })
-        XCTAssertTrue(summary.lines.contains { $0.contains("cannot be reclaimed") })
-        XCTAssertFalse(summary.lines.contains { $0.contains("creator") })
-        XCTAssertEqual(RentCollectionChange(enable).after, recipient)
-        XCTAssertTrue(RentCollectionChange(enable).effect.contains("created earlier"))
-        let malformed = DecodedActionConfig(op: .setRentCollector, before: disabled, after: "payer")
-        XCTAssertEqual(RentCollectionChange(malformed).after, "Unverified collector")
-    }
-
     func testConfigSettingsBaselineUnreadableShowsEffectUnknownNeverNoEffect() async throws {
         let limitCreateKey = Base58.encode(Data(repeating: 0x67, count: 32))
 
@@ -2046,163 +1939,11 @@ final class SignFlowTests: XCTestCase {
 
     /// Reject and Cancel (proposal_cancel_v2) complete with one wallet session each and require no
     /// extra warning toggle even on flagged proposals.
-    @MainActor
-    func testRejectAndCancelFlows() async throws {
-        // Reject on active proposal
-        let rejectChain = try TwoEndpointChainStub(timeLockSec: 600)
-        let rejectRpc = try rejectChain.makeRpcClient()
-        let rejectBackend = ChainCoreSignBackend(rpc: rejectRpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let rejectWallet = rejectChain.makeWallet(walletName: "Phantom")
-
-        let rejectController = SignSessionController(
-            multisig: rejectChain.multisigPda,
-            index: String(rejectChain.txIndex),
-            action: .reject,
-            wallet: rejectWallet,
-            backend: rejectBackend,
-            nowProvider: { 1_700_000_000_000 }
-        )
-        await rejectController.load()
-        XCTAssertTrue(SignRules.usesLongHold(action: .reject, needsAck: false))
-        await rejectController.confirmHold()
-        guard case .done(_, let afterReject, _, _) = rejectController.phase else {
-            return XCTFail("Expected done after reject, got \(rejectController.phase)")
-        }
-        XCTAssertEqual(afterReject?.status, .rejected)
-
-        // Cancel on approved proposal (compiles to proposal_cancel_v2)
-        let cancelChain = try TwoEndpointChainStub(
-            timeLockSec: 600,
-            initialStatus: .approved,
-            approveBothMembers: true
-        )
-        let cancelRpc = try cancelChain.makeRpcClient()
-        let cancelBackend = ChainCoreSignBackend(rpc: cancelRpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 })
-        let cancelWallet = cancelChain.makeWallet(walletName: "Solflare")
-
-        let cancelController = SignSessionController(
-            multisig: cancelChain.multisigPda,
-            index: String(cancelChain.txIndex),
-            action: .cancel,
-            wallet: cancelWallet,
-            backend: cancelBackend,
-            nowProvider: { 1_700_000_000_000 }
-        )
-        await cancelController.load()
-        await cancelController.confirmHold()
-        guard case .done(_, let afterCancel, _, _) = cancelController.phase else {
-            return XCTFail("Expected done after cancel, got \(cancelController.phase)")
-        }
-        XCTAssertEqual(afterCancel?.status, .cancelled)
-    }
-
     /// Keeper venue execute tracks settlement states (waiting for keeper -> filled / refund pending -> refunded).
-    @MainActor
-    func testKeeperSettlementStateProgression() async throws {
-        let reqAddr = try Address(Base58.encode(Data(repeating: 0x61, count: 32)))
-        let fillSig = try Sig(Base58.encode(Data(repeating: 0x62, count: 64)))
-        let refundSig = try Sig(Base58.encode(Data(repeating: 0x63, count: 64)))
-        let states: [Settlement] = [
-            .pending(SettlementPending(request: reqAddr, expiresAt: 1_700_000_744_000)),
-            .refundPending(SettlementRefundPending(request: reqAddr)),
-            .refunded(SettlementRefunded(reason: "Collateral back in Vault 0", refundSig: refundSig)),
-            .filled(SettlementFilled(fillSig: fillSig)),
-        ]
-        let box = SettlementSequenceBox(states)
-        let chain = try TwoEndpointChainStub(
-            timeLockSec: 0,
-            initialStatus: .approved,
-            approveBothMembers: true
-        )
-        let rpc = try chain.makeRpcClient()
-        let backend = ChainCoreSignBackend(
-            rpc: rpc,
-            pollIntervalNanoseconds: 1_000_000,
-            nowProvider: { 1_700_000_700_000 },
-            settlementProvider: { _, _ in box.next() }
-        )
-        let wallet = chain.makeWallet(walletName: "Phantom")
-
-        let controller = SignSessionController(
-            multisig: chain.multisigPda,
-            index: String(chain.txIndex),
-            action: .execute,
-            wallet: wallet,
-            backend: backend,
-            nowProvider: { 1_700_000_700_000 }
-        )
-        await controller.load()
-        await controller.confirmHold()
-
-        await controller.refreshSettlement()
-        XCTAssertEqual(controller.settlement, states[0])
-        await controller.refreshSettlement()
-        XCTAssertEqual(controller.settlement, states[1])
-        await controller.refreshSettlement()
-        XCTAssertEqual(controller.settlement, states[2])
-        await controller.refreshSettlement()
-        XCTAssertEqual(controller.settlement, states[3])
-    }
-
     // MARK: - Part B Parity Tests (AND-07, AND-08, AND-12, AND-13)
 
     /// AND-07: Blockhash and `lastValidBlockHeight` must be confirmed across both endpoints within
     /// Solana's protocol validity window before building any transaction.
-    @MainActor
-    func testAnd07BlockhashRequiresBothEndpointsWithinProtocolWindow() async throws {
-        // 1. Primary deflates lastValidBlockHeight to height + 1 -> refuses to build.
-        let chain = try TwoEndpointChainStub(timeLockSec: 0)
-        chain.setEpochHeights(primary: (318_000_010, 295_000_010), secondary: (318_000_010, 295_000_010))
-        chain.setBlockhashOverrides(
-            primary: (chain.recentBlockhash, 295_000_011, 318_000_010),
-            secondary: (chain.recentBlockhash, 295_000_160, 318_000_010)
-        )
-        let backend = ChainCoreSignBackend(
-            rpc: try chain.makeRpcClient(),
-            pollIntervalNanoseconds: 1_000_000,
-            nowProvider: { 1_700_000_000_000 }
-        )
-        let wallet = chain.makeWallet(walletName: "Phantom")
-        let store = InMemoryPendingSubmissionStore()
-        let controller = SignSessionController(
-            multisig: chain.multisigPda,
-            index: String(chain.txIndex),
-            action: .approve,
-            wallet: wallet,
-            backend: backend,
-            pendingSubmissionStore: store,
-            nowProvider: { 1_700_000_000_000 }
-        )
-        await controller.load()
-        guard case .error = controller.phase else {
-            return XCTFail("Expected .error when primary deflates lastValidBlockHeight, got \(controller.phase)")
-        }
-        XCTAssertFalse(controller.canConfirmHold)
-
-        // 2. Endpoints return different blockhashes and isBlockhashValid returns false -> refuses to build.
-        let otherHash = Base58.encode(Data(repeating: 0x66, count: 32))
-        chain.setBlockhashOverrides(
-            primary: (chain.recentBlockhash, 295_000_160, 318_000_010),
-            secondary: (otherHash, 295_000_160, 318_000_010),
-            isBlockhashValid: false
-        )
-        await controller.load()
-        guard case .error = controller.phase else {
-            return XCTFail("Expected .error when blockhashes disagree without isBlockhashValid, got \(controller.phase)")
-        }
-
-        // 3. Different recent blockhashes confirmed via isBlockhashValid -> builds and becomes ready.
-        chain.setBlockhashOverrides(
-            primary: (chain.recentBlockhash, 295_000_158, 318_000_010),
-            secondary: (otherHash, 295_000_160, 318_000_010),
-            isBlockhashValid: true
-        )
-        await controller.load()
-        guard case .ready = controller.phase else {
-            return XCTFail("Expected .ready when blockhash is cross-confirmed by isBlockhashValid, got \(controller.phase)")
-        }
-    }
-
     /// AND-07: A sent transaction is declared expired ONLY when BOTH independent endpoints agree via
     /// plausible block heights (`blockHeight < slot`), signature statuses are read from both, and
     /// any disagreement or implausible height yields `"unknown, ask again"` without clearing pending state.

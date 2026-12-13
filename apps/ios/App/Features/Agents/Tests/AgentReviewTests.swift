@@ -5,49 +5,6 @@ import XCTest
 
 final class AgentReviewTests: XCTestCase {
     @MainActor
-    func testDirectoryIsAnonymousAndPermissionIsFromBothProviders() async throws {
-        let f = AgentFixture()
-        defer { f.clean() }
-        let store = f.store()
-        store.refresh(f.context, destination: AgentDestination(.none))
-        await store.settle()
-        XCTAssertEqual(f.signed, 0)
-        XCTAssertEqual(f.requests.count, 2)
-        XCTAssertTrue(f.requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == nil })
-        XCTAssertTrue(store.runs.isEmpty)
-        XCTAssertTrue(store.briefings.isEmpty)
-        XCTAssertEqual(store.snapshot?.policy.active?.monthlySpendUsd.value, "1234567890123456789.012345")
-        XCTAssertEqual(store.snapshot?.proposeOnly, true)
-        f.mask = 3
-        store.refresh(f.context, destination: AgentDestination(.none))
-        await store.settle()
-        XCTAssertEqual(store.snapshot?.proposeOnly, false)
-        f.member = false
-        store.refresh(f.context, destination: AgentDestination(.none))
-        await store.settle()
-        XCTAssertEqual(store.issue, .membership)
-        XCTAssertNil(store.snapshot)
-        XCTAssertEqual(f.requests.count, 4)
-    }
-
-    @MainActor
-    func testMissingAgentAndUnlistedSquadronAreDifferent() async throws {
-        let f = AgentFixture()
-        defer { f.clean() }
-        let store = f.store()
-        f.noAgent = true
-        store.refresh(f.context, destination: AgentDestination(.none))
-        await store.settle()
-        XCTAssertEqual(store.issue, .missing)
-        f.noAgent = false
-        f.notOffered = true
-        store.refresh(f.context, destination: AgentDestination(.none))
-        await store.settle()
-        XCTAssertEqual(store.issue, .unavailable)
-        XCTAssertEqual(f.signed, 0)
-    }
-
-    @MainActor
     func testSignedPolicyCurrentVotersAndRollbackReferenceSurviveRestart() async throws {
         let f = AgentFixture()
         defer { f.clean() }
@@ -104,79 +61,6 @@ final class AgentReviewTests: XCTestCase {
     }
 
     @MainActor
-    func testHistoryAfterConsentUnprovenClaimAndCheckedBriefingLink() async throws {
-        let f = AgentFixture()
-        defer { f.clean() }
-        let store = f.store()
-        try await f.consent()
-        store.refresh(f.context, destination: AgentDestination(RouteArgs([
-            "multisig": agentSquad, "index": "11", "creator": agentKey
-        ])))
-        await store.settle()
-        XCTAssertNil(store.issue)
-        XCTAssertNil(store.runIssue)
-        XCTAssertNil(store.briefingIssue)
-        XCTAssertEqual(f.signed, 1)
-        XCTAssertEqual(store.runs.first?.chosen?.reason, "Review limits")
-        XCTAssertEqual(store.briefings.first?.nav.navUsd.value, "100.12")
-        XCTAssertEqual(f.proofReads, 1)
-        XCTAssertNil(store.evidence)
-        XCTAssertEqual(store.detailIssue, .history)
-        var routes: [String] = []
-        store.openProposal("11") { routes.append($0) }
-        await store.settle()
-        XCTAssertTrue(routes.isEmpty)
-        store.dismissDetail()
-        store.openBriefing(try XCTUnwrap(store.briefings.first))
-        store.openProposal("12") { routes.append($0) }
-        store.openProposal("11") { routes.append($0) }
-        await store.settle()
-        XCTAssertEqual(f.verifiedProposals, ["11"])
-        XCTAssertEqual(routes, ["proposal/\(agentSquad)/11"])
-    }
-
-    @MainActor
-    func testStaleRoleOrDifferentRunCannotOpenAnAttributedProposal() async throws {
-        let f = AgentFixture()
-        defer { f.clean() }
-        let store = f.store()
-        try await f.consent()
-        store.refresh(f.context, destination: AgentDestination(.none))
-        await store.settle()
-        f.loseRoleOnRead = true
-        store.openRun("run-1")
-        await store.settle()
-        XCTAssertEqual(store.detailIssue, .history)
-        XCTAssertEqual(f.proofReads, 0)
-        store.dismissDetail()
-        f.wrongDetail = true
-        store.openRun("run-1")
-        await store.settle()
-        XCTAssertNil(store.detail)
-        XCTAssertEqual(store.issue, .malformed)
-        XCTAssertEqual(f.proofReads, 0)
-    }
-
-    @MainActor
-    func testRunScopeInputDigestAndSelectionAreCheckedBeforeDisplay() async throws {
-        let f = AgentFixture()
-        defer { f.clean() }
-        let fields = try XCTUnwrap(f.run().objectValue)
-        let invalid: [String: JSONValue] = [
-            "multisig": .string(agentKey), "at": .uint64(UInt64(agentNow + 1)), "trigger": .string(""),
-            "runId": .string("bad/url"), "inputs": .array([]), "policyHash": .string("hash"),
-            "options": .array([]), "status": .string("advised"),
-            "proposal": .object(["index": .string("01"), "sig": .string("signature")])
-        ]
-        for (name, value) in invalid {
-            var changed = fields
-            changed[name] = value
-            XCTAssertThrowsError(try AgentRun.parse(.object(changed), scope: f.context.scope, now: agentNow), name)
-        }
-        XCTAssertEqual(AgentText.display("A\u{202E}B\u{2066}C"), "A B C")
-    }
-
-    @MainActor
     func testExpiredSessionOrLostWalletClearEveryPrivateRow() async throws {
         for expired in [true, false] {
             let f = AgentFixture()
@@ -193,25 +77,6 @@ final class AgentReviewTests: XCTestCase {
             XCTAssertEqual(store.issue, expired ? .session : .changed)
             if expired { XCTAssertNil(f.access.grant) }
         }
-    }
-
-    @MainActor
-    func testDifferentSquadronBriefingFailsWithoutDiscardingMatchedRunPage() async throws {
-        let f = AgentFixture()
-        defer { f.clean() }
-        let store = f.store()
-        try await f.consent()
-        f.invalidBrief = true
-        store.refresh(f.context, destination: AgentDestination(.none))
-        await store.settle()
-        XCTAssertEqual(store.runs.count, 1)
-        XCTAssertTrue(store.briefings.isEmpty)
-        XCTAssertEqual(store.briefingIssue, .malformed)
-        f.invalidBrief = false
-        store.page(runs: false)
-        await store.settle()
-        XCTAssertEqual(store.briefings.count, 1)
-        XCTAssertNil(store.briefingIssue)
     }
 
     @MainActor

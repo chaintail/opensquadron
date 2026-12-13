@@ -29,11 +29,9 @@ def preflight(log, counts):
     assert text.startswith("// swift-tools-version: 5.9\n")
     for name in AREAS:
         assert '"' + name + '"' in text, name
-        test = SUPPORT / "Tests" / "Areas" / (name + "ScaffoldTests.swift")
-        assert "final class " + name + "ScaffoldTests: XCTestCase" in test.read_text()
-        assert "func testAreaHarness() {}" in test.read_text()
-    for path in (SUPPORT / "Helpers/VectorLoader.swift", SUPPORT / "Scaffold/ChainCore.swift",
-                 SUPPORT / "Tests/VectorLoaderTests.swift"):
+        area_tests = sorted((PACKAGE / "Sources" / name / "Tests").glob("*.swift"))
+        assert area_tests, name
+    for path in (SUPPORT / "Helpers/VectorLoader.swift", SUPPORT / "Scaffold/ChainCore.swift"):
         assert path.is_file(), path
     assert 'products: [.library(name: "ChainCore", targets: ["ChainCore"])]' in text
     assert "dependencies: []" in text

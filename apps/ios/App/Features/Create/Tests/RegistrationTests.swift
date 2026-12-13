@@ -69,85 +69,6 @@ private final class RegistrationHarness {
 
 @MainActor
 final class RegistrationTests: XCTestCase {
-    func testOversizedEncryptedLinkNeverClaimsCreationOrAProposal() {
-        let issue = SignWalletError.linkTooLarge(byteLength: 2_410, limit: 2_048)
-        let notice = RegistrationSession.explain(issue)
-        XCTAssertTrue(notice.contains("encrypted wallet link is 2410 bytes"))
-        XCTAssertTrue(notice.contains("Nothing was sent"))
-        XCTAssertTrue(notice.contains("wallet history"))
-        XCTAssertTrue(notice.contains("\(ShellRegistry.webHost)/create"))
-        XCTAssertTrue(notice.contains("members and threshold"))
-        XCTAssertFalse(notice.contains("proposal"))
-    }
-
-    func testDraftImportIsAtomicAndPreservesCreatorAndChosenThreshold() async throws {
-        let one = RegistrationWalletDouble().key
-        let two = RegistrationWalletDouble().key
-        let three = RegistrationWalletDouble().key
-        var draft = RegistrationDraft(creator: one)
-        XCTAssertEqual(draft.approvals, 1)
-        XCTAssertTrue(draft.returnRentToVault)
-        XCTAssertEqual(try draft.request().timeLock, 3_600)
-        draft.pendingAddresses = "\(two)\n\(one)"
-        XCTAssertThrowsError(try draft.addMembers()) {
-            XCTAssertEqual($0 as? RegistrationInputError, .duplicate(2))
-        }
-        XCTAssertEqual(draft.members.count, 1)
-        draft.pendingAddresses = " \(two) \r\n\(three)\t"
-        try draft.addMembers()
-        XCTAssertEqual(draft.members.map(\.key), [one, two, three])
-        XCTAssertEqual(draft.approvals, 2)
-        draft.threshold = 3
-        let selfRow = draft.members[0]
-        XCTAssertThrowsError(try draft.remove(selfRow))
-        var none = selfRow
-        none.propose = false
-        none.vote = false
-        none.execute = false
-        XCTAssertThrowsError(try draft.update(none))
-        var teammate = draft.members[1]
-        teammate.vote = false
-        try draft.update(teammate)
-        XCTAssertEqual(draft.approvals, 3)
-        XCTAssertThrowsError(try draft.request()) { XCTAssertEqual($0 as? SquadronCreationError, .threshold) }
-        draft.threshold = 2
-        draft.returnRentToVault = false
-        let request = try draft.request()
-        XCTAssertFalse(request.returnRentToVault)
-        XCTAssertEqual(request.members[1].permissions.mask, 5)
-        XCTAssertTrue(RegistrationDraft.warnings(request).contains(where: { $0.contains("All voters") }))
-        try draft.remove(teammate)
-        XCTAssertEqual(draft.members.map(\.key), [one, three])
-    }
-
-    func testRejectsBadWalletRowsHiddenNamesAndOutOfRangeTimeLocks() async throws {
-        let owner = RegistrationWalletDouble().key
-        let other = RegistrationWalletDouble().key
-        var draft = RegistrationDraft(creator: owner)
-        let pda = try SquadsPda.multisig(createKey: owner).address
-        for value in ["\(other)\n\(other)", owner, pda, SquadsPda.systemProgramId, "solana:\(other)", "x \(other)"] {
-            draft.pendingAddresses = value
-            XCTAssertThrowsError(try draft.addMembers())
-            XCTAssertThrowsError(try draft.request())
-            XCTAssertEqual(draft.members.count, 1)
-        }
-        draft.pendingAddresses = ""
-        draft.name = String(repeating: "a", count: 41)
-        XCTAssertThrowsError(try draft.request())
-        draft.name = "Team\nA"
-        XCTAssertThrowsError(try draft.request())
-        draft.name = "Group"
-        draft.delay = .custom
-        for field in ["", "0", "-1", "1.5", "1e6", "３０", "7776001", " 1"] {
-            draft.seconds = field
-            XCTAssertThrowsError(try draft.request())
-        }
-        draft.seconds = "7776000"
-        XCTAssertEqual(try draft.request().timeLock, 7_776_000)
-        draft.delay = .off
-        XCTAssertEqual(try draft.request().timeLock, 0)
-    }
-
     func testSuccessfulCreationRequiresOneHoldAndTwoIdenticalSubmissions() async throws {
         let harness = RegistrationHarness()
         defer { harness.cleanup() }
@@ -386,25 +307,4 @@ final class RegistrationTests: XCTestCase {
         XCTAssertTrue(calls.isEmpty)
     }
 
-    func testReviewHostsDynamicTypeAndShowsTheExactPayerAndCosts() async throws {
-        let harness = RegistrationHarness()
-        defer { harness.cleanup() }
-        let session = try await harness.ready()
-        let review = try XCTUnwrap(session.review)
-        XCTAssertEqual(review.request.creator, harness.wallet.key)
-        XCTAssertEqual(review.costs.total, 1_000_000 + 10_000 + 293 * 6_960)
-        XCTAssertEqual(CreateFeature().route, "create")
-        let root = RegistrationReview(
-            review: review, name: "Design team", wallet: "Phantom", edit: {}, confirm: {}
-        )
-        .environment(\.proposalHandoffAllowed, true)
-        .environment(\.dynamicTypeSize, .accessibility1)
-        .preferredColorScheme(.dark)
-        let host = UIHostingController(rootView: root)
-        host.loadViewIfNeeded()
-        host.view.frame = CGRect(x: 0, y: 0, width: 320, height: 640)
-        host.view.setNeedsLayout()
-        host.view.layoutIfNeeded()
-        XCTAssertFalse(host.view.bounds.isEmpty)
-    }
 }

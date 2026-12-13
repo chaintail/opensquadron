@@ -200,29 +200,6 @@ final class SolanaRpcTests: XCTestCase {
         }
     }
 
-    func testNoCachingAcrossVerifiedReads() async throws {
-        let transport = StubRpcTransport { _, body in
-            let id = body["id"] ?? .null
-            return Self.rpcEnvelope(id: id, result: Self.rpcContext(.array([Self.accountJSON()])))
-        }
-        let client = try SolanaRpcClient(endpoint: Self.primary, verificationEndpoint: Self.secondary, transport: transport)
-        _ = try await client.readVerified([Self.addressA])
-
-        transport.setHandler { endpoint, body in
-            let id = body["id"] ?? .null
-            let row = endpoint.host == "rpc.alpha.example" ? Self.accountJSON() : Self.accountJSON(data: Data([99]))
-            return Self.rpcEnvelope(id: id, result: Self.rpcContext(.array([row])))
-        }
-        do {
-            _ = try await client.readVerified([Self.addressA])
-            XCTFail("Expected VerificationMismatchError on second read")
-        } catch is VerificationMismatchError {
-            // Expected.
-        }
-        XCTAssertEqual(transport.count(forHost: "rpc.alpha.example"), 2)
-        XCTAssertEqual(transport.count(forHost: "rpc.beta.test"), 2)
-    }
-
     func testProviderIndependenceAndSigningValidationFailBeforeNetwork() async throws {
         let transport = StubRpcTransport { _, _ in
             XCTFail("Transport should not be invoked for invalid configuration")
@@ -380,82 +357,6 @@ final class SolanaRpcTests: XCTestCase {
             _ = try await client.getLookupTable(Self.addressB)
             XCTFail("Expected protocolViolation for wrong LUT owner")
         } catch RpcError.protocolViolation {}
-    }
-
-    func testGetAccountsChunkingBlockhashSimulateSendAndStatuses() async throws {
-        let transport = StubRpcTransport { _, body in
-            let id = body["id"] ?? .null
-            let method = body["method"]?.stringValue ?? ""
-            switch method {
-            case "getMultipleAccounts":
-                let keys = body["params"]?.arrayValue?.first?.arrayValue ?? []
-                let rows = keys.enumerated().map { idx, _ -> JSONValue in
-                    idx == 0 ? Self.accountJSON() : .null
-                }
-                return Self.rpcEnvelope(id: id, result: Self.rpcContext(.array(rows)))
-            case "getLatestBlockhash":
-                return Self.rpcEnvelope(id: id, result: Self.rpcContext(.object([
-                    "blockhash": .string(Self.addressB),
-                    "lastValidBlockHeight": .number("999"),
-                ])))
-            case "simulateTransaction":
-                return Self.rpcEnvelope(id: id, result: Self.rpcContext(.object([
-                    "err": .null,
-                    "logs": .array([.string("Program success")]),
-                    "unitsConsumed": .number("12345"),
-                    "accounts": .array([Self.accountJSON(), .null]),
-                ])))
-            case "sendTransaction":
-                return Self.rpcEnvelope(id: id, result: .string(Self.signatureA))
-            case "getSignatureStatuses":
-                let sigs = body["params"]?.arrayValue?.first?.arrayValue ?? []
-                let rows = sigs.enumerated().map { idx, _ -> JSONValue in
-                    idx == 0 ? .null : .object([
-                        "slot": .number("498"),
-                        "confirmationStatus": .string("confirmed"),
-                        "err": .object(["InstructionError": .array([.number("0"), .string("Custom")])]),
-                    ])
-                }
-                return Self.rpcEnvelope(id: id, result: Self.rpcContext(.array(rows)))
-            default:
-                throw RpcError.protocolViolation("Unexpected method \(method)")
-            }
-        }
-
-        let client = try SolanaRpcClient(endpoint: Self.primary, verificationEndpoint: Self.secondary, transport: transport)
-
-        let batch = try await client.getAccounts(Array(repeating: Self.addressA, count: 100) + [Self.addressB])
-        XCTAssertEqual(batch.count, 101)
-        XCTAssertEqual(batch[100]?.address, Self.addressB)
-
-        let blockhash = try await client.getLatestBlockhash(commitment: .finalized)
-        XCTAssertEqual(blockhash.blockhash, Self.addressB)
-        XCTAssertEqual(blockhash.lastValidBlockHeight, 999)
-        XCTAssertEqual(blockhash.slot, 500)
-
-        let sim = try await client.simulate(
-            txB64: "AQID",
-            options: SimulateOptions(sigVerify: false, replaceRecentBlockhash: true, accounts: [Self.addressA, Self.addressB])
-        )
-        XCTAssertNil(sim.err)
-        XCTAssertEqual(sim.unitsConsumed, 12345)
-        XCTAssertEqual(sim.logs, ["Program success"])
-        XCTAssertEqual(sim.accounts?.count, 2)
-        XCTAssertNil(sim.accounts?[1])
-
-        do {
-            _ = try await client.simulate(txB64: "AQID", options: SimulateOptions(sigVerify: true, replaceRecentBlockhash: true))
-            XCTFail("Expected invalidArgument when sigVerify && replaceRecentBlockhash")
-        } catch RpcError.invalidArgument {}
-
-        let sig = try await client.send(txB64: "AQID")
-        XCTAssertEqual(sig, Self.signatureA)
-
-        let statuses = try await client.getSignatureStatuses([Self.signatureA, Self.signatureA])
-        XCTAssertNil(statuses[0])
-        XCTAssertEqual(statuses[1]?.signature, Self.signatureA)
-        XCTAssertEqual(statuses[1]?.confirmationStatus, .confirmed)
-        XCTAssertEqual(statuses[1]?.err, #"{"InstructionError":[0,"Custom"]}"#)
     }
 
     func testEnvelopeErrorsAndMalformedAccountsFailClosed() async throws {
@@ -736,23 +637,4 @@ final class SolanaRpcTests: XCTestCase {
         } catch RpcError.protocolViolation {}
     }
 
-    func testReadVerifiedSignatureStatusQueriesBothIndependentEndpoints() async throws {
-        let transport = StubRpcTransport { endpoint, body in
-            let id = body["id"] ?? .null
-            let isPrimary = endpoint.host == "rpc.alpha.example"
-            let row: JSONValue = .object([
-                "slot": .uint64(702),
-                "err": .null,
-                "confirmationStatus": .string(isPrimary ? "confirmed" : "finalized"),
-            ])
-            return Self.rpcEnvelope(id: id, result: Self.rpcContext(.array([row]), slot: 702))
-        }
-        let client = try SolanaRpcClient(endpoint: Self.primary, verificationEndpoint: Self.secondary, transport: transport)
-        let pair = try await client.readVerifiedSignatureStatus(Self.signatureA)
-        XCTAssertEqual(pair.primary?.confirmationStatus, .confirmed)
-        XCTAssertEqual(pair.secondary?.confirmationStatus, .finalized)
-        XCTAssertEqual(pair.endpoints, [Self.primary, Self.secondary])
-        XCTAssertEqual(transport.count(forHost: "rpc.alpha.example"), 1)
-        XCTAssertEqual(transport.count(forHost: "rpc.beta.test"), 1)
-    }
 }

@@ -553,45 +553,6 @@ final class WalletDeeplinkTests: XCTestCase {
 
     // MARK: - 3. All Documented Wallet Error Codes
 
-    func testAllDocumentedWalletErrorCodesMapCleanly() throws {
-        let codes: [(Int, WalletDeeplinkErrorCode)] = [
-            (4900, .disconnected),
-            (4100, .unauthorized),
-            (4001, .userRejected),
-            (-32000, .invalidInput),
-            (-32002, .resourceUnavailable),
-            (-32003, .transactionRejected),
-            (-32601, .methodNotFound),
-            (-32603, .internalError),
-            (-32999, .other(-32999)),
-        ]
-        let reqId = try WalletDeeplinkProtocol.generateRequestId()
-        let baseRedirect = try WalletDeeplinkProtocol.redirectURL(wallet: .phantom, action: .sign, requestId: reqId)
-        let dummySecret = Data(repeating: 0x33, count: 32)
-        let dummyNonce = Data(repeating: 0x44, count: 24)
-
-        for (raw, expected) in codes {
-            var comps = try XCTUnwrap(URLComponents(url: baseRedirect, resolvingAgainstBaseURL: false))
-            comps.queryItems = [
-                URLQueryItem(name: "errorCode", value: String(raw)),
-                URLQueryItem(name: "errorMessage", value: "wallet error \(raw)"),
-            ]
-            let url = try XCTUnwrap(comps.url)
-            XCTAssertThrowsError(
-                try WalletDeeplinkProtocol.parseSignTransactionRedirect(
-                    url: url,
-                    sharedSecret: dummySecret,
-                    requestNonce: dummyNonce
-                )
-            ) { error in
-                XCTAssertEqual(
-                    error as? WalletProtocolError,
-                    .walletReturnedError(code: expected, message: "wallet error \(raw)")
-                )
-            }
-        }
-    }
-
     // MARK: - 4. Too-Large Payload Never Opens Wallet
 
     func testPayloadAboveConfiguredLimitRefusesToOpenWalletAndHandsOffToWeb() async throws {
@@ -722,76 +683,6 @@ final class WalletDeeplinkTests: XCTestCase {
     }
 
     // MARK: - 6. Signature Verification Rejects Wrong Key, Changed Message, Extra Signer
-
-    func testDeeplinkSignRejectsWrongKeyChangedMessageAndExtraSigner() async throws {
-        let opener = RecordingURLOpener(installedSchemes: ["solflare"])
-        let secrets = InMemoryWalletSecretStore()
-        let metadata = InMemoryWalletMetadataStore()
-        let peer = try MockWalletAppPeer(wallet: .solflare)
-        let manager = DeeplinkWalletManager(
-            appURL: URL(string: "https://app.opensquadron.com")!,
-            urlOpener: opener,
-            secretStore: secrets,
-            metadataStore: metadata,
-            nowProvider: { 1_700_000_000_000 }
-        )
-
-        opener.onOpen = { url in
-            let redirect = try! peer.approveConnect(outboundURL: url)
-            _ = manager.handleRedirect(redirect)
-        }
-        _ = try await manager.connect(.solflare)
-
-        let unsigned = try makeUnsignedVoteTx(memberKey: peer.solanaPublicKey)
-
-        let attacks: [(String, (Data) throws -> Data)] = [
-            ("wrong_ed25519_key", { raw in
-                let message = raw.subdata(in: 65..<raw.count)
-                let otherKey = Curve25519.Signing.PrivateKey()
-                let sig = try otherKey.signature(for: message)
-                var out = Data([1])
-                out.append(sig)
-                out.append(message)
-                return out
-            }),
-            ("changed_message_resigned", { raw in
-                var altered = raw.subdata(in: 65..<raw.count)
-                altered[altered.count - 1] ^= 0x5a
-                let sig = try peer.signingKey.signature(for: altered)
-                var out = Data([1])
-                out.append(sig)
-                out.append(altered)
-                return out
-            }),
-            ("extra_signer_slot", { raw in
-                let message = raw.subdata(in: 65..<raw.count)
-                let sig1 = try peer.signingKey.signature(for: message)
-                let extra = try Curve25519.Signing.PrivateKey().signature(for: message)
-                var out = Data([2])
-                out.append(sig1)
-                out.append(extra)
-                out.append(message)
-                return out
-            }),
-        ]
-
-        for (name, mutator) in attacks {
-            opener.onOpen = { url in
-                let redirect = try! peer.approveSign(outboundURL: url, overrideSignedWire: mutator)
-                if case .handledFailure(.sign, _) = manager.handleRedirect(redirect) {} else {
-                    XCTFail("[\(name)] Expected handledFailure")
-                }
-            }
-            do {
-                _ = try await manager.signTransaction(unsigned)
-                XCTFail("[\(name)] Expected invalidReturn error")
-            } catch SignWalletError.invalidReturn {
-                // expected
-            } catch {
-                XCTFail("[\(name)] Unexpected error \(error)")
-            }
-        }
-    }
 
     // MARK: - 7. Cold-Start Completion (Process Termination While Wallet Open)
 

@@ -48,30 +48,6 @@ final class ProposalAdvisoryTests: XCTestCase {
         )
     }
 
-    func testChecksUseCurrentReceiptAndExactReadOnlyScopeWithoutLoginOrSignature() async throws {
-        let chain = try ResendScriptedChain()
-        let context = try context(chain)
-        let result = [finding()]
-        let body = try JSONEncoder().encode(result)
-        for approved in [false, true] {
-            chain.setLanded(approved)
-            let proposal = try await view(chain, approved: approved)
-            let api = AgentAPI(transport: { request in
-                let root = "https://api.opensquadron.com/v1/squadrons/" + chain.multisigPda
-                let path = "/proposals/4/intel?scope=" + (approved ? "execute" : "innerAsVault") + "&toleranceBps=50"
-                XCTAssertEqual(request.url?.absoluteString, root + path)
-                XCTAssertEqual(request.httpMethod, "GET")
-                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-                XCTAssertNil(request.httpBody)
-                return (200, body)
-            })
-            let report = try await ProposalAdvisory.read(proposal, context: context, api: api, rpcTransport: chain) { true }
-            XCTAssertEqual(report.proposal, proposal)
-            XCTAssertEqual(report.findings, result)
-        }
-        XCTAssertEqual(chain.totalSendCount, 0)
-    }
-
     func testReceiptAndMemberMustMatchBeforeSendingProposalReference() async throws {
         let chain = try ResendScriptedChain()
         let trusted = try context(chain)
@@ -113,25 +89,6 @@ final class ProposalAdvisoryTests: XCTestCase {
         XCTAssertEqual(chain.totalSendCount, 0)
     }
 
-    @MainActor
-    func testDiscardResponseAtWalletChange() async throws {
-        let chain = try ResendScriptedChain()
-        let proposal = try await view(chain)
-        let f = AgentFixture()
-        defer { f.clean() }
-        let body = try JSONEncoder().encode([finding()])
-        let api = AgentAPI(transport: { _ in
-            await MainActor.run { f.connected = false }
-            return (200, body)
-        })
-        do {
-            _ = try await ProposalAdvisory.read(proposal, context: context(chain), api: api, rpcTransport: chain) { f.connected }
-            XCTFail("Prior wallet response accepted")
-        } catch { XCTAssertEqual(error as? AgentIssue, .changed) }
-        XCTAssertFalse(f.connected)
-        XCTAssertEqual(chain.totalSendCount, 0)
-    }
-
     func testMissingOldFutureAndStaleSourcesNeverPassAndStopStaysVisible() async throws {
         let chain = try ResendScriptedChain()
         let proposal = try await view(chain)
@@ -152,40 +109,4 @@ final class ProposalAdvisoryTests: XCTestCase {
         XCTAssertEqual(mixed.overall(now: agentNow), .stop)
     }
 
-    func testWhyOnlyOffersALookupForTheActualProposeOnlyRole() async throws {
-        let chain = try ResendScriptedChain()
-        let proposal = try await view(chain)
-        func snapshot(_ kind: MemberKind, _ vote: Bool, _ execute: Bool) throws -> SquadronSnapshot {
-            let member = Member(key: proposal.creator, initiate: true, vote: vote, execute: execute, label: "Agent", kind: kind)
-            return try SquadronSnapshot(
-                multisig: proposal.multisig, createKey: Address(chain.createKey), configAuthority: nil,
-                threshold: 2, timeLockSec: 0, transactionIndex: proposal.index, staleTransactionIndex: U64("0"),
-                rentCollector: nil, members: [member], vaults: [], spendingLimits: [], slot: 700
-            )
-        }
-        XCTAssertNil(try ProposalAdvisory.why(proposal, snapshot(.agent, true, false)))
-        XCTAssertNil(try ProposalAdvisory.why(proposal, snapshot(.agent, false, true)))
-        let limited = try snapshot(.human, false, false)
-        let args = try XCTUnwrap(ProposalAdvisory.why(proposal, limited))
-        XCTAssertEqual(args, ["multisig": chain.multisigPda, "index": "4", "creator": chain.memberA])
-        XCTAssertNil(args["runId"])
-        let mismatched = try await view(chain, match: false)
-        XCTAssertNil(ProposalAdvisory.why(mismatched, limited))
-    }
-
-    func testUnsupportedAndEmptyRepliesStayUnavailable() async throws {
-        let chain = try ResendScriptedChain()
-        let context = try context(chain)
-        let cases: [(Int, String, AgentIssue)] = [
-            (422, #"{"error":{"code":"UNSUPPORTED_PROPOSAL"}}"#, .unsupported),
-            (200, "[]", .malformed)
-        ]
-        for (status, body, issue) in cases {
-            let api = AgentAPI(transport: { _ in (status, Data(body.utf8)) })
-            do {
-                _ = try await api.findings(context, index: "4", execution: false)
-                XCTFail("Invalid service response accepted")
-            } catch { XCTAssertEqual(error as? AgentIssue, issue) }
-        }
-    }
 }

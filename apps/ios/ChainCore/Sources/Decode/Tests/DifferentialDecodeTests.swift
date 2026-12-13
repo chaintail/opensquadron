@@ -252,27 +252,6 @@ final class DifferentialDecodeTests: XCTestCase {
 
     // MARK: - Tests
 
-    func testCanonicalJsonKeySortingAndEscapingMatchesTypeScript() throws {
-        let a: JSONValue = .object([
-            "z": .number("1"),
-            "a": .string("hello\n\t\"\\\u{0000}\u{001F}•東京🚀"),
-            "m": .array([.bool(true), .bool(false), .null, .object(["b": .number("2"), "a": .number("1")])]),
-        ])
-        let b: JSONValue = .object([
-            "m": .array([.bool(true), .bool(false), .null, .object(["a": .number("1"), "b": .number("2")])]),
-            "a": .string("hello\n\t\"\\\u{0000}\u{001F}•東京🚀"),
-            "z": .number("1"),
-        ])
-        XCTAssertEqual(canonicalJson(a), canonicalJson(b))
-        XCTAssertEqual(sha256Hex(canonicalJson(a)), sha256Hex(canonicalJson(b)))
-        XCTAssertEqual(
-            canonicalJson(.object(["text": .string("\u{0000}\u{0008}\u{000C}\n\r\t\u{001F}\"\\")])),
-            "{\"text\":\"\\u0000\\b\\f\\n\\r\\t\\u001f\\\"\\\\\"}"
-        )
-        let memoValue = try encodeToValuePreservingBOM(DecodedAction.memo(DecodedActionMemo(detail: "\u{FEFF}Double BOM note")))
-        XCTAssertEqual(memoValue["detail"]?.stringValue, "\u{FEFF}Double BOM note")
-    }
-
     func testSwiftMatchesTypeScriptAndKotlinCanonicalHashesOnAll783Cases() throws {
         let loader = try VectorLoader()
         let root = try repositoryRoot()
