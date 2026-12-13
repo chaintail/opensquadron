@@ -8,7 +8,10 @@ import type { Page, TestInfo } from "@playwright/test";
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import { attachEd25519Wallet, signTransactionBytes } from "../../../../e2e/support/wallet.ts";
 import type { CreateSquadronArgs, PreparedTx } from "@opensquadron/contracts";
-import { vaultPda, verifyPrepared } from "@opensquadron/txcheck";
+import { multisigPda, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
+import { GENESIS_HASH } from "../../../app/cluster.ts";
+import { recoveryKey } from "../receipt.ts";
+import type { createBank } from "../dev/chain.ts";
 import { shownHash } from "../model.ts";
 import { FOUNDER, READ_AT, SECOND, THIRD } from "./constants.ts";
 import { walletInit } from "./fakeWallet.ts";
@@ -476,7 +479,101 @@ test.describe("safe setup", () => {
   }
 });
 
+/** Keep the endpoint URLs and settings unchanged while the network or account changes. */
+async function interruptCheck(page: Page, when: "before" | "during" | "after broadcast" | "wallet") {
+  await page.evaluate(({ when, wrong, from, to }) => {
+    const app = window as unknown as {
+      __opensquadronCreateBanks: Map<string, ReturnType<typeof createBank>>;
+      __creationChecks: { healthy: boolean; expiry: number; genesis: number };
+      __creationSwitch(key: string): void;
+    };
+    const checks = app.__creationChecks = { healthy: false, expiry: 0, genesis: 0 };
+    const banks = [...app.__opensquadronCreateBanks.values()];
+    if (when !== "after broadcast") for (const bank of banks) {
+      bank.rpc.checkBlockhashExpiry = async () => {
+        checks.expiry++;
+        return {
+          state: "expired", blockHeight: 500, heights: [500, 501], slots: [318204551, 318204551],
+          endpoints: ["bank:one", "bank:two"],
+        };
+      };
+    }
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const endpoint = String(input);
+      if (endpoint === "https://test-vault-a.invalid" || endpoint === "https://test-vault-b.invalid") {
+        checks.genesis++;
+        const changed = when === "before" || checks.expiry > 0 || banks.some(bank => bank.sent.length);
+        if (changed && !checks.healthy && endpoint === "https://test-vault-b.invalid") {
+          if (when === "wallet") {
+            app.__creationSwitch(to);
+            app.__creationSwitch(from);
+            return original(input, init);
+          }
+          const { id } = JSON.parse(String(init?.body));
+          return Response.json({ jsonrpc: "2.0", result: wrong, id });
+        }
+      }
+      return original(input, init);
+    };
+  }, { when, wrong: GENESIS_HASH.devnet, from: FOUNDER, to: THIRD });
+  return (healthy: boolean) => page.evaluate(next => {
+    const checks = (window as unknown as { __creationChecks: { healthy: boolean; expiry: number; genesis: number } }).__creationChecks;
+    checks.healthy = next;
+    return { expiry: checks.expiry, genesis: checks.genesis };
+  }, healthy);
+}
+
 test.describe("interruption", () => {
+  for (const when of ["before", "during", "wallet"] as const) {
+    const event = when === "wallet" ? "a rapid account switch during" : "a provider switching networks " + when;
+    test(`${event} the status check cannot erase the creation receipt`, async ({ page }) => {
+      const owner = { network: "mainnet-beta" as const, creator: FOUNDER };
+      const key = recoveryKey(owner);
+      const value = JSON.stringify({
+        ...owner, multisig: multisigPda(SECOND), createKey: SECOND, signature: "1".repeat(63) + "2",
+        lastValidBlockHeight: 400, slot: 318204550, label: "Operations",
+      });
+      await page.addInitScript(({ key, value }) => localStorage.setItem(key, value), { key, value });
+      await open(page);
+      const pending = page.getByTestId("s04-pending");
+      await expect(pending).toContainText("Operations");
+      const provider = await interruptCheck(page, when);
+      await page.getByTestId("s04-check-status").click();
+      if (when === "wallet") {
+        await expect.poll(() => provider(false)).toEqual({ expiry: 1, genesis: 4 });
+        await expect(page.getByTestId("s04-check-status")).toBeEnabled();
+      } else await expect(pending.getByRole("alert")).toContainText("different network");
+      expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe(value);
+      await expect(page.getByTestId("s04-create")).toHaveCount(0);
+      expect(await provider(true)).toEqual(when === "before" ? { expiry: 0, genesis: 2 } : { expiry: 1, genesis: 4 });
+      await page.getByTestId("s04-check-status").click();
+      await expect(pending).toHaveCount(0);
+      await expect(page.getByTestId("s04-create")).toBeVisible();
+      expect(await page.evaluate(k => localStorage.getItem(k), key)).toBeNull();
+      expect(await sentTx(page)).toHaveLength(0);
+    });
+  }
+
+  test("a provider changing networks after broadcast keeps creation pending until a verified status check", async ({ page }) => {
+    const signer = Keypair.generate();
+    const host = await open(page, { signer });
+    const key = recoveryKey({ creator: signer.publicKey.toBase58(), network: "mainnet-beta" });
+    const provider = await interruptCheck(page, "after broadcast");
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await page.getByTestId("s04-create").click();
+    await hold(page, "s04-hold");
+    await expect(page.getByTestId("s04-pending")).toBeVisible({ timeout: 10_000 });
+    await page.mouse.up();
+    await expect(page.getByTestId("s04-result")).toHaveCount(0);
+    expect(await page.evaluate(k => localStorage.getItem(k), key)).toContain(host!.signedSignatures[0]);
+    await provider(true);
+    await page.getByTestId("s04-check-status").click();
+    await expect(page.getByTestId("s04-result")).toBeVisible();
+    expect(await sentTx(page)).toHaveLength(1);
+    expect(host!.signedSignatures).toHaveLength(1);
+  });
+
   test("a keyboard hold succeeds once, then reloading mid-send can only check the same signature", async ({ page }) => {
     const signer = Keypair.generate();
     const host = await open(page, { signer, query: "?slow=20000" });
