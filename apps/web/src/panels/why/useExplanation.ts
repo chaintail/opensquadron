@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { ProposalView } from "@opensquadron/contracts";
 import { SETTINGS_ENV, useSettings } from "../../app/SettingsProvider.tsx";
@@ -29,27 +29,32 @@ export function useExplanation(proposal: ProposalView) {
   const [result, setResult] = useState<Result>();
   const [attempt, setAttempt] = useState(0);
   const retry = () => { setResult(undefined); setAttempt(n => n + 1); };
+  const generation = useRef(0);
+  const start = useRef<(() => void) | null>(null);
 
+  // Invalidate a previous reader synchronously with the commit. A queued callback
+  // from an old scope cannot start work or publish a late private response.
   useLayoutEffect(() => {
+    const id = ++generation.current;
     let current: AbortController | undefined;
     let refresh: ReturnType<typeof setTimeout> | undefined;
-    let closed = false;
     const stop = () => {
       clearTimeout(refresh);
       current?.abort();
       current = undefined;
     };
     const update = () => {
+      if (generation.current !== id) return;
       stop();
       setResult(undefined);
-      if (closed || document.hidden || (expiresAt !== undefined && Date.now() >= expiresAt)) return;
+      const valid = () => generation.current === id && !document.hidden && (expiresAt === undefined || Date.now() < expiresAt);
+      if (!valid()) return;
       const operation = new AbortController();
       current = operation;
-      // Coalesce the setup/cleanup pass in development StrictMode.
       queueMicrotask(async () => {
-        if (operation.signal.aborted) return;
+        if (operation.signal.aborted || !valid()) return;
         const view = await readExplanation(scope, operation.signal);
-        if (operation.signal.aborted || (expiresAt !== undefined && Date.now() >= expiresAt)) return;
+        if (operation.signal.aborted || !valid()) return;
         if (view.kind === "signIn" && (rosterRevoked || creatorChanged)) {
           setResult({ scope, view: { kind: rosterRevoked ? "membership" : "unverified" } });
           return;
@@ -60,13 +65,20 @@ export function useExplanation(proposal: ProposalView) {
         if (view.kind === "ready") refresh = setTimeout(update, 60_000);
       });
     };
-    update();
+    start.current = update;
     document.addEventListener("visibilitychange", update);
     return () => {
-      closed = true;
+      ++generation.current;
+      start.current = null;
       stop();
       document.removeEventListener("visibilitychange", update);
     };
+  }, [scope, attempt, expiresAt, rosterRevoked, creatorChanged]);
+
+  // Layout microtasks can run before React replays effects. Start from the
+  // passive phase so the replay cancels the first operation before dispatch.
+  useEffect(() => {
+    start.current?.();
   }, [scope, attempt, expiresAt, rosterRevoked, creatorChanged]);
 
   const view: View = result?.scope === scope && (expiresAt === undefined || Date.now() < expiresAt)
