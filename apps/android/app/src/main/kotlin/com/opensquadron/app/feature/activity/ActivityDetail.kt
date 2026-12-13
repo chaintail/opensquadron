@@ -44,7 +44,24 @@ internal fun ActivityDetailScreen(
                             KeyText(it.mint, full = true)
                         }
                     }
-                    if (row.actionCount > 1) Note("Showing the lead action of ${row.actionCount} decoded instructions.")
+                    if (row.payments != null) {
+                        row.payments.notes.forEach { Note(it) }
+                        row.payments.lines.forEachIndexed { i, line ->
+                            val token = line.asset.mint.value != "SOL"
+                            Text("${i + 1}. ${line.amount.value} ${line.asset.symbol}",
+                                style = MaterialTheme.typography.titleMedium)
+                            Note(if (token) "Destination token account" else "Destination address")
+                            KeyText(line.to.value, full = true)
+                            if (row.source == null) {
+                                Note("Source")
+                                KeyText(line.from.value, full = true)
+                            }
+                            if (token && row.amount == null) {
+                                Note("Mint · ${line.asset.decimals} decimals")
+                                KeyText(line.asset.mint.value, full = true)
+                            }
+                        }
+                    } else if (row.actionCount > 1) Note("Showing the lead action of ${row.actionCount} decoded instructions.")
                     if (row.kind == EntryKind.Swap) Note("The input is recorded in the instruction. The fill price is unknown.")
                     if (row.keeper) Note("This action needs a keeper. Execution doesn’t confirm a fill.")
                     if (row.incomplete) Message("Some instructions couldn’t be decoded.")
@@ -58,7 +75,8 @@ internal fun ActivityDetailScreen(
             if (row.creator != null || row.recipient != null || row.source != null) item {
                 Panel {
                     AddressLine("Source", row.source, display.sourceName)
-                    AddressLine("Recipient", row.recipient, display.recipientName)
+                    val token = row.amount?.mint?.let { it != "SOL" } == true
+                    AddressLine(if (token) "Destination token account" else "Recipient", row.recipient, display.recipientName)
                     AddressLine("Proposed by", row.creator, display.creatorName)
                     Note("Names come from this squadron’s local address book. Check the full address.")
                 }

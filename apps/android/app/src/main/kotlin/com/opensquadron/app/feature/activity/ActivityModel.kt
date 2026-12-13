@@ -3,7 +3,10 @@ package com.opensquadron.app.feature.activity
 import com.opensquadron.app.feature.addressbook.Contact
 import com.opensquadron.app.feature.members.USD_COIN
 import com.opensquadron.app.feature.proposals.ProposalTarget
+import com.opensquadron.app.feature.sign.PaymentReview
 import com.opensquadron.app.feature.sign.SignRules
+import com.opensquadron.app.feature.sign.paymentReview
+import com.opensquadron.app.feature.swap.WRAPPED_SOL
 import com.opensquadron.app.ui.kit.Fmt
 import java.math.BigInteger
 import java.time.Instant
@@ -49,7 +52,9 @@ internal data class ActivityAmount(
     val role: String,
 ) {
     init {
-        require(raw.abs().bitLength() <= 64 && decimals in 0..255)
+        // At most 255 compact instructions, each bounded by u64.
+        val bits = if (role == "Transfer total" && raw.signum() >= 0) 72 else 64
+        require(raw.abs().bitLength() <= bits && decimals in 0..255)
         if (mint != "SOL") Base58.address(mint)
         require(mint != "SOL" || decimals == 9)
         require(mint != USD_COIN || decimals == 6)
@@ -58,6 +63,7 @@ internal data class ActivityAmount(
     val asset get() = when (mint) {
         "SOL" -> "SOL"
         USD_COIN -> "USDC"
+        WRAPPED_SOL -> if (decimals == 9) "WSOL" else Fmt.shortKey(mint)
         else -> Fmt.shortKey(mint)
     }
     val exact get() = (if (raw.signum() < 0) "-" else "") + Fmt.rawToExact(raw.abs().toString(), decimals)
@@ -92,6 +98,7 @@ internal data class ActivityLine(
     val entry: HistoryEntry? = null,
     val detail: HistoryDetail? = null,
     val detailUnavailable: Boolean = false,
+    val payments: PaymentReview? = null,
 ) {
     init {
         require((proposal != null) xor (entry != null))
@@ -116,6 +123,21 @@ internal fun ProposalView.executionLine(): ActivityLine {
     require(status == ProposalStatus.V_executed && read.match && read.endpoints.distinct().size == 2)
     require(units(index.value).signum() > 0)
     vaultIndex?.let { require(it in 0L..255L) }
+    val payments = if (kind == ProposalViewKind.V_vault) paymentReview(actions) else null
+    if (payments != null && (payments.heading != null || payments.totalRaw == null)) {
+        val total = payments.totalRaw?.let {
+            val asset = payments.lines.first().asset
+            ActivityAmount(asset.mint.value, asset.decimals.toInt(), it, "Transfer total")
+        }
+        return ActivityLine(
+            multisig, payments.heading ?: "Transfer",
+            if (payments.otherActions == 0) EntryKind.Transfer else EntryKind.Other,
+            EntryStatus.Executed, statusAt, vaultIndex?.toInt(), total,
+            ProposalTarget(multisig, index), creator, payments.lines.map { it.from }.distinct().singleOrNull(),
+            recipient = null, keeper = SignRules.settlesByKeeper(actions), actionCount = actions.size,
+            incomplete = SignRules.hasIncompleteDecode(this), payments = payments,
+        )
+    }
     val main = if (kind == ProposalViewKind.V_vault) SignRules.mainAction(actions.filterNot { it.kind == "account.create" }) else null
     val (category, description) = when {
         kind == ProposalViewKind.V_config || main?.kind == "config" -> EntryKind.Settings to "Settings change"
@@ -186,11 +208,14 @@ internal data class ActivityFilters(
             if (line.proposal != null && term.removePrefix("#").let { it.isNotEmpty() && it.all(Char::isDigit) }) {
                 return@mapNotNull item.takeIf { line.proposal.index.value == term.removePrefix("#") }
             }
+            val payments = line.payments?.lines.orEmpty()
             val keys = listOfNotNull(line.source?.value, line.recipient?.value, line.creator?.value, line.entry?.address,
-                line.entry?.signature, line.amount?.mint)
+                line.entry?.signature, line.amount?.mint) + payments.flatMap { listOf(it.from.value, it.to.value, it.asset.mint.value) }
             val words = listOfNotNull(line.context, line.title, line.kind.title, line.kind.code,
                 line.amount?.asset?.takeIf { it == "USDC" || it == "SOL" }, line.amount?.exact, line.amount?.role,
-                item.label, item.sourceName, item.recipientName, item.creatorName)
+                item.label, item.sourceName, item.recipientName, item.creatorName) + payments.flatMap {
+                listOfNotNull(it.amount.value, it.asset.symbol, names[it.from], names[it.to])
+            }
             if (keys.any { it.contains(term) || Fmt.shortKey(it).contains(term) } ||
                 words.any { it.contains(term, ignoreCase = true) }) item else null
         }
