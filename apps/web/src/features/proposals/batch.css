@@ -12,6 +12,25 @@
   outline-offset: var(--spacing-1);
 }
 .pd-batch-items { padding: 0; margin: 0; list-style: none; }
+.pd-record { display: grid; gap: var(--spacing-2); justify-items: start; min-width: 0; }
+.pd-record-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2); }
+.pd-record pre {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: min(23rem, 50dvh);
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: var(--spacing-3);
+  margin: 0;
+  background: var(--color-surface-inset);
+  color: var(--color-text-primary);
+  border-radius: var(--radius-sm);
+}
+.pd-record :is(pre, p):focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--spacing-1);
+}
 .pd-item, .pd-batch-vote { padding: var(--spacing-3); }
 .pd-item :is(.pd-ix, .pd-raw) { margin: 0; }
 .pd-batch :is(nav, .pd-item-head, .pd-batch-find, label) {

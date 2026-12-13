@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { readFile } from "node:fs/promises";
+import { GENESIS_HASH } from "../../../app/cluster.ts";
+import { STORAGE_KEY } from "../../../app/settings.ts";
 import { KEYS, PINNED_NOW, WALLET_NAME, detailPath, injectWallet, injectWatch, urlFor } from "./support.ts";
 import { geometry } from "./geometry.ts";
 import type { BatchSteering } from "./batchFixture.ts";
@@ -378,9 +381,13 @@ test("batch a missing parent or changed header cannot reuse an earlier missing-i
 for (const mode of ["day", "night"] as const) {
   test(`batch vote geometry, contrast and touch controls in ${mode} mode`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: mode === "day" ? "light" : "dark", reducedMotion: "reduce" });
+    await recordProviders(page);
     await open(page, { stale: true, size: 7, executed: 3, cancellations: [KEYS.director] });
     await expect(page.getByTestId("s10-cancel")).toBeVisible();
     await geometry(page, mode, "batch");
+    await prepareFile(page).click();
+    await expect(preview(page)).toBeVisible();
+    await geometry(page, mode, "record");
   });
 }
 
@@ -388,4 +395,181 @@ test("batch an empty approval never offers a vote with no items left to stop", a
   await open(page, { status: "approved", size: 0, executed: 0 });
   await expect(page.getByTestId("s10-batch-empty")).toBeVisible();
   await noActions(page);
+});
+
+const prepareFile = (page: Page) => page.getByTestId("s10-batch-prepare");
+const saveFile = (page: Page) => page.getByTestId("s10-batch-download");
+const preview = (page: Page) => page.getByTestId("s10-batch-text");
+const record = (page: Page) => page.getByTestId("s10-batch-record");
+
+async function recordProviders(page: Page) {
+  const result = { genesis: [] as string[], wrong: false, downloads: 0 };
+  page.on("download", () => { result.downloads++; });
+  await page.addInitScript(key => {
+    localStorage.setItem(key, JSON.stringify({
+      network: "mainnet-beta", rpcPrimary: "https://one.invalid/private", rpcSecondary: "https://two.invalid/hidden",
+    }));
+  }, STORAGE_KEY);
+  await page.route(/^https:\/\/(one|two)\.invalid\//, async route => {
+    const request = route.request();
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST" };
+    if (request.method() === "OPTIONS") return route.fulfill({ headers, status: 204 });
+    const host = new URL(request.url()).host;
+    const sent = await request.allHeaders();
+    expect(Boolean(sent.cookie || sent.referer || sent.authorization)).toBe(false);
+    expect(request.method()).toBe("POST");
+    const { method, id } = request.postDataJSON();
+    expect(method).toBe("getGenesisHash");
+    result.genesis.push(host);
+    const chain = result.wrong && host === "two.invalid" ? "devnet" : "mainnet-beta";
+    return route.fulfill({ headers, json: { jsonrpc: "2.0", id, result: GENESIS_HASH[chain] } });
+  });
+  return result;
+}
+
+test("batch record keyboard preview and delayed download keep exact terms without renewing any vote", async ({ page }) => {
+  const checks = await recordProviders(page);
+  await open(page, { size: 7, executed: 3 }, false, true);
+  await expect(prepareFile(page)).toHaveAccessibleName("Prepare record for items 1–5");
+  expect(checks.genesis).toHaveLength(0);
+  expect(checks.downloads).toBe(0);
+  const started = (await current(page)).requests!.length;
+  await prepareFile(page).press("Enter");
+  await expect(preview(page)).toBeVisible();
+  await expect(record(page).getByText("Local record · items 1–5 of 7")).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(preview(page)).toBeFocused();
+  const text = (await preview(page).textContent())!;
+  expect(text).toContain("Checked items 1–5 of 7 only");
+  expect(text).toContain("Instructions outside this check · 6–7");
+  expect(text).toContain("Item 4 is next in order");
+  expect(text).toContain("12.345678 USDC (12345678 raw, 6 decimals)");
+  expect(text).toContain("Unknown instruction");
+  expect(text).toContain("Raw instructions unavailable");
+  expect(text).not.toMatch(/FORGED|one\.invalid|two\.invalid|https?:|\/sign/);
+  expect(checks.genesis.sort()).toEqual(["one.invalid", "two.invalid"]);
+  expect(checks.downloads).toBe(0);
+  await page.clock.fastForward(20_000);
+  await expect(record(page)).toContainText("earlier observation");
+  await expect(page.getByTestId("s10-batch-expired")).toBeVisible();
+  await change(page, { slot: 142 });
+  const saved = page.waitForEvent("download");
+  await saveFile(page).press("Enter");
+  const file = await saved;
+  expect(file.suggestedFilename()).toBe("batch-mainnet-beta-5-items-1-5.txt");
+  expect(await readFile(await file.path(), "utf8")).toBe(text);
+  await expect(preview(page)).toHaveText(text);
+  expect(checks.genesis.sort()).toEqual(["one.invalid", "one.invalid", "two.invalid", "two.invalid"]);
+  expect((await current(page)).requests?.slice(started)).toEqual([1, 1]);
+  await expect(page.getByTestId("s10-batch-expired")).toBeVisible();
+  await noActions(page);
+  await record(page).getByRole("button", { name: "Close record" }).press("Enter");
+  await expect(prepareFile(page)).toBeFocused();
+  await expect(preview(page)).toHaveCount(0);
+});
+
+test("batch record signed-out cancellation stays local, page-specific and readable at narrow widths", async ({ page }) => {
+  if (test.info().project.name === "390") await page.setViewportSize({ width: 320, height: 760 });
+  const checks = await recordProviders(page);
+  await open(page, { size: 7, executed: 3, status: "cancelled" }, true);
+  await prepareFile(page).click();
+  await expect(preview(page)).toContainText("Cancellation stopped later items. Earlier executions still stand.");
+  await expect(preview(page)).toContainText("3 of 7 executed · 4 unexecuted");
+  expect(await preview(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(2);
+  await page.getByTestId("s10-batch-next").click();
+  await expect(prepareFile(page)).toHaveText("Prepare record for items 6–7");
+  await expect(preview(page)).toHaveCount(0);
+  await prepareFile(page).click();
+  await expect(preview(page)).toContainText("Checked items 6–7 of 7 only");
+  await expect(preview(page)).toContainText("Item 7 · Not executed");
+  await expect(preview(page)).not.toContainText("Item 3 ·");
+  await expect(page.getByTestId("s10-batch-outstanding")).toHaveCount(0);
+  await noActions(page);
+  expect(checks.downloads).toBe(0);
+});
+
+test("batch record a newer child or wrong genesis withdraws the file until a fresh review", async ({ page }) => {
+  const checks = await recordProviders(page);
+  await open(page, { size: 5, executed: 3 });
+  await page.getByTestId("s10-batch-outstanding").click();
+  await expect(item(page, 4).getByRole("heading")).toBeFocused();
+  await prepareFile(page).click();
+  await expect(preview(page)).toBeVisible();
+  await change(page, { alteredItem: 2 });
+  await saveFile(page).click();
+  await expect(record(page).getByRole("alert")).toContainText("group changed");
+  await expect(preview(page)).toHaveCount(0);
+  await prepareFile(page).click();
+  await expect(preview(page)).toContainText("e".repeat(64));
+  checks.wrong = true;
+  const reads = (await current(page)).requests;
+  await saveFile(page).click();
+  await expect(record(page).getByRole("alert")).toContainText("network");
+  await expect(preview(page)).toHaveCount(0);
+  await expect(saveFile(page)).toHaveCount(0);
+  expect((await current(page)).requests).toEqual(reads);
+  expect(checks.downloads).toBe(0);
+});
+
+for (const [situation, update] of [
+  ["parent change", { changedDuringRead: true, executed: 4 }], ["status change", { revisedStatus: "cancelled" }],
+  ["disputed item", { itemMismatch: 1 }], ["lost item", { missing: 1 }],
+] as const) {
+  test("batch record rechecking a " + situation + " hides the old group and stops download", async ({ page }) => {
+    const checks = await recordProviders(page);
+    await open(page, { size: 7, executed: 3 });
+    await prepareFile(page).click();
+    await expect(preview(page)).toBeVisible();
+    await change(page, update);
+    await saveFile(page).click();
+    await expect(page.getByTestId("s10-batch-error")).toBeVisible();
+    await expect(record(page)).toHaveCount(0);
+    await expect(page.getByTestId("s10-batch-progress")).toHaveCount(0);
+    await expect(page.locator(".pd-item")).toHaveCount(0);
+    expect(checks.downloads).toBe(0);
+  });
+}
+
+test("batch record a delayed download cannot survive navigation or an account read after unmount", async ({ page }) => {
+  const checks = await recordProviders(page);
+  await open(page, { size: 7, executed: 3 });
+  await prepareFile(page).click();
+  await expect(preview(page)).toBeVisible();
+  await change(page, { delay: 1 });
+  await saveFile(page).click();
+  await expect(page.getByTestId("s10-batch-loading")).toBeVisible();
+  await expect(preview(page)).toHaveCount(0);
+  await page.evaluate(path => {
+    history.pushState(null, "", path);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }, detailPath("3"));
+  await expect(page.getByTestId("s10-decided")).toBeVisible();
+  await expect.poll(async () => (await current(page)).cancelled).toBeGreaterThan(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("release-batch")));
+  await expect(record(page)).toHaveCount(0);
+  expect(checks.downloads).toBe(0);
+});
+
+test("batch record a slow download check expires and a network change discards the preview", async ({ page }) => {
+  const checks = await recordProviders(page);
+  await open(page, { size: 7, executed: 7, status: "executed" }, false, true);
+  await prepareFile(page).click();
+  await expect(preview(page)).toContainText("Every item executed.");
+  await change(page, { delay: 1 });
+  await saveFile(page).click();
+  await expect(page.getByTestId("s10-batch-loading")).toBeVisible();
+  await page.clock.fastForward(20_000);
+  await change(page, { delay: 0 });
+  await page.evaluate(() => window.dispatchEvent(new Event("release-batch")));
+  await expect(record(page).getByRole("alert")).toContainText("expired");
+  await expect(preview(page)).toHaveCount(0);
+  await prepareFile(page).click();
+  await expect(preview(page)).toBeVisible();
+  await page.evaluate(key => {
+    localStorage.setItem(key, JSON.stringify({ network: "devnet" }));
+    dispatchEvent(new StorageEvent("storage", { key }));
+  }, STORAGE_KEY);
+  await expect(preview(page)).toHaveCount(0);
+  await expect(saveFile(page)).toHaveCount(0);
+  expect(checks.downloads).toBe(0);
 });

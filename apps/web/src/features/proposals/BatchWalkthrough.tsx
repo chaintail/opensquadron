@@ -7,6 +7,7 @@ import type { BatchItem, BatchReview } from "../../data/api/index.ts";
 import { ActionLines, Flags, RawIx } from "./ActionFacts.tsx";
 import { batchFailure, batchIdentity, consistentProgress, firstInGroup, itemNumber, outstanding } from "./batch.ts";
 import { missingBatchItem } from "./batchBallot.ts";
+import { useBatchRecord } from "./BatchRecord.tsx";
 import { proposalDescription, rawInstructions } from "./model.ts";
 import "./batch.css";
 
@@ -76,7 +77,9 @@ function focusItem(n: number) {
   return true;
 }
 
-function Items({ proposal, page, go, vote }: { proposal: ProposalView; page: BatchReview; go: (n: number) => void; vote: ReactNode }) {
+function Items({ proposal, page, go, vote, record }: {
+  proposal: ProposalView; page: BatchReview; go: (n: number) => void; vote: ReactNode; record: ReactNode;
+}) {
   const { first, size, items, executed } = page;
   const last = first + items.length - 1;
   const next = outstanding(proposal, page);
@@ -97,7 +100,7 @@ function Items({ proposal, page, go, vote }: { proposal: ProposalView; page: Bat
     </p>
     {source}
     {vote}
-    {size > BATCH_WINDOW && <>
+    {(size > BATCH_WINDOW || next !== null && next !== first) && <>
       <nav aria-label="Batch pages">
         {first > 1 && <Button small testId="s10-batch-prev" onClick={() => go(first - BATCH_WINDOW)}>Previous items</Button>}
         {last < size && <Button small testId="s10-batch-next" onClick={() => go(last + 1)}>Next items</Button>}
@@ -105,8 +108,9 @@ function Items({ proposal, page, go, vote }: { proposal: ProposalView; page: Bat
           Go to item {next}
         </Button>}
       </nav>
-      <FindItem size={size} go={go} />
+      {size > BATCH_WINDOW && <FindItem size={size} go={go} />}
     </>}
+    {record}
     <ol className="pd-batch-items" start={first}>
       {items.map(item => <Item key={item.address} item={item}
         state={item.ordinal <= executed ? "Executed" :
@@ -126,6 +130,10 @@ function WindowRead({ proposal, first, go, focus, vote }: {
   const page = query.data;
   const unavailable = query.fetchStatus !== "idle" || !query.isFetchedAfterMount;
   const verified = !unavailable && !query.isError && !!page && consistentProgress(proposal.status, page);
+  const record = useBatchRecord(proposal, verified ? page : undefined, async () => {
+    const result = await query.refetch();
+    return result.isSuccess && result.fetchStatus === "idle" ? result.data : undefined;
+  });
   useEffect(() => {
     if (verified && focus.current !== null && focusItem(focus.current)) focus.current = null;
   }, [verified, focus]);
@@ -142,7 +150,7 @@ function WindowRead({ proposal, first, go, focus, vote }: {
     {first > 1 && <Button small testId="s10-batch-first" onClick={() => go(1)}>First items</Button>}
     <FindItem go={go} />
   </>;
-  return <Items proposal={proposal} page={page} go={go} vote={vote} />;
+  return <Items proposal={proposal} page={page} go={go} vote={vote} record={record} />;
 }
 
 function Reader({ proposal, refreshing, onRefresh, vote }: Props) {
