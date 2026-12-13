@@ -24,7 +24,7 @@ const siteSource = `<!doctype html><title>Demo swap</title>
   window.addEventListener('wallet-standard:register-wallet', (e) => e.detail({register(w) { window.wallet = w; }}));
 </script>`;
 
-export async function start(t, review) {
+export async function start(t, review, siteDocument = siteSource) {
   // Browser-created tabs can start loading before DevTools interception attaches. Route
   // the two reserved test hosts to a throwaway server and forbid other DNS lookups.
   const folder = mkdtempSync(join(tmpdir(), "osq-browser-"));
@@ -37,7 +37,7 @@ export async function start(t, review) {
   const pin = createHash("sha256").update(spki).digest("base64");
   const server = createServer({ key: readFileSync(join(folder, "key.pem")), cert }, (_request, response) => {
     response.writeHead(200, { "Content-Type": "text/html" });
-    response.end(siteSource);
+    response.end(siteDocument);
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.closeAllConnections(); server.close(); });
@@ -54,7 +54,7 @@ export async function start(t, review) {
     if (u.protocol === "chrome-extension:" && u.host === id) return route.continue();
     if (u.origin === APP && review) return review(route, u);
     if (u.origin === APP || u.origin === origin) {
-      return route.fulfill({ status: 200, contentType: "text/html", body: u.origin === APP ? "<title>Review</title>" : siteSource });
+      return route.fulfill({ status: 200, contentType: "text/html", body: u.origin === APP ? "<title>Review</title>" : siteDocument });
     }
     return route.abort();
   });

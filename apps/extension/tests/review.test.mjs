@@ -1,6 +1,11 @@
 /** The actual Apps page plus the unpacked companion. Both HTTPS origins are local fixtures. */
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { build } from "esbuild";
@@ -14,6 +19,8 @@ import { walletInit } from "../../web/src/features/send/check/fakeWallet.ts";
 import { RECIPIENT } from "../../web/src/features/send/check/constants.ts";
 import { transferBytes } from "../../web/src/features/import/check/transfer.ts";
 import payments from "../../web/src/features/import/check/site-payments.json" with { type: "json" };
+import lookup from "../../web/src/features/import/check/site-payments-lookups.json" with { type: "json" };
+import { changeLookup, installLookupBank, lookupCounts } from "../../web/src/features/import/check/lookupBank.ts";
 import { generated } from "@sqds/multisig";
 import { decompileStoredMessage } from "@opensquadron/decode";
 import { signingLookupTable } from "@opensquadron/solana";
@@ -28,7 +35,7 @@ const multisig = multisigPda(snapshot.createKey);
 const address = vaultPda(multisig, 0);
 const url = APP + "/s/" + multisig + "/apps";
 
-async function localReview(t, swapRequest) {
+async function localReview(t, swapRequest, setup, siteDocument) {
   const target = swapRequest ? APP + "/s/" + swapRequest.multisig + "/apps" : url;
   const root = fileURLToPath(new URL("../../web/", import.meta.url));
   const server = await createServer({ root, server: { host: "127.0.0.1", port: 0, hmr: false }, logLevel: "error" });
@@ -67,7 +74,7 @@ async function localReview(t, swapRequest) {
     const task = serve(route, u);
     pending.add(task);
     return task.finally(() => pending.delete(task));
-  });
+  }, siteDocument);
   browser.setDefaultTimeout(25000);
   const app = await browser.newPage();
   app.on("pageerror", err => failures.push(err.message));
@@ -89,6 +96,7 @@ async function localReview(t, swapRequest) {
     window.__opensquadronLocalChain = { signer };
     localStorage.setItem("opensquadron.wallet.v1", JSON.stringify("Solflare"));
   }, member);
+  if (setup) await setup(app);
   await app.goto(target + (swapRequest ? "?case=site-shared" : ""));
   try {
     await app.getByTestId("apps-vault").waitFor();
@@ -132,7 +140,7 @@ async function mountExample(site) {
   assert.deepEqual(await site.evaluate(() => window.choices), []);
 }
 
-async function shared(browser, app, vault = address, example = false) {
+async function openDocument(browser, app) {
   await reviewSite(app);
   const next = browser.waitForEvent("page", { predicate: p => !p.url().startsWith("chrome-extension:") });
   await app.getByTestId("apps-connect").click();
@@ -141,16 +149,25 @@ async function shared(browser, app, vault = address, example = false) {
   assert.equal(site.url(), origin + "/");
   assert.equal(await site.evaluate(() => Boolean(window.wallet)), false);
   await expect(app.getByTestId("apps-session")).toHaveAttribute("data-stage", "permission");
-  if (example) {
-    await mountExample(site);
-    await expect(app.getByTestId("apps-session")).toContainText("Share vault address");
-    await expect(app.getByTestId("apps-end")).toHaveText("Cancel");
-  }
+  return site;
+}
+
+async function shareAddress(browser, site, vault) {
   const popup = await action(browser, site);
   await popup.locator("#approve").waitFor();
   assert.equal(await popup.locator("#site").textContent(), origin);
   assert.equal(await popup.locator("#address").textContent(), vault);
   await popup.locator("#approve").evaluate(el => el.click());
+}
+
+async function shared(browser, app, vault = address, example = false) {
+  const site = await openDocument(browser, app);
+  if (example) {
+    await mountExample(site);
+    await expect(app.getByTestId("apps-session")).toContainText("Share vault address");
+    await expect(app.getByTestId("apps-end")).toHaveText("Cancel");
+  }
+  await shareAddress(browser, site, vault);
   await site.waitForFunction(() => Boolean(window.wallet));
   if (example) {
     await site.waitForFunction(() => window.choices.length === 1);
@@ -225,11 +242,12 @@ for (const version of ["legacy", "v0"]) test("Apps rejects another vault, declin
   await submitProposal({ app, site, signed, member, failures }, result);
 });
 
-test("one website transaction with four payments creates one exact proposal and three multi-transaction calls fail", { timeout: 120000 }, async t => {
-  const review = await localReview(t);
+for (const tables of [false, true]) test("one website transaction " + (tables ? "with two verified tables" : "with static keys") +
+  " creates one exact proposal for four payments and three multi-transaction calls fail", { timeout: 120000 }, async t => {
+  const review = await localReview(t, undefined, tables ? installLookupBank : undefined);
   const { browser, app, signed } = review;
   const site = await shared(browser, app);
-  const wire = Buffer.from(payments.v0.transaction, "base64");
+  const wire = Buffer.from(tables ? lookup.sol.transaction : payments.v0.transaction, "base64");
   const refused = await site.evaluate(async bytes => {
     const { accounts, features } = window.wallet;
     const request = { account: accounts[0], transaction: Uint8Array.from(bytes) };
@@ -250,6 +268,15 @@ test("one website transaction with four payments creates one exact proposal and 
   await expect(app.getByTestId("s14-app")).toContainText("The site gets its status and number");
   for (const stage of ["preview", "review"]) {
     const view = stage === "preview" ? app : app.getByTestId("s14-sign");
+    if (tables) {
+      const details = view.getByTestId("s14-lookups");
+      await details.locator("summary").press("Enter");
+      await expect(details).toContainText(lookup.sol.messageSha256);
+      for (const row of lookup.tables) {
+        await expect(details).toContainText(row.address);
+        await expect(details).toContainText(row.dataHash);
+      }
+    } else await expect(view.getByTestId("s14-lookups")).toHaveCount(0);
     await expect(view.getByTestId("s14-totals")).toContainText("4 payments · 3 recipients");
     await expect(view.getByTestId("s14-total")).toContainText(payments.total + " SOL");
     await expect(view.getByTestId("s14-repeat")).toContainText("Repeats payment 1. Both count.");
@@ -266,6 +293,31 @@ test("one website transaction with four payments creates one exact proposal and 
   const create = await submitProposal({ ...review, site }, result);
   const [{ args }] = generated.vaultTransactionCreateStruct.deserialize(create.data);
   assert.equal(sha256Hex(Uint8Array.from(args.transactionMessage)), payments.v0.compactSha256);
+  if (tables) {
+    const verified = await lookupCounts(app);
+    assert.ok(verified.clocks >= 7 && verified.reads >= 7);
+  }
+});
+
+test("a closed lookup after website review refuses the wallet and returns no receipt", { timeout: 90000 }, async t => {
+  const { browser, app, signed, failures } = await localReview(t, undefined, installLookupBank);
+  const site = await shared(browser, app);
+  const result = sendRequest(site, Buffer.from(lookup.mixed.transaction, "base64"));
+  await expect(app.getByTestId("s14-total").last()).toContainText("4.000001 USDC");
+  await app.getByTestId("s14-create").click();
+  const button = app.getByTestId("s14-hold");
+  await expect(button).toBeEnabled();
+  await changeLookup(app, "closed");
+  await button.focus();
+  await app.keyboard.down("Space");
+  try { await expect(app.getByTestId("s14-sign-stopped")).toContainText("missing or closed"); }
+  finally { await app.keyboard.up("Space"); }
+  assert.equal(signed.length, 0);
+  assert.deepEqual(await app.evaluate(() => [...window.__opensquadronBanks.values()].flatMap(b => b.sent)), []);
+  await app.keyboard.press("Escape");
+  await app.getByTestId("s14-decline").click();
+  assert.match(await result, /declined/);
+  assert.deepEqual(failures, []);
 });
 
 async function submitProposal({ app, site, signed, member, failures }, result) {
@@ -276,7 +328,8 @@ async function submitProposal({ app, site, signed, member, failures }, result) {
   await app.keyboard.down("Space");
   try { await app.waitForURL(APP + "/s/" + multisig + "/proposals/1"); }
   finally { await app.keyboard.up("Space"); }
-  assert.deepEqual(await result, [{ status: "submitted", index: "1" }]);
+  if (result) assert.deepEqual(await result, [{ status: "submitted", index: "1" }]);
+  else await expect(site.getByRole("status")).toHaveText("Proposal #1 created. Members still need to vote and execute.");
   assert.equal(signed.length, 1);
   const sent = await app.evaluate(() => [...window.__opensquadronBanks.values()].flatMap(b => b.sent));
   assert.deepEqual(sent, signed);
@@ -289,10 +342,80 @@ async function submitProposal({ app, site, signed, member, failures }, result) {
   assert.deepEqual(actions.map(ix => squadsInstructionName(ix.data)), ["vault_transaction_create", "proposal_create"]);
   const key = await crypto.subtle.importKey("raw", tx.message.staticAccountKeys[0].toBytes(), "Ed25519", false, ["verify"]);
   assert.ok(await crypto.subtle.verify("Ed25519", key, tx.signatures[0], tx.message.serialize()));
-  await site.waitForFunction(() => window.wallet.accounts.length === 0);
+  if (result) await site.waitForFunction(() => window.wallet.accounts.length === 0);
+  else await expect(site.locator("#address")).toHaveText("No vault connected");
   assert.deepEqual(failures, []);
   return actions[0];
 }
+
+for (const decision of ["submit", "decline"]) test("standalone Wallet Standard payment client · " + decision,
+  { timeout: 120000 }, async t => {
+    const directory = mkdtempSync(join(tmpdir(), "osq-offline-site-"));
+    t.after(() => rmSync(directory, { recursive: true, force: true }));
+    const output = join(directory, "payments.html");
+    const script = fileURLToPath(new URL("../../../docs/integrations/build-payment-site.mjs", import.meta.url));
+    const stamp = execFileSync(process.execPath, [script, output], {
+      encoding: "utf8", env: { ...process.env, npm_config_offline: "true" },
+    }).trim();
+    const html = readFileSync(output, "utf8");
+    assert.equal(stamp, createHash("sha256").update(html).digest("hex") + " " + output);
+
+    const review = await localReview(t, undefined, installLookupBank, html);
+    const { browser, app, signed, failures } = review;
+    const site = await openDocument(browser, app);
+    await site.setViewportSize({ width: decision === "submit" ? 320 : 390, height: 780 });
+    await site.emulateMedia({ colorScheme: decision === "submit" ? "dark" : "light" });
+    await expect(site).toHaveTitle("Local payment rehearsal");
+    await expect(site.locator("#payments li")).toHaveCount(4);
+    await expect(site.locator("#total")).toHaveText("0.746913586 SOL");
+    await expect(site.locator("#payments")).toContainText("repeats 1");
+    for (const [i, line] of payments.payments.entries()) {
+      const row = site.locator("#payments li").nth(i);
+      await expect(row.locator("strong")).toHaveText(line.amount + " SOL");
+      await expect(row.locator("code")).toHaveText(line.recipient);
+    }
+    await expect(site.locator("#connect")).toBeDisabled();
+    await expect(site.locator("#review")).toBeDisabled();
+    await shareAddress(browser, site, address);
+    await site.bringToFront();
+    await expect(site.locator("#connect")).toBeEnabled();
+    await site.locator("#connect").click();
+    await expect(site.locator("#address")).toHaveText(address);
+    assert.equal(await site.evaluate(() =>
+      document.documentElement.scrollWidth <= innerWidth &&
+      [...document.querySelectorAll("button, code, strong")].every(el =>
+        el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)
+    ), true);
+    await site.locator("#review").click();
+    await expect(site.locator("#review")).toBeDisabled();
+    await expect(app.getByTestId("s14-app-origin")).toHaveText(origin);
+    await expect(app.getByTestId("s14-totals")).toContainText("4 payments · 3 recipients");
+    await expect(app.getByTestId("s14-total")).toContainText("0.746913586 SOL");
+    assert.equal(signed.length, 0);
+    await app.bringToFront();
+    if (decision === "decline") {
+      await app.getByTestId("s14-decline").click();
+      await expect(site.getByRole("status")).toContainText("No receipt. Check Proposals");
+      await expect(site.locator("#review")).toBeDisabled();
+      await site.bringToFront();
+      await site.locator("#disconnect").click();
+      await expect(site.locator("#address")).toHaveText("No vault connected");
+      assert.equal(signed.length, 0);
+      assert.deepEqual(await app.evaluate(() => [...window.__opensquadronBanks.values()].flatMap(b => b.sent)), []);
+      assert.deepEqual(failures, []);
+      return;
+    }
+
+    await app.getByTestId("s14-create").click();
+    await expect(app.getByTestId("s14-review-origin")).toHaveText(origin);
+    const details = app.getByTestId("s14-sign").getByTestId("s14-lookups");
+    await details.locator("summary").press("Enter");
+    await expect(details).toContainText(lookup.sol.messageSha256);
+    const create = await submitProposal({ ...review, site }, null);
+    const [{ args }] = generated.vaultTransactionCreateStruct.deserialize(create.data);
+    assert.equal(sha256Hex(Uint8Array.from(args.transactionMessage)), lookup.sol.inlineCompactSha256);
+    await expect(site.locator("#review")).toBeDisabled();
+  });
 
 test("Disconnect in Apps clears the site adapter and refuses a stale account before review", { timeout: 90000 }, async t => {
   const { browser, app, signed, failures } = await localReview(t);

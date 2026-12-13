@@ -239,7 +239,7 @@ test("an altered in-memory lookup cannot change the simulation target during rev
 test("the paired RPC client rereads both providers immediately and rejects a single stale or changed leg", async () => {
   const pair = ["https://first.example/", "https://second.example/"];
   const calls: { endpoint: string; clock: boolean; floor: number }[] = [];
-  let mode: "fresh" | "changed" | "behind" = "fresh";
+  let mode: "fresh" | "changed" | "behind" | "warming" | "active" = "fresh";
   type Request = { id: number; method: string; params: [string[], { commitment: string; minContextSlot?: number }] };
   const rpc = new SolanaRpc(pair, { retries: 0, retryDelayMs: 0, slotBehindDelaysMs: [], fetch: async (url, init) => {
     const body: Request | Request[] = JSON.parse(String(init?.body));
@@ -251,14 +251,16 @@ test("the paired RPC client rereads both providers immediately and rejects a sin
       const clock = keys[0] === CLOCK_SYSVAR;
       calls.push({ endpoint, clock, floor: options.minContextSlot ?? 0 });
       const alternate = endpoint === pair[1];
-      const slot = mode === "behind" && alternate && !clock ? 3999 : 4000;
+      const slot = mode === "behind" && alternate && !clock ? 3999 :
+        mode === "active" || (mode === "warming" && !alternate) ? 4001 : 4000;
       const value = keys.map(address => {
         const row = fixture.tables.find(t => t.address === address);
         const bytes = clock ? Buffer.alloc(40) : Buffer.from(row!.dataB64, "base64");
         if (clock) {
-          bytes.writeBigUInt64LE(4000n);
+          bytes.writeBigUInt64LE(BigInt(slot));
           bytes.writeBigInt64LE(BigInt(Math.floor(Date.now() / 1000)), 32);
         } else if (alternate && mode === "changed") bytes[56] = bytes[56]! ^ 1;
+        else if (mode === "warming" || mode === "active") bytes.writeBigUInt64LE(4000n, 12);
         return { owner: clock ? "Sysvar1111111111111111111111111111111111111" : row!.owner,
           data: [bytes.toString("base64"), "base64"], executable: false, lamports: 4000000, rentEpoch: 0 };
       });
@@ -274,6 +276,12 @@ test("the paired RPC client rereads both providers immediately and rejects a sin
     assert.ok(calls.some(c => c.endpoint === endpoint && c.clock));
     assert.ok(calls.some(c => c.endpoint === endpoint && !c.clock && c.floor >= 4000));
   }
+  // Identical bytes at primary 4001 and secondary 4000 cannot prove activation
+  // on both providers. The same table becomes usable once both advance.
+  mode = "warming";
+  await assert.rejects(resolveSource(rpc, input, original), /just added/);
+  mode = "active";
+  await resolveSource(rpc, input, original);
   mode = "changed";
   await assert.rejects(resolveSource(rpc, input, original), /endpoint reads differ/i);
   mode = "behind";

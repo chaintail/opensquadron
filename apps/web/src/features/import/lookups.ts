@@ -61,7 +61,7 @@ export function lookupIds(message: VersionedMessage, vault: Address, multisig: A
   return ids;
 }
 
-type Batch = { accounts: (AccountInfo | null)[]; read: VerifiedRead };
+type Batch = { accounts: (AccountInfo | null)[]; read: VerifiedRead; minContextSlot: number };
 
 /** The earlier paired clock sets a lower bound for both legs. Both legs must be recent even when the account bytes agree. */
 async function tableClock(rpc: Rpc & Partial<Pick<RpcHelpers, "readClock">>, minContextSlot: number) {
@@ -92,7 +92,7 @@ export async function readBatch(rpc: Rpc, addresses: Address[], floor: number, l
           (info !== null && (info?.address !== address || info.slot !== proof.slot)) ||
           proof.dataHash !== sha256Hex(verifiedReadPreimage(info ? fromB64(info.dataB64) : null));
       })) throw new ImportStop("missing", lookup ? badRead : "Account data is incomplete or out of date. Refresh and try again.");
-  return { accounts, read };
+  return { accounts, read, minContextSlot };
 }
 
 /** Reconstruct the exact loaded account order from the original message after both providers agree. */
@@ -118,7 +118,9 @@ export function resolveLookups(message: VersionedMessage, multisig: Address, ids
     const at = (index: number) => {
       const key = addresses[index];
       if (!key) stop(invalid);
-      if (lastExtendedSlot === account.slot && index >= lastExtendedSlotStartIndex) stop(delayed);
+      // The account slot describes the primary leg only. Both providers must be
+      // past the extension slot before a new index is usable, even when bytes match.
+      if (lastExtendedSlot >= batch.minContextSlot && index >= lastExtendedSlotStartIndex) stop(delayed);
       return { index, address: key.toBase58() };
     };
     entries.push({ address, dataHash: read.accounts[offset + i]!.dataHash, lamports: account.lamports,
