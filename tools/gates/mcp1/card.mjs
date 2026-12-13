@@ -14,15 +14,23 @@ export async function checkCard(treasury) {
   assert.ok(resource?.uri.startsWith('ui://'));
   const executablePath = process.env.CHROME_PATH;
   const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
+  try { return await renderCard(browser, resource, treasury); }
+  finally { await browser.close(); }
+}
+
+/** Render the actual resource bytes returned by the host with the tool's structured result. */
+export async function renderCard(browser, resource, result) {
+  const proposal = result.kind === 'proposal';
+  const id = proposal ? 'c2' : 'c1';
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
   const errors = [];
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
     page.setDefaultTimeout(8_000);
     await page.route('**/*', route => { errors.push('unexpected request'); return route.abort(); });
     for (const event of ['pageerror', 'popup', 'dialog', 'download', 'websocket']) page.on(event, () => errors.push(event));
     await page.evaluate(html => {
       const view = document.createElement('iframe');
-      view.title = 'OpenSquadron treasury';
+      view.title = 'OpenSquadron result';
       view.setAttribute('sandbox', 'allow-scripts');
       view.style.cssText = 'display:block;border:0;width:390px;height:900px';
       const post = packet => view.contentWindow.postMessage({ jsonrpc: '2.0', ...packet }, '*');
@@ -47,28 +55,43 @@ export async function checkCard(treasury) {
     await page.waitForFunction(() => window.ready);
     const frame = page.frames()[1];
     assert.ok(frame);
-    await page.evaluate(data => window.show(data), treasury);
-    await frame.getByTestId('c1').waitFor({ state: 'visible' });
+    await page.evaluate(data => window.show(data), result);
+    await frame.getByTestId(id).waitFor({ state: 'visible' });
     await frame.evaluate(() => document.fonts.ready);
     for (const width of [320, 390, 640]) {
       await page.locator('iframe').evaluate((el, px) => { el.style.width = px + 'px'; }, width);
       await frame.waitForFunction(px => window.innerWidth === px, width);
       await frame.evaluate(() => new Promise(res => requestAnimationFrame(() => requestAnimationFrame(res))));
-      for (const id of ['c1-nav', 'c1-reserves', 'c1-pending']) {
-        const line = frame.getByTestId(id);
-        assert.ok(await line.isVisible(), id + ' hidden');
-        const text = (await line.innerText()).replace(/\s+/g, '');
-        if (id === 'c1-pending') assert.equal(text.replace(/\D/g, ''), String(treasury.pendingCount));
-        else {
-          const observed = /−?\$[0-9,.]+/.exec(text)?.[0];
-          const expected = amount(id === 'c1-nav' ? treasury.navUsd : treasury.liquidReservesUsd);
-          assert.equal(observed, expected, id + ' differs from the tool result');
+      if (proposal) {
+        const text = async name => {
+          const line = frame.getByTestId('c2-' + name);
+          assert.ok(await line.isVisible(), name + ' hidden');
+          return (await line.innerText()).replace(/\s+/g, ' ').trim();
+        };
+        assert.equal(await text('index'), '#' + result.index);
+        assert.match(await text('title'), /\b0\.10* SOL\b/);
+        assert.equal(await text('status'), 'Voting');
+        assert.ok((await text('approvals')).includes(result.approvals.approved + ' of ' + result.approvals.threshold));
+      } else {
+        for (const key of ['c1-nav', 'c1-reserves', 'c1-pending']) {
+          const line = frame.getByTestId(key);
+          assert.ok(await line.isVisible(), key + ' hidden');
+          const text = (await line.innerText()).replace(/\s+/g, '');
+          if (key === 'c1-pending') assert.equal(text.replace(/\D/g, ''), String(result.pendingCount));
+          else {
+            const observed = /−?\$[0-9,.]+/.exec(text)?.[0];
+            const expected = amount(key === 'c1-nav' ? result.navUsd : result.liquidReservesUsd);
+            assert.equal(observed, expected, key + ' differs from the tool result');
+          }
         }
       }
-      assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'treasury overflow');
+      if (result.link.startsWith('https://')) {
+        assert.equal(await frame.getByTestId(id + '-open').getAttribute('href'), result.link);
+      }
+      assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), id + ' overflow');
     }
     assert.deepEqual(await page.evaluate(() => window.requests), []);
     assert.deepEqual(errors, []);
-    return { component: 'C1', widths: [320, 390, 640], source: 'local MCP Apps host' };
-  } finally { await browser.close(); }
+    return { component: id.toUpperCase(), widths: [320, 390, 640], source: 'local MCP Apps host' };
+  } finally { await page.close(); }
 }
