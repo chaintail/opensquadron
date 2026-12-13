@@ -29,7 +29,8 @@ import { PushedProvider, goBack, useDesktop, usePushArrival, usePushedState } fr
 import type { PushedScreen } from "./pushed.tsx";
 import { useIdentity } from "./identity.tsx";
 import { useSettings } from "./SettingsProvider.tsx";
-import { proposalAttention } from "./attention.ts";
+import { personalQueue, type PersonalQueue } from "./attention.ts";
+import { QueueStatus, queueHint } from "./QueueStatus.tsx";
 import { shortAddress } from "./address.ts";
 import { iconOf, moreGroups, sideGroups, tabItems } from "./nav.ts";
 import { FindButton, QuickFind } from "./QuickFind.tsx";
@@ -80,8 +81,8 @@ interface Squad {
   threshold: number;
   wait: string;
   slot: number | null;
-  /** Votes and unlocked executions available to the connected wallet. */
-  needsYou: number;
+  queue: PersonalQueue | null;
+  retryQueue: () => void;
   mayPropose: boolean;
   mayVote: boolean;
   vaultIndexes: number[];
@@ -102,12 +103,8 @@ function useSquad(): Squad | null {
   const props = useDecisionProposals({ multisig: multisig ?? "" },
     { enabled: !!member && (member.vote || member.execute) });
   const [tick, wake] = useReducer((i: number) => i + 1, 0);
-  const { count: needsYou, nextUnlock } = proposalAttention(
-    current,
-    props.isError ? undefined : props.data,
-    identity.mode === "wallet" ? identity.key : null,
-    Date.now(),
-  );
+  const queue = personalQueue(current, member?.key ?? null, props, Date.now());
+  const nextUnlock = queue?.state === "known" ? queue.nextUnlock : null;
   const refreshProposals = props.refetch;
   useEffect(() => {
     if (nextUnlock === null) return;
@@ -126,7 +123,8 @@ function useSquad(): Squad | null {
     threshold: current?.threshold ?? 0,
     wait: current ? waitText(current.timeLockSec) : "",
     slot: current?.slot ?? null,
-    needsYou,
+    queue,
+    retryQueue: () => { void refreshProposals({ cancelRefetch: false }); },
     mayPropose: member?.initiate === true,
     mayVote: member?.vote === true,
     vaultIndexes: current?.vaults.map(vault => vault.index) ?? [],
@@ -190,16 +188,14 @@ function Appearance() {
 
 // ---- sidebar ----
 
-function NavLink({ item, current, badge }: { item: NavItem; current: boolean; badge?: number }) {
+function NavLink({ item, current, queue }: { item: NavItem; current: boolean; queue?: PersonalQueue | null }) {
+  const hint = queueHint(queue);
   return (
-    <Link to={item.href} className="os-nav" aria-current={current ? "page" : undefined}>
+    <Link to={item.href} className="os-nav" aria-current={current ? "page" : undefined}
+      aria-label={hint ? item.label + ", " + hint.label : undefined} title={hint?.label}>
       <Glyph name={iconOf(item.feature)} />
       <span>{item.label}</span>
-      {badge ? (
-        <span className="os-nav__badge" aria-label={`${badge} ${badge === 1 ? "proposal needs" : "proposals need"} your attention`}>
-          {badge}
-        </span>
-      ) : null}
+      {hint?.desktop && <span className="os-nav__badge" aria-hidden="true" data-state={queue?.state}>{hint.desktop}</span>}
     </Link>
   );
 }
@@ -248,7 +244,7 @@ function SideNav({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
       <nav aria-label="Main" className="os-side__nav">
         {groups.map((g) => {
           const links = g.items.map((item) => (
-            <NavLink key={item.route.path} item={item} current={item.feature === current} badge={item.feature === "proposals" ? squad?.needsYou : undefined} />
+            <NavLink key={item.route.path} item={item} current={item.feature === current} queue={item.feature === "proposals" ? squad?.queue : undefined} />
           ));
           // Keep everyday vault actions visible. Opening a deep link reveals its group, too.
           if (!squad || g.title === "Treasury") {
@@ -286,18 +282,16 @@ function TabBar({ items, hidden, squad }: { items: NavItem[]; hidden: boolean; s
   return (
     <nav aria-label="Main" hidden={hidden} className="os-tabbar">
       {tabs.map((item) => {
-        const badge = item.feature === "proposals" ? squad?.needsYou : undefined;
+        const queue = item.feature === "proposals" ? squad?.queue : undefined;
+        const hint = queueHint(queue);
         return (
-          <Link key={item.route.path} to={item.href} className="os-tab" aria-current={item.feature === current ? "page" : undefined}>
+          <Link key={item.route.path} to={item.href} className="os-tab" aria-current={item.feature === current ? "page" : undefined}
+            aria-label={hint ? item.label + ", " + hint.label : undefined} title={hint?.label}>
             <span className="os-tab__pill">
               <Glyph name={iconOf(item.feature)} />
             </span>
             <span>{item.label}</span>
-            {badge ? (
-              <span className="os-tab__badge" aria-label={`${badge} ${badge === 1 ? "proposal needs" : "proposals need"} your attention`}>
-                {badge}
-              </span>
-            ) : null}
+            {hint?.phone && <span className="os-tab__badge" aria-hidden="true" data-state={queue?.state}>{hint.phone}</span>}
           </Link>
         );
       })}
@@ -434,6 +428,9 @@ function Page({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
     // never keep the previous screen or its controls visible on the new URL.
     return (
       <ScreenBoundary resetKey={pathname}>
+        {match.route.path === "/s/:multisig/proposals" && squad?.queue &&
+          squad.queue.state !== "known" && squad.queue.state !== "checking" &&
+          <QueueStatus queue={squad.queue} retry={squad.retryQueue} />}
         <Suspense key={match.route.feature} fallback={
           <div className="os-empty" role="status" data-testid="page-opening">
             <p className="os-empty__title">Opening {match.route.title}…</p>

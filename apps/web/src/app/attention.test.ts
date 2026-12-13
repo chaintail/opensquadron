@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { ProposalView } from "@opensquadron/contracts";
 import { createFixtureData } from "../data/fixture/index.ts";
 import { needsYou } from "../features/proposals/eligibility.ts";
-import { proposalAttention } from "./attention.ts";
+import { personalQueue, proposalAttention } from "./attention.ts";
 
 function data() {
   const { snapshot: squad, proposals } = createFixtureData();
@@ -66,4 +66,51 @@ test("the navigation badge matches Needs you across permission changes and exact
   }
   assert.deepEqual(proposalAttention(squad, queue, "both", now + 20), { count: 3, nextUnlock: now + 40 });
   assert.deepEqual(proposalAttention(squad, queue, "both", now + 40), { count: 4, nextUnlock: null });
+});
+
+test("disabled roles stay silent even with another wallet’s failed or successful cached decision read", () => {
+  const { squad, active, now } = data();
+  squad.members.push({ ...squad.members[0]!, key: "creator", vote: false, execute: false, initiate: true });
+  for (const isError of [false, true]) {
+    const query = {
+      data: [active], fetchStatus: "idle" as const, isError, error: new Error("unavailable"),
+      errorUpdateCount: +isError, failureCount: +isError, failureReason: null,
+    };
+    for (const wallet of [null, "outside", "creator"]) assert.equal(personalQueue(squad, wallet, query, now), null);
+    assert.equal(personalQueue(undefined, "both", query, now), null);
+  }
+});
+
+test("a strict read keeps the confirmed count and exact unlock only while a healthy refresh is running", () => {
+  const { squad, active, approved, now } = data();
+  const query = {
+    data: [active, approved], fetchStatus: "fetching" as const,
+    isError: false, error: null, errorUpdateCount: 1, failureCount: 0, failureReason: null,
+  };
+  assert.deepEqual(personalQueue(squad, "both", query, now - 1),
+    { state: "known", refreshing: true, count: 1, nextUnlock: now });
+  assert.deepEqual(personalQueue(squad, "executor", { ...query, fetchStatus: "idle" }, now),
+    { state: "known", refreshing: false, count: 1, nextUnlock: null });
+  const error = new Error("unavailable");
+  const failed = { ...query, isError: true, error, failureCount: 3, failureReason: error };
+  assert.deepEqual(personalQueue(squad, "both", { ...query, failureCount: 1, failureReason: error }, now - 1),
+    { state: "retrying", error });
+  assert.deepEqual(personalQueue(squad, "both", { ...failed, fetchStatus: "idle" }, now - 1),
+    { state: "unavailable", error });
+  assert.deepEqual(personalQueue(squad, "both", { ...failed, failureCount: 0, failureReason: null }, now),
+    { state: "retrying", error });
+  assert.deepEqual(personalQueue(squad, "both", { ...query, fetchStatus: "paused" }, now),
+    { state: "paused", error: null });
+});
+
+test("a first decision read, retry without rows, and successful empty result are distinct", () => {
+  const { squad, now } = data();
+  const pending = {
+    data: undefined, fetchStatus: "fetching" as const, isError: false, error: null,
+    errorUpdateCount: 0, failureCount: 0, failureReason: null,
+  };
+  assert.equal(personalQueue(squad, "voter", pending, now)?.state, "checking");
+  assert.equal(personalQueue(squad, "voter", { ...pending, errorUpdateCount: 1 }, now)?.state, "retrying");
+  assert.deepEqual(personalQueue(squad, "voter", { ...pending, data: [], fetchStatus: "idle" }, now),
+    { state: "known", refreshing: false, count: 0, nextUnlock: null });
 });
