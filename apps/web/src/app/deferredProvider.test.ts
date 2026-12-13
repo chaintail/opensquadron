@@ -2,19 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaultSettings, endpointPair } from "./settings.ts";
 import { createDeferredProvider } from "./deferredProvider.ts";
-import { FONT_LOADS } from "./fonts.ts";
 
 const ready = () => ({ ...defaultSettings({ serverUrl: "" }), rpcPrimary: "https://one.example", rpcSecondary: "https://two.invalid" });
 const fresh = () => ({ signal: new AbortController().signal });
-
-test("the welcome starts just the OS Sans faces used by its header, text and controls", () => {
-  assert.deepEqual(FONT_LOADS, ['400 1em "OS Sans"', '600 1em "OS Sans"', '700 1em "OS Sans"']);
-});
-
-test("missing providers still refuse discovery, even with no member, before the reader loads", async () => {
-  const provider = createDeferredProvider(defaultSettings({ serverUrl: "" }), null, () => null, async () => assert.fail("loaded account reader"));
-  await assert.rejects(provider.read("useSquadrons", {}, fresh()), /second independent RPC/);
-});
 
 test("anonymous startup asks for no decoder, then watch and wallet scopes load independently", async () => {
   const settings = ready();

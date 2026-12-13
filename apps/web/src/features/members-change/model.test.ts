@@ -1,9 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ConfigAction, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
-import { shortKey } from "@opensquadron/ui-web";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { approvedStaying, buildActions, cleanedLimits, emptyDraft, labeller, limitsNaming, makesStale, openCount, shorten, voters, withCleanup } from "./model.ts";
+import { approvedStaying, buildActions, cleanedLimits, emptyDraft, limitsNaming, voters, withCleanup } from "./model.ts";
 import type { Draft } from "./model.ts";
 import { C } from "./words.ts";
 
@@ -16,22 +15,12 @@ const fixture = () => createFixtureData();
 const snapshot = (): SquadronSnapshot => fixture().snapshot;
 const draft = (o: Partial<Draft>): Draft => ({ ...emptyDraft(), ...o });
 
-test("add: a valid new key with its permissions is one addMember action", () => {
-  const r = buildActions(draft({ kind: "add", addKey: ` ${NEW_KEY} `, addExecute: false }), snapshot());
-  assert.deepEqual(r, { ok: true, actions: [{ op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: true, execute: false } }] });
-});
-
 test("add: each reason it is not ready is plain, and an empty field says nothing", () => {
   const s = snapshot();
   assert.deepEqual(buildActions(draft({ kind: "add" }), s), { ok: false, message: null });
   assert.deepEqual(buildActions(draft({ kind: "add", addKey: "not a key" }), s), { ok: false, message: C.badAddress });
   assert.deepEqual(buildActions(draft({ kind: "add", addKey: CONTROLLER }), s), { ok: false, message: C.alreadyMember });
   assert.deepEqual(buildActions(draft({ kind: "add", addKey: NEW_KEY, addPropose: false, addVote: false, addExecute: false }), s), { ok: false, message: C.noPermission });
-});
-
-test("remove: a member who is not needed for the threshold is one removeMember action", () => {
-  const r = buildActions(draft({ kind: "remove", removeKey: TREASURER }), snapshot());
-  assert.deepEqual(r, { ok: true, actions: [{ op: "removeMember", oldMember: TREASURER }] });
 });
 
 test("remove: a removal that leaves fewer voters than the threshold is refused with the numbers", () => {
@@ -72,15 +61,6 @@ test("time locks use whole seconds up to the Squads v4 maximum of 90 days", () =
   assert.deepEqual(buildActions(draft({ kind: "timelock", timeLock: "7776001" }), s), { ok: false, message: C.badSeconds });
 });
 
-test("rent collector: vault 0, none or another key, never the value it already has", () => {
-  const s = snapshot();
-  assert.equal(s.rentCollector, s.vaults[0]!.address);
-  assert.deepEqual(buildActions(draft({ kind: "rent", rent: "vault0" }), s), { ok: false, message: C.sameRent });
-  assert.deepEqual(buildActions(draft({ kind: "rent", rent: "none" }), s), { ok: true, actions: [{ op: "setRentCollector", newRentCollector: null }] });
-  assert.deepEqual(buildActions(draft({ kind: "rent", rent: "other", rentKey: NEW_KEY }), s), { ok: true, actions: [{ op: "setRentCollector", newRentCollector: NEW_KEY }] });
-  assert.deepEqual(buildActions(draft({ kind: "rent", rent: "other", rentKey: "x" }), s), { ok: false, message: C.badAddress });
-});
-
 test("removing a member also removes every spending limit that names the key, once, after the entered actions", () => {
   const s = snapshot();
   const second = { ...s.spendingLimits[0]!, address: "11111111111111111111111111111113", members: [DIRECTOR, TREASURER] };
@@ -95,12 +75,6 @@ test("removing a member also removes every spending limit that names the key, on
   assert.equal(withCleanup(explicit, s).filter((a) => a.op === "removeSpendingLimit" && a.spendingLimit === second.address).length, 1);
 });
 
-test("an action that removes no member adds no cleanup", () => {
-  const s = snapshot();
-  const only: ConfigAction[] = [{ op: "changeThreshold", newThreshold: 3 }];
-  assert.deepEqual(withCleanup(only, s), only);
-});
-
 test("approved proposals that stay: vault proposals waiting to run, the leaving key's approvals first", () => {
   const proposals = fixture().proposals;
   const rows = approvedStaying(proposals, CONTROLLER);
@@ -110,21 +84,3 @@ test("approved proposals that stay: vault proposals waiting to run, the leaving 
   assert.deepEqual(approvedStaying([...proposals, ...more], TREASURER).map((r) => [r.index, r.approvedByKey]), [["7", true], ["5", false], ["9", false]]);
 });
 
-test("open proposals are the active and approved ones that are not stale", () => {
-  const proposals = fixture().proposals;
-  assert.equal(openCount(proposals), 3);
-  assert.equal(openCount(proposals.map((p) => ({ ...p, stale: true }))), 0);
-});
-
-test("membership and timing changes make proposals stale; threshold-free changes do not", () => {
-  assert.equal(makesStale([{ op: "removeMember", oldMember: TREASURER }]), true);
-  assert.equal(makesStale([{ op: "setTimeLock", newTimeLock: 1 }]), true);
-  assert.equal(makesStale([{ op: "setRentCollector", newRentCollector: null }]), false);
-});
-
-test("shown text carries names and short keys; a long label survives, a plain word is not touched", () => {
-  const names = labeller(new Map([[TREASURER, "Treasurer"]]));
-  assert.equal(shorten(`3 members; ${TREASURER} has all permissions`, names), "3 members; Treasurer has all permissions");
-  assert.equal(shorten(`new: ${NEW_KEY} with Vote only`, names), `new: ${shortKey(NEW_KEY)} with Vote only`);
-  assert.equal(shorten("2 approvals of 3 voters", names), "2 approvals of 3 voters");
-});

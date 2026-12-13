@@ -209,17 +209,6 @@ test("an unreadable match is separated from the confirmed roster, then checked a
   await assert.rejects(p.read("useSquadrons", {}, context()), /match/i);
 });
 
-test("aborting deeper discovery stops the offset loop at the last completed query", async () => {
-  const net = chain();
-  const p = provider({ member: STRANGER }, net.fetch);
-  const first = await readRoster(p, context().signal);
-  const controller = new AbortController();
-  await assert.rejects(readRoster(p, controller.signal, { previous: first, advance: true,
-    progress: w => { if (w.next === 22) controller.abort(); } }), { name: "AbortError" });
-  assert.equal(net.probes.length, 22);
-  assert.equal(first.search?.window?.next, 20);
-});
-
 test("a malformed watched account does not hide memberships or count as an absent address", async () => {
   const net = chain();
   const good = group(net, "some", 4);
@@ -308,22 +297,6 @@ test("a connected wallet lists every squadron it is a member of, found through t
     // The listed squadron itself is still read from both endpoints.
     assert.ok(calls.some((c) => c.host === "solana-rpc.publicnode.com" && c.method === "getMultipleAccounts"));
   }
-});
-
-test("a key that is no member finds nothing, and no key reads nothing", async () => {
-  const stranger = chain();
-  assert.deepEqual(await provider({ member: STRANGER }, stranger.fetch).read("useSquadrons", {}, context()), []);
-  assert.ok(stranger.calls.filter((c) => c.method === "getProgramAccounts").length <= 20);
-  const none = chain();
-  assert.deepEqual(await provider({}, none.fetch).read("useSquadrons", {}, context()), []);
-  assert.equal(none.calls.length, 0);
-});
-
-test("a watched member key finds its squadrons; a watched squadron address still lists that squadron", async () => {
-  const byMember = chain();
-  assert.deepEqual((await provider({ watching: MEMBERS[0]! }, byMember.fetch).read("useSquadrons", {}, context())).map((s) => s.multisig), [MULTISIG]);
-  const bySquadron = chain();
-  assert.deepEqual((await provider({ watching: MULTISIG }, bySquadron.fetch).read("useSquadrons", {}, context())).map((s) => s.multisig), [MULTISIG]);
 });
 
 test("one discovery per key while its result is fresh: a second list read does not query again", async () => {

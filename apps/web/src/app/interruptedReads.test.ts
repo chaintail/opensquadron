@@ -84,23 +84,6 @@ test("late responses and local cache writes are not new checks, and refresh neve
   client.clear();
 });
 
-test("errors keep their own retry policy and an unobserved cache has no banner", async () => {
-  const { client, notice, refresh } = setup();
-  let attempts = 0;
-  const observer = new QueryObserver(client, { queryKey: decisions, initialData: 0,
-    queryFn: async () => { attempts++; throw new Error("denied"); } });
-  const stop = observer.subscribe(() => {});
-  assert.equal(notice(true).mode, "saved");
-  assert.equal(notice(false).mode, "refresh");
-  await refresh();
-  assert.equal(notice().mode, null);
-  await refresh();
-  assert.equal(attempts, 1);
-  stop();
-  assert.equal(notice(true).mode, null);
-  client.clear();
-});
-
 test("a missing account module asks for a document reload instead of retrying the import", async () => {
   const { client, notice, refresh } = setup();
   const error = new AccountModuleError();

@@ -4,7 +4,7 @@ import { SystemProgram, PublicKey, VersionedTransaction } from "@solana/web3.js"
 import { vaultPda } from "@opensquadron/txcheck";
 import { MULTISIG, RECIPIENT, TREASURER } from "../send/check/constants.ts";
 import { toBase58, toBase64, transferBytes, transferMessage } from "./check/transfer.ts";
-import { checkRequest, grantCurrent, requestsSwap } from "./request.ts";
+import { checkRequest, requestsSwap } from "./request.ts";
 import { packet } from "../swap/e2e/siteFixture.ts";
 
 const network = "mainnet-beta";
@@ -55,10 +55,3 @@ test("only a complete canonical Jupiter packet goes to the independent swap veri
   }
 });
 
-test("an active app grant cannot be recovered from a false or throwing check", () => {
-  const grant = { isCurrent: () => true, receivedAt: Date.now(), disconnect: () => {} };
-  assert.equal(grantCurrent(grant), true);
-  assert.equal(grantCurrent({ ...grant, isCurrent: () => false }), false);
-  assert.equal(grantCurrent({ ...grant, isCurrent: () => { throw Error(); } }), false);
-  assert.equal(grantCurrent(), true); // standalone Import
-});

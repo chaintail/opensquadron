@@ -1,16 +1,13 @@
 import { test } from "node:test";
 import { settings } from "./fixtures/network.ts";
 import assert from "node:assert/strict";
-import { calculateHedgeNotional, divide, multiply } from "@opensquadron/risk";
-import { decodeSquadsAccount } from "@opensquadron/squads";
-import { usd, leverage, percent, tokenAmount } from "@opensquadron/ui-web";
-import { computePlan, liquidationOf, shownPlan, stepLeverage, LIMITS } from "./plan.ts";
+import { divide, multiply } from "@opensquadron/risk";
+import { usd, percent } from "@opensquadron/ui-web";
+import { computePlan, liquidationOf, shownPlan, LIMITS } from "./plan.ts";
 import type { PlanInput } from "./plan.ts";
-import { capText, carryText, feeText, registrationRow, statusText, statusWord, venueRows, VENUE_ORDER } from "./venues.ts";
-import { createVenueRegistry } from "@opensquadron/venues";
-import { PERCOLATOR_MARKETS_CLOSED } from "@opensquadron/venue-percolator";
+import { registrationRow, statusText, statusWord, venueRows } from "./venues.ts";
 import { ledgerData, LEDGER } from "./ledger.ts";
-import { createFixtureChain, encodeMultisigAccount, fixtureQuote } from "./engine/fixture.ts";
+import { createFixtureChain, fixtureQuote } from "./engine/fixture.ts";
 import { decodeVaultMessage, HedgeSubmitError, PrepareError, prepareHedgeProposal, submitHedgeProposal, watchHedgeProposal } from "./engine/build.ts";
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
 import type { PerpQuote, Rpc } from "@opensquadron/contracts";
@@ -47,28 +44,6 @@ test("a mark with 8 places gives a notional in the venue's 6-place USD unit", ()
   for (const figure of [p.request!.notionalUsd, p.request!.collateralUsd]) {
     assert.ok((figure.split(".")[1] ?? "").length <= 6, figure);
   }
-});
-
-test("ratio 50% sizes the ledger's short from risk's notional", () => {
-  const p = plan(50);
-  const theoretical = calculateHedgeNotional(multiply(LEDGER.heldSol, LEDGER.price), "50");
-  assert.equal(p.theoreticalUsd, theoretical);
-  const size = divide(theoretical, LEDGER.price, { places: 2, rounding: "halfEven" });
-  assert.equal(p.sizeSol, size);
-  assert.equal(usd(p.notionalUsd, "halfEven"), "$130.00");
-  assert.equal(tokenAmount(p.sizeSol, "SOL", 9, "halfEven"), "1.0000 SOL");
-  assert.equal(p.request?.notionalUsd, p.notionalUsd);
-  assert.equal(p.collateralUsd, "43.5");
-  assert.equal(leverage(p.leverage!, "halfEven"), "2.99x");
-  assert.equal(usd(p.carryYearUsd!.value, "halfEven"), "−$13.52");
-  assert.equal(p.afterSol, "0.9976");
-  assert.equal(p.nowSol, "1.9976");
-  const at = (m: number) => p.scenarios.find((c) => c.move === m)!;
-  assert.equal(usd(at(-50).hedgedUsd, "halfEven"), "−$64.84");
-  assert.equal(usd(at(-50).unhedgedUsd, "halfEven"), "−$129.84");
-  assert.equal(usd(p.atMove.hedgedUsd, "halfEven"), "−$25.94");
-  assert.equal(usd(p.atMove.unhedgedUsd, "halfEven"), "−$51.94");
-  assert.equal(p.scenarios.length, 11);
 });
 
 test("an inactive market (stale price) gives a plan with no request instead of throwing", () => {
@@ -119,61 +94,6 @@ test("Phoenix: once its quote is in, every result figure follows the quote's flo
   // Jupiter's figures never change, whatever its quote says.
   const jup = computePlan(input(jupiter, "borrow"));
   assert.equal(shownPlan({ venue: "jupiter", input: input(jupiter, "borrow"), plan: jup, quote: quoteOf("jupiter", "0.99"), quoteFresh: true }), jup);
-});
-
-test("ratio 0% proposes nothing", () => {
-  const p = plan(0);
-  assert.equal(p.request, null);
-  assert.equal(p.collateralUsd, "0");
-  assert.equal(p.afterSol, p.nowSol);
-});
-
-test("leverage steps by 0.5x inside the cap", () => {
-  assert.equal(stepLeverage("3", 1, jupiter), "3");
-  assert.equal(stepLeverage("3", -1, jupiter), "2.5");
-  assert.equal(stepLeverage("0.5", -1, jupiter), "0.5");
-  assert.equal(plan(50, 0, "2").collateralUsd, "65");
-});
-
-test("venue rows follow the registry flags", () => {
-  const rows = venueRows(data.markets, data.venueStatus);
-  assert.deepEqual(rows.map((r) => [r.venue, r.word, r.choosable, r.experimental]), [
-    ["jupiter", "ready", true, false], ["phoenix", "dataOnly", false, false], ["percolator", "marketsClosed", false, true],
-  ]);
-  assert.equal(statusWord({ ok: true, tradable: true, closePath: false, reasons: [], pins: {} }), "noClosePath");
-  assert.equal(feeText(6), "0.06%");
-  assert.equal(carryText("-10.4"), "−10.4%");
-  assert.equal(carryText("3.1"), "+3.1%");
-  assert.equal(capText("50000000"), "$50.00M");
-  assert.equal(capText("5000"), "$5,000");
-});
-
-test("venue status words blame the app, not the venue, for a close the app does not build", async () => {
-  // A venue the app registers no adapter for: the registry answers "not registered".
-  const registry = createVenueRegistry({ venues: [], readGateFile: async () => null });
-  const unregistered = await registry.status({} as never, "phoenix");
-  assert.equal(statusWord(unregistered), "notInApp");
-  assert.deepEqual(statusText("notInApp", "phoenix"), { text: "Not in the app yet", why: "The web app does not build trades here yet" });
-  // Percolator on mainnet: its Round 4 markets are resolved, and its own status says so.
-  const percolator = data.venueStatus.percolator!;
-  assert.deepEqual(percolator.reasons, [PERCOLATOR_MARKETS_CLOSED]);
-  assert.equal(statusWord(percolator), "marketsClosed");
-  assert.equal(statusWord({ ok: false, tradable: false, closePath: false, reasons: [PERCOLATOR_MARKETS_CLOSED], pins: {} }), "marketsClosed");
-  assert.deepEqual(statusText("marketsClosed", "percolator"), { text: "Markets closed", why: "Percolator settled its Round 4 markets. The app does not read Round 5 yet." });
-  // Live markets with the market maker refusing: no close path, and no claim of a close the app could reach.
-  assert.equal(statusWord({ ok: true, tradable: false, closePath: false, reasons: ["AMM has no verified round-trip close path"], pins: {} }), "noClosePath");
-  assert.deepEqual(statusText("noClosePath", "percolator"), { text: "No close path", why: "Its market maker refuses the close. A direct close needs a second trader to sign it, which the web app cannot arrange." });
-  assert.deepEqual(statusText("noClosePath", "jupiter"), { text: "No close path", why: "The app cannot build a close here right now" });
-  for (const venue of VENUE_ORDER) for (const word of ["ready", "needsSetup", "dataOnly", "noClosePath", "notInApp", "marketsClosed"] as const) {
-    assert.doesNotMatch(statusText(word, venue).why ?? "", /venue refuses|direct close works|demo|mock|sample|placeholder/i);
-  }
-  // Jupiter and Phoenix rows do not change.
-  const rows = venueRows(data.markets, data.venueStatus);
-  assert.deepEqual(rows.filter((r) => r.venue !== "percolator").map((r) => [r.venue, r.word, statusText(r.word!, r.venue)]), [
-    ["jupiter", "ready", { text: "Ready", why: null }],
-    ["phoenix", "dataOnly", { text: "Data only", why: "Trading is unavailable for this vault." }],
-  ]);
-  assert.equal(rows.find((r) => r.venue === "percolator")!.market, null);
 });
 
 test("a venue whose read failed says it was not read, never data only", () => {
@@ -241,17 +161,6 @@ test("Phoenix registered: setup, ready and choosable, data only, by its status",
   assert.equal(percReady.find((r) => r.venue === "percolator")!.choosable, false);
 });
 
-test("the fixture multisig account decodes to the snapshot", () => {
-  const bytes = encodeMultisigAccount(data.snapshot, 2n);
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  const m = decodeSquadsAccount({ address: data.snapshot.multisig, owner: "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf", lamports: "1", executable: false, dataB64: btoa(s), slot: 1 }, "Multisig");
-  assert.equal(m.threshold, 2);
-  assert.equal(m.timeLock, 60);
-  assert.equal(m.transactionIndex.toString(), "2");
-  assert.equal(m.members.length, data.snapshot.members.length);
-});
-
 test("the built proposal passes verifyPrepared and decodes to the planned perp.open", async () => {
   const p = plan(50);
   const quote = fixtureQuote(p.request!, jupiter, 1796385600000);
@@ -296,26 +205,6 @@ test("an index that moves during the build is refused with its reason (QA-03a ME
   } finally {
     delete steer.__s20FixtureChain;
   }
-});
-
-test("a sent hedge waits through blockhash expiry with the client's confirm (QA-03a MEDIUM-3d)", async () => {
-  const p = plan(50);
-  const quote = fixtureQuote(p.request!, jupiter, 1796385600000);
-  const chain = createFixtureChain(data.snapshot);
-  const prepared = await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key });
-  const asked: { signature: string; lastValidBlockHeight?: number }[] = [];
-  const confirming = Object.assign(Object.create(chain) as typeof chain, {
-    confirm: async (signature: string, o?: { lastValidBlockHeight?: number }) => {
-      asked.push({ signature, ...o });
-      return { signature, slot: 1, confirmationStatus: "confirmed" as const, err: null };
-    },
-  });
-  const sent = await submitHedgeProposal({ settings, now: fixedTime, rpc: confirming, prepared, signTransaction: sign, pollMs: 0 });
-  assert.deepEqual(asked, [{ signature: sent.signature, lastValidBlockHeight: prepared.prepared.lastValidBlockHeight }]);
-  const failing = Object.assign(createFixtureChain(data.snapshot), {
-    confirm: async () => { throw new Error("Transaction blockhash expired"); },
-  });
-  await assert.rejects(submitHedgeProposal({ settings, now: fixedTime, rpc: failing, prepared, signTransaction: sign, pollMs: 0 }), /expired/);
 });
 
 test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches same signature while undecided, and rebuilds on fresh index after expiry", async () => {

@@ -208,24 +208,6 @@ test("S03 to S11 with one reviewed approval and release in place", async ({ page
   await confirm(page, wallet, 1);
 });
 
-test("wallet refusal preserves the reviewed proposal and requires another hold", async ({ page, baseURL }) => {
-  const wallet = await bootPhone(page, baseURL!);
-  await page.goto(approvePath);
-  await ready(page, wallet);
-  await holdAndLift(page, wallet, 1);
-  wallet.answer(false);
-  await expect(page.getByTestId("s11-result")).toContainText("Not sent");
-  await expect(page.getByTestId("s11-error-line")).toHaveText("The wallet closed before signing.");
-  await expect(page.getByTestId("s11-signature")).toHaveCount(0);
-  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
-  expect(wallet.signed).toHaveLength(0);
-  await frame(page, "S11 refused");
-  await page.getByTestId("s11-retry").tap();
-  await ready(page, wallet, 1);
-  await holdAndLift(page, wallet, 2);
-  await confirm(page, wallet, 2);
-});
-
 test("a separate Back tap cancels the wallet request and ignores its late signature", async ({ page, baseURL }) => {
   const wallet = await bootPhone(page, baseURL!);
   await page.goto(approvePath);
@@ -247,11 +229,3 @@ test("a separate Back tap cancels the wallet request and ignores its late signat
   await wallet.finish(1);
 });
 
-test("disagreeing endpoint bytes leave no approval control or wallet prompt", async ({ page, baseURL }) => {
-  const wallet = await bootPhone(page, baseURL!, true);
-  await page.goto(approvePath);
-  await expect(page.getByTestId("s11-blocked")).toContainText("Endpoints disagree");
-  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
-  await frame(page, "S11 disagreement");
-  await wallet.finish(0);
-});

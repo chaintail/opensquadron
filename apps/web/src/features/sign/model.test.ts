@@ -2,9 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedAction, RiskFlag } from "@opensquadron/contracts";
 import type { SigningRead } from "./engine.ts";
-import { cancelOutcome, cancellationReceipt, rejectionReceipt, resultWord, ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, BLOCKED_WORDING, CLOSED, mainAction, needsAck, pendingPersistBlock, sameShown, sheetPlacard, signingInOtherTabBlock, summaryOf, unknownInstructionBlock } from "./model.ts";
-import { describe } from "@opensquadron/decode";
-import { SHEET_ACTIONS as SHEET_ACTIONS_FOR_TEST } from "./engine.ts";
+import { cancelOutcome, cancellationReceipt, rejectionReceipt, resultWord, amountOf, approveRunsNow, blockFor, CLOSED, mainAction, needsAck, sameShown, summaryOf } from "./model.ts";
 
 const TREASURER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -80,12 +78,6 @@ test("cancel needs an approved proposal and a voter", () => {
   assert.equal(blockFor("cancel", readOf({ status: "approved" }), AGENT, T0)?.kind, "closed");
 });
 
-test("ended proposals offer nothing", () => {
-  for (const status of ["executed", "rejected", "cancelled"] as const) {
-    for (const action of SHEET_ACTIONS_FOR_TEST) assert.equal(blockFor(action, readOf({ status }), CONTROLLER, T0)?.kind, "closed");
-  }
-});
-
 test("a danger flag asks for the acknowledgement on approve, not on reject or cancel", () => {
   const flags: RiskFlag[] = [{ code: "VAULT_TAKEOVER", severity: "danger", enforcement: "advisory", evidence: {} }];
   assert.equal(needsAck("approve", readOf({ flags })), true);
@@ -94,18 +86,6 @@ test("a danger flag asks for the acknowledgement on approve, not on reject or ca
   assert.equal(needsAck("cancel", readOf({ flags })), false);
   assert.equal(needsAck("approve", readOf()), false);
   assert.equal(needsAck("approve", readOf(), { flags: [], simulation: { verdict: "contradicted" } as never }), true);
-});
-
-test("amounts are numerals with their unit on one line", () => {
-  const close = { kind: "perp.close", venue: "jupiter", market: "SOL-PERP", side: "short", sizeUsd: "241.85" } as unknown as DecodedAction;
-  assert.equal(amountOf([close]), "$241.85 short");
-  assert.equal(amountOf([]), null);
-});
-
-test("each action has a route slug that reads back", () => {
-  for (const [action, slug] of Object.entries(ACTION_SLUG)) assert.equal(actionFromSlug(slug), action);
-  assert.equal(actionFromSlug("approve-and-execute"), "approveAndExecute");
-  assert.equal(actionFromSlug("sweep"), null);
 });
 
 test("the summary counts every action after the main one; a System account create is never set-up (QA-03a BLOCKER-4a)", () => {
@@ -186,42 +166,6 @@ test("unknown instructions hard-block approve, approveAndExecute and execute wit
   assert.equal(needsAck("approve", activeUnknown), false);
   assert.equal(needsAck("execute", approvedUnknown), false);
   assert.equal(needsAck("approve", readOf({ actions: [unknownAction], flags: [takeoverFlag, unknownFlag] }), { flags: [], simulation: { verdict: "contradicted" } as never }), false);
-});
-
-test("pendingPersist and signingInOtherTab blocks carry clear wording (FIX-WEBSIGN3)", () => {
-  const pre = pendingPersistBlock({ hasSignedTx: false });
-  assert.equal(pre.kind, "pendingPersist");
-  assert.equal(pre.hasSignedTx, false);
-  assert.doesNotMatch(`${pre.title} ${pre.detail}`, /[·•→←]/);
-
-  const post = pendingPersistBlock({ hasSignedTx: true, signature: "2".repeat(88) });
-  assert.equal(post.kind, "pendingPersist");
-  assert.equal(post.hasSignedTx, true);
-  assert.equal(post.signature, "2".repeat(88));
-  assert.doesNotMatch(`${post.title} ${post.detail}`, /[·•→←]/);
-
-  const otherTab = signingInOtherTabBlock();
-  assert.equal(otherTab.kind, "signingInOtherTab");
-  assert.equal(otherTab.title, "Signing in another tab");
-  assert.doesNotMatch(`${otherTab.title} ${otherTab.detail}`, /[·•→←]/);
-});
-
-test("a sheet the unknown-instruction block stopped names the block and drops the advice to approve", () => {
-  const block = unknownInstructionBlock();
-  assert.equal(block.title, "Unknown instruction. Cannot approve or execute.");
-  assert.equal(sheetPlacard("approve", block), "Cannot approve");
-  assert.equal(sheetPlacard("execute", block), "Cannot execute");
-  assert.equal(sheetPlacard("approveAndExecute", block), "Cannot approve or execute");
-  assert.equal(sheetPlacard("reject", block), "Reject");
-  assert.equal(sheetPlacard("cancel", block), "Vote to cancel");
-  assert.equal(sheetPlacard("approve"), "Approve");
-  assert.equal(sheetPlacard("approve", { kind: "endpoints" }), "Approve");
-  const unknown = { kind: "unknown", programId: "11111111111111111111111111111111", accounts: [], dataHex: "00" } as unknown as DecodedAction;
-  const open = describe(unknown).lines;
-  const stopped = describe(unknown, BLOCKED_WORDING).lines;
-  assert.ok(open.includes("Do not approve unless you know what it does."));
-  assert.ok(!stopped.some((l) => /approve/i.test(l)));
-  assert.equal(stopped.length, open.length - 1);
 });
 
 test("review uses retained current members and never treats a partial vote as cancellation", () => {

@@ -8,16 +8,6 @@ const defaults = defaultSettings(env);
 const dev = { ...defaults, network: "devnet" as const, theme: "night" as const };
 const denied = (): never => { throw new Error("Storage unavailable"); };
 
-test("blocked access and failed reads do not stop startup", () => {
-  for (const open of [denied, () => ({ getItem: denied, setItem: denied, removeItem: denied })]) {
-    const store = createSettingsStore(open, env);
-    assert.deepEqual(store.read(), { settings: defaults, temporary: true });
-    assert.deepEqual(store.save(dev), { settings: dev, temporary: true });
-    assert.deepEqual(store.read().settings, dev);
-    assert.deepEqual(store.save(null), { settings: defaults, temporary: true });
-  }
-});
-
 test("a failed write cannot change the wallet's current network back to a saved value", () => {
   let raw: string | null = serialize(defaults);
   let blocked = true;

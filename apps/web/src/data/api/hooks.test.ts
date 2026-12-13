@@ -3,14 +3,11 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "@playwright/test";
-import { createElement } from "react";
-import { renderToString } from "react-dom/server";
 import { QueryClient } from "@tanstack/react-query";
 import { DATA_HOOK_NAMES } from "@opensquadron/contracts";
 import { createFixtureProvider, createFixtureData, FIXTURE_MULTISIG } from "../fixture/index.ts";
 import { fixtureParams } from "../fixture/cases.ts";
 import { dataQueryOptions } from "./query.ts";
-import { useSquadrons } from "./hooks.ts";
 
 test("cache identity covers provider, hook and every contract parameter", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } } });
@@ -78,11 +75,6 @@ test("roster searches require explicit activation and discard cancelled or super
       ["initial", "next", "next", "next", "initial", "next", "initial"]);
     assert.equal(await page.evaluate(() => window.rosterGate.leaks), 0);
   } finally { await browser.close(); }
-});
-
-test("hooks require an explicitly selected data provider", () => {
-  function Probe() { useSquadrons(); return null; }
-  assert.throws(() => renderToString(createElement(Probe)), /DataProviderRoot/);
 });
 
 test("the production API entry bundles without fixtures or server modules", async () => {

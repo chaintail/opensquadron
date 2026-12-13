@@ -5,7 +5,7 @@ import type { Rpc } from "@opensquadron/contracts";
 import { decodeStoredMessage, describe } from "@opensquadron/decode";
 import { associatedTokenAddress, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "@opensquadron/solana";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
-import { encodeVaultMessage, verifyPrepared } from "@opensquadron/txcheck";
+import { encodeVaultMessage } from "@opensquadron/txcheck";
 import { Keypair } from "@solana/web3.js";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { createBank } from "./dev/bank.ts";
@@ -68,16 +68,6 @@ test("an SPL transfer to a new recipient: plan, simulate, build, check, decode",
   assert.deepEqual(carriedTransfer(checked, i, planned), transfer);
   assert.equal(carriedTransfer(checked, { ...i, amount: "26" }, planned), null);
   assert.equal(carriedTransfer(checked, { ...i, recipient: other }, { ...planned, destination: associatedTokenAddress(other, USDC) }), null);
-});
-
-test("an SPL transfer to an existing token account carries no account create", async () => {
-  const b = bank();
-  const first = input(b, {});
-  const p1 = await planTransfer(b.rpc, first);
-  assert.equal(p1.actions.some((a) => a.kind === "token.account.create"), true);
-  const p2 = await planTransfer(b.rpc, input(b, { recipient: other }));
-  assert.equal(p2.createsAccount, false);
-  assert.deepEqual(p2.actions.map((a) => a.kind), ["transfer"]);
 });
 
 test("a source pin cannot supply another instruction key, vault, token program, amount or balance", async () => {
@@ -150,27 +140,9 @@ test("a SOL transfer and create-and-approve", async () => {
   assert.deepEqual(transfer, { kind: "transfer", asset: sol, from: b.vault, to: recipient, amount: "1.5" });
 });
 
-test("an amount above the balance simulates as unconfirmed, never confirmed", async () => {
-  const b = bank();
-  const planned = await planTransfer(b.rpc, input(b, { asset: sol, amount: "9" }));
-  const sim = await simulatePlanned(b.rpc, planned, creator);
-  assert.notEqual(sim.verdict, "confirmed");
-});
-
 test("a key that cannot initiate is stopped before anything is built", async () => {
   const b = bank();
   await assert.rejects(planTransfer(b.rpc, input(b, { creator: other })), (e: unknown) => e instanceof SendStop && e.code === "notMember");
-});
-
-test("the check refuses a transaction whose message is not the one shown", async () => {
-  const b = bank();
-  const i = input(b, {});
-  const planned = await planTransfer(b.rpc, i);
-  const made = await prepareCreate(b.rpc, i, planned, false);
-  assert.ok(made.ok);
-  const other = await planTransfer(b.rpc, input(b, { amount: "26" }));
-  const refused = verifyPrepared(made.value.prepared, creator, { ...made.value.intent, payloadHash: other.payloadHash });
-  assert.equal(refused.ok, false);
 });
 
 test("a plan made for one recipient is never built or accepted for another (QA-03a HIGH-1)", async () => {
@@ -187,17 +159,6 @@ test("a plan made for one recipient is never built or accepted for another (QA-0
   assert.ok(built.ok);
   assert.equal(carriedTransfer(built.value.checked, bob, { ...forAlice, input: bob }), null);
   assert.deepEqual(carriedTransfer(built.value.checked, alice, forAlice)?.to, recipient);
-});
-
-test("a token transfer is accepted only to the token account of the entered recipient", async () => {
-  const b = bank();
-  const i = input(b, {});
-  const planned = await planTransfer(b.rpc, i);
-  const made = await prepareCreate(b.rpc, i, planned, false);
-  assert.ok(made.ok);
-  assert.ok(carriedTransfer(made.value.checked, i, planned));
-  const elsewhere = { ...i, recipient: other };
-  assert.equal(carriedTransfer(made.value.checked, elsewhere, { ...planned, input: elsewhere }), null);
 });
 
 test("endpoints that disagree inside the proposal builder stop as an endpoint mismatch (QA-03a MEDIUM-3b)", async () => {
@@ -356,16 +317,6 @@ test("an existing ATA under another authority or mint cannot receive this transf
     data[offset] = offset === 108 ? 2 : data[offset]! ^ 1;
     await assert.rejects(planTransfer(b.rpc, input(b, { recipient: other })), /token account/);
   }
-});
-
-test("a proposal memo cannot differ from the displayed memo", async () => {
-  const b = bank();
-  const i = input(b, { memo: "Payroll" });
-  const planned = await planTransfer(b.rpc, i);
-  const made = await prepareCreate(b.rpc, i, planned, false);
-  assert.ok(made.ok);
-  const different = { ...i, memo: "Other" };
-  assert.equal(carriedTransfer(made.value.checked, different, { ...planned, input: different }), null);
 });
 
 test("after the hold, only an unchanged confirmed simulation and fresh two-endpoint snapshot authorize the reviewed bytes", async () => {

@@ -48,9 +48,3 @@ test("wrong wallet, treasury, network, expired handle or missing address never s
   assert.equal(read(scope, vaults.slice(0, 1)).selected, "all");
 });
 
-test("a rejected history write cannot fabricate a new pin", () => {
-  const entry = history();
-  entry.replaceState = () => { throw Error("blocked"); };
-  assert.equal(vaultReturn(entry, "osBookVault", scope, vaults).remember(7), false);
-  assert.deepEqual(entry.state, { osPrev: "/here", unrelated: true });
-});

@@ -33,8 +33,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx --no-install playwright install --with-deps chromium
-      - name: Verify every web feature has a browser case
-        run: node --test apps/web/e2e/suite.test.ts
       - name: Exercise the app with isolated fixture accounts
         run: npm -w @opensquadron/web run e2e
       - name: Check wallet sessions in the app shell

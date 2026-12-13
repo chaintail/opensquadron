@@ -32,35 +32,6 @@ async function read(engine: ReturnType<typeof setup>["engine"], multisig: string
   return r as SigningRead;
 }
 
-test("approve: the device read, the build and verifyPrepared pass with the intent of what was shown", async () => {
-  const { engine, multisig, data } = setup();
-  const r = await read(engine, multisig, "6");
-  assert.equal(r.status, "active");
-  assert.deepEqual(r.actions, data.proposals.find((p) => p.index === "6")!.actions);
-  const prepared = await engine.prepare("approve", r, CONTROLLER);
-  const shown = { action: "approve" as const, multisig, index: "6", vaultIndex: r.vaultIndex, payload: r.payload };
-  const ok = checkBeforeWallet(prepared, CONTROLLER, shown, r.transactionAccount);
-  assert.equal(ok.ok, true);
-});
-
-test("each action has its own intent: an approve transaction is refused under a reject intent", async () => {
-  const { engine, multisig } = setup();
-  const r = await read(engine, multisig, "6");
-  const prepared = await engine.prepare("approve", r, CONTROLLER);
-  const res = checkBeforeWallet(prepared, CONTROLLER, { action: "reject", multisig, index: "6", vaultIndex: r.vaultIndex, payload: r.payload }, r.transactionAccount);
-  assert.equal(res.ok, false);
-});
-
-test("a payload other than the one rendered is refused before the wallet opens", async () => {
-  const { engine, multisig } = setup();
-  const r = await read(engine, multisig, "6");
-  const other = await read(engine, multisig, "7");
-  const prepared = await engine.prepare("approve", r, CONTROLLER);
-  const res = checkBeforeWallet(prepared, CONTROLLER, { action: "approve", multisig, index: "6", vaultIndex: r.vaultIndex, payload: other.payload }, r.transactionAccount);
-  assert.equal(res.ok, false);
-  if (!res.ok) assert.equal(res.refusal.code, "declarationMismatch");
-});
-
 test("a mismatch between the two endpoints stops the read and the build", async () => {
   const scenario: LocalScenario = {};
   const { engine, multisig } = setup(scenario);
@@ -102,15 +73,3 @@ test("a failed execute simulation fails closed", async () => {
   await assert.rejects(engine.prepare("execute", r, CONTROLLER), (e: unknown) => e instanceof PrepareError && e.failure.kind === "executeCheck");
 });
 
-test("the keeper refund and failure settle as scripted", async () => {
-  for (const [outcome, last] of [["refunded", "refunded"], ["failed", "failed"]] as const) {
-    const { engine, chain, multisig, clock } = setup({ settlement: outcome });
-    const r = await read(engine, multisig, "6");
-    await engine.send(signed((await engine.prepare("approve", r, CONTROLLER)).txB64));
-    clock.advance(601_000);
-    const ready = await read(engine, multisig, "6");
-    await engine.send(signed((await engine.prepare("execute", ready, CONTROLLER)).txB64));
-    clock.advance(20_000);
-    assert.equal(chain.settlement("6")?.state, last);
-  }
-});

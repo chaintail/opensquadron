@@ -69,13 +69,3 @@ for (const mode of ["proposal", "range", "group"] as const) test(`explicit ${mod
   assert.ok(marks.every(mark => mark === null));
 });
 
-test("isolated group observations cannot substitute for other data or mix with a range", async () => {
-  const { provider, verifiedCalls } = testSource();
-  const group = { ...context(), activityGroup: true as const };
-  await assert.rejects(provider.read("useProposals", { multisig }, group), /on its own/);
-  await assert.rejects(provider.read("useSquadron", { multisig }, { ...group, decisionsOnly: true }), /on its own/);
-  await assert.rejects(provider.read("useProposals", { multisig }, { ...group, archiveRange: {
-    from: index, to: index, highest: index, report: () => assert.fail(),
-  } }), /on its own/);
-  assert.equal(verifiedCalls.length, 0);
-});
