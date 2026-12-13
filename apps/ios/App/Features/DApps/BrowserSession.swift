@@ -34,12 +34,30 @@ struct BrowserScope: Identifiable {
 struct BrowserPrompt: Identifiable {
     enum Intent {
         case connect
-        case propose(VaultProposalRequest, fingerprint: String)
+        case propose(WebsiteRequest)
     }
     let id = UUID()
     let origin: String
     let page: UUID
+    let session: UUID?
     let intent: Intent
+}
+
+struct BrowserAccess {
+    let environment: CreationEnvironment
+    let creator: String?
+}
+
+struct BrowserDecline {
+    let terms: DeclinedSwap
+    let message: String
+    let unitLimit: UInt32?
+    let unitPrice: UInt64?
+}
+
+struct BrowserReceipt {
+    let index: String
+    let confirmed: Bool
 }
 
 /// Native capabilities are valid in a single committed main-frame document.
@@ -85,24 +103,55 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     @Published private(set) var loadProblem: String?
     @Published var notice: String?
     @Published private(set) var prompt: BrowserPrompt?
+    @Published private(set) var checking = false
+    @Published private(set) var alternative: BrowserDecline?
+    @Published var receipt: BrowserReceipt?
+    @Published var showingDetails = false
     private var reply: SiteReply?
     private var grant: BrowserGrant?
     private var page = UUID()
-    private var committed = false
+    private(set) var committed = false
     private var open = false
     private var active = false
     private var observer: UUID?
     private var submitted = Set<String>()
     private let scriptAvailable: Bool
     private var requestExpiry: Task<Void, Never>?
+    private var verification: Task<Void, Never>?
+    private var requestID: UUID?
+    private var handoff: UUID?
+    private let access: @MainActor () -> BrowserAccess?
+    private var scopeID: UUID?
+    private let journal: CreationJournal
+
+    private var context: BrowserAccess? {
+        guard let current = access(),
+              current.environment.multisig == scope.vault.multisig,
+              current.environment.mode == scope.mode,
+              current.environment.scope == scopeID,
+              scope.target == TreasuryTarget(scope.vault.multisig, settings: current.environment.settings)
+        else { return nil }
+        return current
+    }
+
+    var canPropose: Bool {
+        guard let current = context, case let .wallet(_, key) = scope.mode else { return false }
+        return key == current.creator
+    }
 
     static var walletSource: String? {
         guard let url = Bundle.main.url(forResource: "VaultWallet", withExtension: "js") else { return nil }
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
-    init(scope: BrowserScope) {
+    init(scope: BrowserScope, journal: CreationJournal? = nil,
+         access: (@MainActor () -> BrowserAccess?)? = nil) {
         self.scope = scope
+        self.journal = journal ?? .shared
+        self.access = access ?? {
+            guard scope.isCurrent else { return nil }
+            return BrowserAccess(environment: .live, creator: scope.creator)
+        }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.allowsInlineMediaPlayback = true
@@ -127,10 +176,11 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         origin = BrowserAddress.origin(scope.site) ?? ""
     }
 
-    func start(active: Bool) {
+    func start(active: Bool, load: ((WKWebView, URL) -> Void)? = nil) {
+        guard !open else { setActive(active); return }
         self.active = active
-        guard !open else { return }
-        guard scriptAvailable, !origin.isEmpty, scope.isCurrent else {
+        scopeID = access()?.environment.scope
+        guard scriptAvailable, !origin.isEmpty, context != nil else {
             loadProblem = "The vault browser couldn’t be started. Close this page and reopen the vault."
             return
         }
@@ -138,12 +188,13 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         observer = DeeplinkWalletManager.shared.observeSession { [weak self] _ in
             Task { @MainActor [weak self] in self?.disconnect() }
         }
-        view.load(URLRequest(url: scope.site, cachePolicy: .reloadIgnoringLocalCacheData))
+        if let load { load(view, scope.site) }
+        else { view.load(URLRequest(url: scope.site, cachePolicy: .reloadIgnoringLocalCacheData)) }
     }
 
     func setActive(_ allowed: Bool) {
         active = allowed
-        if allowed && !scope.isCurrent { disconnect() }
+        if context == nil || (!allowed && handoff == nil) { disconnect() }
     }
 
     func stop() {
@@ -165,15 +216,18 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         page = UUID()
         grant = nil
         connected = false
+        showingDetails = false
+        alternative = nil
         finish(error: BrowserIssue.session)
     }
 
     func disconnect() { revokeGrant(notifyPage: true) }
 
-    private func revokeGrant(notifyPage: Bool) {
+    private func revokeGrant(notifyPage: Bool, error: Error = BrowserIssue.session) {
         grant = nil
         connected = false
-        finish(error: BrowserIssue.session)
+        alternative = nil
+        finish(error: error)
         if notifyPage, open, committed {
             view.evaluateJavaScript("window.dispatchEvent(new Event('opensquadron:disconnect'))", completionHandler: nil)
         }
@@ -184,8 +238,11 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         canGoForward = view.canGoForward
     }
 
+    var canRetry: Bool { open && active && reply == nil && context != nil && alternative == nil }
+
     func retry() {
-        guard open else { return }
+        guard canRetry else { return }
+        revokeDocument()
         loadProblem = nil
         if view.url.flatMap({ BrowserAddress.origin($0) }) != nil {
             view.reload()
@@ -206,7 +263,8 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
         }
         if target.isMainFrame {
             // A visible site cannot move a request to another document during native review.
-            guard prompt == nil else { decisionHandler(.cancel); return }
+            guard prompt == nil, alternative == nil else { decisionHandler(.cancel); return }
+            if checking { revokeDocument() }
         }
         decisionHandler(.allow)
     }
@@ -269,7 +327,7 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
     fileprivate func receive(_ message: WKScriptMessage, reply respond: @escaping (Any?, String?) -> Void) {
         do {
             guard message.webView === view, message.name == "openSquadron", active, open, committed,
-                  scope.isCurrent else { throw BrowserIssue.session }
+                  let access = context else { throw BrowserIssue.session }
             let frame = message.frameInfo
             let security = frame.securityOrigin
             let site = try BrowserAddress.checkedOrigin(top: view.url, frame: frame.request.url,
@@ -278,54 +336,113 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
             let input = try BrowserRequest.read(message.body)
             if input.action == .disconnect {
                 guard grant?.matches(input, page: page, origin: site) == true else { throw BrowserIssue.session }
-                // The request already causes a JS change event. A second native signal can
-                // race its reply and make a successful disconnect look like a cancelled one.
+                // The page already dispatches the disconnect change event.
                 revokeGrant(notifyPage: false)
                 respond([String: String](), nil)
                 return
             }
-            guard prompt == nil, reply == nil else { throw BrowserIssue.busy }
-            let intent: BrowserPrompt.Intent
+            guard reply == nil, alternative == nil, !showingDetails else { throw BrowserIssue.busy }
             if input.action == .connect {
                 guard grant == nil else { throw BrowserIssue.busy }
-                intent = .connect
-            } else {
-                guard grant?.matches(input, page: page, origin: site) == true, let encoded = input.transaction else {
-                    throw BrowserIssue.session
-                }
-                guard let creator = scope.creator else { throw BrowserIssue.member }
-                let instructions = try BrowserTransaction.instructions(encoded, vault: scope.vault.address)
-                let fingerprint = ByteCodec.sha256Hex(try JSONEncoder.stable.encode(instructions))
-                guard !submitted.contains(fingerprint) else { throw BrowserIssue.busy }
-                let request = VaultProposalRequest(multisig: scope.vault.multisig, creator: creator,
-                                                   vaultIndex: scope.vault.index, instructions: instructions)
-                intent = .propose(request, fingerprint: fingerprint)
+                begin(respond, seconds: 90)
+                prompt = BrowserPrompt(origin: site, page: page, session: nil, intent: .connect)
+                return
             }
-            let next = BrowserPrompt(origin: site, page: page, intent: intent)
-            reply = respond
-            prompt = next
-            if case .connect = intent {
-                requestExpiry = Task { @MainActor [weak self] in
-                    try? await Task.sleep(nanoseconds: 90_000_000_000)
-                    guard !Task.isCancelled, self?.prompt?.id == next.id else { return }
-                    self?.finish(error: BrowserIssue.denied)
-                }
-            }
+            guard let grant, grant.matches(input, page: page, origin: site),
+                  let encoded = input.transaction else { throw BrowserIssue.session }
+            guard canPropose, let creator = access.creator else { throw BrowserIssue.member }
+            let packet = try BrowserTransaction.packet(encoded, vault: scope.vault.address)
+            let id = begin(respond, seconds: 45)
+            inspect(packet, grant: grant, environment: access.environment, creator: creator, id: id)
         } catch {
             let issue = (error as? BrowserIssue) ?? .review
-            if issue == .unsupported || issue == .signed || issue == .member || issue == .vault ||
-                issue == .malformed || issue == .network { notice = issue.localizedDescription }
+            if issue != .busy && reply == nil && alternative == nil {
+                notice = issue.localizedDescription
+                if connected { disconnect() }
+            }
             respond(nil, issue.localizedDescription)
         }
     }
 
+    @discardableResult
+    private func begin(_ callback: @escaping SiteReply, seconds: UInt64) -> UUID {
+        let id = UUID()
+        requestID = id
+        reply = callback
+        notice = nil
+        requestExpiry = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: seconds * 1_000_000_000)
+            guard !Task.isCancelled, let self, self.requestID == id else { return }
+            self.notice = BrowserIssue.timeout.localizedDescription
+            self.revokeGrant(notifyPage: true, error: BrowserIssue.timeout)
+        }
+        return id
+    }
+
+    private func inspect(_ packet: WebsiteTransaction, grant: BrowserGrant,
+                         environment: CreationEnvironment, creator: String, id: UUID) {
+        checking = true
+        let vault = scope.vault
+        verification = Task { @MainActor [weak self] in
+            do {
+                let rpc = try LiveChainComposition.makeRpcClient(settings: environment.settings, transport: environment.transport)
+                let request = try await packet.inspect(multisig: vault.multisig, vaultIndex: vault.index, creator: creator, rpc: rpc)
+                guard !Task.isCancelled, let self, self.requestID == id else { return }
+                guard self.active, self.canPropose, self.context?.creator == creator, self.matches(grant) else {
+                    throw BrowserIssue.session
+                }
+                guard !self.submitted.contains(request.intentDigest) else { throw BrowserIssue.duplicate }
+                self.checking = false
+                self.verification = nil
+                self.requestExpiry?.cancel()
+                self.requestExpiry = nil
+                if request.hasBudget {
+                    self.decline(request, message: WebsiteRequestError.budget.localizedDescription)
+                    return
+                }
+                self.prompt = BrowserPrompt(origin: grant.origin, page: grant.page, session: grant.session, intent: .propose(request))
+            } catch {
+                guard !Task.isCancelled, let self, self.requestID == id else { return }
+                let issue: Error
+                if let specific = error as? WebsiteRequestError { issue = specific }
+                else { issue = (error as? BrowserIssue) ?? BrowserIssue.review }
+                self.notice = issue.localizedDescription
+                self.revokeGrant(notifyPage: true, error: issue)
+            }
+        }
+    }
+
+    private func matches(_ expected: BrowserGrant) -> Bool {
+        connected && open && committed && grant == expected &&
+        page == expected.page && origin == expected.origin &&
+        origin == BrowserAddress.origin(view.url) && scope.vault.address == expected.vault
+    }
+
     func current(_ item: BrowserPrompt) -> Bool {
         guard open, committed, prompt?.id == item.id, page == item.page,
-              origin == item.origin, origin == BrowserAddress.origin(view.url), scope.isCurrent else { return false }
-        if case .propose(let request, _) = item.intent {
-            return connected && grant?.page == item.page && scope.creator == request.creator
+              active || handoff == item.id, reply != nil, context != nil,
+              origin == item.origin, origin == BrowserAddress.origin(view.url) else { return false }
+        if case .propose(let request) = item.intent {
+            guard let grant, item.session == grant.session, matches(grant), canPropose else { return false }
+            return context?.creator == request.creator && request.multisig == scope.vault.multisig &&
+                   request.vaultIndex == scope.vault.index && request.transaction.vault == scope.vault.address
         }
-        return true
+        return grant == nil && item.session == nil
+    }
+
+    /// Only the native review calls this after a human has held the confirm
+    /// control. The page cannot issue another request during the round trip.
+    func walletHandoff(_ item: BrowserPrompt, inFlight: Bool, unlocked: Bool) {
+        guard prompt?.id == item.id, case .propose = item.intent else { return }
+        guard current(item) else { disconnect(); return }
+        if inFlight {
+            guard active, unlocked else { disconnect(); return }
+            handoff = item.id
+        } else {
+            guard handoff == item.id else { return }
+            handoff = nil
+            setActive(unlocked)
+        }
     }
 
     func allow(_ item: BrowserPrompt) {
@@ -348,35 +465,63 @@ final class BrowserSession: NSObject, ObservableObject, WKNavigationDelegate, WK
 
     func complete(_ item: BrowserPrompt, index: String, proposal: String, confirmed: Bool) {
         guard item.id == prompt?.id else { return }
-        guard current(item), case .propose(_, let fingerprint) = item.intent else {
-            finish(error: BrowserIssue.session)
+        guard active, handoff == nil, current(item), case .propose(let request) = item.intent,
+              index != "0", ByteCodec.isValidU64(index),
+              (try? SquadsPda.proposal(multisig: request.multisig, index: index).address) == proposal else {
+            disconnect()
             return
         }
-        submitted.insert(fingerprint)
-        notice = confirmed ? "Proposal #\(index) created. A vote is still needed." :
-            "Proposal #\(index) is awaiting confirmation. Check Proposals before retrying."
+        submitted.insert(request.intentDigest)
+        receipt = BrowserReceipt(index: index, confirmed: confirmed)
         finish(payload: ["status": confirmed ? "submitted" : "pending", "index": index, "proposal": proposal])
     }
 
-    func reject(_ item: BrowserPrompt) {
+    func reject(_ item: BrowserPrompt, message: String) {
         guard item.id == prompt?.id else { return }
-        finish(error: BrowserIssue.review)
+        guard active, current(item), case .propose(let request) = item.intent else { disconnect(); return }
+        decline(request, message: message)
     }
 
-    private func finish(payload: [String: Any]? = nil, error: BrowserIssue? = nil) {
+    private func decline(_ request: WebsiteRequest, message: String) {
+        let source = origin
+        // Close the site's request and revoke its grant before exposing any
+        // other action. No packet or callback is carried to the local editor.
+        revokeGrant(notifyPage: true, error: BrowserIssue.denied)
+        notice = message
+        guard let context, canPropose, let terms = DeclinedSwap.start(request, origin: source, context: context.environment)
+        else { return }
+        do {
+            guard try journal.load(multisig: terms.multisig, creator: terms.creator) == nil else {
+                notice = "This request was declined. Check the pending proposal in Send before starting a new swap."
+                return
+            }
+        } catch { return }
+        alternative = BrowserDecline(terms: terms, message: message, unitLimit: request.unitLimit, unitPrice: request.unitPrice)
+        notice = nil
+    }
+
+    func dismissAlternative() { alternative = nil }
+
+    func takeAlternative() -> DeclinedSwap? {
+        guard open, active, !connected, grant == nil, reply == nil, canPropose,
+              let environment = context?.environment, let terms = alternative?.terms,
+              terms.matches(environment) else { return nil }
+        alternative = nil
+        stop()
+        return terms
+    }
+
+    private func finish(payload: [String: Any]? = nil, error: Error? = nil) {
         let callback = reply
         reply = nil
+        requestID = nil
+        handoff = nil
         requestExpiry?.cancel()
         requestExpiry = nil
+        verification?.cancel()
+        verification = nil
+        checking = false
         prompt = nil
         callback?(payload, error?.localizedDescription)
-    }
-}
-
-private extension JSONEncoder {
-    static var stable: JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        return encoder
     }
 }

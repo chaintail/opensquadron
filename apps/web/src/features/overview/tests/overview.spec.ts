@@ -433,6 +433,15 @@ test("lagging reads say why they are waiting and recheck automatically", async (
   await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$16,587.43", { timeout: 10000 });
 });
 
+test("overview shows both payments and warns when they go to the same address", async ({ page }) => {
+  await open(page, "payments");
+  const row = page.getByTestId("s05-needs-row-0");
+  await expect(row).toContainText("2 transfers to 1 account");
+  await expect(row).toContainText("3.000000001 SOL");
+  await expect(row).toContainText("Repeated destination");
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+});
+
 test("home actions open Send, Members and the full active proposal list", async ({ page }) => {
   await open(page, "default");
   await page.getByTestId("s05-send").click();

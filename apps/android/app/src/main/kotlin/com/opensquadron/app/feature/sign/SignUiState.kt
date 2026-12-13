@@ -59,14 +59,14 @@ enum class SignFlowAction(
     ),
     Reject(
         placard = "Reject",
-        resultWord = "Rejected",
+        resultWord = "Rejection vote recorded",
         holdVerb = "reject",
         signAction = SignAction.V_reject,
         purpose = PreparedTxPurpose.V_proposal_vote,
     ),
     Cancel(
-        placard = "Cancel",
-        resultWord = "Cancelled",
+        placard = "Vote to cancel",
+        resultWord = "Cancellation vote recorded",
         holdVerb = "cancel",
         signAction = SignAction.V_cancel,
         purpose = PreparedTxPurpose.V_proposal_vote,
@@ -772,7 +772,8 @@ object SignRules {
             executeCheck = executeCheck ?: view.executeCheck,
             approvedCount = view.approved.size,
             rejectedCount = view.rejected.size,
-            cancelledCount = view.cancelled.size,
+            cancelledCount = if (view.status == ProposalStatus.V_approved) snapshot.cancellationVotes
+                else view.cancelled.size,
             threshold = view.threshold.toInt(),
             voterCount = snapshot.voters.size,
             timeLockSec = snapshot.timeLockSec,
@@ -800,7 +801,7 @@ object SignRules {
         } && a.proposal.copy(read = fresh) == b.proposal &&
             a.payload.contentEquals(b.payload) &&
             a.transactionAccountBytes.contentEquals(b.transactionAccountBytes) &&
-            a.voters == b.voters && a.executors == b.executors &&
+            a.voters == b.voters && a.executors == b.executors && a.members == b.members &&
             a.timeLockSec == b.timeLockSec && a.configActions == b.configActions &&
             a.lookupTables.map { it.key to it.addresses } == b.lookupTables.map { it.key to it.addresses }
     }

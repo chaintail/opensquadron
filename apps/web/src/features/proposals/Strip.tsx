@@ -6,9 +6,10 @@ import type { ReactNode } from "react";
 import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { CheckChip, countdown, FlightStrip, Formation, Glyph, Tag, ToneTag } from "@opensquadron/ui-web";
 import type { Viewer } from "./model.ts";
+import { paymentReview } from "./payments.ts";
 import { unlockTime } from "./timing.ts";
 import { FLAG_TITLES, W } from "./words.ts";
-import { chainLocked, executionBlock, formationInput, hasUnknownInstruction, isFinished, isWatchOnly, kindWord, leadAction, memberOf, proposalDescription, simView, stripAge, stripAmount, stripState, warningFlag } from "./model.ts";
+import { chainLocked, executionBlock, formationInput, hasUnknownInstruction, isFinished, isWatchOnly, kindWord, actionHeading, memberOf, simView, stripAge, stripAmount, stripState, warningFlag } from "./model.ts";
 
 /** Joins hyphenated names ("SOL-PERP") with a no-break hyphen so a line never breaks inside one. */
 export function keepNames(text: string): string {
@@ -16,12 +17,13 @@ export function keepNames(text: string): string {
 }
 
 export function proposalTitle(p: ProposalView): string {
-  const a = leadAction(p);
-  return keepNames(a ? proposalDescription(a).title : `#${p.index}`);
+  return keepNames(actionHeading(p));
 }
 
 function checks(p: ProposalView, snapshot: SquadronSnapshot, previousRead: boolean): ReactNode[] {
   const out: ReactNode[] = [];
+  const payments = paymentReview(p.actions);
+  if (payments?.repeated && !isFinished(p)) out.push(<CheckChip key="repeat" tone="review">Repeated destination</CheckChip>);
   // A decided proposal's end chip says what happened; a warning about its instructions is for signers still deciding.
   const flag = isFinished(p) ? undefined : warningFlag(p);
   if (flag) {

@@ -91,6 +91,8 @@ export interface SigningRead {
   threshold: number;
   timeLockSec: number;
   rejectCutoff: number;
+  /** All current members. Squads retains earlier cancellation votes by membership. */
+  members: Address[];
   voters: Address[];
   executors: Address[];
   approved: Address[];
@@ -369,6 +371,7 @@ export function createSignEngine({
       index,
       txKind: tx.kind,
       ...status,
+      members: snapshot.members.map(m => m.key),
       voters: snapshot.members.filter((m) => m.vote).map((m) => m.key),
       executors: snapshot.members.filter((m) => m.execute).map((m) => m.key),
       timeLockSec: snapshot.timeLockSec,

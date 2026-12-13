@@ -69,6 +69,33 @@ class AppLockTest {
     }
 
     @Test
+    fun aWalletTimeoutRestartsTheBackgroundClockOnlyAfterTheLastTrip() {
+        var now = 1_000L
+        val lock = AppLock(relockAfterMillis = 60_000L, clock = { now })
+        lock.unlocked()
+        lock.begin()
+        lock.begin()
+        lock.onBackground()
+        now += 180_000L
+        lock.end()
+        now += 120_000L
+        lock.end()
+        now += 59_999L
+        lock.onForeground()
+        assertEquals(LockState.Unlocked, lock.state.value)
+
+        lock.begin()
+        lock.onBackground()
+        now += 180_000L
+        lock.end()
+        now += 30_000L
+        lock.end() // An extra cleanup must not reset the clock.
+        now += 30_000L
+        lock.onForeground()
+        assertEquals(LockState.Locked, lock.state.value)
+    }
+
+    @Test
     fun noScreenLockRelocksAfterBackgroundSoDeviceSecurityIsRechecked() {
         var now = 0L
         val lock = AppLock(relockAfterMillis = 60_000L, clock = { now })

@@ -8,13 +8,17 @@
  */
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { PerpPositionSchema, ProposalViewSchema, SquadronSnapshotSchema } from "@opensquadron/contracts";
 import type { Address, PerpPosition, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
-import { PolicySchema, ProposalCardSchema, RiskCardSchema, TreasuryCardSchema } from "@opensquadron/contracts/agentic";
+import { PolicySchema, ProposalCardSchema, RiskCardSchema, TreasuryCardSchema, worstVerdict } from "@opensquadron/contracts/agentic";
 import type { Policy, ProposalCard, RiskCard, ToolName, TreasuryCard } from "@opensquadron/contracts/agentic";
 import { describe } from "@opensquadron/decode";
 import { compare } from "@opensquadron/risk";
 import type { ToolHandlers } from "../tools/index.ts";
+import type { LocalRecording } from "../tools/server.ts";
+
+export const OFFLINE_NOTICE = "Offline example. These saved readings and proposals do not update.";
 
 export interface LocalSquadronData {
   snapshot: SquadronSnapshot;
@@ -50,10 +54,56 @@ export async function loadStoredSquadron(): Promise<LocalSquadronData> {
   const address = data.snapshot.multisig;
   if ([data.treasury.multisig, data.risk.multisig, ...data.proposals.map(p => p.multisig), ...data.proposalCards.map(p => p.multisig)]
     .some(m => m !== address)) throw new Error("Stored squadron data names more than one squadron");
+  if (new Set(data.proposals.map(p => p.index)).size !== data.proposals.length
+    || data.positions.some(p => !data.snapshot.vaults.some(v => v.address === p.owner))) {
+    throw new Error("Inconsistent stored squadron");
+  }
+  // An offline example must never offer an actionable link to a real deployment.
+  const identifier = `urn:opensquadron:example:${address}`;
+  data.treasury.name = `Offline example · ${data.treasury.name ?? "Treasury"}`;
+  data.treasury.link = identifier;
+  data.risk.link = identifier + ":risk";
+  data.treasury.pendingCount = data.proposals.filter(p =>
+    (!p.stale && (p.status === "draft" || p.status === "active")) ||
+    (p.status === "approved" && (p.kind !== "config" || !p.stale))
+  ).length;
+  for (const card of data.proposalCards) {
+    const row = data.proposals.find(p => p.index === card.index);
+    if (!row || row.creator !== card.creator || row.status !== card.status || row.kind !== card.proposalKind
+        || !isDeepStrictEqual(row.actions, card.actions) || !isDeepStrictEqual(row.flags, card.flags)
+        || row.approved.length !== card.approvals.approved || row.rejected.length !== card.approvals.rejected
+        || row.threshold !== card.approvals.threshold) throw new Error("Inconsistent recorded proposal");
+    card.link = identifier + ":proposal:" + card.index;
+    card.byAgent = data.snapshot.members.some(m => m.key === row.creator && m.kind === "agent");
+    // There is no creation transaction or service run record to corroborate the recorded memo.
+    delete card.runId;
+    card.findings = card.findings.filter(f => f.check !== "policy.agentRun");
+    card.findings.push({
+      check: "proposal.recorded", title: "This offline example cannot verify a current proposal or agent run.",
+      verdict: "review", inputs: {}, sources: [],
+    });
+    card.verdict = worstVerdict(card.findings);
+  }
   return data;
 }
 
 const WRITE_TOOLS = ["draft_transfer", "draft_swap", "draft_perp_order", "submit_proposal"] as const satisfies readonly ToolName[];
+
+const recordings = new WeakMap<ToolHandlers, LocalRecording>();
+
+/** Keep recorded data labeled even when a developer constructs a custom local host. */
+export function recordingFor(handlers: ToolHandlers): LocalRecording | undefined {
+  return recordings.get(handlers);
+}
+
+export function recordedExamples(data: LocalSquadronData) {
+  const indexes = data.proposalCards.map(c => c.index).join(", ");
+  const hedge = data.risk.hedge;
+  return {
+    proposal: indexes ? `Recorded proposal analysis is available for index ${indexes}.` : "No analysis is recorded.",
+    hedge: hedge ? `The saved hedge uses ${hedge.symbol} and a target of ${hedge.after.hedgePct}%.` : "No hedge is recorded.",
+  };
+}
 
 /** The default member the session speaks for: the first member who can vote. */
 export function defaultMember(data: LocalSquadronData): Address {
@@ -93,12 +143,14 @@ export function createStoredHandlers(data: LocalSquadronData): ToolHandlers {
         .filter(p => status === undefined || p.status === status)
         .toSorted((a, b) => b.statusAt - a.statusAt)
         .slice(0, limit ?? 20)
-        .map(p => ({
-          index: p.index, status: p.status, kind: p.kind,
-          title: p.actions[0] ? describe(p.actions[0]).title : "Empty proposal",
-          creator: p.creator, byAgent: data.snapshot.members.some(m => m.key === p.creator && m.kind === "agent"),
-          approvals: p.approved.length, threshold: p.threshold, flags: p.flags.map(f => f.code), statusAt: p.statusAt,
-        }));
+        .map(p => {
+          const title = p.actions[0] ? describe(p.actions[0]).title : p.kind === "batch" ? "Batch proposal" : "Proposal not decoded";
+          return {
+            index: p.index, status: p.status, kind: p.kind, title: p.stale ? "Stale · " + title : title,
+            creator: p.creator, byAgent: data.snapshot.members.some(m => m.key === p.creator && m.kind === "agent"),
+            approvals: p.approved.length, threshold: p.threshold, flags: p.flags.map(f => f.code), statusAt: p.statusAt,
+          };
+        });
       return { structuredContent: { multisig, proposals: rows } };
     },
     async analyze_proposal({ multisig, index }) {
@@ -126,5 +178,21 @@ export function createStoredHandlers(data: LocalSquadronData): ToolHandlers {
       return { structuredContent: structuredClone(data.risk) };
     },
   };
-  return { ...read, ...Object.fromEntries(WRITE_TOOLS.map(name => [name, refuse])) } as unknown as ToolHandlers;
+  const handlers: ToolHandlers = { ...read, draft_transfer: refuse, draft_swap: refuse, draft_perp_order: refuse, submit_proposal: refuse };
+  const examples = recordedExamples(data);
+  recordings.set(handlers, {
+    notice: OFFLINE_NOTICE,
+    descriptions: {
+      list_squadrons: "Find the saved squadron and its address. Use that address for the other tools.",
+      get_treasury: "Read saved vault values, reserves and pending proposal count.",
+      get_positions: "List recorded venue positions and their settlement status.",
+      get_exposure: "Compare recorded spot and perpetual exposure by asset.",
+      list_proposals: "List saved proposals, newest first. Filter by status if needed.",
+      analyze_proposal: examples.proposal,
+      get_policies: "Read the example policy and its recorded evaluations.",
+      check_compliance: "Check the recorded policy findings.",
+      simulate_hedge: examples.hedge,
+    },
+  });
+  return handlers;
 }

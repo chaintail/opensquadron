@@ -72,6 +72,12 @@ They walk approve, the 600 s countdown, execute, and the filled, refunded and fa
 plus endpoint disagreement, unknown-instruction hard refusal, and sign-only/Ed25519 wallet checks.
 Captures go to `$SHOTS`, by default `/tmp/claude-1000/opensquadron-shots/WEB-07`.
 
+## Cancellation and vote receipts
+
+Only a member with Vote can add a cancellation vote. Squads keeps earlier votes from members who remain in the squadron, even if their permissions changed. It removes votes from former members on the next ballot. Execution remains possible after the lock unless the proposal has reached its cancellation threshold.
+
+The sheet rechecks a rejection or cancellation after the wallet and again if a storage failure delays sending. It discards the response when it cannot verify the reviewed membership and votes. A confirmed signature proves a vote landed. Only the refreshed proposal account can establish that the proposal reached a terminal status.
+
 ## Live check
 
 `live-check.ts` runs the same path on mainnet for one proposal and stops before the wallet. Its

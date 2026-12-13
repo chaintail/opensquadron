@@ -27,18 +27,24 @@ export interface LocalOptions {
 
 export const LOCAL_USAGE = [
   "Usage: node packages/mcp/src/local/cli.ts <mode> [options]",
+  "Explore one saved squadron offline. No wallet, live account or proposal creation.",
   "",
   "Modes",
-  "  --list            print the tool list and exit",
+  "  --list            show available reads, example requests and the squadron address",
   "  --stdio           serve one MCP client on stdin and stdout",
-  `  --http            serve MCP over HTTP at /mcp; the bearer token comes from ${LOCAL_TOKEN_ENV}`,
-  "                    or is generated and printed once on stderr",
+  "  --http            serve one bearer-protected endpoint at /mcp",
+  "  --help            show these instructions and exit",
   "",
-  "Options",
-  `  --host <host>     HTTP bind address (default ${LOCAL_DEFAULT_HOST})`,
-  `  --port <port>     HTTP port (default ${LOCAL_DEFAULT_PORT}; 0 picks a free port)`,
+  "HTTP options",
+  `  --host <host>     localhost or an IP address (default ${LOCAL_DEFAULT_HOST})`,
+  `  --port <port>     HTTP port (default ${LOCAL_DEFAULT_PORT}, 0 picks a free port)`,
   "  --origin <url>    one more origin allowed to call the HTTP form",
-  "  --member <key>    the member key the session speaks for",
+  "  A foreground terminal shows a generated token once for a loopback listener.",
+  `  For unattended use, supply ${LOCAL_TOKEN_ENV} through the environment.`,
+  "  Keep the token out of commands, chat and logs. Press Ctrl+C to stop.",
+  "",
+  "Optional in any mode",
+  "  --member <key>    select a recorded member by public address",
 ].join("\n");
 
 export class LocalUsageError extends Error {
@@ -57,16 +63,22 @@ export function parseLocalArgs(argv: readonly string[]): LocalOptions {
   let port = LOCAL_DEFAULT_PORT;
   let origin: string | undefined;
   let member: string | undefined;
+  const seen = new Set<string>();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (arg in MODES) {
+    if (Object.hasOwn(MODES, arg)) {
       if (mode !== undefined) throw new LocalUsageError("Choose one of --list, --stdio or --http.");
       mode = MODES[arg];
       continue;
     }
-    if (!["--host", "--port", "--origin", "--member"].includes(arg)) throw new LocalUsageError(`Unknown option ${arg}.`);
+    if (!["--host", "--port", "--origin", "--member"].includes(arg)) {
+      const flag = /^--[a-z]{1,12}$/.test(arg) ? ` ${arg}` : "";
+      throw new LocalUsageError(`Unknown option${flag}.`);
+    }
+    if (seen.has(arg)) throw new LocalUsageError(`Use ${arg} only once.`);
+    seen.add(arg);
     const value = argv[++i];
-    if (value === undefined || value.startsWith("--")) throw new LocalUsageError(`${arg} needs a value.`);
+    if (!value || value.startsWith("--")) throw new LocalUsageError(`${arg} needs a value.`);
     if (arg === "--host") host = value;
     else if (arg === "--origin") {
       let parsed: URL;
@@ -82,5 +94,8 @@ export function parseLocalArgs(argv: readonly string[]): LocalOptions {
     }
   }
   if (mode === undefined) throw new LocalUsageError("Choose one of --list, --stdio or --http.");
+  if (mode !== "http" && ["--host", "--port", "--origin"].some(arg => seen.has(arg))) {
+    throw new LocalUsageError("Use --host, --port and --origin with --http only.");
+  }
   return { mode, host, port, ...(origin ? { origin } : {}), ...(member ? { member } : {}) };
 }

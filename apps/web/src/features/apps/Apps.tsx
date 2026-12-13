@@ -4,7 +4,7 @@ import { Button, Glyph, KitStyles, Sheet, shortKey } from "@opensquadron/ui-web"
 import { Link, navigate, ReadErrorText, useIdentity, useOpenConnection, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
 import { useSquadron } from "../../data/api/index.ts";
 import { AppRequestReview } from "../import/ImportScreen.tsx";
-import { useCompanion } from "./companion.ts";
+import { COMPANION_ID, useCompanion } from "./companion.ts";
 import { labelOf, originLabel, parseSite, SITES, validVault } from "./sites.ts";
 import type { Site, Vault } from "./sites.ts";
 import "./apps.css";
@@ -105,8 +105,24 @@ const explanation: Record<Condition, string> = {
   wallet: "Connect a member wallet to propose transactions from this site.",
   permission: "This member can’t create proposals. Choose a wallet with the Propose permission.",
   providers: "Choose two independent mainnet providers before connecting a vault.",
-  ok: "The companion opens this site in a new tab. Confirm the address there to let it request a proposal.",
+  ok: "Check the site and vault in the new tab before sharing. The site can see public balances and activity, and ask you to review a proposal.",
 };
+
+function SetupGuide({ inReview = false }: { inReview?: boolean }) {
+  return (
+    <details className="os-apps-guide" data-testid={inReview ? "apps-review-setup" : "apps-setup"}>
+      <summary className="os-t-body"><Glyph name="key" /> How to connect a vault <Glyph name="caret" /></summary>
+      <p className="os-t-body"><strong>On your phone</strong>, open Apps in OpenSquadron for iPhone or Android. Open the site, choose OpenSquadron in its wallet list and check the address before sharing.</p>
+      <p className="os-t-body"><strong>On desktop</strong>, use Chrome 116 or later with the reviewed OpenSquadron Companion. There’s no store listing. Never install a copy offered by a site requesting access.</p>
+      <ol className="os-t-body">
+        <li>In chrome://extensions, enable Developer mode. Choose <strong>Load unpacked</strong> and select the verified companion folder containing manifest.json.</li>
+        <li>Refresh Apps on app.opensquadron.com. Choose a mainnet vault, two independent providers and a member wallet with Propose permission.</li>
+        <li>Choose a site and select <strong>Open with companion</strong>. Open the companion from Chrome’s Extensions menu in the site tab. Check the site and vault before sharing.</li>
+      </ol>
+      <p className="os-t-caption">Already installed? Check the extension in this Chrome profile. After an update, reload it and refresh Apps. The expected ID is <code>{COMPANION_ID}</code>.</p>
+    </details>
+  );
+}
 
 function Directory({ multisig, vault, vaults, onSelect, condition }: {
   multisig: string; vault: Vault; vaults: readonly Vault[]; onSelect: (index: number) => void; condition: Condition;
@@ -196,12 +212,20 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
         <section className="os-card os-apps-session" data-testid="apps-session" data-stage={session.stage}>
           <SymbolTile kind={session.site.kind} />
           <div>
-            <span className="os-t-caption os-muted">{session.stage === "opening" ? "Checking network" : session.stage === "permission" ? "Permission needed" : "Connected"}</span>
+            <span className="os-t-caption os-muted">{session.stage === "opening" ? "Checking network" : session.stage === "permission" ? "Permission needed" : "Site access allowed"}</span>
             <h2 className="os-t-heading">{session.site.origin}</h2>
             <p className="os-t-body os-muted">{session.stage === "opening" ? "Verifying the network with both RPC providers."
-              : session.stage === "permission" ? "Open the companion in the site’s toolbar. Check the site and vault, then share the address."
+              : session.stage === "permission" ? "In the site tab, open OpenSquadron Companion from Chrome’s Extensions menu. Compare the site and vault, then choose Share vault address."
               : "Choose OpenSquadron in the site’s wallet list. Each request returns here for review."}</p>
-            <p className="os-t-caption os-muted">Leaving Apps or reloading the site ends this connection. It expires after 15 minutes.</p>
+            <p className="os-t-caption os-muted">Leaving Apps or reloading the site ends access. The connection lasts up to 15 minutes.</p>
+            {session.stage === "connected" && (
+              <details className="os-apps-guide" data-testid="apps-session-help">
+                <summary className="os-t-body">Can’t find the wallet or finish a request? <Glyph name="caret" /></summary>
+                <p className="os-t-body">Reopen the site’s wallet list. Some sites only check for wallets on startup or require an instant signature.</p>
+                <p className="os-t-body">Only one unsigned transfer transaction or supported Jupiter swap can be reviewed at a time. If the site shows an error, check Proposals before trying again.</p>
+                <p className="os-t-body">Use Disconnect here or in the toolbar to end access. This won’t undo a proposal or erase information already shared.</p>
+              </details>
+            )}
           </div>
           <div className="os-apps-controls">
             {session.stage !== "opening" && <Button tone="primary" onClick={returnToSite}>Return to site</Button>}
@@ -214,6 +238,7 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
         <>
           <section className="os-apps-section" aria-labelledby="apps-directory">
             <h2 id="apps-directory" className="os-t-heading">Explore Solana</h2>
+            <p className="os-t-body os-muted">These shortcuts open third-party websites. Only transfers and supported Jupiter swaps can become proposals here.</p>
             <div className="os-apps-grid">
               {SITES.map((site) => (
                 <button key={site.origin} type="button" className="os-card os-apps-tile" onClick={() => setChosen(site)}
@@ -246,17 +271,20 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
             </div>
             {error ? <p role="alert" id={inputError} className="os-t-caption os-apps-error">{error}</p> : null}
           </form>
-          <details className="os-apps-guide" data-testid="apps-guide">
-            <summary className="os-t-body"><Glyph name="key" /> How vault connections work <Glyph name="caret" /></summary>
-            <p className="os-t-body">A site can ask for a proposal. Only a member with permission can create it. Voting and execution happen separately in OpenSquadron.</p>
-            {installed ? <>
-              <p className="os-t-body">Review one transfer or a supported Jupiter swap. The route, accounts and minimum must match a fresh check. Added fee instructions require a separate swap.</p>
-              <p className="os-t-body">The desktop companion shares the selected vault’s public address after you approve the site. Some apps expect an instant signature and may show an error after a proposal is created. Check your queue before trying again.</p>
-            </> : (
-              <p className="os-t-body">This browser opens sites in a separate tab. It won’t share your vault automatically. If a site can export an unsigned transfer, set your vault as its account and use Import transaction to review the file or text here.</p>
-            )}
-            <p className="os-t-body">In the iPhone and Android apps, open Apps and choose OpenSquadron in a site’s wallet list. Site support varies. Unsupported instructions and requests for personal signatures are declined.</p>
-          </details>
+          <div className="os-apps-help">
+            {!installed && <SetupGuide />}
+            <details className="os-apps-guide" data-testid="apps-guide">
+              <summary className="os-t-body">Which requests can I review? <Glyph name="caret" /></summary>
+              <p className="os-t-body">Only a member with Propose permission can create a proposal. Voting and execution happen separately in OpenSquadron.</p>
+              <p className="os-t-body">Use one unsigned mainnet transaction with the vault as its only signer. Batches, login signatures, lending and liquidity instructions are unsupported.</p>
+              {installed ? <>
+                <p className="os-t-body">A Jupiter swap must match a fresh check of the route, accounts and minimum. Extra fee instructions require a separate swap.</p>
+                <p className="os-t-body">The site never gets a signature. It may show an error after a proposal is created. Check Proposals before trying again.</p>
+              </> : (
+                <p className="os-t-body">Without a companion, use Import transaction for an unsigned SOL or checked token transfer exported by the site. For a new quote, open Swap in OpenSquadron.</p>
+              )}
+            </details>
+          </div>
         </>
       )}
 
@@ -275,7 +303,8 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
               <span className="os-t-label">{vault.name?.trim() ? `${vault.name.trim()} · ` : ""}Vault {vault.index}</span>
               <code className="os-t-mono-small">{vault.address}</code>
             </div>
-            <p className="os-t-body">{installed ? explanation[condition] : "This site opens in a separate tab. Your vault stays disconnected. You can review an unsigned transaction here using Import."}</p>
+            <p className="os-t-body">{installed ? explanation[condition] : "The site opens in a separate tab. Your vault stays disconnected. If the site exports an unsigned transfer, use Import transaction to review it here."}</p>
+            {!installed && <SetupGuide inReview />}
             {installed && condition === "ok" && <>
               <p className="os-t-caption os-muted">A site that expects an instant signature may show an error after you create a proposal. Check Proposals before trying again.</p>
               <Button wide tone="primary" testId="apps-connect" onClick={() => { setChosen(null); void open(chosen); }}>Open with companion</Button>

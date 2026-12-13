@@ -1,6 +1,6 @@
 import type { ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import { assetName } from "../../data/market/prices.ts";
-import { actionAssets, chainLocked, proposalDescription, executionBlock, hasUnknownInstruction, hasVoted, isWatchOnly, kindWord, needsYou, rawInstructions, stripAmount, unlocked } from "./model.ts";
+import { actionHeading, actionAssets, chainLocked, proposalDescription, executionBlock, hasUnknownInstruction, hasVoted, isWatchOnly, kindWord, needsYou, rawInstructions, stripAmount, unlocked } from "./model.ts";
 import type { Tab, Viewer } from "./model.ts";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -69,7 +69,7 @@ export function matchesSearch(p: ProposalView, snapshot: SquadronSnapshot, searc
   const vault = snapshot.vaults.find(v => v.index === p.vaultIndex);
   const keys = new Set([p.multisig, p.creator, p.pdas.proposal, p.pdas.transaction, ...p.approved, ...p.rejected, ...p.cancelled]);
   if (vault) keys.add(vault.address);
-  const text = [kindWord(p), p.kind, p.status, p.memo, vault?.name, stripAmount(p)];
+  const text = [actionHeading(p), kindWord(p), p.kind, p.status, p.memo, vault?.name, stripAmount(p)];
   const include = (value: unknown) => {
     if (typeof value === "string") {
       if (ADDRESS.test(value)) keys.add(value);

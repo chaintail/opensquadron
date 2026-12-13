@@ -21,6 +21,7 @@ import { IdentityProvider, WATCH_STORAGE_KEY } from "../../../app/identity.tsx";
 import { LiveDataError } from "../../../data/live/errors.ts";
 import { RouterProvider } from "../../../app/router.tsx";
 import { routes } from "../../../app/discover.ts";
+import { MemberSessionProvider } from "../../connect/MemberSessionProvider.tsx";
 import { Shell } from "../../../app/Shell.tsx";
 import { WALLET_STORAGE_KEY } from "../../../app/wallet.tsx";
 import { decodeBase58 } from "../../../app/address.ts";
@@ -61,6 +62,11 @@ function dataFor(name: string): FixtureData {
     }
     return { ...p, statusAt: p.statusAt + shift, executableAt: p.executableAt === undefined ? undefined : p.executableAt + shift };
   });
+  if (name === "payments") {
+    const line = d.proposals.find(p => p.index === "2")!.actions.find(a => a.kind === "transfer")!;
+    const pending = d.proposals.find(p => p.index === "6")!;
+    d.proposals = [{ ...pending, actions: [{ ...line, amount: "0.000000001" }, { ...line, amount: "3" }] }];
+  }
   if (name === "blocked" || name === "locked") d.proposals = d.proposals.filter(p => p.index === "5");
   Object.assign(d.overview, { dayChangeUsd: "-212.40", dayChangePct: "-1.26", monthlySpendUsd: "2000", runwayMonths: "7.615" });
   if (["empty", "unfunded", "health-error"].includes(name)) d.proposals = d.proposals.filter((p) => p.status !== "active" && p.status !== "approved");
@@ -221,9 +227,11 @@ createRoot(root).render(
       <QueryClientProvider client={client}>
         <DataProviderRoot provider={controlled(createFixtureProvider(data))}>
           <IdentityProvider>
-            <RouterProvider routes={routes}>
-              <Shell />
-            </RouterProvider>
+            <MemberSessionProvider>
+              <RouterProvider routes={routes}>
+                <Shell />
+              </RouterProvider>
+            </MemberSessionProvider>
           </IdentityProvider>
         </DataProviderRoot>
       </QueryClientProvider>

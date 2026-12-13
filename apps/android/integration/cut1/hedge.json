@@ -1,0 +1,47 @@
+[
+  {
+    "name": "sol_short_open",
+    "key": "perp.open",
+    "title": "Open a short SOL position on Jupiter",
+    "lines": [
+      "Size 11 USD",
+      "Collateral 10 USDC",
+      "Limit price 126.1 USD",
+      "Fills a moment after you run it, not in the same step.",
+      "Account EQvf3kohajmfsL5chEKBcVMzjqNuumktNL8p2GKSRvGy"
+    ]
+  },
+  {
+    "name": "sol_short_full_close",
+    "key": "perp.close",
+    "title": "Close a short SOL position on Jupiter",
+    "lines": [
+      "Limit price 133.9 USD",
+      "Fills a moment after you run it, not in the same step.",
+      "Account EQvf3kohajmfsL5chEKBcVMzjqNuumktNL8p2GKSRvGy"
+    ]
+  },
+  {
+    "name": "sol_short_partial_close",
+    "key": "perp.close",
+    "title": "Close a short SOL position on Jupiter",
+    "lines": [
+      "Size 2.750001 USD",
+      "Limit price 133.9 USD",
+      "Fills a moment after you run it, not in the same step.",
+      "Account EQvf3kohajmfsL5chEKBcVMzjqNuumktNL8p2GKSRvGy"
+    ]
+  },
+  {
+    "name": "btc_short_open_above_2p53",
+    "key": "perp.open",
+    "title": "Open a short BTC position on Jupiter",
+    "lines": [
+      "Size 9007199254.740993 USD",
+      "Collateral 9007199254.740995 USDC",
+      "Limit price 97000.123456 USD",
+      "Fills a moment after you run it, not in the same step.",
+      "Account 9SoJ8dPzkKEbEYggkoB23kAcg7gQsD9XYZbpuhijymUP"
+    ]
+  }
+]

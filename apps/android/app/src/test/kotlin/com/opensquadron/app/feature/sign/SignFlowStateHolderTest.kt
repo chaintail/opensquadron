@@ -102,13 +102,13 @@ class SignFlowStateHolderTest {
         hexToBytes(row.getValue("input").jsonObject.getValue("dataHex").jsonPrimitive.content)
     }
 
-    private val multisig = Address("AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4")
-    private val proposalIndex = U64("9007199254740993")
-    private val vault0 = Address("2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE")
+    internal val multisig = Address("AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4")
+    internal val proposalIndex = U64("9007199254740993")
+    internal val vault0 = Address("2qiVsSdzF6diNGmDpwp4XbWM7jDdVHEKjVq7EnVVVWNE")
     private val recipient = Address("Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A")
-    private val member1 = Address("4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB")
+    internal val member1 = Address("4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB")
     private val member2Pair = WalletTestData.keyPair(202)
-    private val member2 = Address(member2Pair.address)
+    internal val member2 = Address(member2Pair.address)
     private val observer = Address(Base58.encode(ByteArray(32) { 77 }))
     private val recentBlockhash = Base58.encode(ByteArray(32) { (it + 11).toByte() })
 
@@ -125,7 +125,7 @@ class SignFlowStateHolderTest {
 
     private val signOnlyCaps = defaultCaps.copy(signTransactions = true)
 
-    private class FakeMwaWallet(
+    internal class FakeMwaWallet(
         private val account: WalletAccount,
         var capabilities: WalletCapabilities,
         var onSignAndSend: suspend (Release) -> ByteArray,
@@ -170,7 +170,7 @@ class SignFlowStateHolderTest {
         }
     }
 
-    private inner class MutableChainState(
+    internal inner class MutableChainState(
         var status: ProposalStatus = ProposalStatus.V_active,
         var statusAtMs: Long = 1_700_000_000_000L,
         var timeLockSec: Long = 60L,
@@ -192,6 +192,9 @@ class SignFlowStateHolderTest {
         var flags: List<RiskFlag> = emptyList(),
         var preApprovalSimulation: SimulationCheck? = null,
         var chainNowMs: Long = 1_700_000_005_000L,
+        var snapshotSlot: Long = 318_000_100L,
+        var roster: List<Address>? = null,
+        var alterView: (ProposalView) -> ProposalView = { it },
         var endpointMismatch: Boolean = false,
         var executeSimulation: SimulationCheck = SimulationCheck(
             scope = SimulationCheckScope.V_execute,
@@ -219,9 +222,9 @@ class SignFlowStateHolderTest {
             val executableAt = if (status == ProposalStatus.V_approved) statusAtMs + timeLockSec * 1000L else null
             val verifiedRead = VerifiedRead(
                 accounts = listOf(
-                    VerifiedReadAccountsItem(multisig, SignCrypto.sha256Hex(byteArrayOf(1)), 318_000_000L),
-                    VerifiedReadAccountsItem(proposalPda, SignCrypto.sha256Hex(byteArrayOf(2)), 318_000_000L),
-                    VerifiedReadAccountsItem(txPda, SignCrypto.sha256Hex(vaultTxVectorBytes), 318_000_000L),
+                    VerifiedReadAccountsItem(multisig, SignCrypto.sha256Hex(byteArrayOf(1)), snapshotSlot),
+                    VerifiedReadAccountsItem(proposalPda, SignCrypto.sha256Hex(byteArrayOf(2)), snapshotSlot),
+                    VerifiedReadAccountsItem(txPda, SignCrypto.sha256Hex(vaultTxVectorBytes), snapshotSlot),
                 ),
                 endpoints = listOf("https://rpc.alpha.example/rpc", "https://rpc.beta.test/rpc"),
                 match = true,
@@ -249,11 +252,12 @@ class SignFlowStateHolderTest {
                 innerMessageB64 = Base64.getEncoder().encodeToString(payload),
             )
             return VerifiedProposalSnapshot(
-                proposal = view,
+                proposal = alterView(view),
                 voters = voters,
                 executors = executors,
+                members = roster ?: (voters + executors),
                 timeLockSec = timeLockSec,
-                slot = 318_000_000L,
+                slot = snapshotSlot,
                 payload = payload,
                 transactionAccountBytes = vaultTxVectorBytes,
                 chainNowMs = chainNowMs,
@@ -262,7 +266,7 @@ class SignFlowStateHolderTest {
         }
     }
 
-    private inner class FakeSignGateway(
+    internal inner class FakeSignGateway(
         val chain: MutableChainState,
         private val nowMs: () -> Long,
     ) : SignChainGateway {
@@ -441,7 +445,7 @@ class SignFlowStateHolderTest {
             ),
         )
 
-    private fun TestScope.createHarness(
+    internal fun TestScope.createHarness(
         chain: MutableChainState = MutableChainState(),
         capabilities: WalletCapabilities = signOnlyCaps,
         savedCapabilities: WalletCapabilities = capabilities,
@@ -449,6 +453,9 @@ class SignFlowStateHolderTest {
         pendingSubmissionStore: PendingSubmissionStore = PendingSubmissionStore.inMemory(),
         nowMs: () -> Long,
         settlementTracker: SettlementTracker = SettlementTracker.None,
+        reviewStillValid: suspend (PreparedSignContext) -> Boolean = { true },
+        scopeStillValid: (Boolean) -> Boolean = { true },
+        onBridge: (WalletBridge) -> Unit = {},
         signRoute: SignRoute? = null,
         onSignAndSend: suspend (Release) -> ByteArray = { release -> member2Pair.signTxMessage(release.transaction()) },
         onSignTransactions: suspend (Release) -> ByteArray = { release -> member2Pair.signTransaction(release.transaction()) },
@@ -456,7 +463,11 @@ class SignFlowStateHolderTest {
         val evidenceStore = VerifiedEvidenceStore()
         val verifier = SignTransactionVerifier(evidenceStore)
         val wallet = FakeMwaWallet(member2Account, capabilities, onSignAndSend, onSignTransactions)
-        val bridge = WalletBridge(transport = wallet, verifier = verifier, store = store)
+        val bridge = WalletBridge(
+            transport = wallet, verifier = verifier, store = store,
+            beforeRelease = evidenceStore::beforeRelease,
+        )
+        onBridge(bridge)
         val gateway = FakeSignGateway(chain, nowMs)
         val holder = SignFlowStateHolder.create(
             scope = this,
@@ -470,6 +481,8 @@ class SignFlowStateHolderTest {
             nowMsProvider = nowMs,
             settlementPollIntervalMs = 1_000L,
             settlementMaxPolls = 10,
+            reviewStillValid = reviewStillValid,
+            scopeStillValid = scopeStillValid,
         )
         return Triple(holder, wallet, gateway)
     }
@@ -1057,7 +1070,7 @@ class SignFlowStateHolderTest {
         holder.onHoldProgress(1.0f)
         advanceUntilIdle()
         val rejectedOutcome = assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
-        assertEquals("Rejected", rejectedOutcome.resultWord)
+        assertEquals("Rejection vote recorded", rejectedOutcome.resultWord)
 
         // Cancel works on Approved proposals (proposal_cancel_v2) without acknowledgement.
         chain.status = ProposalStatus.V_approved
@@ -1069,7 +1082,7 @@ class SignFlowStateHolderTest {
         holder.onHoldProgress(1.0f)
         advanceUntilIdle()
         val cancelledOutcome = assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
-        assertEquals("Cancelled", cancelledOutcome.resultWord)
+        assertEquals("Cancellation vote recorded", cancelledOutcome.resultWord)
         assertEquals(2, wallet.sessionCount)
     }
 
@@ -1246,7 +1259,7 @@ class SignFlowStateHolderTest {
         assertIs<SignPhase.Ready>(holder.state.value.phase)
         holder.onHoldProgress(1.0f)
         advanceUntilIdle()
-        assertEquals("Cancelled", assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome).resultWord)
+        assertEquals("Cancellation vote recorded", assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome).resultWord)
 
         chain.status = ProposalStatus.V_active
         holder.reject(multisig, proposalIndex)
@@ -1254,7 +1267,7 @@ class SignFlowStateHolderTest {
         assertIs<SignPhase.Ready>(holder.state.value.phase)
         holder.onHoldProgress(1.0f)
         advanceUntilIdle()
-        assertEquals("Rejected", assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome).resultWord)
+        assertEquals("Rejection vote recorded", assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome).resultWord)
         assertEquals(2, wallet.sessionCount)
     }
 
@@ -2051,6 +2064,163 @@ class SignFlowStateHolderTest {
         assertIs<SignBlock.ExecuteCheckFailed>(assertIs<SignPhase.Blocked>(holder.state.value.phase).block)
         assertEquals(0, wallet.sessionCount)
         assertEquals(0, chain.sendCalls)
+    }
+
+    private fun TestScope.voteAndReadBack(
+        action: SignFlowAction = SignFlowAction.Cancel,
+        update: MutableChainState.() -> Unit,
+    ): SignResultOutcome.Confirmed {
+        val chain = MutableChainState(
+            voters = listOf(member1, member2, observer),
+            status = if (action == SignFlowAction.Cancel) ProposalStatus.V_approved else ProposalStatus.V_active,
+            approved = if (action == SignFlowAction.Cancel) mutableListOf(member1, member2) else mutableListOf(member1),
+        )
+        chain.onSendSignedTransaction = { chain.update(); null }
+        val (holder, wallet, _) = createHarness(chain = chain, nowMs = { chain.chainNowMs })
+        holder.selectAction(multisig, proposalIndex, action)
+        advanceUntilIdle()
+        assertIs<SignPhase.Ready>(holder.state.value.phase)
+        holder.onHoldProgress(1f)
+        advanceUntilIdle()
+        assertEquals(listOf(1), wallet.payloadsPerSession)
+        assertEquals(1, chain.sendCalls)
+        assertEquals(1, chain.confirmCalls)
+        return assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
+    }
+
+    @Test fun aBallotIsNotCancellationOrRejectionUntilTheProposalChangesStatus() = runTest {
+        val first = voteAndReadBack { cancelled.add(member2) }
+        assertEquals("Cancellation vote recorded", first.heading())
+        assertEquals(first.heading(), first.resultWord)
+        assertTrue(first.detail().contains("1 of 2"))
+        assertTrue(first.detail().contains("doesn’t pause execution"))
+        val last = voteAndReadBack {
+            cancelled.addAll(listOf(member1, member2))
+            status = ProposalStatus.V_cancelled
+        }
+        assertEquals("Proposal cancelled", last.heading())
+        assertEquals("Cancelled", last.resultWord)
+        val race = voteAndReadBack { cancelled.add(member2); status = ProposalStatus.V_executed }
+        assertEquals("Cancellation vote recorded", race.heading())
+        assertTrue(race.detail().contains("executed before"))
+        val against = voteAndReadBack(SignFlowAction.Reject) { rejected.add(member2) }
+        assertEquals("Rejection vote recorded", against.resultWord)
+        val stopped = voteAndReadBack(SignFlowAction.Reject) {
+            rejected.addAll(listOf(member2, observer))
+            status = ProposalStatus.V_rejected
+        }
+        assertEquals("Rejected", stopped.resultWord)
+        assertEquals("Proposal rejected", stopped.heading())
+    }
+
+    @Test fun noTerminalClaimOnLagMismatchOrWrongProposalAfterSending() = runTest {
+        val failures: List<MutableChainState.() -> Unit> = listOf(
+            { snapshotSlot = 318_000_049L },
+            { alterView = { view -> view.copy(read = view.read.copy(accounts = view.read.accounts.map {
+                if (it.address == view.pdas.proposal) it.copy(slot = 318_000_049L) else it
+            })) } },
+            { endpointMismatch = true },
+            { alterView = { it.copy(index = U64("9")) } },
+            { alterView = { it.copy(multisig = observer) } },
+            { alterView = { it.copy(vaultIndex = 1L) } },
+            { alterView = { it.copy(pdas = it.pdas.copy(proposal = observer)) } },
+            { alterView = { it.copy(read = it.read.copy(endpoints = it.read.endpoints.reversed())) } },
+            { alterView = { it.copy(read = it.read.copy(accounts = it.read.accounts.dropLast(1))) } },
+        )
+        failures.forEach { fail ->
+            val result = voteAndReadBack {
+                status = ProposalStatus.V_cancelled
+                cancelled.addAll(listOf(member1, member2))
+                fail()
+            }
+            assertNull(result.proposalAfter)
+            assertEquals("Cancellation vote recorded", result.resultWord)
+            assertEquals(result.resultWord, result.heading())
+            assertTrue(result.detail().contains("unavailable"))
+        }
+    }
+
+    @Test fun recoveryCannotReportCancellationFromAnOlderReadOrAnotherTarget() = runTest {
+        val sig = Sig(Base58.encode(ByteArray(64) { 91 }))
+        for (case in listOf("older", "elsewhere", "current")) {
+            val pending = PendingSubmissionStore.inMemory()
+            val chain = MutableChainState(
+                status = ProposalStatus.V_cancelled,
+                cancelled = mutableListOf(member1, member2),
+                signatureCheckResult = SignatureCheckResult.Landed(
+                    SignatureStatus(sig, 318_000_088L, Commitment.V_confirmed, null),
+                ),
+            )
+            if (case == "older") chain.snapshotSlot = 318_000_087L
+            if (case == "elsewhere") chain.alterView = { it.copy(multisig = observer) }
+            val (holder, wallet, _) = createHarness(chain, pendingSubmissionStore = pending, nowMs = { chain.chainNowMs })
+            pending.save(PendingSubmission(multisig, proposalIndex, SignFlowAction.Cancel, member2, sig,
+                295_000_150L, chain.chainNowMs - 1_000L))
+            holder.cancel(multisig, proposalIndex)
+            advanceUntilIdle()
+            val result = assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
+            assertEquals(if (case == "current") "Cancelled" else "Cancellation vote recorded", result.resultWord)
+            assertEquals(0, wallet.sessionCount)
+            assertEquals(0, chain.sendCalls)
+        }
+    }
+
+    @Test fun anotherSubmissionAppearingAtHoldReportsTheOriginalAction() = runTest {
+        val pending = PendingSubmissionStore.inMemory()
+        val chain = MutableChainState()
+        val (holder, wallet, _) = createHarness(chain, pendingSubmissionStore = pending, nowMs = { chain.chainNowMs })
+        holder.approve(multisig, proposalIndex)
+        advanceUntilIdle()
+        val sig = Sig(Base58.encode(ByteArray(64) { 92 }))
+        chain.status = ProposalStatus.V_executed
+        chain.signatureCheckResult = SignatureCheckResult.Landed(SignatureStatus(sig, 318_000_088L, Commitment.V_finalized, null))
+        pending.save(PendingSubmission(multisig, proposalIndex, SignFlowAction.ApproveAndExecute, member2, sig,
+            295_000_150L, chain.chainNowMs - 1_000L))
+        holder.onHoldProgress(1f)
+        advanceUntilIdle()
+        val result = assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
+        assertEquals(SignFlowAction.ApproveAndExecute, result.action)
+        assertEquals("Execution confirmed", result.heading())
+        assertEquals(0, holder.state.value.walletSessionsCompleted)
+        assertEquals(0, wallet.sessionCount)
+        assertEquals(0, chain.sendCalls)
+    }
+
+    @Test fun delayedWalletDiscardedAfterAccountSquadronVaultOrCancellationChange() = runTest {
+        for (case in listOf("account", "squadron", "vault", "cancelled", "roster", "clock")) {
+            val chain = MutableChainState(
+                status = ProposalStatus.V_approved, approved = mutableListOf(member1, member2),
+                chainNowMs = 1_700_000_061_000L, timeLockSec = 60L,
+            )
+            val store = connectedStore()
+            var selected = multisig
+            val (holder, wallet, _) = createHarness(
+                chain, nowMs = { chain.chainNowMs }, store = store,
+                scopeStillValid = { selected == multisig },
+                onSignTransactions = { release ->
+                    val signed = member2Pair.signTransaction(release.transaction())
+                    chain.chainNowMs += 12_000L
+                    when (case) {
+                        "account" -> store.save(requireNotNull(store.load()).copy(account = WalletTestData.keyPair(404).account("Replacement")))
+                        "squadron" -> selected = observer
+                        "vault" -> chain.alterView = { it.copy(vaultIndex = 1L) }
+                        "cancelled" -> chain.status = ProposalStatus.V_cancelled
+                        "roster" -> chain.roster = listOf(member1, member2, observer)
+                        "clock" -> chain.timeLockSec = 600L
+                    }
+                    signed
+                },
+            )
+            holder.execute(multisig, proposalIndex)
+            advanceUntilIdle()
+            holder.onHoldProgress(1f)
+            advanceUntilIdle()
+            assertEquals(1, wallet.sessionCount, case)
+            assertEquals(0, chain.sendCalls, case)
+            assertEquals(0, chain.confirmCalls, case)
+            assertFalse(holder.state.value.sessionActive, case)
+            assertFalse(holder.state.value.hold.enabled, case)
+        }
     }
 
     private fun hexToBytes(hex: String): ByteArray {

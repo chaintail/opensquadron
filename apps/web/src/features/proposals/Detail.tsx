@@ -20,6 +20,7 @@ import {
 import type { RawInstruction, RawKey, Viewer } from "./model.ts";
 import { Timing } from "./Timing.tsx";
 import { unlockTime } from "./timing.ts";
+import { paymentReview } from "./payments.ts";
 import { keepNames, proposalTitle, UnlockChip } from "./Strip.tsx";
 import { FLAG_TITLES, W } from "./words.ts";
 
@@ -41,6 +42,7 @@ function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snap
   const status = statusView(p, needs);
   const at = unlockTime(p, snapshot);
   const amount = amountLine(p, mark);
+  const payment = paymentReview(p.actions);
   const perms = creator ? ([creator.initiate && W.permPropose, creator.vote && W.permVote, creator.execute && W.permExecute].filter(Boolean) as string[]) : [];
   return (
     <header>
@@ -54,6 +56,9 @@ function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snap
       </div>
       <h1 className="os-t-title" data-testid="s10-title">{proposalTitle(p)}</h1>
       {amount ? <p className="pd-amount os-t-body" data-testid="s10-amount">{keepNames(amount)}</p> : null}
+      {payment?.notes.length ? <p className="pd-note os-t-body-small" data-testid="s10-payment-notes">
+        {payment.notes.join(" ")}
+      </p> : null}
       <div className="pd-who">
         <span className="pd-by os-t-caption" data-testid="s10-proposer">
           <span className={`pd-avatar os-t-mono-small${isAgent ? " pd-avatar--agent" : isYou ? " pd-avatar--you" : ""}`} aria-hidden="true">

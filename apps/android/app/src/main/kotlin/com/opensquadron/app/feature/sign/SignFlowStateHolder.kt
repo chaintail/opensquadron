@@ -694,7 +694,8 @@ class SignFlowStateHolder(
                 }
             }
             if (gen != generation) return@launch
-            applySubmitOutcome(action, index, outcome)
+            val confirmedAction = (outcome as? SubmitSignOutcome.Confirmed)?.confirmedAction
+            applySubmitOutcome(confirmedAction ?: action, index, outcome)
         }
     }
 
@@ -737,10 +738,11 @@ class SignFlowStateHolder(
                 }
 
                 _state.value = current.copy(
+                    action = action,
                     phase = SignPhase.Result(
                         SignResultOutcome.Confirmed(
                             action = action,
-                            resultWord = action.resultWord,
+                            resultWord = action.completedWord(afterSummary),
                             signature = outcome.signature,
                             confirmedAtMs = outcome.confirmedAtMs,
                             proposalAfter = afterSummary,
@@ -756,7 +758,7 @@ class SignFlowStateHolder(
                     hold = HoldState.locked(action = action, index = index),
                     dismissible = true,
                     sessionActive = false,
-                    walletSessionsCompleted = current.walletSessionsCompleted + 1,
+                    walletSessionsCompleted = current.walletSessionsCompleted + if (outcome.walletSessionOccurred) 1 else 0,
                 )
 
                 if (isKeeperExecute) {
@@ -1035,7 +1037,7 @@ class SignFlowStateHolder(
             phase = SignPhase.Result(
                 SignResultOutcome.Confirmed(
                     action = action,
-                    resultWord = action.resultWord,
+                    resultWord = action.completedWord(afterSummary),
                     signature = signature,
                     confirmedAtMs = confirmedAtMs,
                     proposalAfter = afterSummary,

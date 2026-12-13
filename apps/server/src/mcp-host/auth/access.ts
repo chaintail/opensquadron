@@ -43,7 +43,7 @@ export function createAccess(options: AccessOptions) {
     } catch { throw new McpAuthError(503, "temporarily_unavailable", "The squadron's agent could not be checked."); }
     if (!agent || agent.state !== "active" || agent.multisig !== multisig || !permissions
       || permissions.key !== agent.key || !permissions.initiate || permissions.vote || permissions.execute) {
-      throw new McpAuthError(403, "insufficient_scope", "This squadron needs an active agent member with permission to propose only.");
+      throw new McpAuthError(403, "insufficient_scope", "Write access needs an active agent that can only propose. Reconnect with Read permission only to view this squadron and prepare drafts.");
     }
   }
   async function assertAccess(principal: McpPrincipal, multisig: Address, scope: McpScope): Promise<void> {

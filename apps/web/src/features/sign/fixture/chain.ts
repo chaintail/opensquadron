@@ -328,6 +328,7 @@ export class LocalChain implements Rpc {
         st.rejected.push(payer);
         if (st.rejected.length >= voters - this.snapshot.threshold + 1) Object.assign(st, { status: "rejected", timestamp: at });
       } else if (call.name === "proposal_cancel_v2" && !st.cancelled.includes(payer)) {
+        st.cancelled = st.cancelled.filter(k => this.snapshot.members.some(m => m.key === k));
         st.cancelled.push(payer);
         if (st.cancelled.length >= this.snapshot.threshold) Object.assign(st, { status: "cancelled", timestamp: at });
       }

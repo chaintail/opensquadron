@@ -95,14 +95,14 @@ function LocalSetup() {
   return (
     <div className="s27-code-panel" data-testid="s27-local">
       <span className="os-t-label">Explore a saved squadron</span>
-      <p className="os-t-body s27-hint">This uses an offline snapshot. It needs no wallet and cannot make proposals.</p>
-      <p className="os-t-body">In a local copy of OpenSquadron with dependencies installed, run</p>
+      <p className="os-t-body s27-hint">The nine Read tools use an offline snapshot. It needs no wallet and cannot make proposals.</p>
+      <p className="os-t-body">Open the OpenSquadron folder in a terminal with Node 24. Run <code className="os-t-mono-small">npm ci --ignore-scripts</code> once, then start the reader.</p>
       <div className="s27-codebox">
         <code className="os-t-mono-small s27-code">{localCommand}</code>
         <Button small glyph={copied ? "check" : "copy"} onClick={copy} testId="s27-copy-command">{copied ? "Copied" : "Copy command"}</Button>
       </div>
-      <p className="os-t-body">Connect your local client to <code className="os-t-mono-small">http://127.0.0.1:8787/mcp</code>. Use the private token the server prints at startup.</p>
-      <p className="os-t-body s27-hint">Keep the token on your machine. Stop the server to end local access.</p>
+      <p className="os-t-body">In your local assistant, choose Streamable HTTP and enter <code className="os-t-mono-small">http://127.0.0.1:8787/mcp</code>.</p>
+      <p className="os-t-body s27-hint">A foreground terminal shows a private token once. Paste it only into the bearer token field. Keep it out of chat. Press Ctrl+C to end access.</p>
     </div>
   );
 }
@@ -125,7 +125,7 @@ function SignIn({ available }: { available: boolean }) {
             </li>
           ))}
         </ol>
-        <p className="os-t-body s27-hint">Check the squadron and permissions before signing. Start with Read. Propose also allows confirmed drafts to become proposals. Members still vote and execute.</p>
+        <p className="os-t-body s27-hint">Check the app and squadron before signing. Read includes drafts for wallet review. Propose requires an active agent and your confirmation on eligible drafts. Members vote and execute.</p>
       </> : <LocalSetup />}
     </div>
   );

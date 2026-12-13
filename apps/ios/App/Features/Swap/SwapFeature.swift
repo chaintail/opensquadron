@@ -10,8 +10,36 @@ struct SwapFeature: Feature {
     func screen(_ args: RouteArgs, _ nav: ShellNavigator) -> some View {
         TreasurySurface(nav: nav) { data in
             if let target = data.target {
-                SwapForm(target: target, overview: data.overview, args: args, nav: nav)
+                if args.optional("declined") != nil {
+                    DeclinedSwapDestination(target: target, overview: data.overview, args: args, nav: nav)
+                } else {
+                    SwapForm(target: target, overview: data.overview, args: args, nav: nav)
+                }
             }
+        }
+    }
+}
+
+private struct DeclinedSwapDestination: View {
+    let target: TreasuryTarget
+    let overview: SquadronOverview?
+    let args: RouteArgs
+    let nav: ShellNavigator
+    @ObservedObject private var identity = IdentityStore.shared
+    @ObservedObject private var proposals = ProposalsStore.shared
+
+    var body: some View {
+        if let terms = DeclinedSwap.read(args), terms.multisig == target.multisig,
+           terms.scope == proposals.scopeID, identity.mode.key == terms.creator, terms.matches(.live) {
+            SwapForm(target: target, overview: overview, args: args, nav: nav, declined: terms)
+        } else {
+            VStack(spacing: TreasuryStyle.inset) {
+                Label("Start a new swap", systemImage: "arrow.clockwise").font(.title2.bold())
+                Text("The wallet or squadron changed. Open Swap again to choose new terms.")
+                    .foregroundStyle(TreasuryStyle.muted)
+                Button("Back to Apps") { nav.back() }.frame(minHeight: TreasuryStyle.target)
+            }
+            .multilineTextAlignment(.center).padding(TreasuryStyle.inset)
         }
     }
 }
@@ -20,6 +48,7 @@ private struct SwapForm: View {
     let target: TreasuryTarget
     let overview: SquadronOverview?
     let nav: ShellNavigator
+    let declined: DeclinedSwap?
     @ObservedObject private var identity = IdentityStore.shared
     @ObservedObject private var settings = SettingsStore.shared
     @Environment(\.proposalHandoffAllowed) private var handoffAllowed
@@ -34,12 +63,13 @@ private struct SwapForm: View {
     @State private var recovery = UUID()
     @FocusState private var editing: Bool
 
-    init(target: TreasuryTarget, overview: SquadronOverview?, args: RouteArgs, nav: ShellNavigator) {
+    init(target: TreasuryTarget, overview: SquadronOverview?, args: RouteArgs, nav: ShellNavigator, declined: DeclinedSwap? = nil) {
         self.target = target
         self.overview = overview
         self.nav = nav
+        self.declined = declined
         let sell = SwapAsset.allCases.first { $0.mint == args.optional("mint") } ?? .usdc
-        _draft = State(initialValue: SwapDraft(vault: args.optional("vault") ?? "0", sell: sell))
+        _draft = State(initialValue: declined?.draft ?? SwapDraft(vault: args.optional("vault") ?? "0", sell: sell))
     }
 
     private var separator: String { locale.decimalSeparator ?? "." }
@@ -71,6 +101,7 @@ private struct SwapForm: View {
 
     var body: some View {
         Form {
+            if let declined { DeclinedSwapSection(terms: declined) }
             if tracker.entry != nil || tracker.message != nil { recoverySection }
             vaultSection
             exchangeSection
@@ -253,11 +284,15 @@ private struct SwapForm: View {
     private var detailsSection: some View {
         Section {
             Picker("Maximum slippage", selection: $draft.slippage) {
+                if draft.slippage == 0 { Text("Choose").tag(UInt16(0)) }
                 ForEach(SwapInput.slippageChoices, id: \.self) { value in
                     Text(SwapCopy.percent(value)).tag(value)
                 }
             }
             .kitTestId("swap-slippage")
+            if draft.slippage == 0 {
+                Text("Choose a new maximum slippage. The site used a different setting.").font(.subheadline)
+            }
             if draft.slippage >= 100 {
                 Label("A larger tolerance lowers your protected minimum.", systemImage: "exclamationmark.triangle")
                     .font(.subheadline)

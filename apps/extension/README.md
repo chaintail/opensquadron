@@ -2,6 +2,8 @@
 
 The companion lets one site request a proposal from a vault. The web app stays in a separate tab and handles all review, wallet approval and submission. The companion sees only the selected vault’s public address, one site origin, unsigned request bytes and the resulting proposal number and state. A site can retain information that a person has already shared.
 
+See the [external app guide](../../docs/integrations/README.md) for mobile setup, upgrades, troubleshooting and a [site adapter](../../docs/integrations/vault-app.mjs) that receives proposal receipts.
+
 ## Local installation for review
 
 1. In Chromium 116 or later, open the extensions management page. In a development profile, enable Developer mode, choose **Load unpacked** and select the reviewed `companion` folder. If you received a review archive, compare its SHA-256 with the hash from the reviewer before extracting it. No wallet keys or sign-in are needed to install.
@@ -22,7 +24,7 @@ The current companion timestamps each request. Use this build with the matching 
 
 If the route changes or the site supplies fee instructions outside the swap, **Decline and start separate swap** ends the connection and opens an editable draft. Only verified vault, asset, amount and slippage details carry over. The new route and minimum need a fresh review. The original site receives no result for that draft.
 
-Using `opensquadron:proposeTransaction` returns one record with `status` of `submitted` or `pending` and a decimal-string `index`. Standard Solana signing methods cannot return a proposal as a signature. They reject with the status and proposal number after a handoff. Some sites will show that rejection as an error even when the proposal was created. Check OpenSquadron before trying again.
+On desktop, `opensquadron:proposeTransaction` returns a one-element array containing `{ status, index }`. The status is `submitted` or `pending` and the index is a decimal string. The native apps return one object with an additional proposal address. Standard Solana signing methods cannot return a proposal as a signature. They reject with the status and proposal number after a handoff. Some sites will show that rejection as an error even when the proposal was created. Check OpenSquadron before trying again.
 
 ## Reproduce the checks
 
@@ -35,6 +37,6 @@ python3 -m zipfile -e "$work/companion.zip" "$work/unpacked"
 OSQ_COMPANION_DIRECTORY="$work/unpacked" node --test --test-concurrency=1 tests/*.test.mjs
 ```
 
-The tests compare every unpacked file with its source and use isolated Chromium profiles, a local site, and intercepted review documents. A real toolbar action grants access to that tab. An inactive tab loads the packaged popup so Playwright can check its contents.
+The tests compare every unpacked file with its source and use isolated Chromium profiles, a local site, and intercepted review documents. A real toolbar action grants access to that tab. An inactive tab loads the packaged popup so Playwright can check its contents. The swap review tests bundle the documented example with the Wallet Standard registry. They check pending and confirmed proposals, disconnection and a declined swap.
 
 The end-to-end review uses the development build of OpenSquadron and a throwaway Wallet Standard member. Only the local bank receives a signed packet. The tests inspect its exact instructions and signature and verify the site receives only the proposal status and number. They also cover a changed vault, decline, disconnect, two-table swaps, a separate draft, withdrawal while signing and disagreement between the two network providers. No real wallet, funds, external dApp or mainnet service participates. Compatibility with live sites needs separate testing.

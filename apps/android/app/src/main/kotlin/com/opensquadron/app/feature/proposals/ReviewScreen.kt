@@ -120,6 +120,7 @@ internal fun ReviewContent(
     val view = review.proposal
     val display = remember(review) { SignRules.toSummary(snapshot, projection = review.projection) }
     val chainNow = snapshot.chainTimeAt(now)
+    val unlock = view.statusAt + snapshot.timeLockSec * 1_000L
     var raw by rememberSaveable(view.multisig.value, view.index.value) { mutableStateOf(false) }
     val findings = intel?.checks?.rows
     val input = remember(review, findings) { DetailPanelInput(review.projection, findings) }
@@ -150,10 +151,23 @@ internal fun ReviewContent(
                     TagRow {
                         ToneTag(TagTone.Ink, view.kindLabel())
                         view.vaultIndex?.let { ToneTag(TagTone.Muted, "Vault $it") }
-                        ToneTag(TagTone.You, view.stateLabel(chainNow))
+                        ToneTag(TagTone.You, view.stateLabel(chainNow, unlock))
                     }
                     Text(display.summaryTitle, style = MaterialTheme.typography.headlineSmall)
                     display.amountDisplay?.let { Text(it, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary) }
+                    if (view.status == ProposalStatus.V_approved) {
+                        when {
+                            !view.isOpen() -> Note("A settings change prevents this proposal from running.")
+                            view.stale -> Message("Approved under earlier settings. This can still execute under the current time lock.")
+                        }
+                        if (view.isOpen()) {
+                            if (snapshot.cancellationVotes > 0) {
+                                Message("${snapshot.cancellationVotes} of ${view.threshold} cancellation votes. Execution remains possible until cancellation is confirmed.")
+                            }
+                            Note(if (chainNow < unlock) "Execution needs a separate signature after the time lock ends."
+                                else "The time lock has ended. Execution still needs checks and a separate signature.")
+                        }
+                    }
                     Note("Status updated ${Fmt.clock(view.statusAt, chainNow)}")
                     Note(if (view.creator == member) "Proposed by you" else "Proposed by")
                     KeyText(view.creator.value)
@@ -204,22 +218,24 @@ private fun DecisionDock(
     val snapshot = review.snapshot
     val choices = review.choices(member, now)
     val chainNow = snapshot.chainTimeAt(now)
+    val unlock = view.statusAt + snapshot.timeLockSec * 1_000L
     val reason = when {
         checking -> "Checking the proposal…"
+        !view.isOpen() && view.status == ProposalStatus.V_approved -> "This settings proposal can no longer run."
         !view.isOpen() -> view.stateLabel(chainNow)
         view.kind == ProposalViewKind.V_batch -> "Batch proposals can’t be signed here."
         member == null -> "Connect a wallet to vote or execute."
         member !in snapshot.voters && member !in snapshot.executors -> "This key can’t vote or execute."
         view.status == ProposalStatus.V_draft -> "Voting hasn’t opened."
         SignRules.hasIncompleteDecode(view) -> "Incomplete decode. Approval and execution are blocked."
-        view.status == ProposalStatus.V_approved && (view.executableAt ?: 0) > chainNow -> view.stateLabel(chainNow)
-        member in view.cancelled -> "You voted to cancel."
+        member in view.cancelled -> "You voted to cancel. Execution can still go through."
+        view.status == ProposalStatus.V_approved && unlock > chainNow -> view.stateLabel(chainNow, unlock)
         view.status == ProposalStatus.V_approved && member !in snapshot.executors -> "Only an executor can run this proposal."
         review.simulation?.verdict == SimulationCheckVerdict.V_contradicted || review.simulation?.error != null ->
             "The simulation conflicts with this proposal. Approval and execution are blocked."
         review.simulation?.verdict == SimulationCheckVerdict.V_unconfirmed -> "Refresh the simulation before approving."
-        member in view.approved && view.status == ProposalStatus.V_active -> "You approved. Other votes are still needed."
-        member in view.rejected -> "You rejected this proposal."
+        member in view.approved && view.status == ProposalStatus.V_active -> "You approved. Rejecting replaces your vote."
+        member in view.rejected && view.status == ProposalStatus.V_active -> "You voted against this. Approving replaces your vote."
         choices.isEmpty() -> "No action available for this key."
         else -> null
     }
@@ -230,7 +246,7 @@ private fun DecisionDock(
         ) {
             if (intel != null) ChecksDock(intel, view, now)
             if (reason != null) Note(reason)
-            if (member == null && view.isOpen()) {
+            if (member == null && (view.isOpen() || view.status == ProposalStatus.V_approved)) {
                 OsButton("Connect wallet", connect, wide = true, enabled = !checking)
             } else if (choices.isNotEmpty() && member != null) {
                 @Composable
