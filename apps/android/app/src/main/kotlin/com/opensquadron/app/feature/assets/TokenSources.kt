@@ -83,6 +83,7 @@ internal data class TokenSources(
     fun withAssociated(info: AccountInfo?): TokenSources {
         val key = associated ?: return this
         if (info == null) return copy(absent = true, invalid = invalid || source != null)
+        if (absent) return copy(invalid = true)
         return try {
             require(info.address == key && info.slot >= verifiedSlot)
             val actual = decodeToken(info, program, vault)
