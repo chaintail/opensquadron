@@ -1,6 +1,6 @@
 // App entry. Order matters: the browser globals first, then the design tokens, then the shell.
 import "./globals.ts";
-// The one place the app loads the design tokens and the two font faces; Shell mounts the kit stylesheet.
+// The entry loads design tokens and local fonts. Shell mounts the kit stylesheet.
 import "@opensquadron/ui-tokens/tokens.css";
 import "./shell.css";
 import { loadFonts } from "./fonts.ts";

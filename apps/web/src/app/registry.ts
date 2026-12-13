@@ -153,7 +153,7 @@ export function navRoutes(routes: readonly Route[]): Route[] {
     .sort((a, b) => (a.nav as NavEntry).order - (b.nav as NavEntry).order || a.title.localeCompare(b.title));
 }
 
-/** Builds the panel table from `import.meta.glob("../panels/*\/panel.tsx", { eager: true })`. */
+/** Builds the panel table from the components registered by each panel folder. */
 export function buildPanels<P>(modules: Record<string, unknown>): { panels: Map<string, ComponentType<P>>; problems: RegistryProblem[] } {
   const panels = new Map<string, ComponentType<P>>();
   const problems: RegistryProblem[] = [];
