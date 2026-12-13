@@ -21,7 +21,10 @@ type Step = "menu" | "address" | "link" | "scan" | "discover";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function Preview({ multisig, name, listed, onAdd, proposal, onClose }: { proposal: string | undefined; onClose: () => void; multisig: string; name: string | undefined; listed: boolean; onAdd: () => void }) {
+export function Preview({ multisig, name, listed, onAdd, proposal, onClose, save }: {
+  proposal: string | undefined; onClose: () => void; multisig: string; name: string | undefined;
+  listed: boolean; onAdd: () => void; save?: { label: string; detail: string };
+}) {
   const snapshot = useSquadron({ multisig });
   const state = classifyPreview({ isPending: snapshot.isPending, isError: snapshot.isError, error: snapshot.error });
   useBehindRecheck(state.autoRecheck, () => snapshot.refetch());
@@ -68,11 +71,11 @@ function Preview({ multisig, name, listed, onAdd, proposal, onClose }: { proposa
           onClose();
           navigate(proposalPath(multisig, proposal));
         }}>Open proposal #{proposal}</Button>
-      </> : <Line>Save on this device without signing.</Line>}
+      </> : <Line>{save?.detail ?? "Save on this device without signing."}</Line>}
       {listed ? (
         <ToneTag tone="muted" glyph={null} testId="s03-preview-listed">Already added</ToneTag>
       ) : (
-        <Button tone={proposal ? "secondary" : "primary"} wide testId="s03-preview-add" onClick={onAdd}>Add squadron</Button>
+        <Button tone={proposal ? "secondary" : "primary"} wide testId="s03-preview-add" onClick={onAdd}>{save?.label ?? "Add squadron"}</Button>
       )}
     </div>
   );

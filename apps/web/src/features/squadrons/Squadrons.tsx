@@ -11,6 +11,7 @@ import { AddSheet } from "./AddSheet.tsx";
 import { archiveSquadron, addSquadron, confirmPendingSquadron, openSquadron, pendingSquadronOf, renameSquadron, restoreSquadron, roster, squadronLink } from "./book.ts";
 import { ExtraRow, Row, toRowModel } from "./Rows.tsx";
 import { SavedCreation } from "./SavedCreation.tsx";
+import { EarlierSquadrons } from "./EarlierSquadrons.tsx";
 import type { RowModel } from "./Rows.tsx";
 import { classifySquadronsList } from "./state.ts";
 import { useBook } from "./useBook.ts";
@@ -19,7 +20,8 @@ type Action = { kind: "menu" | "rename" | "qr"; multisig: string } | null;
 
 export function Squadrons() {
   const listing = useSquadrons();
-  const { book, change, persistent } = useBook();
+  const { book, change, persistent, network } = useBook();
+  const networkName = network === "mainnet-beta" ? "Mainnet" : "Devnet";
   const { identity } = useIdentity();
   const sticky = useStickyParams();
   const [adding, setAdding] = useState(false);
@@ -131,7 +133,7 @@ export function Squadrons() {
         <section className="os-card s03-empty" data-testid="s03-empty">
           <span className="ob-choice-icon"><Glyph name="members" /></span>
           <h2 className="os-t-heading">No squadrons yet</h2>
-          <p className="os-t-body os-muted">Add a Squads v4 address or link to watch a treasury without signing.</p>
+          <p className="os-t-body os-muted">Add a Squads v4 address or link to watch a treasury on {networkName} without signing.</p>
           <Link className="os-btn os-btn--line" to="/create" data-testid="s03-empty-create">Create a squadron</Link>
           {identity.mode === "none" ? (
             <Link className="os-btn os-btn--quiet" to="/connect" data-testid="s03-empty-connect">Find with wallet</Link>
@@ -139,11 +141,13 @@ export function Squadrons() {
         </section>
       ) : null}</SavedCreation>
 
+      <EarlierSquadrons key={network} />
+
       {active.length > 0 ? <List label="Squadrons" testId="s03-list">{active.map((k) => renderRow(k, false))}</List> : null}
 
-      {active.length > 0 && (identity.mode !== "none" || !persistent) ? (
+      {hasRows ? (
         <p className="ob-lede os-t-body-small">
-          {persistent ? "Opening a squadron saves its address on this device." : "Device storage is unavailable. Changes last until you reload this page."} Only authorized keys can sign.
+          {persistent ? `Opening a squadron saves it for ${networkName} on this device.` : `Couldn’t save the ${networkName} list. Changes last until you reload this page.`} Only authorized keys can sign.
         </p>
       ) : null}
 

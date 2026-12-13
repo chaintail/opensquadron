@@ -22,12 +22,17 @@ function record<T>(key: string, parse: (raw: string | null) => T, serialize: (va
     return snapshot;
   };
   const change = (update: (value: T) => T) => {
-    const value = update(read().value);
+    const current = read();
+    const value = update(current.value);
+    // An optimistic update may decline to replace a newer choice from another tab.
+    if (current.persistent && Object.is(value, current.value)) return;
     const raw = serialize(value);
     try {
       window.localStorage.setItem(key, raw);
-      previous = raw;
-      snapshot = { value, persistent: true };
+      // Some private browsing modes silently ignore a write.
+      const persistent = window.localStorage.getItem(key) === raw;
+      if (persistent) previous = raw;
+      snapshot = { value, persistent };
     } catch {
       snapshot = { value, persistent: false };
     }

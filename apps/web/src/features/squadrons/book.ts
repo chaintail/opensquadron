@@ -7,74 +7,11 @@
  */
 import { U64Schema } from "@opensquadron/contracts";
 import { isAddress } from "../../app/address.ts";
-
-export interface PendingCreated {
-  signature: string;
-  createdAt: number;
-}
-
-export const PENDING_TTL_MS = 10 * 60_000;
-
-const SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
-
-export interface Book {
-  version: 1;
-  /** Older devices could pin their initial roster. Their explicit visibility choices still apply. */
-  seeded: boolean;
-  added: string[];
-  archived: string[];
-  names: Record<string, string>;
-  /** The squadron opened last. */
-  current: string | null;
-  /** Newly created squadrons waiting for both RPC endpoints to serve them. */
-  pending?: Record<string, PendingCreated>;
-}
-
-export const BOOK_KEY = "opensquadron.squadrons.v1";
-
-export function emptyBook(): Book {
-  return { version: 1, seeded: false, added: [], archived: [], names: {}, current: null };
-}
-
-export function parseBook(raw: string | null): Book {
-  if (raw === null) return emptyBook();
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return emptyBook();
-  }
-  if (typeof data !== "object" || data === null) return emptyBook();
-  const d = data as Record<string, unknown>;
-  const list = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && isAddress(x)))] : []);
-  const names: Record<string, string> = {};
-  if (typeof d.names === "object" && d.names !== null) {
-    for (const [k, v] of Object.entries(d.names)) if (isAddress(k) && typeof v === "string" && v.trim() !== "") names[k] = v.trim().slice(0, 40);
-  }
-  const pending: Record<string, PendingCreated> = {};
-  if (typeof d.pending === "object" && d.pending !== null) {
-    for (const [k, v] of Object.entries(d.pending)) {
-      if (!isAddress(k) || typeof v !== "object" || v === null) continue;
-      const entry = v as Record<string, unknown>;
-      if (typeof entry.signature === "string" && SIG_PATTERN.test(entry.signature) && typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt) && entry.createdAt >= 0) {
-        pending[k] = { signature: entry.signature, createdAt: entry.createdAt };
-      }
-    }
-  }
-  return {
-    version: 1,
-    seeded: d.seeded === true,
-    added: list(d.added),
-    archived: list(d.archived),
-    names,
-    current: typeof d.current === "string" && isAddress(d.current) ? d.current : null,
-    ...(Object.keys(pending).length > 0 ? { pending } : {}),
-  };
-}
-
-export function serializeBook(b: Book): string {
-  return JSON.stringify(b);
-}
+import { PENDING_TTL_MS, SIG_PATTERN, type Book, type PendingCreated } from "./storedBook.ts";
+export {
+  BOOK_KEY, LEGACY_BOOK_KEY, PENDING_TTL_MS, bookKey, emptyBook, parseBook, serializeBook,
+  type Book, type PendingCreated,
+} from "./storedBook.ts";
 
 const without = (list: readonly string[], key: string) => list.filter((k) => k !== key);
 

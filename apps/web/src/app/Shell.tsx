@@ -18,6 +18,7 @@ import { Component, Suspense, createElement, isValidElement, useEffect, useMemo,
 import type { ErrorInfo, ReactNode } from "react";
 import { Chevrons, Glyph, IconButton, KitStyles, Mark, SectionHead, Segmented, SetRow, SourceChip, usd, WordMark } from "@opensquadron/ui-web";
 import { usePrices, useProposals, useSquadron } from "../data/api/index.ts";
+import { useBook } from "../features/squadrons/useBook.ts";
 import { navigation } from "./discover.ts";
 import { fillPath } from "./match.ts";
 import { Link, navigate, useLocation, useMatch, usePageArrival, useStickyParams } from "./router.tsx";
@@ -64,20 +65,6 @@ function useCurrentFeature(): string | null {
 
 // ---- the open squadron: name, member count, proposals that need you ----
 
-const BOOK_KEY = "opensquadron.squadrons.v1";
-
-/** The name this device gave the squadron (S03's book), if any. */
-function bookName(multisig: string): string | null {
-  try {
-    const raw = window.localStorage.getItem(BOOK_KEY);
-    const names = raw ? (JSON.parse(raw) as { names?: Record<string, unknown> }).names : undefined;
-    const name = names?.[multisig];
-    return typeof name === "string" && name.trim() !== "" ? name : null;
-  } catch {
-    return null;
-  }
-}
-
 function waitText(sec: number): string {
   if (sec <= 0) return "No wait";
   if (sec < 60) return `${sec} s wait`;
@@ -103,6 +90,7 @@ interface Squad {
 }
 
 function useSquad(): Squad | null {
+  const { book } = useBook();
   const multisig = useStickyParams().multisig ?? null;
   const enabled = multisig !== null;
   const snap = useSquadron({ multisig: multisig ?? "" }, { enabled });
@@ -131,16 +119,16 @@ function useSquad(): Squad | null {
   const member = identity.mode === "wallet" ? current?.members.find(m => m.key === identity.key) : undefined;
   return {
     multisig,
-    name: bookName(multisig) ?? shortAddress(multisig),
-    voters: s ? s.members.filter((m) => m.vote).length : 0,
-    threshold: s?.threshold ?? 0,
-    wait: s ? waitText(s.timeLockSec) : "",
-    slot: s?.slot ?? null,
+    name: book.names[multisig] ?? shortAddress(multisig),
+    voters: current ? current.members.filter((m) => m.vote).length : 0,
+    threshold: current?.threshold ?? 0,
+    wait: current ? waitText(current.timeLockSec) : "",
+    slot: current?.slot ?? null,
     needsYou,
     mayPropose: member?.initiate === true,
     mayVote: member?.vote === true,
     vaultIndexes: current?.vaults.map(vault => vault.index) ?? [],
-    read: snap.isError ? "failed" : s ? "ok" : "waiting",
+    read: current ? "ok" : snap.isError || s ? "failed" : "waiting",
   };
 }
 
