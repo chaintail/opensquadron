@@ -38,8 +38,10 @@ async function member(page: Page, fixture: FixtureCase = {}, options: { server?:
 }
 
 async function hold(page: Page, testId: string, ms: number) {
-  const box = (await page.getByTestId(testId).boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const button = page.getByTestId(testId);
+  // A row can start behind the fixed phone navigation. Check who receives the press.
+  await button.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await button.hover();
   await page.mouse.down();
   await page.waitForTimeout(ms);
   await page.mouse.up();
@@ -88,6 +90,8 @@ test.describe("S27 AI apps", () => {
     await expect(page.getByTestId("s27-mode").getByRole("radio")).toHaveCount(2);
     await expect(page.getByTestId("s27-mode-wallet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("s27-steps").locator("li")).toHaveText(["1 Copy the server address", "2 Add it to your AI app", "3 Review wallet access"]);
+    await expect(page.getByTestId("s27-signin")).toContainText("Read includes drafts for wallet review.");
+    await expect(page.getByTestId("s27-signin")).toContainText("an active agent and your confirmation");
     for (const n of [1, 2, 3]) expect(await lines(page, `[data-testid="s27-steps"] li:nth-child(${n})`)).toBe(1);
     // The paired app: name, tags, times, a hold button.
     const row = page.getByTestId("s27-client-client-chatgpt");
@@ -233,8 +237,16 @@ test.describe("S27 AI apps", () => {
     await page.getByTestId("s27-mode-code").click();
     const panel = page.getByTestId("s27-local");
     await expect(panel).toContainText("offline snapshot");
+    await expect(panel).toContainText("nine Read tools");
     await expect(panel).toContainText("cannot make proposals");
+    await expect(panel).toContainText("Node 24");
+    await expect(panel).toContainText("npm ci --ignore-scripts");
     await expect(panel).toContainText("http://127.0.0.1:8787/mcp");
+    await expect(panel).toContainText("Streamable HTTP");
+    await expect(panel).toContainText("bearer token field");
+    await expect(panel).toContainText("Ctrl+C");
+    await expect(panel.locator("input,textarea")).toHaveCount(0);
+    await expect(panel).not.toContainText(/OPENSQUADRON_MCP_TOKEN|[a-f0-9]{64}/);
     await page.getByTestId("s27-copy-command").click();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("node packages/mcp/src/local/cli.ts --http --port 8787");
     expect(calls).toEqual([]);

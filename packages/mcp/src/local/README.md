@@ -1,68 +1,38 @@
-# MCP local mode
+# Local MCP reader
 
-Run the OpenSquadron MCP tools on your own machine, with no OAuth server and no wallet sign-in.
-Local mode serves the same 13 tools as the hosted endpoint, for the read scope only. It reads the
-stored squadron, so it needs no RPC URL and no key. Drafting and submitting proposals are not
-available here: a proposal is only ever created from the hosted endpoint or signed in the app.
+[Connect an assistant](../../README.md) covers both local setup and wallet pairing. The local reader uses the saved OpenSquadron example. It makes no requests for wallet access or current market data.
 
-## List the tools
+From the repository root with Node 24 and npm, install the locked dependencies and check the tool list.
 
-From a fresh clone (Node 24, see `.nvmrc`):
-
-```
-npm ci
+```sh
+npm ci --ignore-scripts
 node packages/mcp/src/local/cli.ts --list
 ```
 
-The command prints the 13 tools and the stored squadron they answer for.
+The listing includes 13 tool names. Nine can read the example. The server refuses all three drafts and submission before calling a handler. The recorded proposal analysis is for index `6`. The recorded hedge preview is for `SOL` at `36.4` percent. The offline cards use `urn:opensquadron:example:…` identifiers and their original observation times. No identifier opens a live account.
 
-## Connect a client over stdio
+## Choose a transport
 
-The client starts the process and talks on stdin and stdout. Logs go to stderr.
+**Standard input and output** works when the client can start a process. Set its command to `node`, then give it the absolute path to `packages/mcp/src/local/cli.ts` and `--stdio` as separate arguments. No bearer token is needed. The process stops when the client closes its input.
 
-```json
-{
-  "mcpServers": {
-    "opensquadron": {
-      "command": "node",
-      "args": ["packages/mcp/src/local/cli.ts", "--stdio"]
-    }
-  }
-}
+**Local HTTP** works when the client can set a bearer token on a Streamable HTTP connection. Run this in a foreground terminal.
+
+```sh
+node packages/mcp/src/local/cli.ts --http --port 8787
 ```
 
-Use an absolute path to the script, or set the client's working directory to the repository root.
+Use `http://127.0.0.1:8787/mcp`. Paste the private token shown once in the terminal into your client's bearer-token field. Keep the terminal open. Press Ctrl+C to end access. A new interactive start generates a different token. Use `--port 0` to choose an available port and read the address from the startup message.
 
-## Connect a client over HTTP with a bearer token
+## Unattended use
 
-```
-OPENSQUADRON_MCP_TOKEN=<at least 32 characters> node packages/mcp/src/local/cli.ts --http --port 8787
-```
+Supply `OPENSQUADRON_MCP_TOKEN` to the process through your secret manager. Use a random token, for example 32 random bytes encoded as 64 hexadecimal characters. The server accepts 32 to 1024 bearer-token characters without spaces. It never prints a supplied token. To rotate it, stop the listener, replace the credential for both processes and start again. Keep secrets out of command arguments, configuration files, chat and logs.
 
-Without the variable a token is generated and printed once on stderr. The listener serves
-`POST /mcp` at `127.0.0.1`, one stateless request at a time, and checks on every request:
+Automatic generation requires a foreground terminal with a controlling TTY on a supported Unix host, a loopback bind and no additional origin. A background service, captured output or unsupported terminal requires the environment variable. Standard input and output remain an option without a token.
 
-- the `Authorization: Bearer` token, compared in constant time (401 otherwise);
-- the `Host` header and, when present, the `Origin` header against the listener's own address
-  (403 otherwise), so a web page cannot reach it through a rebinding name.
+The HTTP listener verifies the bearer token, host and optional origin on every POST. It accepts one JSON message of up to 64 KiB at `/mcp`. Requests use `Content-Type: application/json` and `Accept: application/json, text/event-stream`. A session ID is unnecessary. The listener has no TLS or OAuth flow. Keep it on loopback. For an existing trusted TLS proxy, `--origin` adds one exact origin and host. `--host` accepts a local IP address or `localhost`.
 
-Add `--origin https://mcp.example.org` for a listener behind your own proxy, and `--host` to bind a
-different address. Keep the token in your secret store; never commit it.
+## Custom read service
 
-## What it serves
+The server-only `@opensquadron/mcp/server` export provides `createLocalHost`, `serveLocalStdio` and `startLocalHttp`. A host takes validated tool handlers, a public member address and a membership reader. Calls naming a squadron check membership before dispatch. The `list_squadrons` handler must restrict its own output to the configured member. The member address alone proves no wallet ownership, and every holder of a listener's bearer token shares the same identity. Use the hosted OAuth service for separate user permissions and revocation.
 
-`list_squadrons`, `get_treasury`, `get_positions`, `get_exposure`, `list_proposals`,
-`analyze_proposal`, `get_policies`, `check_compliance` and `simulate_hedge` answer from the stored
-squadron. `analyze_proposal` answers for the proposals that have a stored analysis, and
-`simulate_hedge` for the hedge the stored data simulates; any other request returns a plain
-failure. The four draft and submit tools are listed, as in the hosted endpoint, but refuse because
-the session holds no write scope.
-
-Values are exact decimal strings and every result is checked against the frozen contract before it
-is sent.
-
-## Live data
-
-To serve a squadron read from its RPC endpoint instead of the stored data, compose
-`createLocalHost` and `startLocalHttp` from `@opensquadron/mcp/server` with handlers backed by the
-server's read path, as `apps/server` does for the hosted endpoint.
+The CLI always reads the bundled recording. `--member` selects a public address from that recording. A custom application must supply its own read handlers for live data. Keep a dated observation, price sources and any missing coverage visible. The local permission boundary still excludes proposal preparation and submission.

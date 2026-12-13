@@ -7,7 +7,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer } from "node:http";
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
+import { isIP, type AddressInfo } from "node:net";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { MCP_ENDPOINT_PATH } from "@opensquadron/contracts/agentic";
@@ -16,6 +16,7 @@ import type { Address } from "@opensquadron/contracts";
 import { createMcpToolRegistry } from "../tools/server.ts";
 import type { ToolHandlers } from "../tools/index.ts";
 import { LOCAL_TOKEN_MIN_LENGTH } from "./index.ts";
+import { recordingFor } from "./source.ts";
 
 export const LOCAL_CHALLENGE = 'Bearer realm="opensquadron-local"';
 const MAX_BODY_BYTES = 64 * 1024;
@@ -37,20 +38,29 @@ export function createLocalHost(options: LocalHostOptions) {
       const keys = await options.members(multisig as Address);
       if (!keys.includes(who.key)) throw new Error("Squadron membership is required");
     },
-  });
-  return { principal, createServer: () => registry.createServer(principal) };
+  }, { mode: "local", recording: recordingFor(options.handlers) });
+  return { get principal() { return structuredClone(principal); }, createServer: () => registry.createServer(principal) };
 }
 export type LocalHost = ReturnType<typeof createLocalHost>;
 
 /** Serves one MCP client on this process's stdin and stdout until it disconnects. */
-export async function serveLocalStdio(host: LocalHost): Promise<void> {
+export async function serveLocalStdio(host: LocalHost, signal?: AbortSignal): Promise<void> {
   const server = host.createServer();
   const transport = new StdioServerTransport();
   const closed = new Promise<void>(resolve => { transport.onclose = resolve; });
-  await server.connect(transport);
-  // stdin ending is the client leaving; the transport itself does not notice it.
-  process.stdin.once("end", () => { void transport.close(); });
-  await closed;
+  const stop = () => { void transport.close(); };
+  // The SDK watches data and errors, but a child process also needs to handle immediate EOF.
+  process.stdin.once("end", stop);
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    await server.connect(transport);
+    if (process.stdin.readableEnded || signal?.aborted) stop();
+    await closed;
+  } finally {
+    process.stdin.off("end", stop);
+    signal?.removeEventListener("abort", stop);
+    await server.close();
+  }
 }
 
 const digest = (value: string) => createHash("sha256").update(value).digest();
@@ -62,6 +72,12 @@ export function checkBearer(header: string | undefined, token: string): boolean 
   // Digests have equal length, so the comparison reveals nothing about the token's length.
   const equal = timingSafeEqual(digest(supplied), digest(token));
   return match !== null && equal;
+}
+
+export function validateLocalToken(token: string) {
+  if (token.length < LOCAL_TOKEN_MIN_LENGTH || token.length > 1024 || !/^[A-Za-z0-9._~+/-]+=*$/.test(token)) {
+    throw new Error(`Use a private bearer token with at least ${LOCAL_TOKEN_MIN_LENGTH} characters and no spaces.`);
+  }
 }
 
 export interface LocalHttpOptions {
@@ -86,9 +102,12 @@ function send(res: ServerResponse, status: number, body: unknown, headers: Recor
 async function readBody(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req) {
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += (chunk as Buffer).length;
-    if (size > MAX_BODY_BYTES) throw Object.assign(new Error("Body too large"), { status: 413 });
+    if (size > MAX_BODY_BYTES) {
+      req.resume();
+      throw Object.assign(new Error("Body too large"), { status: 413 });
+    }
     chunks.push(chunk as Buffer);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw Object.assign(new Error("Malformed body"), { status: 400 }); }
@@ -96,21 +115,27 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 
 /** A stateless bearer-token listener at /mcp, bound to one address; each POST gets a fresh protocol server. */
 export async function startLocalHttp(options: LocalHttpOptions): Promise<LocalHttp> {
-  if (options.token.length < LOCAL_TOKEN_MIN_LENGTH) throw new Error(`The token must be at least ${LOCAL_TOKEN_MIN_LENGTH} characters`);
+  const { token, bindHost, host, origin } = options;
+  validateLocalToken(token);
+  if (bindHost !== "localhost" && !isIP(bindHost)) throw new Error("Use localhost or a local IP address.");
+  const proxy = origin === undefined ? undefined : new URL(origin);
+  if (proxy && (proxy.origin !== origin || !["https:", "http:"].includes(proxy.protocol))) throw new Error("Invalid proxy origin.");
   let allowedOrigins = new Set<string>();
   let allowedHosts = new Set<string>();
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? "/", "http://local.invalid");
-    if (url.pathname !== MCP_ENDPOINT_PATH) { send(res, 404, { error: "not_found" }); return; }
+    if (req.url !== MCP_ENDPOINT_PATH) { send(res, 404, { error: "not_found" }); return; }
     // A page in a browser must not be able to reach a loopback listener through a rebinding name.
-    if (!allowedHosts.has(req.headers.host ?? "") || (req.headers.origin !== undefined && !allowedOrigins.has(req.headers.origin))) {
+    if (req.headersDistinct.host?.length !== 1 || !allowedHosts.has(req.headers.host ?? "")
+      || (req.headers.origin !== undefined && (req.headersDistinct.origin?.length !== 1 || !allowedOrigins.has(req.headers.origin)))) {
       send(res, 403, { error: "access_denied" }); return;
     }
     if (req.method !== "POST") { send(res, 405, { error: "method_not_allowed" }, { Allow: "POST" }); return; }
-    if (!checkBearer(req.headers.authorization, options.token)) {
+    if (req.headersDistinct.authorization?.length !== 1 || !checkBearer(req.headers.authorization, token)) {
       send(res, 401, { error: "invalid_token" }, { "WWW-Authenticate": LOCAL_CHALLENGE }); return;
     }
-    if (!String(req.headers["content-type"] ?? "").toLowerCase().startsWith("application/json")) { send(res, 415, { error: "unsupported_media_type" }); return; }
+    if (req.headersDistinct["content-type"]?.length !== 1 || req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
+      send(res, 415, { error: "unsupported_media_type" }); return;
+    }
     let body: unknown;
     try { body = await readBody(req); } catch (error) {
       send(res, (error as { status?: number }).status ?? 400, { error: "invalid_request" }); return;
@@ -118,11 +143,12 @@ export async function startLocalHttp(options: LocalHttpOptions): Promise<LocalHt
     if (Array.isArray(body)) {
       send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one MCP message per request." } }); return;
     }
-    const server = options.host.createServer();
+    const server = host.createServer();
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     let closed = false;
     const close = () => { if (!closed) { closed = true; void transport.close(); void server.close(); } };
-    res.on("close", close);
+    res.setHeader("Cache-Control", "no-store");
+    res.once("close", close);
     try {
       await server.connect(transport);
       await transport.handleRequest(req, res, body);
@@ -131,16 +157,28 @@ export async function startLocalHttp(options: LocalHttpOptions): Promise<LocalHt
       if (!res.headersSent) send(res, 500, { error: "server_error" });
     }
   };
-  const http = createServer((req, res) => { void handle(req, res); });
-  await new Promise<void>((resolve, reject) => { http.once("error", reject); http.listen(options.port, options.bindHost, resolve); });
+  const http = createServer((req, res) => {
+    void handle(req, res).catch(() => {
+      if (!res.headersSent) send(res, 500, { error: "server_error" });
+      else res.end();
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    http.once("error", reject);
+    http.listen(options.port, bindHost, () => { http.off("error", reject); resolve(); });
+  });
   const { port } = http.address() as AddressInfo;
-  const names = new Set([options.bindHost, "127.0.0.1", "localhost", "[::1]"]);
+  const shown = isIP(bindHost) === 6 ? `[${bindHost}]` : bindHost;
+  const names = new Set([shown, "127.0.0.1", "localhost", "[::1]"]);
   allowedHosts = new Set([...names].map(n => `${n}:${port}`));
   allowedOrigins = new Set([...names].map(n => `http://${n}:${port}`));
-  if (options.origin) { allowedOrigins.add(options.origin); allowedHosts.add(new URL(options.origin).host); }
-  const shown = options.bindHost.includes(":") ? `[${options.bindHost}]` : options.bindHost;
+  if (proxy) { allowedOrigins.add(proxy.origin); allowedHosts.add(proxy.host); }
+  let closing: Promise<void> | undefined;
   return {
     url: `http://${shown}:${port}${MCP_ENDPOINT_PATH}`, server: http,
-    close: () => new Promise<void>((resolve, reject) => { http.closeAllConnections(); http.close(e => e ? reject(e) : resolve()); }),
+    close: () => closing ??= new Promise<void>((resolve, reject) => {
+      http.close(e => e ? reject(e) : resolve());
+      http.closeAllConnections();
+    }),
   };
 }

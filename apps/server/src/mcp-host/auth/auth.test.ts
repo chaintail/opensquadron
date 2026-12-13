@@ -176,10 +176,31 @@ test("write scope is refused without a stored active, on-chain, Initiate-only ag
     const reply = await r.call(`${flow.path}/challenge`, "POST", { csrf: flow.csrf, address: key, multisig });
     assert.equal(reply.status, 403, `${fault}: ${reply.text}`);
     assert.equal(reply.json.error, "insufficient_scope");
+    assert.match(reply.json.error_description, /Reconnect with Read permission only/);
   }
   r.state.active = false; r.state.elevated = false;
   const read = await r.tokens("read");
   assert.deepEqual((await r.host.authenticate(`Bearer ${read.token.access_token}`)).scopes, ["read"]);
+});
+
+test("wallet consent names the app, requested scopes, wallet review and wallet-wide removal", async t => {
+  const r = await rig(t);
+  for (const scope of ["read", "write", "read write"]) {
+    const { page, registration } = await r.start(scope);
+    const html = page.text;
+    assert.ok(html.includes("Treasury client"));
+    assert.ok(html.includes(registration.client_id.slice(0, 5) + "…" + registration.client_id.slice(-5)));
+    assert.match(html, /access to one squadron/);
+    assert.equal(html.includes("<strong>Read</strong>"), scope.includes("read"));
+    assert.equal(html.includes("prepare drafts"), scope.includes("read"));
+    assert.equal(html.includes("<strong>Propose (write)</strong>"), scope.includes("write"));
+    assert.equal(html.includes("after you confirm it"), scope.includes("write"));
+    assert.match(html, /Built-in drafts open in OpenSquadron for wallet review/);
+    assert.match(html, /Signing in creates no proposal/);
+    assert.match(html, /Only members can approve and execute/);
+    assert.match(html, /hold <strong>Remove<\/strong>/);
+    assert.match(html, /every squadron for this wallet/);
+  }
 });
 
 test("write eligibility and wallet membership are rechecked before tokens, refresh, and every resource call", async t => {
