@@ -480,3 +480,33 @@ test("a price gap expands in place and follows the selected vault without changi
   await expect(warning).toHaveCount(0);
   await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$3,004.98");
 });
+
+test("a blocked request explains the reasons together at phone and desktop widths", async ({ page }) => {
+  const card = page.getByTestId("s05-needs-row-0");
+  for (const state of ["watch", "default"]) {
+    await open(page, state);
+    for (const theme of ["day", "night"]) {
+      await page.evaluate(theme => document.documentElement.setAttribute("data-theme", theme), theme);
+      for (const width of isDesktop(page) ? [1280, 1024] : [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await expect(card).toHaveAttribute("data-state", "flagged");
+        await expect(card).toContainText("Approval blocked");
+        await expect(card).toContainText(state === "watch" ? "Details" : "Review");
+        await expect(card).not.toContainText("Review & vote");
+        const reasons = card.getByTestId("s05-blocked-reasons");
+        await expect(reasons).toHaveText("Vault ownership changes · Unknown program · Simulation mismatch");
+        await expect(reasons).toBeVisible();
+        expect(await card.locator(".os-strip__tg :is(.os-chk, .os-tag)").count()).toBe(1);
+        const clip = await reasons.evaluate(el => {
+          const rect = el.getBoundingClientRect();
+          const box = el.closest("a")!.getBoundingClientRect();
+          return el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 ||
+            rect.bottom > box.bottom || rect.right > box.right || rect.left < box.left;
+        });
+        expect(clip).toBe(false);
+        expect(await noSideScroll(page)).toBe(true);
+      }
+    }
+    await expect(card).toHaveAttribute("href", /proposals\/7/);
+  }
+});
