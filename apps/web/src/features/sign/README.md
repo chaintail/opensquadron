@@ -78,6 +78,21 @@ Only a member with Vote can add a cancellation vote. Squads keeps earlier votes 
 
 The sheet rechecks a rejection or cancellation after the wallet and again if a storage failure delays sending. It discards the response when it cannot verify the reviewed membership and votes. A confirmed signature proves a vote landed. Only the refreshed proposal account can establish that the proposal reached a terminal status.
 
+### Batch stop votes
+
+A human voter may reject an active batch or vote to cancel the rest of an approved batch. Each
+action affects the whole proposal. A rejection can replace the same member’s earlier approval.
+The sheet displays the number of executed items and the remaining vote requirement. Cancellation
+cannot reverse completed items. More items can execute before enough voters cancel.
+
+The sheet reads the multisig, proposal and batch from two independent endpoints. The voter reviews
+the batch header, including its full vault and progress. The intent hashes the entire stored batch.
+The prepared transaction must contain a single rejection or cancellation vote, plus only permitted
+compute settings. Item approval, batch execution and arbitrary child instructions are unavailable.
+A progress change during review requires a new hold. A change during wallet handoff discards the
+signed response. If the vote currently needs a larger proposal account, the sheet stops. On-chain
+membership changes after the final read can still affect the fee payer’s rent cost.
+
 ## Live check
 
 `live-check.ts` runs the same path on mainnet for one proposal and stops before the wallet. Its

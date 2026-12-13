@@ -588,6 +588,11 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
       setPhase({ p: "error", message: plain(e) });
       return null;
     }
+    const batchProblem = read.txKind === "batch" && releaseProblem(read);
+    if (batchProblem) {
+      setPhase({ p: "blocked", read, block: { kind: "closed", text: batchProblem } });
+      return null;
+    }
     const block = blockFor(action, read, signer, now());
     if (block) {
       setPhase({ p: "blocked", read, block });
@@ -679,6 +684,16 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   }
 
   function releaseProblem(read: SigningRead) {
+    if (read.txKind === "batch") {
+      // The registry can only rule a signer out. On-chain voter permissions and
+      // the active wallet are checked independently, including after handoff.
+      const observed = options.recovery ? previousAgents({ network: options.recovery.network, multisig }) : [];
+      try {
+        if (!signer || observed.includes(signer) || options.grantReview?.(read)?.known.includes(signer)) {
+          return "Only a human voting member can reject or cancel a batch. Switch wallets to continue.";
+        }
+      } catch { return "Couldn’t verify the current wallet. Review the batch again."; }
+    }
     return accessProblem(action, read, current => {
       const review = options.grantReview?.(current);
       if (!review || !options.recovery) return review ?? null;
@@ -732,7 +747,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               return { kind: "checkPending", entry: lockedLookup.entry };
             }
             // Never revive a previous wallet prompt's consent to grant authority.
-            if (entry.read && grantKeys(action, entry.read)?.length !== 0) {
+            if (entry.read && (entry.read.txKind === "batch" || grantKeys(action, entry.read)?.length !== 0)) {
               store.discardUnsent(entry);
               entry.unsentSignedB64 = undefined;
               reviewChanged(entry.read);
@@ -964,7 +979,8 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             }
 
             const grantsAccess = grantKeys(action, read)?.length !== 0;
-            if (grantsAccess && accessChanged(read)) return { kind: "none" };
+            const guardAccess = grantsAccess || read.txKind === "batch";
+            if (guardAccess && accessChanged(read)) return { kind: "none" };
 
             // A changed price warning must be reviewed again. This check never supplies transaction bytes.
             if (options.beforeWallet && !options.beforeWallet(read)) {
@@ -980,7 +996,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               const transaction = VersionedTransaction.deserialize(bytes);
               // The wallet boundary verifies both networks asynchronously. A newly
               // identified agent must also stop that exact packet at handoff.
-              if (grantsAccess) bindTransactionGuard(transaction, () => alive && generation === gen &&
+              if (guardAccess) bindTransactionGuard(transaction, () => alive && generation === gen &&
                 stillOwned() && !releaseProblem(read) && (options.beforeWallet?.(read) ?? true));
               const out = await signTransaction(transaction);
               signed = out.serialize();
@@ -1019,7 +1035,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
                 }
               }
               if (!alive || gen !== generation) return { kind: "none" };
-              if (grantsAccess && accessChanged(read)) return { kind: "none" };
+              if (guardAccess && accessChanged(read)) return { kind: "none" };
               if (!stable || !stillOwned() || options.beforeWallet && !options.beforeWallet(read)) {
                 reviewChanged(read);
                 return { kind: "none" };
@@ -1042,12 +1058,14 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               unsentSignedB64: signedB64,
             };
             const writeRes = store.set(entry, { allowMemoryOnly });
-            if (writeRes.status === "failed" && (trading || grantsAccess)) {
+            if (writeRes.status === "failed" && (trading || guardAccess)) {
               // A delayed storage retry must not release a signature after its market, policy or grant check.
               store.discardUnsent(entry);
               entry.unsentSignedB64 = undefined;
               setPhase({ p: "blocked", read, block: pendingPersistBlock({
-                hasSignedTx: false, detail: grantsAccess
+                hasSignedTx: false, detail: read.txKind === "batch"
+                  ? "Storage could not save your vote. Nothing was sent. Review the batch again."
+                  : grantsAccess
                   ? "Storage could not save this permission change. Nothing was sent. Review the proposal again."
                   : "Storage could not save the swap. Nothing was sent. Review it again to retry.",
               }) });

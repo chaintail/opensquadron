@@ -1077,3 +1077,152 @@ test("external grants stop a signed vote if the roster changes only in proposal 
   assert.deepEqual([f.count.signed, f.count.sent, f.count.status], [1, 0, 0]);
   f.ctrl.dispose();
 });
+
+
+/** A canonical three-account batch header. No child approval or payment instruction is involved. */
+function batchWorld(state: "active" | "approved", opts: { short?: boolean; stale?: boolean; noVote?: boolean } = {}) {
+  const w = world();
+  const index = 1n;
+  const multisigPda = new PublicKey(w.multisig);
+  const [ms] = squads.accounts.Multisig.deserialize(Buffer.from(w.pair.store.get(w.multisig)!.data));
+  const members = [w.human.publicKey, w.other.publicKey]
+    .sort((a, b) => Buffer.compare(a.toBuffer(), b.toBuffer()));
+  const [, mBump] = squads.getMultisigPda({ createKey: ms.createKey });
+  const [prop, pBump] = squads.getProposalPda({ multisigPda, transactionIndex: index });
+  const [parent, bump] = squads.getTransactionPda({ multisigPda, index });
+  const [, vaultBump] = squads.getVaultPda({ multisigPda, index: 3 });
+  w.pair.store.set(w.multisig, { owner: SQUADS, data: writeMultisig({
+    createKey: ms.createKey.toBase58(), configAuthority: null, threshold: opts.noVote ? 1 : 2, timeLockSec: 60,
+    transactionIndex: 3n, staleTransactionIndex: opts.stale ? 2n : 0n, rentCollector: null, bump: mBump,
+    members: members.map(k => ({ key: k.toBase58(), mask: opts.noVote && k.equals(w.human.publicKey) ? 1 : 7 })),
+  }) });
+  const votes = state === "active" ? [w.human.publicKey] : opts.noVote ? [w.other.publicKey] : members;
+  const payload = writeProposal({
+    multisig: w.multisig, transactionIndex: index, status: state, timestamp: NOW_S - 60n, bump: pBump,
+    approved: votes.map(k => k.toBase58()), rejected: [], cancelled: [],
+  });
+  const padded = new Uint8Array(70 + 96 * members.length);
+  padded.set(payload);
+  w.pair.store.set(prop.toBase58(), { owner: SQUADS, data: opts.short ? payload : padded });
+  const advance = (executed: number) => {
+    const data = squads.accounts.Batch.fromArgs({
+      multisig: multisigPda, index: index as never, creator: w.other.publicKey, vaultIndex: 3, vaultBump, bump,
+      size: 7, executedTransactionIndex: executed,
+    }).serialize()[0];
+    w.pair.store.set(parent.toBase58(), { owner: SQUADS, data });
+  };
+  advance(state === "approved" ? 3 : 0);
+  return { ...w, advance, parent: parent.toBase58(), signer: w.human.publicKey.toBase58() };
+}
+
+for (const [state, action] of [["active", "reject"], ["approved", "cancel"]] as const) {
+  test("batch header review verifies progress and prepares only " + action, async () => {
+    const w = batchWorld(state);
+    const read = await readOk(w, "1");
+    assert.equal(read.txKind, "batch");
+    assert.equal(read.vaultIndex, 3);
+    assert.equal(read.batch?.size, 7);
+    assert.equal(read.batch?.executed, action === "cancel" ? 3 : 0);
+    assert.deepEqual(read.actions, []);
+    assert.equal(blockFor(action, read, w.signer, Number(NOW_S) * 1000), null);
+    for (const other of ["approve", "approveAndExecute", "execute", action === "cancel" ? "reject" : "cancel"] as const) {
+      assert.ok(blockFor(other, read, w.signer, Date.now()));
+      await assert.rejects(engineFor(w).prepare(other, read, w.signer));
+    }
+    const f = authorityFlow(w, action);
+    try {
+      assert.equal((await f.hold()).p, "unsettled");
+      assert.deepEqual([f.count.signed, f.count.sent], [1, 1]);
+    } finally { f.ctrl.dispose(); }
+  });
+}
+
+
+test("batch review refuses wrong ownership, disagreement and altered header receipts", async () => {
+  const w = batchWorld("approved");
+  w.pair.second = (address, raw) => address === w.parent ? null : raw;
+  assert.equal((await engineFor(w).read(w.multisig, "1")).kind, "mismatch");
+  w.pair.second = undefined;
+  const stored = w.pair.store.get(w.parent)!;
+  w.pair.store.set(w.parent, { ...stored, owner: TOKEN });
+  await assert.rejects(readOk(w, "1"), /owner|program/i);
+  w.pair.store.set(w.parent, stored);
+  const read = w.pair.readVerified.bind(w.pair);
+  w.pair.readVerified = async (...args) => {
+    const value = await read(...args);
+    value.read.accounts[0]!.dataHash = "a".repeat(64);
+    return value;
+  };
+  await assert.rejects(readOk(w, "1"), /receipt/i);
+});
+
+test("stale approved batches still permit a cancellation, while active stale ones cannot receive a rejection", async () => {
+  const after = batchWorld("approved", { stale: true });
+  const approved = await readOk(after, "1");
+  assert.equal(approved.stale, true);
+  assert.equal(blockFor("cancel", approved, after.signer, Date.now()), null);
+  await engineFor(after).prepare("cancel", approved, after.signer);
+  const before = batchWorld("active", { stale: true });
+  const active = await readOk(before, "1");
+  assert.ok(blockFor("reject", active, before.signer, Date.now()));
+  await assert.rejects(engineFor(before).prepare("reject", active, before.signer));
+});
+
+for (const scenario of ["cannot vote", "extra rent", "known agent", "denied by snapshot"] as const) {
+  test("batch cancellation stays closed for " + scenario, async () => {
+    const w = batchWorld("approved", { short: scenario === "extra rent", noVote: scenario === "cannot vote" });
+    if (scenario === "known agent") rememberAgent({ network: "mainnet-beta", multisig: w.multisig, origin: A }, w.signer);
+    const f = authorityFlow(w, "cancel", {
+      review: () => ({ reviewed: true, known: scenario === "denied by snapshot" ? [w.signer] : [] }),
+    });
+    try {
+      await f.ctrl.start();
+      const phase = f.ctrl.phase();
+      assert.equal(phase.p, "blocked");
+      if (scenario === "extra rent") assert.match(JSON.stringify(phase.block), /rent/);
+      await f.ctrl.confirm();
+      assert.deepEqual([f.count.signed, f.count.sent], [0, 0]);
+    } finally { f.ctrl.dispose(); }
+  });
+}
+
+test("a changed batch makes the original hold invalid even with the same proposal status", async () => {
+  const w = batchWorld("approved");
+  const before = await readOk(w, "1");
+  w.advance(4);
+  const after = await readOk(w, "1");
+  assert.equal(after.status, before.status);
+  assert.equal(sameShown("cancel", before, after), false);
+  await assert.rejects(engineFor(w).prepare("cancel", before, w.signer));
+  const changed = structuredClone(after);
+  changed.batch!.reviewed.accounts[1]!.dataHash = "b".repeat(64);
+  assert.equal(sameShown("cancel", after, changed), false);
+});
+
+for (const event of ["before hold", "progress in wallet", "new role at handoff", "new role in wallet", "new role at persistence", "storage refused"] as const) {
+  test("no batch signature can leave the device after " + event, async () => {
+    const w = batchWorld("approved");
+    const flag = () => rememberAgent({ network: "mainnet-beta", multisig: w.multisig, origin: A }, w.signer);
+    const f = authorityFlow(w, "cancel", {
+      beforeSign: event === "new role at handoff" ? flag : undefined,
+      afterSign: event === "progress in wallet" ? () => w.advance(4) : event === "new role in wallet" ? flag : undefined,
+      afterPersist: event === "new role at persistence" ? flag : undefined,
+      storageFailure: event === "storage refused",
+    });
+    try {
+      if (event === "before hold") {
+        await f.ctrl.start();
+        assert.equal(f.ctrl.phase().p, "ready");
+        w.advance(4);
+        await f.ctrl.confirm();
+        const phase = f.ctrl.phase();
+        assert.equal(phase.p, "ready");
+        assert.equal(phase.changed, true);
+        assert.equal(phase.read.batch?.executed, 4);
+      } else await f.hold();
+      assert.equal(f.count.sent, 0);
+      assert.equal(f.count.signed, ["before hold", "new role at handoff"].includes(event) ? 0 : 1);
+      assert.equal(f.store.lookup(w.multisig, "1", "cancel", w.signer, Number(NOW_S) * 1000).status, "none");
+    } finally { f.ctrl.dispose(); }
+  });
+}
