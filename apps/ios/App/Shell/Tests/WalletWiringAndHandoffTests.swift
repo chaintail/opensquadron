@@ -1051,9 +1051,16 @@ final class WalletWiringAndHandoffTests: XCTestCase {
                 pendingSubmissionStore: InMemoryPendingSubmissionStore()
             )
             await tooLargeController.load()
-            guard case .blocked(_, .tooLarge) = tooLargeController.phase else {
-                return XCTFail("Expected .blocked(.tooLarge) for capture, got \(tooLargeController.phase)")
+            guard case .blocked(_, .linkTooLarge(let wallet, let length, let limit, let link)) = tooLargeController.phase else {
+                return XCTFail("The encrypted wallet link should be held before launching Phantom.")
             }
+            XCTAssertEqual(wallet, "Phantom")
+            XCTAssertEqual(limit, 500)
+            XCTAssertGreaterThan(length, limit)
+            XCTAssertEqual(link.absoluteString, "https://\(ShellRegistry.webHost)/s/\(chain.multisigPda)/proposals/6")
+            XCTAssertFalse(tooLargeController.canConfirmHold)
+            XCTAssertEqual(tightOpener.openedURLs, [tightOutURL], "Only the initial connection should open.")
+            XCTAssertNil(tightManager.outstandingRequest)
             try await withWindow(
                 size: size,
                 dark: dark,
