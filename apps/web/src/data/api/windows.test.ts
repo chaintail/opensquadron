@@ -65,6 +65,7 @@ test("strict pending reads have no page or partial coverage and accept older pro
   });
   const all = await source.read("useProposals", { multisig: FIXTURE_MULTISIG }, { signal });
   const decisions = await readDecisions(reader, FIXTURE_MULTISIG, signal);
-  assert.deepEqual(decisions, all.filter(row => ["draft", "active", "approved"].includes(row.status)));
+  assert.deepEqual(decisions, all);
+  assert.ok(decisions.some(row => row.status === "executed"));
   await assert.rejects(readDecisions(reader, FIXTURE_MULTISIG, AbortSignal.abort()), { name: "AbortError" });
 });

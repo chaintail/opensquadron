@@ -56,5 +56,7 @@ export async function readDecisions(provider: DataProvider, multisig: string, si
   const rows = await provider.read("useProposals", { multisig }, { signal, decisionsOnly: true });
   signal.throwIfAborted();
   if (rows.some(row => row.multisig !== multisig || !validCursor(row.index))) throw new Error("Proposal scope changed");
-  return rows.filter(row => row.status === "active" || row.status === "approved" || row.status === "draft");
+  // Keep the evidence scope intact. A provider may use a wider set when computing its
+  // independent health report, which pins both the exact input count and the approvals.
+  return rows;
 }
