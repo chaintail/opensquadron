@@ -68,7 +68,9 @@ async function review(page: Page, ledger: SourceLedger, touch: boolean) {
   await expect(page.getByTestId("s06-exact")).toHaveText("12 USDC");
   await expect(page.getByTestId("s06-account-note-0")).toContainText("4 USDC in the associated account. 8 USDC held separately.");
   await expect(page.getByTestId("s06-associated-0")).toHaveText(source.toBase58());
-  await expect(page.getByTestId("s06-detail-swap-0")).toHaveCount(0);
+  const swap = page.getByTestId("s06-detail-swap-0");
+  await expect(swap).toHaveAccessibleName("Swap up to 4 USDC from the associated account in Vault 0");
+  await expect(swap).toHaveAttribute("href", `${start}/swap?vault=0&from=${asset}&source=${source.toBase58()}&network=mainnet-beta`);
   const link = page.getByTestId("s06-detail-send-0");
   await expect(link).toHaveAttribute("href", pinned);
   if (touch) await link.tap();

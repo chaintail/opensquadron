@@ -13,7 +13,8 @@ import { supplyMarketAccounts } from "./creationLedger.ts";
 export const initial = 4_000_000n;
 const separate = 8_000_000n;
 
-export function sourceLedger(chain: RehearsalChainFixture, requestVault?: PublicKey) {
+export function sourceLedger(chain: RehearsalChainFixture, requestVault?: PublicKey, prior: bigint | null = null) {
+  assert(prior === null || !!requestVault);
   const { svm, squad, voter1 } = chain;
   assert(svm.inner.getSigverify());
   const { multisigPda, vaultPda } = squad;
@@ -43,7 +44,7 @@ export function sourceLedger(chain: RehearsalChainFixture, requestVault?: Public
   const transfers = recipients.flatMap(({ key, raw }) => {
     const destination = getAssociatedTokenAddressSync(USDC, key, !!requestVault);
     return [
-      createAssociatedTokenAccountIdempotentInstruction(vaultPda, destination, key, USDC),
+      ...(prior === null ? [createAssociatedTokenAccountIdempotentInstruction(vaultPda, destination, key, USDC)] : []),
       createTransferCheckedInstruction(source, USDC, destination, vaultPda, raw, 6),
     ];
   });
@@ -74,7 +75,7 @@ export function sourceLedger(chain: RehearsalChainFixture, requestVault?: Public
     assert(svm.inner.getSigverify());
     assert.equal(tokenAmount(svm, source), expectedBalance);
     assert.equal(tokenAmount(svm, other), separate);
-    for (const { key } of recipients) assert.equal(tokenAmount(svm, getAssociatedTokenAddressSync(USDC, key, !!requestVault)), null);
+    for (const { key } of recipients) assert.equal(tokenAmount(svm, getAssociatedTokenAddressSync(USDC, key, !!requestVault)), prior);
     const [ms] = sqds.accounts.Multisig.deserialize(svm.getAccount(multisigPda)!.data);
     assert.equal(ms.transactionIndex.toString(), String(created ? index : index - 1n));
     if (!created) {
