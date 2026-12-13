@@ -88,8 +88,10 @@ const history: HealthHistory = {
     return rows.map(r => ({ signature: r.signature, failed: r.err !== null }));
   },
   async transaction(signature): Promise<ChainTransaction | null> {
-    const tx = await call<{ transaction: [string, string] } | null>(PRIMARY, 'getTransaction', [signature, { encoding: 'base64', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }]);
-    return tx ? parseWireTransaction(tx.transaction[0]) : null;
+    const tx = await call<{ transaction: [string, string]; meta?: { err?: unknown } | null } | null>(PRIMARY, 'getTransaction', [signature, { encoding: 'base64', commitment: 'confirmed', maxSupportedTransactionVersion: 0 }]);
+    if (!tx || tx.transaction[1] !== 'base64') return null;
+    const failed = tx.meta?.err === undefined ? undefined : tx.meta.err !== null;
+    return { ...parseWireTransaction(tx.transaction[0]), failed };
   },
 };
 

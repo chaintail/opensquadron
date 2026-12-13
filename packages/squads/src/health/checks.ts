@@ -5,7 +5,7 @@
  */
 import type { Address, Exact, Finding, ProposalView, Reading, SquadronSnapshot, U64, UnixMs } from '@opensquadron/contracts';
 import { compareExact } from './decimal.ts';
-import { innerNonceHits } from './nonce.ts';
+import { nonceSummary } from './coverage.ts';
 import type { NonceEvidence } from './nonce.ts';
 
 export interface HealthOptions {
@@ -162,39 +162,26 @@ export function checkApprovedUnexecuted(snapshot: SquadronSnapshot, proposals: P
 /** H6: durable-nonce use, from the proposal signature scan, member nonce accounts and inner messages. */
 export function checkDurableNonce(snapshot: SquadronSnapshot, proposals: ProposalView[] | undefined, nonce: NonceEvidence | undefined, options: HealthOptions): Finding {
   const check = 'health.H6.durableNonce';
-  const inputs: Record<string, string> = { multisig: snapshot.multisig };
-  const inner = proposals === undefined ? undefined : innerNonceHits(proposals);
-  const missing: string[] = [];
-  if (!nonce?.signatures) missing.push('signature scan');
-  if (!nonce?.accounts) missing.push('member nonce accounts');
-  if (!inner) missing.push('inner messages');
-  if (nonce?.signatures) {
-    inputs.proposalsScanned = String(nonce.signatures.proposalsScanned);
-    if (nonce.signatures.hits.length > 0) inputs.signatureHits = list(nonce.signatures.hits.map(h => `${h.proposalIndex}:${h.reason}:${h.signature}`));
-  }
-  if (nonce?.accounts) {
-    inputs.memberNonceAccounts = String(nonce.accounts.found.length);
-    if (nonce.accounts.found.length > 0) inputs.nonceAccounts = list(nonce.accounts.found.map(a => `${a.address}:${a.authority}`));
-  }
-  if (inner) {
-    inputs.innerNonceProposals = list(inner.hits.map(h => `${h.proposalIndex}:${h.ops.join('+')}`));
-    if (inner.undecodable.length > 0) inputs.undecodableInner = list(inner.undecodable);
-  }
-  if (missing.length > 0) inputs.notRun = list(missing);
+  const { inputs, markers, accounts, instructions, complete } = nonceSummary(snapshot, proposals, nonce);
   const base = { check, code: 'NONCE_USE' as const, inputs };
-  if ((nonce?.signatures?.hits.length ?? 0) > 0) {
-    return finding(snapshot, options, { ...base, verdict: 'stop', title: 'An approval was sent with a durable nonce: it may have been signed ahead of time', evidence: `${nonce!.signatures!.hits.length} durable-nonce transaction(s) on proposal accounts` });
+  if (markers) {
+    return finding(snapshot, options, { ...base, verdict: 'stop', title: 'A transaction referencing a proposal has a nonce marker',
+      evidence: `${markers} ${markers === 1 ? 'reference' : 'references'} with a nonce marker. This does not establish a vote.` });
   }
-  if (inner && inner.hits.length > 0) {
-    return finding(snapshot, options, { ...base, verdict: 'review', title: 'A proposal creates, authorizes or withdraws a nonce account', evidence: `${inner.hits.length} proposal(s) with nonce instructions` });
+  if (instructions) {
+    return finding(snapshot, options, { ...base, verdict: 'review', title: 'A proposal contains a nonce instruction',
+      evidence: `${instructions} ${instructions === 1 ? 'proposal' : 'proposals'} with nonce instructions. Execution is separate.` });
   }
-  if ((nonce?.accounts?.found.length ?? 0) > 0) {
-    return finding(snapshot, options, { ...base, verdict: 'review', title: 'A member controls a nonce account and can sign ahead of time', evidence: `${nonce!.accounts!.found.length} member nonce account(s)` });
+  if (accounts) {
+    return finding(snapshot, options, { ...base, verdict: 'review', title: 'A nonce account lists a current member as authority',
+      evidence: `${accounts} ${accounts === 1 ? 'nonce account' : 'nonce accounts'} with a member authority. This does not establish use.` });
   }
-  if (missing.length > 0) {
-    return finding(snapshot, options, { ...base, verdict: 'review', title: `Durable-nonce scan incomplete: ${missing.join(', ')} not read`, evidence: 'no nonce use found in the parts that ran' });
+  if (!complete) {
+    return finding(snapshot, options, { ...base, verdict: 'review', title: 'Some durable nonce checks are incomplete',
+      evidence: `Incomplete checks include ${inputs.notRun}.` });
   }
-  return finding(snapshot, options, { check, verdict: 'pass', title: 'No durable-nonce use found', inputs, evidence: 'no nonce use in signatures, member accounts or inner messages' });
+  return finding(snapshot, options, { check, verdict: 'pass', title: 'No nonce markers in the records checked',
+    inputs, evidence: 'Checked available transaction references, member accounts and proposal instructions.' });
 }
 
 /** H7: without a rent collector the multisig's accounts can never be reclaimed. Lowest severity. */
