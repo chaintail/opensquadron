@@ -102,11 +102,14 @@ export function useActivityLedger(
   const base = dataQueryOptions(provider, "useProposals", { multisig });
   const queryKey = [...base.queryKey, "activity-ledger"] as const;
   const client = useQueryClient();
-  const [meter, setMeter] = useState<{ scope: string; step: ProposalHistoryProgress } | null>(null);
+  const [meter, setMeter] = useState<{ scope: string; failures: number; step: ProposalHistoryProgress } | null>(null);
   const query = useQuery({
     queryKey,
     queryFn: async ({ signal }) => {
       const requestedAt = Date.now();
+      // TanStack keeps failureReason until success. Show a retry once that
+      // attempt reports work, while hiding the previous attempt during backoff.
+      const failures = client.getQueryState(queryKey)?.fetchFailureCount ?? 0;
       setMeter(null);
       let previous = "";
       const rows = await provider.read("useProposals", { multisig }, {
@@ -117,7 +120,7 @@ export function useActivityLedger(
           const key = step.phase + ":" + Math.floor(100 * step.checked / Math.max(1, step.total));
           if (key === previous) return;
           previous = key;
-          setMeter({ scope, step });
+          setMeter({ scope, failures, step });
         },
       });
       signal.throwIfAborted();
@@ -134,7 +137,7 @@ export function useActivityLedger(
   }, [enabled, changed, isError, fetchStatus, refetch]);
   const current = changed ? undefined : query.data;
   const stop = () => client.cancelQueries({ queryKey, exact: true });
-  const progress = query.isFetching && !query.failureReason && meter?.scope === scope ? meter.step : null;
+  const progress = query.isFetching && meter?.scope === scope && meter.failures === query.failureCount ? meter.step : null;
   return { ...query, data: current?.rows, requestedAt: current?.requestedAt ?? 0, progress, stop };
 }
 
