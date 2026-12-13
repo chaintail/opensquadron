@@ -1,6 +1,7 @@
 .resume-local {
   grid-column: 1 / -1;
   min-width: 0;
+  overflow-wrap: anywhere;
   background: var(--color-surface-raised);
   box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-line-subtle);
   border-radius: var(--radius-md);
@@ -44,3 +45,68 @@
 }
 .resume-action .os-glyph { width: var(--layout-icon-small); }
 .resume-check:hover .resume-action { text-decoration: underline; }
+.resume-check:not(a) .resume-label { flex-basis: min(100%, 10em); }
+.resume-help, .resume-lookup {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.resume-guidance,
+.resume-result:not(:empty) {
+  padding: var(--spacing-3) var(--layout-card-padding);
+}
+.resume-check + .resume-guidance,
+.resume-guidance + .resume-check,
+.resume-check + .resume-result:not(:empty) {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.resume-guidance, .resume-help, .resume-lookup {
+  color: var(--color-text-secondary);
+}
+.resume-help {
+  display: grid;
+  gap: var(--spacing-2);
+}
+.resume-result:focus-visible, .resume-lookup input:focus-visible, .resume-lookup summary:focus-visible, .resume-next:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--stroke-focus-offset);
+}
+.resume-next {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--layout-touch-target);
+  color: var(--color-you-base);
+  margin-inline: var(--spacing-1);
+}
+.resume-lookup summary {
+  min-height: var(--layout-touch-target);
+  line-height: var(--layout-touch-target);
+  color: var(--color-you-base);
+  cursor: pointer;
+}
+.resume-lookup form {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  margin-block: var(--spacing-2);
+}
+.resume-lookup label {
+  display: grid;
+  min-width: 0;
+  gap: var(--spacing-1);
+}
+.resume-lookup input {
+  box-sizing: border-box;
+  min-height: var(--layout-touch-target);
+  min-width: 0;
+  width: 100%;
+  padding-inline: var(--spacing-2);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: var(--type-body-size);
+  font-variant-numeric: var(--font-numeric);
+}

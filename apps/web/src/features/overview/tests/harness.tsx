@@ -37,6 +37,10 @@ const wallet = state === "watch" || state === "watch-key" ? null : (q.get("walle
 /** The offline data set, moved to the present so ages read as they would live. */
 function dataFor(name: string): FixtureData {
   const d = createFixtureData();
+  if (name === "former-member") {
+    d.snapshot.members = d.snapshot.members.filter(member => member.key !== CONTROLLER);
+    d.overview.snapshot = d.snapshot;
+  }
   const now = Date.now();
   const shift = now - FIXTURE_OBSERVED_AT - 4_000;
   const age = name === "cached" ? 3 * 60_000 : 4_000;
@@ -200,6 +204,7 @@ declare global {
       reads: typeof reads;
       historyRequests: string[];
       swapRegistered: boolean;
+      walletRequests: number;
       changeAccount?(address: string | null, beforeAdapter?: boolean): void;
     };
   }
@@ -209,6 +214,7 @@ window.__s05 = {
   reads,
   historyRequests,
   swapRegistered: routes.some((r) => r.path === "/s/:multisig/swap"),
+  walletRequests: 0,
   release() {
     control.hold = false;
     for (const go of control.held.splice(0)) go();
@@ -271,6 +277,7 @@ function registerWallet(address: string): void {
         version: "1.0.0",
         supportedTransactionVersions: ["legacy", 0],
         signTransaction: async () => {
+          window.__s05.walletRequests++;
           throw new Error("This page signs nothing");
         },
       },
