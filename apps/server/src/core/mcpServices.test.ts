@@ -282,6 +282,53 @@ test("hosted exposure and the HTTP risk route agree on signed equity and unresol
   });
 });
 
+test("treasury, exposure and analysis preserve current signed Phoenix margin, separate from spending and positions", async () => {
+  const f = fixture();
+  const input = { multisig: f.multisig };
+  const idle = { venue: "phoenix" as const, owner: f.vault, account: f.state.createKey,
+    slot: f.state.slot, observedAt: now - 30_000, valueUsd: "50", amount: "50000000" };
+  let rows = [idle];
+  f.reader.source.positionsWithEvidence = async () => ({ positions: [], observedAt: now, idleEquity: rows });
+  const treasury = async () => TreasuryCardSchema.parse((await f.tools.get_treasury(input, f.context)).structuredContent);
+  const analyze = async () => ProposalCardSchema.parse((await f.tools.analyze_proposal({ ...input, index: "5" }, f.context)).structuredContent);
+  const card = await treasury();
+  assert.equal(card.navUsd, "1550");
+  assert.equal(card.liquidReservesUsd, "500");
+  assert.deepEqual(card.allocation.map(row => [row.asset, row.valueUsd]),
+    [["SOL", "1000"], ["USDC", "500"], ["Phoenix margin · vault 0", "50"]]);
+  assert.equal((await f.tools.get_exposure(input, f.context)).structuredContent.navUsd, card.navUsd);
+  assert.deepEqual((await f.tools.get_positions(input, f.context)).structuredContent.positions, []);
+  const share = (await analyze()).findings.find(row => row.check === "treasury.share");
+  assert.equal(share?.inputs.sharePct, "0.6452");
+  assert.equal(share?.sources[0]?.observedAt, idle.observedAt);
+  rows = [{ ...idle, amount: "0", valueUsd: "-10" }];
+  assert.equal((await treasury()).navUsd, "1490");
+  assert.equal((await treasury()).allocation.find(row => row.asset === "Phoenix debt · vault 0")?.valueUsd, "-10");
+  rows = [{ ...idle, observedAt: now - 60_001 }];
+  await assert.rejects(treasury(), refusal("stale"));
+  assert.ok((await analyze()).findings.some(row => row.check === "balances.unavailable"));
+  rows = [idle, idle];
+  await assert.rejects(treasury(), refusal("incomplete"));
+  assert.ok((await analyze()).findings.some(row => row.check === "balances.unavailable"));
+});
+
+test("offsetting vault margins remain visible at zero net equity", async () => {
+  const f = fixture();
+  f.balances.splice(0);
+  const owner = vaultPda(f.multisig, 255);
+  f.state.vaults.push({ index: 255, address: owner });
+  const row = { venue: "phoenix" as const, owner: f.vault, account: f.state.createKey,
+    slot: f.state.slot, observedAt: now, valueUsd: "50", amount: "50000000" };
+  f.reader.source.positionsWithEvidence = async () => ({
+    positions: [], observedAt: now, idleEquity: [row, { ...row, owner, account: f.agentKey, amount: "0", valueUsd: "-50" }],
+  });
+  const card = TreasuryCardSchema.parse((await f.tools.get_treasury({ multisig: f.multisig }, f.context)).structuredContent);
+  assert.equal(card.navUsd, "0");
+  assert.deepEqual(card.allocation.map(item => [item.asset, item.valueUsd, item.sharePct]), [
+    ["Phoenix margin · vault 0", "50", "0"], ["Phoenix debt · vault 255", "-50", "0"],
+  ]);
+});
+
 test("Phoenix markets share collateral once, include signed funding and reject conflicting accounts", async () => {
   const f = fixture();
   const input = { multisig: f.multisig };

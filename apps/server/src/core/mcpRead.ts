@@ -6,7 +6,7 @@ import { HostToolRefusal } from "@opensquadron/mcp";
 import type { ToolContext } from "@opensquadron/mcp";
 import { breaches, checkPolicyThreshold, evaluate, evaluateOnChain } from "@opensquadron/policy";
 import type { PolicySignature } from "@opensquadron/policy";
-import { add, compare, divide, multiply } from "@opensquadron/risk";
+import { add, compare, divide, multiply, subtract } from "@opensquadron/risk";
 import { checkedTime, type PositionRead } from "../routes/read/evidence.ts";
 import type { ReadSource } from "../routes/read/index.ts";
 import { projectTreasury } from "../routes/read/projections.ts";
@@ -92,7 +92,9 @@ export async function squadronSummary(reader: SquadronReader, snapshot: Squadron
   };
 }
 
-async function positionRead(reader: SquadronReader, snapshot: SquadronSnapshot, started: number): Promise<PositionRead> {
+type PortfolioReader = Pick<SquadronReader, "source" | "now">;
+
+async function positionRead(reader: PortfolioReader, snapshot: SquadronSnapshot, started: number): Promise<PositionRead> {
   const source = reader.source;
   const result = source.positionsWithEvidence
     ? await source.positionsWithEvidence(snapshot)
@@ -115,11 +117,12 @@ async function positionRead(reader: SquadronReader, snapshot: SquadronSnapshot, 
   return { ...result, positions };
 }
 
-export async function positionsFor(reader: SquadronReader, snapshot: SquadronSnapshot, started = reader.now()) {
+export async function positionsFor(reader: PortfolioReader, snapshot: SquadronSnapshot, started = reader.now()) {
   const result = await positionRead(reader, snapshot, started);
   const finished = reader.now();
   requireCurrent({ observedAt: started }, finished);
   requireCurrent(result, finished);
+  for (const idle of result.idleEquity ?? []) requireCurrent(idle, finished);
   return result.positions;
 }
 
@@ -145,7 +148,8 @@ async function verifiedPolicy(reader: SquadronReader, snapshot: SquadronSnapshot
   return approval.policy;
 }
 
-async function project(reader: SquadronReader, snapshot: SquadronSnapshot, started: number, policy?: Policy) {
+/** For an already authorized snapshot. Both assistant adapters must agree on the same account evidence. */
+export async function projectHoldings(reader: PortfolioReader, snapshot: SquadronSnapshot, started: number, monthlySpendUsd?: Exact) {
   const source = reader.source;
   const [holdings, venue, rows] = await Promise.all([
     source.balancesWithEvidence ? source.balancesWithEvidence(snapshot)
@@ -155,15 +159,22 @@ async function project(reader: SquadronReader, snapshot: SquadronSnapshot, start
   // Prices can arrive after the snapshot. Check all contributing observations
   // together once the last dependency has returned, including zero balances.
   const observedAt = reader.now();
+  const idleEquity = venue.idleEquity ?? [];
   const oldestRead = Math.min(requireCurrent({ observedAt: started }, observedAt),
-    requireCurrent(holdings, observedAt), requireCurrent(venue, observedAt));
+    requireCurrent(holdings, observedAt), requireCurrent(venue, observedAt),
+    ...idleEquity.map(row => requireCurrent(row, observedAt)));
   const balances = currentBalances(snapshot, holdings.balances, observedAt);
   const oldestAt = balances.reduce((at, b) => Math.min(at, b.price!.observedAt, b.price!.sourceAt ?? at), oldestRead);
   const count = pendingCount(proposalsFor(snapshot, rows));
   const { positions } = venue;
-  const { overview, risk } = projectTreasury(snapshot, balances, positions, count, observedAt, policy?.monthlySpendUsd);
-  const evaluations = policy ? evaluate(policy, { snapshot, risk }) : evaluateOnChain(snapshot);
-  return { snapshot, overview, risk, evaluations, positions, policy, observedAt, oldestAt };
+  const { overview, risk } = projectTreasury(snapshot, balances, positions, count, observedAt, monthlySpendUsd, idleEquity);
+  return { snapshot, overview, risk, positions, idleEquity, observedAt, oldestAt };
+}
+
+async function project(reader: SquadronReader, snapshot: SquadronSnapshot, started: number, policy?: Policy) {
+  const view = await projectHoldings(reader, snapshot, started, policy?.monthlySpendUsd);
+  const evaluations = policy ? evaluate(policy, { snapshot, risk: view.risk }) : evaluateOnChain(snapshot);
+  return { ...view, evaluations, policy };
 }
 
 export async function valuation(reader: SquadronReader, multisig: Address, context: ToolContext) {
@@ -198,7 +209,7 @@ export async function policies(reader: SquadronReader, multisig: Address, contex
 }
 export type Valuation = Awaited<ReturnType<typeof valuation>>;
 
-export function treasuryCard(origin: string, view: Valuation): TreasuryCard {
+export function treasuryCard(origin: string, view: Omit<Valuation, "policy">): TreasuryCard {
   const { overview, evaluations, risk, observedAt } = view;
   const { navUsd, liquidReservesUsd, pendingCount, monthlySpendUsd, runwayMonths } = overview;
   const allocation = new Map<string, Exact>();
@@ -206,7 +217,15 @@ export function treasuryCard(origin: string, view: Valuation): TreasuryCard {
     const key = assetKey(b.asset.mint);
     allocation.set(key, add(allocation.get(key) ?? "0", b.valueUsd!));
   }
-  if (compare(risk.heldAtVenuesUsd, "0") !== 0) allocation.set("Held at venues", risk.heldAtVenuesUsd);
+  // Keep signed balances visible even when two vaults offset each other to zero.
+  let activeEquity = risk.heldAtVenuesUsd;
+  for (const idle of view.idleEquity) {
+    const vault = view.snapshot.vaults.find(v => v.address === idle.owner)!;
+    const label = compare(idle.valueUsd, "0") < 0 ? "Phoenix debt" : "Phoenix margin";
+    allocation.set(`${label} · vault ${vault.index}`, idle.valueUsd);
+    activeEquity = subtract(activeEquity, idle.valueUsd);
+  }
+  if (compare(activeEquity, "0") !== 0) allocation.set("Held at venues", activeEquity);
   const multisig = view.snapshot.multisig;
   return {
     kind: "treasury", multisig, navUsd, liquidReservesUsd, pendingCount, observedAt,
