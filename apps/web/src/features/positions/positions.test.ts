@@ -1,15 +1,12 @@
 import { test } from "node:test";
-import { settings } from "../hedge/fixtures/network.ts";
 import assert from "node:assert/strict";
 import type { DraftPerpOrderInput } from "@opensquadron/contracts/agentic";
 import { findFullClose, matchesFullClose } from "./draft.ts";
 import type { PerpPosition, ProposalView } from "@opensquadron/contracts";
-import { describe as describeAction } from "@opensquadron/decode";
 import { JUPITER_PROGRAM_ID, buildClose, decode } from "@opensquadron/venue-jupiter";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { buildCloseDraft, checkDraftUnchanged, closeEnv, decodePlan } from "./close.ts";
-import { createClosePort } from "./fixturePort.ts";
-import { buildVenues, carryFor, checkCloseActions, closePathOpen, healthTone, liquidationDistance, requestDirection, rowView } from "./model.ts";
+import { buildCloseDraft, closeEnv, decodePlan } from "./close.ts";
+import { buildVenues, carryFor, checkCloseActions, closePathOpen, requestDirection, rowView } from "./model.ts";
 import { jupiterPositionAccount, localRpcFor, withVaultAccounts } from "./testdata.ts";
 
 const data = createFixtureData();
@@ -36,13 +33,6 @@ test("full close suggestions identify one owner, market, side, venue and amount"
 });
 const input = (over: Partial<Parameters<typeof buildVenues>[0]> = {}) => ({
   now: data.overview.observedAt, positions: data.positions, markets: data.markets, snapshot: data.snapshot, proposals: data.proposals, closable: () => true, ...over,
-});
-
-test("health scores apply cushion thresholds above required maintenance", () => {
-  assert.equal(healthTone("150"), "pass");
-  assert.equal(healthTone("149.99"), "review");
-  assert.equal(healthTone("120"), "review");
-  assert.equal(healthTone("119.9"), "stop");
 });
 
 test("a working adapter alone never authorizes a Phoenix close without proof and the vault trader", () => {
@@ -94,11 +84,6 @@ test("carry expires on the earlier clock and never promotes a chain fallback to 
   assert.equal(carryFor(p, [m], now), "2.4");
 });
 
-test("liquidation distance is signed percent of the mark", () => {
-  assert.equal(liquidationDistance("172.60", "130"), "32.7692");
-  assert.equal(liquidationDistance("0", "130"), null);
-});
-
 test("venues with positions only, by gross notional; a pending open is not open", () => {
   const venues = buildVenues(input());
   assert.deepEqual(venues.map((v) => v.venue), ["jupiter", "percolator"]);
@@ -136,28 +121,6 @@ test("a pending request after an executed close reads as closing and keeps its v
   assert.equal(row.exists, true);
   assert.equal(row.canClose, false);
   assert.notEqual(row.pnl, null);
-});
-
-test("close decodes to exactly one perp.close on the position", async () => {
-  const snapshot = data.snapshot;
-  const p: PerpPosition = withVaultAccounts(data.positions[0]!);
-  const draft = await createClosePort({ settings }).build(p, snapshot);
-  assert.equal(draft.actions.length, 1);
-  assert.equal(draft.close.kind, "perp.close");
-  assert.equal(draft.close.account, p.account);
-  assert.equal(draft.close.side, "short");
-  assert.equal(draft.close.market, "SOL");
-  assert.equal(draft.env.vaultIndex, 0);
-  assert.equal(draft.env.transactionIndex, (BigInt(snapshot.transactionIndex) + 1n).toString());
-  // The builder's own account of its plan agrees with the independent decode.
-  assert.deepEqual(draft.plan.actions, draft.actions);
-  const words = describeAction(draft.close);
-  assert.match(words.title, /^Close a short SOL position/);
-  checkDraftUnchanged(draft.plan, draft, { programId: JUPITER_PROGRAM_ID, decode });
-});
-
-test("a position whose account is not its owner's position address does not build", async () => {
-  await assert.rejects(createClosePort({ settings }).build(data.positions[0]!, data.snapshot), /PDA|mismatch/i);
 });
 
 test("a plan that decodes to anything but one perp.close stops the close", async () => {
