@@ -59,7 +59,7 @@ internal data class TransferReview(
     val envelope = TransferEnvelope(state.proposal, block.hash, block.expires)
     val proposal get() = state.proposal
     fun requestActive(): Boolean {
-        val check = accepts ?: return proposal.additional?.repeatedRequest == null && state.draft.lookups == null
+        val check = accepts ?: return proposal.additional?.requestHash == null && state.draft.lookups == null
         return runCatching { check(proposal) }.getOrDefault(false)
     }
     fun current(elapsed: Long) = elapsed - reviewedAt in 0 until MAX_QUOTE_AGE_MS
@@ -178,7 +178,7 @@ internal class TransferWorkflow(
         available(draft.scope.multisig.value)
         rpc.mainnet()
         val state = rpc.transferState(draft, minSlot)
-        ensureTransfer((state.proposal.additional?.repeatedRequest == null && draft.lookups == null) || accepts != null, CHANGED)
+        ensureTransfer((state.proposal.additional?.requestHash == null && draft.lookups == null) || accepts != null, CHANGED)
         ensureTransfer(accepts?.invoke(state.proposal) != false, CHANGED)
         val block = rpc.freshHash(state.accounts.slot)
         val cost = rpc.simulatedCost(state, block)

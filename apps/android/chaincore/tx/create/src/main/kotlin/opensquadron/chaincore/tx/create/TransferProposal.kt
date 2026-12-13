@@ -26,6 +26,9 @@ private val reserved = setOf(
 
 /** Values here must be established from the checked mint and destination, never from a symbol. */
 sealed interface TransferAsset {
+    /** Account setup belongs to the payment, never to the unit for totals or balance checks. */
+    fun unit(): TransferAsset = if (this is Token) copy(createRecipientAccount = false) else this
+
     data object Sol : TransferAsset
 
     data class Token(
@@ -59,37 +62,53 @@ sealed interface TransferAsset {
 }
 
 /** The owner is explicit, and only the checked mint and token program can determine its ATA. */
-data class TransferLine(val recipient: String, val amountRaw: String, val createRecipientAccount: Boolean = false) {
+data class TransferLine(
+    val recipient: String,
+    val amountRaw: String,
+    val createRecipientAccount: Boolean = false,
+    /** Only permitted on a mixed website request when this line differs from the first asset. */
+    val alternateAsset: TransferAsset? = null,
+) {
     init {
         Base58.publicKey(recipient)
         require(recipient !in reserved && amountRaw != "0")
         u64(amountRaw)
+        require(alternateAsset == alternateAsset?.unit())
     }
 
-    fun destination(asset: TransferAsset): String = (asset as? TransferAsset.Token)?.associatedAddress(recipient) ?: recipient
+    fun destination(asset: TransferAsset): String = ((alternateAsset ?: asset) as? TransferAsset.Token)?.associatedAddress(recipient) ?: recipient
 }
 
 /** Snapshot all extra lines so editing a caller's list cannot change a pending review. */
-class AdditionalPayments private constructor(lines: List<TransferLine>, val repeatedRequest: String?) {
-    constructor(lines: List<TransferLine>) : this(lines, null)
+class AdditionalPayments private constructor(
+    lines: List<TransferLine>,
+    val repeatedRequest: String?,
+    val mixedRequest: String?,
+) {
+    constructor(lines: List<TransferLine>) : this(lines, null, null)
+
+    val requestHash: String? = mixedRequest ?: repeatedRequest
 
     val lines: List<TransferLine> = Collections.unmodifiableList(lines.toList())
     init {
         require(this.lines.size in 1 until TransferProposal.MAX_RECIPIENTS)
-        require(repeatedRequest == null || repeatedRequest.matches(Regex("[a-f0-9]{64}")))
+        require(requestHash == null || requestHash.matches(Regex("[a-f0-9]{64}")))
+        require((mixedRequest != null) == this.lines.any { it.alternateAsset != null })
     }
     override fun equals(other: Any?) = other is AdditionalPayments && lines == other.lines &&
-        repeatedRequest == other.repeatedRequest
-    override fun hashCode() = 31 * lines.hashCode() + repeatedRequest.hashCode()
+        repeatedRequest == other.repeatedRequest && mixedRequest == other.mixedRequest
+    override fun hashCode() = 31 * (31 * lines.hashCode() + repeatedRequest.hashCode()) + mixedRequest.hashCode()
 
     companion object {
         /** Preserve repeats from one exact imported request. Composed transfers stay unique. */
-        fun importedRepeats(lines: List<TransferLine>, requestHash: String) = AdditionalPayments(lines, requestHash)
+        fun importedRepeats(lines: List<TransferLine>, requestHash: String) = AdditionalPayments(lines, requestHash, null)
+        fun importedMixed(lines: List<TransferLine>, requestHash: String, repeats: Boolean) =
+            AdditionalPayments(lines, requestHash.takeIf { repeats }, requestHash)
     }
 }
 
 /**
- * One to four transfers of one asset from one vault in one regular proposal. The original fields
+ * One to four ordered transfers from one vault in one regular proposal. The original fields
  * describe the first line. No supplied instructions, token accounts, lookup tables, additional
  * signers, approval or execution can enter this path.
  * Callers must still check the roster, next index, chain state, fees and simulations at release.
@@ -122,41 +141,64 @@ data class TransferProposal(
     val vault: String = SquadsPda.vault(multisig, vaultIndex).pubkey
     val transactionAddress: String = SquadsPda.transaction(multisig, index).pubkey
     val proposalAddress: String = SquadsPda.proposal(multisig, index).pubkey
-    val source: String = (asset as? TransferAsset.Token)?.associatedAddress(vault) ?: vault
     val payments: List<TransferLine> = Collections.unmodifiableList(
         listOf(TransferLine(recipient, amountRaw, (asset as? TransferAsset.Token)?.createRecipientAccount == true)) +
             additional?.lines.orEmpty(),
     )
+    val assets: List<TransferAsset> = Collections.unmodifiableList(payments.map { it.alternateAsset ?: asset.unit() })
+    val totals: Map<TransferAsset, BigInteger> = Collections.unmodifiableMap(
+        payments.indices.groupBy { assets[it] }.mapValues { (_, indexes) ->
+            indexes.sumOf { BigInteger(payments[it].amountRaw) }.also { require(it.bitLength() <= 64) }
+        },
+    )
+    val mixed: Boolean get() = totals.size > 1
+    val sources: Map<TransferAsset, String> = Collections.unmodifiableMap(totals.keys.associateWith {
+        (it as? TransferAsset.Token)?.associatedAddress(vault) ?: vault
+    })
+    val source: String get() = sources.getValue(assets.first())
     val destinations: List<String> = Collections.unmodifiableList(payments.map { it.destination(asset) })
     val destination: String get() = destinations.first()
-    val totalRaw: String = payments.fold(BigInteger.ZERO) { sum, line -> sum + BigInteger(line.amountRaw) }.toString()
+    /** Single-asset callers only. Adding token units to lamports would be misleading. */
+    val totalRaw: String get() = totals.values.single().toString()
 
     init {
-        u64(totalRaw)
         val reservedAccounts = setOf(multisig, vault, transactionAddress, proposalAddress)
         val owners = payments.map { it.recipient }.toSet()
         require(creator !in reservedAccounts && owners.none { it in reservedAccounts })
-        val repeats = additional?.repeatedRequest != null
-        require((owners.size < payments.size) == repeats)
-        if (repeats) require(memo == null)
-        if (asset is TransferAsset.Token) {
-            val accounts = destinations.distinct() + source + asset.mint
-            require(accounts.size == owners.size + 2 && accounts.distinct().size == accounts.size)
-            // A canonical ATA may be created only at the first payment to its owner.
-            require(payments.indices.all { !payments[it].createRecipientAccount ||
-                destinations.indexOf(destinations[it]) == it })
-            require(accounts.none { it in reserved || it in reservedAccounts || it == creator || it in owners })
-        } else require(payments.none { it.createRecipientAccount })
+        require((owners.size < payments.size) == (additional?.repeatedRequest != null))
+        require(mixed == (additional?.mixedRequest != null))
+        if (additional?.requestHash != null) require(memo == null)
+        require(payments.none { it.alternateAsset == assets.first() })
+
+        // Each mint has exactly one token program, precision and source. No SOL recipient,
+        // mint, authority or other asset can double as an associated token account.
+        val occupied = (reserved + reservedAccounts + creator + owners).toMutableSet()
+        for (token in totals.keys.filterIsInstance<TransferAsset.Token>()) {
+            require(occupied.add(token.mint) && occupied.add(sources.getValue(token)))
+        }
+        val targets = mutableMapOf<String, Pair<TransferAsset, String>>()
+        payments.forEachIndexed { i, line ->
+            val unit = assets[i]
+            if (unit == TransferAsset.Sol) {
+                require(!line.createRecipientAccount)
+            } else {
+                val key = destinations[i]
+                val previous = targets.put(key, unit to line.recipient)
+                if (previous == null) require(occupied.add(key))
+                else require(previous == (unit to line.recipient) && !line.createRecipientAccount)
+            }
+        }
     }
 
     /** This list is for local decoding and unsigned simulation only. */
     fun innerInstructions(): List<TransactionInstruction> = buildList {
         payments.forEachIndexed { i, line ->
-            when (asset) {
+            when (val unit = assets[i]) {
                 TransferAsset.Sol -> add(CreateBuilder.solTransfer(vault, line.recipient, line.amountRaw))
                 is TransferAsset.Token -> {
-                    if (line.createRecipientAccount) add(asset.createAssociated(vault, line.recipient))
-                    add(CreateBuilder.splTransfer(vault, source, asset.mint, destinations[i], line.amountRaw, asset.decimals, asset.program))
+                    if (line.createRecipientAccount) add(unit.createAssociated(vault, line.recipient))
+                    add(CreateBuilder.splTransfer(vault, sources.getValue(unit), unit.mint, destinations[i],
+                        line.amountRaw, unit.decimals, unit.program))
                 }
             }
         }

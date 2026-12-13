@@ -229,6 +229,66 @@ class TransferProposalTest {
     }
 
     @Test
+    fun mixedAmountsNeverShareUnitsAndEveryPositionIsBoundToOneWalletMessage() {
+        val unit = token.unit()
+        val editing = mutableListOf(
+            nextLine(1, "1000001", true).copy(alternateAsset = unit),
+            nextLine(2, "2999999", true).copy(alternateAsset = unit),
+            nextLine(1, "1").copy(alternateAsset = unit),
+        )
+        val hash = "89".repeat(32)
+        val proposal = transfer.copy(additional = AdditionalPayments.importedMixed(editing, hash, true))
+        val envelope = TransferEnvelope(proposal, blockhash, 777)
+        val prepared = envelope.prepared()
+        assertEquals(transfer.amountRaw, proposal.totals.getValue(TransferAsset.Sol).toString())
+        assertEquals("4000001", proposal.totals.getValue(unit).toString())
+        assertFailsWith<IllegalArgumentException> { proposal.totalRaw }
+        assertEquals(listOf(TransferAsset.Sol, unit, unit, unit), proposal.assets)
+        assertEquals(6, proposal.innerInstructions().size)
+        assertEquals(proposal.destinations[1], proposal.destinations[3])
+        assertEquals(listOf("vault_transaction_create", "proposal_create"), prepared.squadsInstructions)
+        assertContentEquals(proposal.transaction(blockhash).wire, envelope.checkedWire(prepared, proposal.creator, proposal.intent()))
+        editing[2] = editing.last().copy(amountRaw = "2")
+        val altered = proposal.copy(additional = AdditionalPayments.importedMixed(editing, hash, true))
+        assertNotEquals(proposal.intent(), altered.intent())
+        assertNull(envelope.checkedWire(prepared, proposal.creator, altered.intent()))
+        assertNull(envelope.checkedWire(envelope.copy(proposal = altered).prepared(), proposal.creator, proposal.intent()))
+    }
+
+    @Test
+    fun tokenFirstAllowsIndependentSolAndToken2022SourcesWithoutImplicitAccountSetup() {
+        val other = TransferAsset.Token(nextLine(7).recipient, 2, CreateBuilder.TOKEN_2022_PROGRAM, false)
+        val max = "18446744073709551615"
+        val items = listOf(nextLine(1, max).copy(alternateAsset = TransferAsset.Sol),
+            nextLine(2, max).copy(alternateAsset = other), nextLine(3, "3"))
+        val p = transfer.copy(asset = token, amountRaw = "7",
+            additional = AdditionalPayments.importedMixed(items, "fe".repeat(32), false))
+        assertEquals(listOf("10", max, max), p.totals.values.map { it.toString() })
+        assertEquals(listOf(token.associatedAddress(p.vault), p.vault, other.associatedAddress(p.vault)), p.sources.values.toList())
+        assertEquals(listOf(token.program, SquadsPda.SYSTEM_PROGRAM, other.program, token.program),
+            p.innerInstructions().drop(1).map { it.programId })
+        assertEquals(1, p.payments.count { it.createRecipientAccount })
+    }
+
+    @Test
+    fun mixedJournalCannotAliasAccountsBypassRepeatReviewOrOverflowOneMint() {
+        val line = nextLine(1, "1", true).copy(alternateAsset = token.unit())
+        val hash = "da".repeat(32)
+        fun make(vararg extra: TransferLine) = transfer.copy(
+            additional = AdditionalPayments.importedMixed(listOf(line) + extra, hash, false))
+        assertFailsWith<IllegalArgumentException> { AdditionalPayments(listOf(line)) }
+        assertFailsWith<IllegalArgumentException> { AdditionalPayments.importedRepeats(listOf(line), hash) }
+        assertFailsWith<IllegalArgumentException> { make().copy(memo = "extra") }
+        assertFailsWith<IllegalArgumentException> { make(line.copy(createRecipientAccount = false)) }
+        assertFailsWith<IllegalArgumentException> { make(nextLine(2, "18446744073709551615").copy(alternateAsset = token.unit())) }
+        assertFailsWith<IllegalArgumentException> { make(nextLine(2).copy(alternateAsset = token.copy(decimals = 3, createRecipientAccount = false))) }
+        assertFailsWith<IllegalArgumentException> { make(nextLine(2).copy(alternateAsset = token.copy(program = CreateBuilder.TOKEN_2022_PROGRAM, createRecipientAccount = false))) }
+        for (key in listOf(token.mint, token.associatedAddress(line.recipient), token.associatedAddress(transfer.vault))) {
+            assertFailsWith<IllegalArgumentException> { make().copy(recipient = key) }
+        }
+    }
+
+    @Test
     fun invalidAmountsReservedKeysAndInvisibleMemosStopBeforeCompilation() {
         for (raw in listOf("0", "-1", "01", "1.0", "1e3", "18446744073709551616")) {
             assertFailsWith<IllegalArgumentException> { transfer.copy(amountRaw = raw) }

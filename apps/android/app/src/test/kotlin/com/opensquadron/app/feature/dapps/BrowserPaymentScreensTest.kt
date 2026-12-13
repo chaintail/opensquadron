@@ -76,7 +76,7 @@ class BrowserPaymentScreensTest {
         await("s07-review")
         text("Solana Mainnet · Vault 0")
         text(site.site.host)
-        text("Total for 4 payments · 3 recipients")
+        text(if (bank.p.mixed) "4 payments in 2 assets · one proposal" else "Total for 4 payments · 3 recipients")
         text(bank.p.vault)
         assertEquals(0, bank.walletCalls)
     }
@@ -122,6 +122,77 @@ class BrowserPaymentScreensTest {
         action("s07-create").assertIsNotEnabled()
         assertEquals(0, site.bank.walletCalls)
         action("s07-repeat-ack").performClick()
+    }
+
+    @Test @Config(qualifiers = "w320dp-h680dp-xhdpi")
+    fun mixedRequestShowsOrderedCreditsCombinedRentAndAuthorityBeforeOneAccessibleHold() {
+        val site = PairedPayments.mixed()
+        render(site)
+        val p = site.bank.p
+        text("Asset 1 · 123456789 raw units · 9 decimals")
+        text("Asset 2 · 4000001 raw units · 6 decimals")
+        text("0.123456789 SOL")
+        text("4.000001 USDC")
+        text("Vault 0 · transfer authority")
+        text("Asset 1 · 19.872464651 SOL")
+        text("Asset 2 · 9007199250.740992 USDC")
+        text("Paid by the vault on execution. 19.872464651 SOL remains.")
+        text("Rent for 2 new accounts")
+        text("Same recipient as payment 2.")
+        text("0.00407856 SOL")
+        text("0.007005 SOL")
+        text("0.000005 SOL")
+        text("0.007 SOL")
+        text("1. 0.123456789 SOL")
+        text("2. 1.000001 USDC")
+        text("3. 2.999999 USDC")
+        text("4. 0.000001 USDC")
+        compose.onNodeWithTag("s07-mint-2").performScrollTo().assert(hasAnyDescendant(hasText(com.opensquadron.app.feature.send.USDC)))
+        compose.onNodeWithTag("s07-source-2").performScrollTo().assert(hasAnyDescendant(hasText(p.sources.getValue(p.assets[1]))))
+        for (i in p.payments.indices) {
+            val suffix = if (i == 0) "" else "-${i + 1}"
+            compose.onNodeWithTag("s07-payee$suffix").performScrollTo().assertIsDisplayed()
+                .assert(hasAnyDescendant(hasText(p.payments[i].recipient)))
+            if (i > 0) compose.onNodeWithTag("s07-token$suffix").performScrollTo().assertIsDisplayed()
+                .assert(hasAnyDescendant(hasText(p.destinations[i])))
+        }
+        compose.onNode(hasContentDescription("Hold to propose 4 payments in 2 assets")).assertExists()
+        acknowledge(site)
+        action("s07-create").performSemanticsAction(SemanticsActions.OnLongClick)
+        await("apps-outcome")
+        text("Proposal #${p.index} created")
+        assertEquals(1, site.bank.releases)
+        assertEquals(1, site.bank.sent)
+    }
+
+    @Test fun mixedPendingReceiptPreservesTheUnitOfEveryPaymentAcrossRecovery() {
+        val site = PairedPayments.mixed()
+        val bank = site.bank
+        bank.sentResult = SendResult.Failure("offline")
+        runBlocking {
+            site.offer()
+            site.workflow.submit(site.preview(), site.request.requestHash)
+        }
+        val receipt = PendingTransfer.decode(assertNotNull(bank.journal).encode(), bank.p.multisig)
+        site.visit.close()
+        var checked = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.35f)) {
+                OsTheme(darkTheme = true) {
+                    Surface(Modifier.fillMaxSize()) { Page { Pending(receipt) { checked = true } } }
+                }
+            }
+        }
+        text("4 payments in 2 assets")
+        text("Payment 1 · 0.123456789 SOL")
+        text("Payment 2 · 1.000001 USDC")
+        text("Payment 3 · 2.999999 USDC")
+        text("Payment 4 · 0.000001 USDC")
+        text("Same recipient as payment 2.")
+        text("Estimated account rent on execution")
+        action("s07-status").performClick()
+        assertTrue(checked)
+        assertEquals(1, bank.sent)
     }
 
     @Test fun fourSharedPaymentsNeedExplicitRepeatCheckAndOneProposalHold() {

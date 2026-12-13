@@ -12,6 +12,8 @@ import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.U64
 import opensquadron.chaincore.rpc.LookupTables
 import opensquadron.chaincore.rpc.RpcTransport
+import opensquadron.chaincore.tx.create.TransferAsset
+import opensquadron.chaincore.tx.create.TransferLine
 import opensquadron.chaincore.tx.create.TransferProposal
 import opensquadron.chaincore.tx.wire.AddressLookupTable
 import opensquadron.chaincore.tx.wire.Base58
@@ -46,6 +48,30 @@ internal object PairedPayments {
         val bank = TransferFixture(amount = lines.first().amountRaw, extra = lines.drop(1),
             recipient = Address(lines.first().recipient), createKey = fixture.field("createKey"),
             repeatedRequest = TransferProposal.sha256Hex(raw))
+        return withTables(bank, raw)
+    }
+
+    /** WEB-22's unsigned vector combines a SOL payment, two ATA setups and three checked token payments. */
+    fun mixed(): SitePaymentFixture {
+        val packet = wire("mixed")
+        val row = frame("mixed")
+        val token = TransferAsset.Token(row.field("mint"), row.field("decimals").toInt(), row.field("tokenProgram"), false)
+        val paid = row.getValue("payments").jsonArray.map { it.jsonObject }
+        val creates = row.getValue("creates").jsonArray.map { it.jsonPrimitive.content }.toMutableSet()
+        val more = paid.drop(1).map {
+            assertEquals(token.mint, it.field("mint"))
+            TransferLine(it.field("owner"), it.field("raw"), creates.remove(it.field("account")), token)
+        }
+        val hash = TransferProposal.sha256Hex(packet)
+        val bank = TransferFixture(amount = paid.first().field("raw"), extra = more, mixedRequest = hash,
+            recipient = Address(paid.first().field("owner")), createKey = fixture.field("createKey"), repeatedRequest = hash)
+        assertEquals(row.field("source"), bank.p.sources.getValue(token))
+        assertEquals(paid.map { it.field("account") }, bank.p.destinations)
+        assertEquals(row.field("inlineCompactSha256"), bank.p.intent().payloadHash)
+        return withTables(bank, packet)
+    }
+
+    private fun withTables(bank: TransferFixture, raw: ByteArray): SitePaymentFixture {
         assertEquals(fixture.field("multisig"), bank.p.multisig)
         assertEquals(fixture.field("vault"), bank.p.vault)
         for (table in tables) {

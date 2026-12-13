@@ -68,6 +68,7 @@ internal class TransferFixture(
     val recipient: Address = Address("Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A"),
     val createKey: String? = null,
     repeatedRequest: String? = null,
+    mixedRequest: String? = null,
 ) : TransferRpc, TransferWallet, TransferSubmitter, TransferJournal {
     private val signer = WalletTestData.keyPair(311)
     override val pair = endpoints
@@ -75,7 +76,10 @@ internal class TransferFixture(
         0, vectorActor ?: Address(signer.address), pair)
     val p = TransferProposal(scope.multisig.value, "9007199254740993", 0, scope.creator.value, recipient.value, asset, amount, memo,
         extra.takeIf { it.isNotEmpty() }?.let {
-            if (repeatedRequest == null) AdditionalPayments(it) else AdditionalPayments.importedRepeats(it, repeatedRequest)
+            if (mixedRequest != null) {
+                require(repeatedRequest == null || repeatedRequest == mixedRequest)
+                AdditionalPayments.importedMixed(it, mixedRequest, repeatedRequest != null)
+            } else if (repeatedRequest == null) AdditionalPayments(it) else AdditionalPayments.importedRepeats(it, repeatedRequest)
         })
     private val token = asset as? TransferAsset.Token
     private val sol = if (vectorActor == null) 20_000_000_000L else 9_007_199_274_740_993L
@@ -122,13 +126,17 @@ internal class TransferFixture(
         for (line in p.payments) if (line.recipient != p.creator) {
             rows[line.recipient] = account(line.recipient, 2_000_000L)
         }
-        if (token != null) {
-            val mint = ByteArray(82).also { it[44] = token.decimals.toByte(); it[45] = 1 }
-            rows[token.mint] = account(token.mint, 3_000_000L, token.program, mint)
-            rows[p.source] = tokenRow(p.source, p.vault, tokenBalance)
+        for (unit in p.assets.filterIsInstance<TransferAsset.Token>().distinct()) {
+            val mint = ByteArray(82).also { it[44] = unit.decimals.toByte(); it[45] = 1 }
+            rows[unit.mint] = account(unit.mint, 3_000_000L, unit.program, mint)
+            val source = unit.associatedAddress(p.vault)
+            rows[source] = tokenRow(source, p.vault, tokenBalance, unit = unit)
             p.payments.forEachIndexed { i, line ->
-                val key = p.destinations[i]
-                if (!line.createRecipientAccount && p.destinations.indexOf(key) == i) rows[key] = tokenRow(key, line.recipient, 9L)
+                if (unit != p.assets[i]) return@forEachIndexed
+                val key = unit.associatedAddress(line.recipient)
+                if (!line.createRecipientAccount && p.destinations.indexOf(key) == i) {
+                    rows[key] = tokenRow(key, line.recipient, 9L, unit = unit)
+                }
             }
         }
     }
@@ -155,8 +163,10 @@ internal class TransferFixture(
         return account(p.multisig, 9_000_000L, SquadsAccounts.PROGRAM_ID, bytes)
     }
 
-    fun tokenRow(address: String, owner: String, balance: Long, state: Int = 1): AccountInfo {
-        val t = requireNotNull(token)
+    fun tokenRow(
+        address: String, owner: String, balance: Long, state: Int = 1, unit: TransferAsset.Token? = token,
+    ): AccountInfo {
+        val t = requireNotNull(unit)
         val base = ByteArray(165)
         Base58.address(t.mint).copyInto(base)
         Base58.address(owner).copyInto(base, 32)
@@ -198,11 +208,47 @@ internal class TransferFixture(
     }
     override suspend fun expired(height: Long) = expired
 
+    /** Apply ordered credits and debits one at a time, independently of TransferProposal.totals. */
+    private fun mixedEffects(): Map<String, AccountInfo> {
+        val out = mutableMapOf(p.creator to account(p.creator, payerSol - fee))
+        var vault = sol
+        val sources = mutableMapOf<String, Long>()
+        val credits = mutableMapOf<String, Long>()
+        for ((i, line) in p.payments.withIndex()) {
+            val debit = line.amountRaw.toLong()
+            val credit = debit - if (i == 1) shortSecondBy else 0
+            when (val unit = line.alternateAsset ?: asset) {
+                TransferAsset.Sol -> {
+                    vault -= debit
+                    val key = line.recipient
+                    val before = if (key == p.creator) payerSol - fee else 2_000_000L
+                    credits[key] = (credits[key] ?: before) + credit
+                    out[key] = account(key, credits.getValue(key))
+                }
+                is TransferAsset.Token -> {
+                    val source = unit.associatedAddress(p.vault)
+                    val target = unit.associatedAddress(line.recipient)
+                    if (line.createRecipientAccount && !omittedRent) vault -= 2_039_280L
+                    sources[source] = (sources[source] ?: tokenBalance) - debit
+                    val before = if (line.createRecipientAccount) 0L else 9L
+                    credits[target] = (credits[target] ?: before) + credit
+                    out[source] = tokenRow(source, p.vault, sources.getValue(source), unit = unit)
+                    out[target] = tokenRow(target, line.recipient, credits.getValue(target), unit = unit)
+                }
+            }
+        }
+        out[p.vault] = account(p.vault, vault)
+        return out
+    }
+
     override suspend fun simulate(tx: UnsignedTransaction, addresses: List<String>, minSlot: Long): Pair<Simulated, Simulated> {
         simulations++
         val post: Map<String, AccountInfo> = if (p.multisig in addresses) {
             assertContentEquals(p.transaction(BLOCK).wire, tx.wire)
             proposalRows()
+        } else if (p.mixed) {
+            assertContentEquals(SolanaWire.v0(p.creator, BLOCK, p.innerInstructions()).wire, tx.wire)
+            mixedEffects()
         } else {
             assertContentEquals(SolanaWire.v0(p.creator, BLOCK, p.innerInstructions()).wire, tx.wire)
             val amount = p.totalRaw.toLong()
