@@ -161,7 +161,13 @@ class WalletBridge(
      * Initial verification precedes the wallet association. [beforeRelease] runs after authorization
      * and capabilities, before any transaction bytes leave the handset.
      */
-    suspend fun sign(prepared: PreparedTx, intent: SignIntent, route: SignRoute = SignRoute.SignOnly): SignOutcome {
+    suspend fun sign(prepared: PreparedTx, intent: SignIntent, route: SignRoute = SignRoute.SignOnly): SignOutcome =
+        sign(prepared, intent, route) { true }
+
+    /** The guard runs after live capability selection, only if the wallet itself can broadcast. */
+    internal suspend fun sign(
+        prepared: PreparedTx, intent: SignIntent, route: SignRoute, beforeWalletSend: () -> Boolean,
+    ): SignOutcome {
         currentCoroutineContext().ensureActive()
         val authorization = store.load() ?: return SignOutcome.NotConnected
 
@@ -244,6 +250,20 @@ class WalletBridge(
                     )
                     if (store.load() != renewed) return@associate SignOutcome.NotAuthorized
                     currentCoroutineContext().ensureActive()
+                    if (effectiveRoute == SignRoute.SignAndSend) {
+                        val reserved = try {
+                            beforeWalletSend()
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            false
+                        }
+                        if (!reserved) return@associate SignOutcome.Refused(
+                            "sendStateUnavailable", "Could not record the wallet handoff on this device.",
+                        )
+                        if (store.load() != renewed) return@associate SignOutcome.NotAuthorized
+                        currentCoroutineContext().ensureActive()
+                    }
                     val release: Release = ClearedRelease(cleared, wire.version)
                     requested = true
                     when (effectiveRoute) {
