@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { PerpPositionSchema, SquadronOverviewSchema, SquadronSnapshotSchema, TOKEN_PROGRAM_ID } from '@opensquadron/contracts';
 import type { AccountInfo, TokenBalance } from '@opensquadron/contracts';
 import { SolanaRpc } from '@opensquadron/solana';
+import { proposalPda, transactionPda } from '@opensquadron/squads';
 import { createChainReadSource } from './source.ts';
 import { projectTreasury } from './projections.ts';
 import { historyRpc, retainedRows } from '../../agent-host/runner/tests/history-rpc.ts';
@@ -53,9 +54,26 @@ test('the hosted summary and health share the paired history even with 1000 late
   const state = await f.source.snapshot(f.multisig);
   const [summary, rows] = await Promise.all([squadronSummary(f.reader, state), f.source.proposals(state)]);
   assert.equal(summary.pendingCount, 1);
-  assert.equal(rows.length, 1001);
-  assert.deepEqual([rows[0]?.index, rows.at(-1)?.index, rows.at(-1)?.status], ['1001', '1', 'approved']);
-  assert.equal(f.reads.length, 1 + Math.ceil(1001 / 100) + Math.ceil(1001 / 40) + 1);
+  const indexes = Array.from({ length: 1001 }, (_, i) => String(1001 - i));
+  assert.deepEqual(rows.map(row => row.index), indexes);
+  assert.ok(rows.slice(0, -1).every(row => row.status === 'executed'));
+  assert.equal(rows.at(-1)?.status, 'approved');
+
+  // Both callers share one scan. Each payload page also pins the same multisig.
+  const headers = indexes.map(index => proposalPda(f.multisig, index));
+  const transactions = indexes.map(index => transactionPda(f.multisig, index));
+  assert.equal(f.reads.length, 34);
+  assert.deepEqual(f.reads[0]?.keys, [f.multisig]);
+  for (let page = 0; page < 11; page++) {
+    assert.deepEqual(f.reads[1 + page]?.keys, headers.slice(page * 100, (page + 1) * 100));
+  }
+  // 100 keys fit one multisig and 49 complete proposal/transaction pairs.
+  for (let page = 0; page < 21; page++) {
+    const start = page * 49;
+    const pairs = headers.slice(start, start + 49).flatMap((key, i) => [key, transactions[start + i]!]);
+    assert.deepEqual(f.reads[1 + 11 + page]?.keys, [f.multisig, ...pairs]);
+  }
+  assert.deepEqual(f.reads.at(-1)?.keys, [f.multisig]);
   assert.ok(f.reads.every(r => r.options?.minContextSlot === state.slot));
   assert.deepEqual(f.calls, { listings: 0, forbidden: 0 });
 });
