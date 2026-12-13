@@ -6,6 +6,7 @@ import { FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
 import { SECOND_MULTISIG } from "./harness/scenarios.ts";
 import { connectWallet, lines, open, shot, smallTargets } from "./harness/open.ts";
 import { NEXT_KEY, WALLET_KEY, walletScript } from "./harness/wallet.ts";
+import { BOOK_KEY, LEGACY_BOOK_KEY } from "../../squadrons/book.ts";
 
 const phone = (info: TestInfo) => info.project.name === "phone";
 const frame = (info: TestInfo) => (phone(info) ? "390" : "1280");
@@ -154,7 +155,7 @@ test.describe("S01 connect", () => {
     });
     await expect(found).not.toContainText("Halyard Treasury");
     await expect(found.getByRole("link")).toHaveCount(1);
-    expect(await page.evaluate(() => localStorage.getItem("opensquadron.squadrons.v1"))).toBeNull();
+    for (const key of [BOOK_KEY, LEGACY_BOOK_KEY]) expect(await page.evaluate(k => localStorage.getItem(k), key)).toBeNull();
   });
 
   test("squadrons for this key: loading, empty and error states", async ({ page }, info) => {

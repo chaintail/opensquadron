@@ -6,10 +6,10 @@ import { FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
 import { connectWallet, fraction, lines, open, shot, smallTargets } from "../../connect/e2e/harness/open.ts";
 import { SECOND_MULTISIG } from "../../connect/e2e/harness/scenarios.ts";
 import { WALLET_KEY } from "../../connect/e2e/harness/wallet.ts";
+import { BOOK_KEY as BOOK } from "../book.ts";
 
 const phone = (info: TestInfo) => info.project.name === "phone";
 const frame = (info: TestInfo) => (phone(info) ? "390" : "1280");
-const BOOK = "opensquadron.squadrons.v1";
 const book = (b: object) => JSON.stringify({ version: 1, seeded: true, archived: [], names: {}, current: null, ...b });
 const row = (page: Page, key: string) => page.getByTestId(`s03-row-${key}`);
 

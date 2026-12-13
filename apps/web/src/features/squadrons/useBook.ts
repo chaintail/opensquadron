@@ -1,10 +1,12 @@
+import { useSettings } from "../../app/SettingsProvider.tsx";
 import { localRecord } from "../connect/bridge/localRecord.ts";
-import { BOOK_KEY, parseBook, serializeBook } from "./book.ts";
+import { bookKey, parseBook, serializeBook } from "./storedBook.ts";
 
 const useStoredBook = localRecord(parseBook, serializeBook);
 
-/** The shared address book contains addresses people explicitly save on this device. */
+/** Saved choices belong to a device and network. Wallet discovery stays separate. */
 export function useBook() {
-  const { value: book, change, persistent } = useStoredBook(BOOK_KEY);
-  return { book, change, persistent };
+  const { settings: { network } } = useSettings();
+  const { value: book, change, persistent } = useStoredBook(bookKey(network));
+  return { book, change, persistent, network };
 }

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
 import { open } from "../../connect/e2e/harness/open.ts";
 import { NEXT_KEY } from "../../connect/e2e/harness/wallet.ts";
+import { BOOK_KEY } from "../book.ts";
 
 const path = "/s/" + FIXTURE_MULTISIG + "/proposals/6";
 const url = "https://app.opensquadron.com" + path;
@@ -13,7 +14,7 @@ const devnet = { "opensquadron.settings.v1": JSON.stringify({
 for (const listed of [true, false]) {
   test("paste a proposal link for a " + (listed ? "listed" : "new") + " squadron and jump to review", async ({ page }) => {
     const roster = JSON.stringify({ version: 1, added: listed ? [FIXTURE_MULTISIG] : [], seeded: true, archived: [], names: {}, current: null });
-    await open(page, "/squadrons", { storage: { "opensquadron.squadrons.v1": roster } });
+    await open(page, "/squadrons", { storage: { [BOOK_KEY]: roster } });
     await page.getByTestId("s03-add").click();
     await page.getByTestId("s03-add-link").click();
     await page.getByTestId("s03-input").fill(url);
