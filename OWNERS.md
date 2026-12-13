@@ -198,7 +198,7 @@ QA-08: tools/proof/readme-run/**
 QA-09a: tools/qa/cut1/**
 QA-09b: tools/qa/cut2/**
 QA-09c: tools/qa/cut3/**
-QA-10: scripts/verify.mjs scripts/verify/**
+QA-10: scripts/verify.mjs scripts/verify/** .github/workflows/ops-verify.yml
 QA-11a: docs/submissions/check-solana.md
 QA-11b: docs/submissions/check-cmc.md
 QA-11c: docs/submissions/check-coingecko.md
