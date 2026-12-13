@@ -4,7 +4,7 @@ import * as sdk from "@sqds/multisig";
 import { PublicKey } from "@solana/web3.js";
 import { decodeSquadsAccount, proposalPda, transactionPda } from "@opensquadron/squads";
 import { batchPage } from "../api/batch.ts";
-import { context, LIVE_INDEX as index, LIVE_MULTISIG as multisig, testSource } from "./testsupport/source.ts";
+import { context, lookupFixture, LIVE_INDEX as index, LIVE_MULTISIG as multisig, testSource } from "./testsupport/source.ts";
 
 function setup(size = 7, executed = 3) {
   const data = testSource();
@@ -122,4 +122,40 @@ test("a rejected receipt and a wrong ephemeral signer bump cannot be presented a
   data.store.set(row.address, row);
   data.wrongHash();
   await assert.rejects(batchPage(data.provider, p, 1, context().signal));
+});
+
+test("a mixed batch binds shared lookup keys and every child to the page and progress being reviewed", async () => {
+  const data = setup();
+  const { key, template, table } = lookupFixture();
+  const { message } = decodeSquadsAccount(template, "VaultTransaction");
+  data.store.set(key, table);
+  for (const i of [1, 4]) {
+    const info = data.store.get(data.item(i))!;
+    const child = decodeSquadsAccount(info, "VaultBatchTransaction");
+    info.dataB64 = sdk.accounts.VaultBatchTransaction.fromArgs({ ...child, message }).serialize()[0].toString("base64");
+  }
+  const view = await data.load();
+  const first = await batchPage(data.provider, view, 1, context().signal);
+  const expected = [multisig, view.pdas.proposal, view.pdas.transaction, ...first.items.map(item => item.address), key];
+  assert.deepEqual(first.read.accounts.map(row => row.address), expected);
+  assert.deepEqual(data.verifiedCalls.filter(keys => keys.includes(key)), [expected]);
+  assert.equal(first.items[1]?.actions[0]?.kind, "transfer");
+  const read = data.rpc.readVerified.bind(data.rpc);
+  data.rpc.readVerified = async (...args) => {
+    if (args[0].includes(key)) data.update({ executedTransactionIndex: 4 });
+    return read(...args);
+  };
+  await assert.rejects(batchPage(data.provider, view, 1, context().signal), /context changed/i);
+});
+
+test("the selected batch and its child page require the same pair of verified providers", async () => {
+  const data = setup();
+  const view = await data.load();
+  const read = data.rpc.readVerified.bind(data.rpc);
+  data.rpc.readVerified = async (...args) => {
+    const value = await read(...args);
+    if (args[0].includes(data.item(1))) value.read.endpoints[1] = "https://another.test";
+    return value;
+  };
+  await assert.rejects(batchPage(data.provider, view, 1, context().signal), { code: "ENDPOINT_MISMATCH" });
 });

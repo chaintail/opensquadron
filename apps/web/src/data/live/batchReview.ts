@@ -1,12 +1,12 @@
 import "./runtime.ts";
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, type AddressLookupTableAccount } from "@solana/web3.js";
 import { getBatchTransactionPda, getEphemeralSignerPda, getTransactionPda, getVaultPda, types } from "@sqds/multisig";
 import type { ProposalView, Rpc } from "@opensquadron/contracts";
-import { decodeSquadsAccount, requireAddress } from "@opensquadron/squads";
+import { decodeSquadsAccount, loadVerifiedTables, requireAddress } from "@opensquadron/squads";
 import { BATCH_WINDOW, type BatchItem, type BatchReview } from "../api/batch.ts";
 import { LiveDataError } from "./errors.ts";
 
-type Decode = (encoded: string, floor: number) => Promise<Pick<BatchItem, "actions" | "flags">>;
+type Decode = (encoded: string, floor: number, tables: AddressLookupTableAccount[]) => Promise<Pick<BatchItem, "actions" | "flags">>;
 
 function invalid(message: string): never { throw new LiveDataError("INVALID_DATA", message); }
 
@@ -28,7 +28,10 @@ export async function readBatchReview(p: ProposalView, first: number, rpc: Rpc, 
   const floor = Math.max(...p.read.accounts.map(a => a.slot));
   const { accounts, read } = await rpc.readVerified([...header, ...children.map(([key]) => key.toBase58())], { minContextSlot: floor });
   signal.throwIfAborted();
-  if (!read.match || header.some((address, i) => !accounts[i] ||
+  if (!read.match || read.endpoints.some((endpoint, i) => endpoint !== p.read.endpoints[i])) {
+    throw new LiveDataError("ENDPOINT_MISMATCH", "The verification endpoints changed. Refresh the proposal.");
+  }
+  if (header.some((address, i) => !accounts[i] ||
       read.accounts.find(r => r.address === address)?.dataHash !== p.read.accounts.find(r => r.address === address)?.dataHash)) {
     invalid("The batch changed. Refresh the proposal.");
   }
@@ -39,8 +42,7 @@ export async function readBatchReview(p: ProposalView, first: number, rpc: Rpc, 
       batch.vaultBump !== getVaultPda({ multisigPda, index: vaultIndex })[1] ||
       size < executed || first > Math.max(1, size) ||
       (size > 0 && (p.status === "executed") !== (executed === size))) invalid("Invalid batch header");
-  const items: BatchItem[] = [];
-  const slot = Math.max(...read.accounts.map(a => a.slot));
+  const messages: Pick<BatchItem, "ordinal" | "address" | "innerMessageB64">[] = [];
   for (const [i, [key, expectedBump]] of children.entries()) {
     signal.throwIfAborted();
     const ordinal = first + i;
@@ -60,9 +62,19 @@ export async function readBatchReview(p: ProposalView, first: number, rpc: Rpc, 
         ...t, writableIndexes: [...t.writableIndexes], readonlyIndexes: [...t.readonlyIndexes],
       })),
     })[0].toString("base64");
-    const details = await decode(innerMessageB64, slot);
-    items.push({ ordinal, address, innerMessageB64, ...details });
+    messages.push({ ordinal, address, innerMessageB64 });
+  }
+  // Bind all table lookups to this exact page. Never combine new child bytes with older results.
+  const resolved = await loadVerifiedTables(rpc, read,
+    [...header, ...messages.map(item => item.address)], messages.map(item => item.innerMessageB64),
+    { minContextSlot: floor, signal });
+  const slot = Math.max(...resolved.read.accounts.map(a => a.slot));
+  const items: BatchItem[] = [];
+  for (const item of messages) {
+    signal.throwIfAborted();
+    const details = await decode(item.innerMessageB64, slot, resolved.lookupTables);
+    items.push({ ...item, ...details });
   }
   signal.throwIfAborted();
-  return { size, executed, first, vaultIndex, items, read };
+  return { size, executed, first, vaultIndex, items, read: resolved.read };
 }
