@@ -18,6 +18,8 @@ import type { Bank as DevBank } from "../../send/dev/bank.ts";
 import { changeBeforeRelease, installTransferWallet, verifiedPayer } from "../../send/check/signingWallet.ts";
 import { toBase58, toBase64, transferBytes } from "./transfer.ts";
 import vector from "./site-payments.json" with { type: "json" };
+import lookup from "./site-payments-lookups.json" with { type: "json" };
+import { changeLookup, installLookupBank, lookupCounts } from "./lookupBank.ts";
 import { first, second, mint, mixedPayments } from "./payments.ts";
 
 const PAGE = "/src/features/import/check/harness.html";
@@ -365,6 +367,114 @@ test.describe("several payments in one transaction", () => {
     });
     expect(clipped).toEqual([]);
     expect(await scope.evaluate(el => document.documentElement.scrollWidth <= innerWidth && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+
+  for (const source of ["website", "paste"] as const) {
+    test(`verified lookup payments keep every resolved index and proposal exact for ${source}`, async ({ page, isMobile }) => {
+      await installLookupBank(page);
+      await page.emulateMedia({ colorScheme: source === "website" ? "dark" : "light", reducedMotion: "reduce" });
+      const packet = source === "website" ? lookup.sol : lookup.mixed;
+      if (source === "website") await openApp(page, { request: { ...site, transaction: packet.transaction } });
+      else {
+        if (isMobile) await page.setViewportSize({ width: 320, height: 720 });
+        await open(page);
+        await paste(page, packet.transaction);
+      }
+      const create = page.getByTestId("s14-create");
+      await expect(create).toBeEnabled();
+      for (const review of [false, true]) {
+        if (review) {
+          await create.press("Enter");
+          await expect(page.getByTestId("s14-hold")).toBeEnabled();
+        }
+        const scope = review ? page.getByRole("dialog") : page.getByTestId("s14");
+        if (source === "website") await expect(scope).toContainText(site.origin);
+        await expect(scope.getByTestId("s14-totals")).toContainText("4 payments · 3 recipients");
+        const tables = scope.getByTestId("s14-lookups");
+        const summary = tables.locator("summary");
+        await expect(summary).toHaveText("2 lookup tables verified");
+        await onScreen(summary);
+        await summary.press("Enter");
+        await expect(tables).toContainText("The proposal stores the resolved addresses directly.");
+        await expect(tables).toContainText(packet.messageSha256);
+        for (const [i, ref] of packet.lookups.entries()) {
+          const row = tables.getByTestId("s14-lookup").nth(i);
+          const account = lookup.tables[i]!;
+          await expect(row).toContainText(ref.table);
+          await expect(row).toContainText(account.dataHash);
+          for (const index of ref.writable) {
+            await expect(row).toContainText("Writable · index " + index);
+            await expect(row).toContainText(account.addresses[index]!);
+          }
+          for (const index of ref.readonly) {
+            await expect(row).toContainText("Read only · index " + index);
+            await expect(row).toContainText(account.addresses[index]!);
+          }
+        }
+        if (source === "paste") {
+          await expect(scope.getByTestId("s14-total").last()).toContainText("4.000001 USDC");
+          await expect(scope.getByTestId("s14-deposit")).toHaveCount(2);
+          await expect(payment(scope, 2)).toContainText(first);
+          await expect(payment(scope, 3)).toContainText(second);
+        }
+        await fits(scope);
+        await onScreen(review ? page.getByTestId("s14-hold") : create);
+        expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+      }
+      const before = await lookupCounts(page);
+      await page.getByTestId("s14-hold").focus();
+      await page.keyboard.down("Space");
+      try { await page.waitForURL("**/proposals/1", { timeout: 15_000 }); }
+      finally { await page.keyboard.up("Space"); }
+      const after = await lookupCounts(page);
+      expect(after.clocks - before.clocks).toBeGreaterThanOrEqual(4);
+      expect(after.reads - before.reads).toBeGreaterThanOrEqual(4);
+      expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+      await checkSent(page, await bank(page), "vault.create", packet.inlineCompactSha256);
+      if (source === "website")
+        expect(await siteReplies(page)).toEqual({ results: [{ status: "submitted", index: "1" }], declines: 0 });
+    });
+  }
+
+  test("unverified lookup addresses and old observations never open a wallet", async ({ page }) => {
+    await installLookupBank(page, "stale");
+    await openApp(page, { request: { ...site, transaction: lookup.sol.transaction } });
+    for (const [mode, reason] of [["stale", "out of date"], ["closed", "missing or closed"], ["disagree", "Endpoints disagree"]] as const) {
+      if (mode !== "stale") {
+        await changeLookup(page, mode);
+        await page.getByTestId("s14-simulate-again").click();
+      }
+      await expect(page.getByTestId("s14-problem")).toContainText(reason);
+      await expect(page.getByTestId("s14-totals")).toHaveCount(0);
+      await expect(page.getByTestId("s14-create")).toBeDisabled();
+      expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+    }
+    await changeLookup(page, "ready");
+    await page.getByTestId("s14-simulate-again").click();
+    await expect(page.getByTestId("s14-create")).toBeEnabled();
+    await page.getByTestId("s14-decline").click();
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 1 });
+  });
+
+  for (const stage of ["hold", "wallet"] as const) {
+    test(`a changed lookup during ${stage} blocks the entire website request`, async ({ page }) => {
+      await installLookupBank(page);
+      await openApp(page, { request: { ...site, transaction: lookup.mixed.transaction } });
+      await page.getByTestId("s14-create").click();
+      await expect(page.getByTestId("s14-hold")).toBeEnabled();
+      if (stage === "hold") await changeLookup(page, "changed");
+      else await page.evaluate(() => { (window as unknown as Controls).__sendWallet.next = "delay"; });
+      await hold(page, "s14-hold");
+      if (stage === "wallet") {
+        await expect(page.getByTestId("s14-sign-wallet")).toBeVisible();
+        await changeLookup(page, "changed");
+        await page.evaluate(() => (window as unknown as Controls).__sendWallet.release?.());
+      }
+      await expect(page.getByTestId("s14-sign-stopped")).toContainText("lookup table changed");
+      await page.mouse.up();
+      expect(await counts(page)).toEqual({ calls: stage === "wallet" ? 1 : 0, sends: 0 });
+      expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+    });
   }
 
   test("website, four ordered payments, total and repeated recipient survive review and exact wallet bytes", async ({ page, isMobile }) => {

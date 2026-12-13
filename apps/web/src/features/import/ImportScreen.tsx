@@ -19,7 +19,7 @@ import type { Pasted } from "./parse.ts";
 import { AppSwapReview } from "../swap/SiteSwap.tsx";
 import { checkRequest, grantCurrent, requestsSwap } from "./request.ts";
 import type { AppRequestProps } from "./request.ts";
-import { analyse, broadcastPreparedImport, ImportStop, PACKET_DATA_SIZE } from "./plan.ts";
+import { startAnalysis, broadcastPreparedImport, ImportStop, PACKET_DATA_SIZE } from "./plan.ts";
 import type { ImportInput } from "./plan.ts";
 import { useImportChecks } from "./useImport.ts";
 import { showToast } from "./toast.ts";
@@ -35,7 +35,7 @@ function Skel({ wide }: { wide?: boolean }) {
 
 function stopWords(stop: ImportStop) {
   switch (stop.code) {
-    case "lookupTables": return { title: STATES.lookupTables, fix: STATES.lookupTablesFix };
+    case "lookupTables": return { title: STATES.lookupTables, fix: stop.message };
     case "outsideSigner": return { title: STATES.outsideSigner, fix: STATES.outsideSignerFix, key: stop.key };
     case "nothingToRun": return { title: STATES.nothingToRun, fix: STATES.nothingToRunFix };
     default: return { title: stop.message, fix: "" };
@@ -187,20 +187,22 @@ function ImportForm({ multisig, network, requested, request }: {
   const decoded = useMemo(() => {
     if (pasted.kind !== "ok" || waitingChain || differentVault || !vault || vaultIndex === undefined) return null;
     try {
-      return analyse(pasted.message, signingMultisig, vaultIndex);
+      return startAnalysis(pasted, signingMultisig, vaultIndex);
     } catch (error) {
       return error instanceof ImportStop ? error : new ImportStop("malformed", "The transaction could not be decoded. Export it again.");
     }
   }, [pasted, signingMultisig, waitingChain, differentVault, vault, vaultIndex]);
-  const analysis = decoded instanceof ImportStop ? null : decoded;
+  const candidate = decoded instanceof ImportStop ? null : decoded;
+  const pending = candidate && "requiresLookup" in candidate ? candidate : null;
   const active = grantCurrent(request?.grant) && !differentVault && !declined && canSign && !!me?.initiate && !loading && !failed && !stale && !reading && !!rpc && !previous && !storageError;
   const reviewedVault = request?.vaultAddress ?? (broadcast ? vault?.address : undefined);
   const input = useMemo<ImportInput | null>(() =>
-    analysis && active && key && vaultIndex !== undefined && !analysis.restriction
+    candidate && active && key && vaultIndex !== undefined && ("requiresLookup" in candidate || !candidate.restriction)
       ? { multisig: signingMultisig, vaultIndex, creator: key, reviewedVault } : null,
-    [analysis, active, key, signingMultisig, vaultIndex, reviewedVault]);
-  const { checked, again } = useImportChecks(rpc, input, analysis);
+    [candidate, active, key, signingMultisig, vaultIndex, reviewedVault]);
+  const { checked, again } = useImportChecks(rpc, input, candidate);
   const done = checked.state === "done" ? checked : null;
+  const analysis = candidate && "requiresLookup" in candidate ? done?.planned.analysis : candidate;
   const check = done?.check;
   const confirmed = check?.verdict === "confirmed" && check.scope === "innerAsVault";
   const contradicted = check?.verdict === "contradicted";
@@ -398,9 +400,13 @@ function ImportForm({ multisig, network, requested, request }: {
             <Glyph name="down" />
             <div><p className="os-t-label">{STATES.emptyTitle}</p><p className="os-t-caption">{STATES.emptyFix}</p></div>
           </div>}
+          {pending && !problem && !analysis && <p className="im-note os-t-caption" role="status" data-testid="s14-lookup-wait">
+            {checked.state === "running" ? "Verifying lookup tables and payments with both RPC providers…"
+              : "These addresses need verification. Connect a proposing wallet and two RPC providers to review them."}
+          </p>}
           {analysis && pasted.kind === "ok" && <div className="im-does" aria-live="polite" data-testid="s14-does">
             <h2 className="os-t-label im-label">{WORDS.whatItDoes}</h2>
-            <Actions analysis={analysis} planned={done?.planned} check={check} tooLarge={size === null} signatures={pasted.signatures} />
+            <Actions analysis={analysis} planned={done?.planned} check={check} tooLarge={size === null} compressed={done?.compressed} signatures={pasted.signatures} />
             {(analysis.restriction || (check && !confirmed)) && <p className="im-aside os-t-caption" data-testid="s14-unmeasured">{WORDS.unmeasured}</p>}
             {check && !confirmed && <div className="im-note im-note--stop" role="alert" data-testid="s14-simfailed">
               <p className="os-t-label">{STATES.simulationFailed}</p>
