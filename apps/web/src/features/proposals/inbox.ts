@@ -4,7 +4,7 @@ import { actionHeading, actionAssets, chainLocked, proposalDescription, executio
 import type { Tab, Viewer } from "./model.ts";
 
 const ADDRESS = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const KINDS = ["Send", "Swap", "Hedge", "Close", "Settings change", "Unknown"] as const;
+const KINDS = ["Send", "Swap", "Hedge", "Close", "Settings change", "Batch", "Unknown"] as const;
 const STAGES = {
   vote: "My vote", ready: "Ready", waiting: "Waiting", voted: "I voted",
   blocked: "Blocked", draft: "Draft", executed: "Executed", cancelled: "Cancelled", rejected: "Rejected",

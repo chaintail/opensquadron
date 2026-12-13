@@ -51,7 +51,7 @@ test("paged inbox advances through an empty range and discovers older decisions"
   await page.getByTestId("s09-tab-active").click();
   await page.getByTestId("s09-filter-stage").selectOption("blocked");
   await expect(page.getByTestId("s09-row-3")).toContainText("Stale settings change");
-  await expect(page.getByTestId("s09-row-4")).toContainText("Batch review unavailable");
+  await expect(page.getByTestId("s09-row-4")).toContainText("Read-only batch");
   await expect(page.getByTestId("s09-row-5")).toHaveCount(0);
 });
 

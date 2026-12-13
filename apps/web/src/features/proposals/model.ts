@@ -56,7 +56,7 @@ export function proposalDescription(a: DecodedAction) {
  * stops, the unknown action's advice about approving becomes the block's own word, so the list and
  * the dock agree; every other line stays as the wording table has it.
  */
-export function actionLines(p: ProposalView, a: DecodedAction): readonly string[] {
+export function actionLines(p: Pick<ProposalView, "actions" | "flags">, a: DecodedAction): readonly string[] {
   const lines = proposalDescription(a).lines;
   if (a.kind !== "unknown" || !hasUnknownInstruction(p)) return lines;
   return lines.map((l) => (/\bapprove\b/i.test(l) ? W.unknownBlockedLine : l));
@@ -96,7 +96,7 @@ export function stripState(p: ProposalView, needs: boolean, now: UnixMs, snapsho
   if (p.status === "executed") return "executed";
   if (p.status === "rejected" || p.status === "cancelled") return "rejected";
   if (p.status === "draft") return "waiting";
-  if (!p.read.match || hasUnknownInstruction(p) || isFlagged(p) || (p.stale && p.status === "active")
+  if (p.kind === "batch" || !p.read.match || hasUnknownInstruction(p) || isFlagged(p) || (p.stale && p.status === "active")
     || (snapshot && p.status === "approved" && executionBlock(p, snapshot))) return "flagged";
   if (needs && p.status === "active") return "you";
   if (unlocked(p, now) && !chainLocked(p)) return "ready";
@@ -113,6 +113,7 @@ export function leadAction(p: ProposalView): DecodedAction | undefined {
 }
 
 export function actionHeading(p: ProposalView): string {
+  if (p.kind === "batch") return "Review batch items";
   const payment = paymentReview(p.actions);
   if (payment?.heading) return payment.heading;
   const lead = leadAction(p);
@@ -120,6 +121,7 @@ export function actionHeading(p: ProposalView): string {
 }
 
 export function kindWord(p: ProposalView): KindWord {
+  if (p.kind === "batch") return "Batch";
   if (p.kind === "config") return "Settings change";
   const a = leadAction(p);
   switch (a?.kind) {
@@ -181,6 +183,7 @@ function collateralLine(p: ProposalView, a: Perp): string | undefined {
 
 /** A leveraged position size and the funds committed to it have different units. */
 export function stripAmount(p: ProposalView): string | undefined {
+  if (p.kind === "batch") return;
   const payments = paymentReview(p.actions);
   if (payments) return payments.total?.display;
   const a = leadAction(p);
@@ -203,6 +206,7 @@ export function stripAmount(p: ProposalView): string | undefined {
 
 /** The S10 amount line: "1.0000 SOL short, $130.00 notional" for a perp, the strip amount otherwise. */
 export function amountLine(p: ProposalView, mark: Exact | undefined): string | undefined {
+  if (p.kind === "batch") return;
   const payments = paymentReview(p.actions);
   if (payments) {
     if (!payments.total) return undefined;
@@ -372,7 +376,7 @@ export interface ApprovalRow {
 }
 
 export function approvalRows(p: ProposalView, snapshot: SquadronSnapshot, viewer: Viewer): ApprovalRow[] {
-  const yourTurn = !isWatchOnly(viewer) && p.status === "active" && !p.stale;
+  const yourTurn = p.kind !== "batch" && !isWatchOnly(viewer) && p.status === "active" && !p.stale;
   return voters(snapshot).map((m) => {
     const isYou = !isWatchOnly(viewer) && m.key === viewer.key;
     const state: VoteState = p.approved.includes(m.key) ? "approved" : p.rejected.includes(m.key) ? "rejected" : isYou && yourTurn ? "you" : "notYet";
@@ -410,9 +414,12 @@ export type DockState =
   | { kind: "watch" };
 
 export function dockState(p: ProposalView, snapshot: SquadronSnapshot, viewer: Viewer, now: UnixMs): DockState {
+  // A cancelled batch can already have executed items. The ordinary closed
+  // transaction message ("Nothing moved") cannot describe it.
+  if (p.kind === "batch") return { kind: "none" };
   if (p.status === "rejected" || p.status === "cancelled") return { kind: p.status };
   if (p.status === "executed") return isKeeper(p) ? { kind: "settlement" } : { kind: "none" };
-  if (!isOpen(p) || (p.stale && p.status === "active") || p.kind === "batch") return { kind: "none" };
+  if (!isOpen(p) || (p.stale && p.status === "active")) return { kind: "none" };
   if (!p.read.match) return { kind: "mismatch" };
   if (isWatchOnly(viewer)) return { kind: "watch" };
   const me = memberOf(snapshot, viewer.key);

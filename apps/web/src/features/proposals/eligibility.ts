@@ -40,7 +40,7 @@ export function hasVoted(p: ProposalView, key: string): boolean {
 
 export function executionBlock(p: ProposalView, snapshot: SquadronSnapshot): string | undefined {
   if (!p.read.match) return "Endpoints disagree";
-  if (p.kind === "batch") return "Batch review unavailable";
+  if (p.kind === "batch") return "Read-only batch";
   if (p.stale && p.kind === "config") return "Stale settings change";
   if (hasUnknownInstruction(p)) return "Unknown instruction";
   if (unlockTime(p, snapshot) === undefined) return "Unlock time unverified";
@@ -61,7 +61,7 @@ export function unlocked(p: ProposalView, now: UnixMs): boolean {
 }
 
 /** True when the proposal holds any undecoded instruction or an unknown-program flag. */
-export function hasUnknownInstruction(p: ProposalView): boolean {
+export function hasUnknownInstruction(p: Pick<ProposalView, "actions" | "flags">): boolean {
   return p.actions.length === 0 || p.actions.some((a) => a.kind === "unknown") || p.flags.some((f) => f.code === "UNKNOWN_PROGRAM");
 }
 
