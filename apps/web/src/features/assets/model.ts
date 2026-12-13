@@ -145,6 +145,10 @@ function shownAmount(raw: string, decimals: number, symbol: string): string {
 }
 
 export function moneyText(value: Exact): string {
+  if (compare(value, "0") < 0 && compare(value, "-0.005") >= 0) {
+    // A small debt must not round away. Phoenix margin is exact to six decimals.
+    return value.length <= 9 ? "−$" + value.slice(1) : "−<$0.01";
+  }
   const text = usd(value, "halfEven");
   return text === "$0.00" && compare(value, "0") > 0 ? "<$0.01" : text;
 }
@@ -220,6 +224,8 @@ export interface VenueRow {
   name: string;
   /** The key the venue knows the vault by. */
   account: Address;
+  /** Only a current, explicitly observed flat trader can have no open positions. */
+  idle?: boolean;
   equity: Exact | undefined;
   equityText: string;
   pnl: Exact | undefined;
@@ -245,6 +251,7 @@ export function venueRows(
   selection: Selection,
   now?: number,
   positionsAt?: number,
+  idle: readonly ValuedBalance[] = [],
 ): VenueRows {
   const vaultOf = (owner: Address) => snapshot.vaults.find((v) => v.address === owner)?.index;
   const accounts = new Map<string, { venue: VenueId; owner: Address; positions: PerpPosition[]; held: (Exact | undefined)[] }>();
@@ -256,7 +263,8 @@ export function venueRows(
     accounts.set(key, e);
     return e;
   };
-  for (const b of balances) {
+  const flat = new Set(idle.map(b => b.holder + ":" + b.owner));
+  for (const b of [...balances, ...idle]) {
     if (b.holder === "vault" || !inSelection(selection, b.vaultIndex)) continue;
     if (vaultOf(b.owner) !== b.vaultIndex) continue;
     const fresh = !!b.price && positive(b.price.value) && !b.price.stale && (now === undefined || !outdated(b.price, now));
@@ -271,7 +279,9 @@ export function venueRows(
     .map(([key, e]): VenueRow => {
       const filled = e.positions.filter(p => !p.pending || p.pending.state === "filled");
       const net = current && filled.length && filled.length === e.positions.length ? venueTotals(filled) : null;
-      const equity = e.held.length > 0
+      const observedFlat = flat.has(key);
+      const conflict = observedFlat && (!current || e.positions.length !== 0 || e.held.length !== 1);
+      const equity = conflict ? undefined : e.held.length > 0
         ? e.held.every((v): v is Exact => v !== undefined) ? sum(e.held) : undefined
         : net?.equity;
       const pnl = current && filled.length && filled.every(p => compare(p.markPrice, "0") > 0)
@@ -281,6 +291,7 @@ export function venueRows(
         venue: e.venue,
         name: VENUE_NAMES[e.venue],
         account: e.owner,
+        ...(observedFlat && equity !== undefined ? { idle: true } : {}),
         equity,
         equityText: equity === undefined ? "—" : moneyText(equity),
         pnl,

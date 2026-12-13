@@ -98,6 +98,9 @@ function bend(data: FixtureData, name: string): FixtureData {
         }
       }
       break;
+    case "idle":
+    case "idle-debt":
+    case "idle-wrong-owner":
     case "empty":
       data.overview.balances = balances.filter((b) => !(b.vaultIndex === 0));
       data.positions = data.positions.filter((p) => p.owner !== vault0);
@@ -157,6 +160,24 @@ function bend(data: FixtureData, name: string): FixtureData {
 }
 
 function wrap(inner: DataProvider, name: string): DataProvider {
+  if (name.startsWith("idle")) {
+    const fixture = createFixtureData();
+    const vault = fixture.snapshot.vaults[0]!;
+    const debt = name === "idle-debt";
+    return {
+      async read(hook, p, ctx) {
+        const value = await inner.read(hook, p, ctx);
+        if (hook === "usePositions") ctx.idleBalances?.([{
+          owner: name === "idle-wrong-owner" ? FIXTURE_MULTISIG : vault.address,
+          holder: "phoenix", vaultIndex: vault.index,
+          asset: { mint: fixture.overview.balances.find(b => b.asset.symbol === "USDC")!.asset.mint, symbol: "USDC", decimals: 6 },
+          price: { value: "1", source: "phoenix", slot: 100, observedAt: Date.now(), stale: false },
+          amount: debt ? "0" : "50000000", valueUsd: debt ? "-0.000001" : "50",
+        }]);
+        return value;
+      },
+    };
+  }
   if (name === "refresh") {
     const emptied = createFixtureProvider(bend(createFixtureData(), "empty"));
     let current = inner;
