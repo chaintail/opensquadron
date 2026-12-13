@@ -56,6 +56,15 @@ public struct NativeProposalReview: View {
         self.onResult = onResult
     }
 
+    init(
+        jupiter: JupiterProposalRequest, isCurrent: @escaping @MainActor () -> Bool,
+        onResult: @escaping @MainActor (NativeProposalOutcome) -> Void
+    ) {
+        _session = StateObject(wrappedValue: ProposalCreationSession(intent: .jupiter(jupiter), isCurrent: isCurrent))
+        imported = false
+        self.onResult = onResult
+    }
+
     init(configuration: ConfigProposalRequest, onResult: @escaping @MainActor (NativeProposalOutcome) -> Void) {
         _session = StateObject(wrappedValue: ProposalCreationSession(intent: .configuration(configuration), isCurrent: { true }))
         imported = false
@@ -66,6 +75,7 @@ public struct NativeProposalReview: View {
         switch session.intent {
         case .payments(let input): return input.lines.count == 1 ? "Review transfer" : "Review \(input.lines.count) payments"
         case .swap: return "Review swap"
+        case .jupiter(let request): return request.plan.desk.target.opening ? "Review SOL hedge" : "Review full close"
         case .imported: return "Review proposal"
         case .website: return "Review site proposal"
         case .configuration: return "Review changes"
@@ -76,6 +86,7 @@ public struct NativeProposalReview: View {
         switch session.intent {
         case .payments(let input): return input.lines.count == 1 ? "Back to transfer" : "Edit payments"
         case .swap: return "Back to swap"
+        case .jupiter: return "Back to plan"
         case .imported, .website, .configuration: return "Close"
         }
     }
@@ -92,7 +103,7 @@ public struct NativeProposalReview: View {
                         )
                     } else if let review = session.review {
                         ProposalReviewDetails(
-                            review: review, swap: session.swapReview, website: session.website,
+                            review: review, swap: session.swapReview, jupiter: session.jupiterReview, website: session.website,
                             walletName: session.walletName, origin: session.intent.origin,
                             acknowledged: $acknowledged, confirm: session.confirm, close: close
                         )
@@ -210,6 +221,7 @@ public struct NativeProposalReview: View {
 private struct ProposalReviewDetails: View {
     let review: ReviewedVaultProposal
     let swap: ReviewedSwapProposal?
+    let jupiter: ReviewedJupiterProposal?
     let website: WebsiteRequest?
     let walletName: String
     let origin: String?
@@ -228,6 +240,12 @@ private struct ProposalReviewDetails: View {
     private var warnings: [String] {
         var rows: [String] = []
         if origin != nil { rows.append("Check the requesting site and every vault action.") }
+        if let jupiter {
+            rows.append(jupiter.checked.target.opening
+                ? "A SOL short can be liquidated. The vault could lose its USDC collateral."
+                : "The entire position at fill time will close. The final amount depends on the price and accrued fees.")
+            rows.append("A keeper processes the request after execution. Check for a fill or a refund before proposing again.")
+        }
         if let swap {
             rows.append("Check the tokens, minimum received and the selected vault. The expected price may change before execution.")
             if swap.request.quote.input.amount > swap.effects.remaining {
@@ -279,6 +297,8 @@ private struct ProposalReviewDetails: View {
                     ReviewKey("Sell · \(quote.input.sell.rawValue)", quote.input.sell.mint)
                     ReviewKey("Receive · \(quote.input.buy.rawValue)", quote.input.buy.mint)
                 }
+            } else if let jupiter {
+                JupiterReviewDetails(review: jupiter)
             } else if let transfer = review.transfer {
                 transferSummary(transfer)
             } else if let payments = review.payments {
@@ -297,7 +317,7 @@ private struct ProposalReviewDetails: View {
                     }
                 }
             }
-            if swap == nil { effects }
+            if swap == nil && jupiter == nil { effects }
             feeSection
             proofSection
             if !warnings.isEmpty {
@@ -332,6 +352,17 @@ private struct ProposalReviewDetails: View {
                             } else {
                                 Text("Quote expired. Return to Swap for a new price.").font(.subheadline)
                                 Button("Back to swap", action: close).frame(minHeight: TreasuryStyle.target)
+                            }
+                        }
+                    } else if let jupiter {
+                        TimelineView(.periodic(from: .now, by: 1)) { context in
+                            let timestamp = Int64(context.date.timeIntervalSince1970 * 1_000)
+                            if jupiter.request.plan.isCurrent(now: timestamp) {
+                                hold
+                            } else {
+                                Text("Plan expired. Refresh prices to review a new limit.")
+                                    .font(.subheadline)
+                                Button("Back to plan", action: close).frame(minHeight: TreasuryStyle.target)
                             }
                         }
                     } else {

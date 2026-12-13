@@ -113,6 +113,28 @@ final class ShellWalkthroughTests: XCTestCase {
     }
 
     @MainActor
+    func testWalkthroughKeepsPartialJupiterCloseReadOnly() async throws {
+        let store = ProposalsStore.debugDefault()
+        XCTAssertEqual(store.proposal(index: "2")?.status, .cancelled)
+        store.resetDebugFixtures(replayTransfer: true)
+        let partial = try XCTUnwrap(store.proposal(index: "6"))
+        let controller = store.makeSignController(for: ActiveSignRequest(proposal: partial, action: .approve))
+        defer { controller.invalidate() }
+        await controller.load()
+        guard case .blocked(_, let reason) = controller.phase else {
+            return XCTFail("A size-limited Jupiter close must be withheld.")
+        }
+        XCTAssertEqual(reason, .refused(JupiterPositionError.partial.localizedDescription))
+        let transfer = try XCTUnwrap(store.proposal(index: "2"))
+        XCTAssertEqual(transfer.status, .active)
+        XCTAssertEqual(transfer.approved.count, 1)
+        XCTAssertTrue(transfer.cancelled.isEmpty)
+        XCTAssertEqual(transfer.actions.first?.kind, "transfer")
+        store.resetDebugFixtures()
+        XCTAssertEqual(store.proposal(index: "2")?.status, .cancelled)
+    }
+
+    @MainActor
     func testRealShellWalkthroughCaptures() async throws {
         let outputDir = ProcessInfo.processInfo.environment["IOS_WALKTHROUGH_DIR"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
@@ -125,10 +147,11 @@ final class ShellWalkthroughTests: XCTestCase {
         let realLayout = ShellLayout(features: ShellRegistry.features, webHost: ShellRegistry.webHost)
         let startLayout = ShellLayout(features: [], webHost: ShellRegistry.webHost)
 
+        defer { ProposalsStore.shared.resetDebugFixtures() }
         for (mode, dark) in [("light", false), ("dark", true)] {
-            ProposalsStore.shared.resetDebugFixtures()
+            ProposalsStore.shared.resetDebugFixtures(replayTransfer: true)
             let multisig = try XCTUnwrap(ProposalsStore.shared.snapshot?.multisig.value)
-            let p6 = try XCTUnwrap(ProposalsStore.shared.proposal(index: "6"))
+            let transfer = try XCTUnwrap(ProposalsStore.shared.proposal(index: "2"))
 
             // 1. Start surface (empty tab build)
             try await withWindow(size: size, dark: dark, root: ShellView(layout: startLayout)) { window in
@@ -187,11 +210,11 @@ final class ShellWalkthroughTests: XCTestCase {
                 nav.back()
                 try await Task.sleep(nanoseconds: 850_000_000)
 
-                // 08. Proposal detail #6 -> open real S11 Sign Sheet at rest
-                nav.open("proposal/\(multisig)/6")
+                // 08. Open the S11 sheet for the invoice at its first vote.
+                nav.open("proposal/\(multisig)/\(transfer.index.value)")
                 try await Task.sleep(nanoseconds: 850_000_000)
                 ProposalsStore.shared.debugHoldProgressOverride = nil
-                ProposalsStore.shared.debugPresentedSignRequest = ActiveSignRequest(proposal: p6, action: .approve)
+                ProposalsStore.shared.debugPresentedSignRequest = ActiveSignRequest(proposal: transfer, action: .approve)
 
                 let controller = try await waitForSignControllerReady()
                 try await Task.sleep(nanoseconds: 650_000_000)
@@ -203,7 +226,9 @@ final class ShellWalkthroughTests: XCTestCase {
                 try saveShot(window: window, name: "09-sign-sheet-holding-\(mode)", to: outputDir)
 
                 // 10. Sign sheet done (complete real Ed25519 sign + verify + send -> Approved)
-                ProposalsStore.shared.debugHoldProgressOverride = nil
+                // Keep the preview mounted until the real confirmation replaces
+                // the footer. Clearing it before the await briefly mounts a new
+                // idle DragGesture and discards it in the same update.
                 await controller.confirmHold()
                 guard case .done = controller.phase else {
                     XCTFail("Expected real S11 confirmHold to finish in .done for \(mode), got \(controller.phase)")
@@ -212,22 +237,34 @@ final class ShellWalkthroughTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 500_000_000)
                 try saveShot(window: window, name: "10-sign-sheet-done-\(mode)", to: outputDir)
 
-                // Dismiss sheet cleanly before tearing down window
+                // Complete both transitions in the live window. SwiftUI's
+                // sheet and pushed detail own separate gesture recognizers.
+                ProposalsStore.shared.debugHoldProgressOverride = nil
                 ProposalsStore.shared.debugPresentedSignRequest = nil
-                try await Task.sleep(nanoseconds: 600_000_000)
+                for _ in 0..<60 {
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    if window.rootViewController?.presentedViewController == nil { break }
+                }
+                XCTAssertNil(window.rootViewController?.presentedViewController, mode)
+                nav.back()
+                try await Task.sleep(nanoseconds: 850_000_000)
+                XCTAssertTrue(nav.paths["proposals"]?.isEmpty == true, mode)
             }
         }
 
-        ProposalsStore.shared.resetDebugFixtures()
     }
 
     @MainActor
     private func waitForSignControllerReady() async throws -> SignSessionController {
         for _ in 0..<60 {
-            if let controller = ProposalsStore.shared.debugActiveSignController,
-               case .ready = controller.phase
-            {
-                return controller
+            if let controller = ProposalsStore.shared.debugActiveSignController {
+                switch controller.phase {
+                case .ready: return controller
+                case .blocked(_, let reason):
+                    XCTFail("Invoice approval was withheld. \(reason)")
+                    throw NSError(domain: "OpenSquadron.Walkthrough", code: 2)
+                default: break
+                }
             }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
@@ -255,6 +292,7 @@ final class ShellWalkthroughTests: XCTestCase {
         host.view.backgroundColor = dark ? .black : .systemBackground
 
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let previous = scene?.windows.first(where: \.isKeyWindow)
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(origin: .zero, size: size))
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.backgroundColor = dark ? .black : .systemBackground
@@ -263,8 +301,10 @@ final class ShellWalkthroughTests: XCTestCase {
         window.makeKeyAndVisible()
 
         defer {
+            window.endEditing(true)
             window.isHidden = true
             window.rootViewController = nil
+            previous?.makeKey()
         }
 
         try await body(window)

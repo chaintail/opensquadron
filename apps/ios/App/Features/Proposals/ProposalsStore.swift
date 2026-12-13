@@ -512,14 +512,14 @@ public final class ProposalsStore: ObservableObject {
         return store
     }
 
-    public func resetDebugFixtures() {
+    public func resetDebugFixtures(replayTransfer: Bool = false) {
         debugPresentedSignRequest = nil
         debugHoldProgressOverride = nil
         debugActiveSignController = nil
-        loadBundledDebugData()
+        loadBundledDebugData(replayTransfer: replayTransfer)
     }
 
-    public func loadBundledDebugData() {
+    public func loadBundledDebugData(replayTransfer: Bool = false) {
         do {
             let loader = try CoreFixtureLoader { name in
                 guard let data = ShellFixtures.data("core", name) else {
@@ -573,19 +573,24 @@ public final class ProposalsStore: ObservableObject {
                 slot: set.snapshot.slot
             )
             let remappedProposals: [ProposalView] = set.proposals.map { p in
-                ProposalView(
+                // The walkthrough replays the invoice at its first vote, before cancellation.
+                // Keep #6 unchanged so the real partial-close restriction is exercised.
+                let replay = replayTransfer && p.index.value == "2" && p.status == .cancelled
+                    && p.actions.first?.kind == "transfer"
+                let approved = p.approved.map(remap)
+                return ProposalView(
                     multisig: p.multisig,
                     index: p.index,
                     kind: p.kind,
-                    status: p.status,
+                    status: replay ? .active : p.status,
                     stale: p.stale,
                     statusAt: p.statusAt,
-                    executableAt: p.executableAt,
+                    executableAt: replay ? nil : p.executableAt,
                     threshold: p.threshold,
                     rejectCutoff: p.rejectCutoff,
-                    approved: p.approved.map(remap),
-                    rejected: p.rejected.map(remap),
-                    cancelled: p.cancelled.map(remap),
+                    approved: replay ? Array(approved.filter { $0 != ephemeralAddr }.prefix(1)) : approved,
+                    rejected: replay ? [] : p.rejected.map(remap),
+                    cancelled: replay ? [] : p.cancelled.map(remap),
                     creator: remap(p.creator),
                     vaultIndex: p.vaultIndex,
                     memo: p.memo,

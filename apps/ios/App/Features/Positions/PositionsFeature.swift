@@ -20,6 +20,7 @@ struct PositionsList: View {
     let account: String?
     let now: Int64
     let nav: ShellNavigator
+    let open: (PositionTrip) -> Void
 
     private var ordered: [VenuePosition] {
         guard let account else { return venue.rows }
@@ -68,7 +69,7 @@ struct PositionsList: View {
             ForEach(ordered) { position in
                 PositionCard(
                     position: position, multisig: multisig, now: now, nav: nav,
-                    selected: account == position.id
+                    selected: account == position.id, open: open
                 )
             }
         }
@@ -77,8 +78,12 @@ struct PositionsList: View {
                 Label("Treasury risk", systemImage: "chart.bar").frame(minHeight: TreasuryStyle.target)
             }
             Button("View proposals") { nav.open("proposals") }.frame(minHeight: TreasuryStyle.target)
+            if let url = PositionTrip.website(multisig) {
+                Link("Check other venues on the web", destination: url)
+                    .frame(minHeight: TreasuryStyle.target)
+            }
         } footer: {
-            Text("You can review matching proposals here. Opening and closing perpetual positions is unavailable on iPhone.")
+            Text("This phone checks Jupiter full closes and new SOL shorts. Phoenix and other venues require a separate review on the web.")
         }
     }
 }
@@ -89,6 +94,7 @@ private struct PositionCard: View {
     let now: Int64
     let nav: ShellNavigator
     let selected: Bool
+    let open: (PositionTrip) -> Void
     private var row: PerpPosition { position.row }
     private var title: String { "\(row.symbol) \(row.side == .long ? "long" : "short")" }
 
@@ -155,6 +161,23 @@ private struct PositionCard: View {
                         .frame(minHeight: TreasuryStyle.target)
                 }
                 .accessibilityHint("View the proposal for this \(title) position.")
+            }
+            if let issue = position.closeIssue {
+                Label(issue, systemImage: "info.circle")
+                    .font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Button {
+                    if let target = try? JupiterTarget(multisig: multisig, vaultIndex: position.vault, closing: row) {
+                        open(PositionTrip(multisig, mode: .close(target), vault: position.vault))
+                    } else {
+                        open(PositionTrip(multisig, mode: .inventory, vault: position.vault))
+                    }
+                } label: {
+                    Label("Plan full close", systemImage: "arrow.down.right.circle")
+                        .frame(minHeight: TreasuryStyle.target)
+                }
+                .accessibilityHint("Verify \(title) in Vault \(position.vault) directly on both RPC providers.")
+                .kitTestId("position-close-\(position.id)")
             }
         }
         .task(id: selected) { if selected { showAccount = true } }

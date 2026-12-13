@@ -14,6 +14,7 @@ public enum NativeProposalOutcome: Equatable, Sendable {
 enum CreationIntent: Sendable, Equatable {
     case payments(VaultPaymentRequest)
     case swap(SwapRequest)
+    case jupiter(JupiterProposalRequest)
     case imported(VaultProposalRequest, source: String)
     case website(WebsiteRequest, source: String)
     case configuration(ConfigProposalRequest)
@@ -22,6 +23,7 @@ enum CreationIntent: Sendable, Equatable {
         switch self {
         case .payments(let input): return input.balance.multisig
         case .swap(let request): return request.quote.input.multisig
+        case .jupiter(let request): return request.multisig
         case .imported(let request, _): return request.multisig
         case .website(let request, _): return request.multisig
         case .configuration(let request): return request.multisig
@@ -32,6 +34,7 @@ enum CreationIntent: Sendable, Equatable {
         switch self {
         case .payments(let input): return input.creator
         case .swap(let request): return request.creator
+        case .jupiter(let request): return request.creator
         case .imported(let request, _): return request.creator
         case .website(let request, _): return request.creator
         case .configuration(let request): return request.creator
@@ -68,6 +71,7 @@ enum CreationIntent: Sendable, Equatable {
 enum PreparedCreation: Equatable, Sendable {
     case vault(ReviewedVaultProposal)
     case swap(ReviewedSwapProposal)
+    case jupiter(ReviewedJupiterProposal)
     case website(ReviewedWebsiteProposal)
     case configuration(ReviewedConfigProposal)
 
@@ -75,6 +79,7 @@ enum PreparedCreation: Equatable, Sendable {
         switch self {
         case .vault(let review): return review.transaction
         case .swap(let review): return review.proposal.transaction
+        case .jupiter(let review): return review.proposal.transaction
         case .website(let review): return review.proposal.transaction
         case .configuration(let review): return review.transaction
         }
@@ -84,6 +89,7 @@ enum PreparedCreation: Equatable, Sendable {
         switch self {
         case .vault(let review): try await VaultProposalComposer(rpc: rpc).revalidate(review)
         case .swap(let review): try await SwapProposalComposer(rpc: rpc, client: swaps).revalidate(review)
+        case .jupiter(let review): try await JupiterProposalComposer(rpc: rpc).revalidate(review)
         case .website(let review): try await review.revalidate(rpc: rpc, client: swaps)
         case .configuration(let review): try await ConfigProposalComposer(rpc: rpc).revalidate(review)
         }
@@ -170,12 +176,17 @@ final class ProposalCreationSession: ObservableObject {
     @Published private(set) var prepared: PreparedCreation?
     var review: ReviewedVaultProposal? {
         if case .vault(let value) = prepared { return value }
+        if case .jupiter(let value) = prepared { return value.proposal }
         if case .website(let value) = prepared { return value.proposal }
         return swapReview?.proposal
     }
     var swapReview: ReviewedSwapProposal? {
         if case .swap(let value) = prepared { return value }
         if case .website(let value) = prepared { return value.swap }
+        return nil
+    }
+    var jupiterReview: ReviewedJupiterProposal? {
+        if case .jupiter(let value) = prepared { return value }
         return nil
     }
     var website: WebsiteRequest? {
@@ -218,6 +229,7 @@ final class ProposalCreationSession: ObservableObject {
         case let error as MainnetVerificationError: return error.localizedDescription
         case let error as VaultProposalError: return error.localizedDescription
         case let error as SwapError: return error.localizedDescription
+        case let error as JupiterPositionError: return error.localizedDescription
         case let error as WebsiteRequestError: return error.localizedDescription
         case let error as GovernanceError: return error.localizedDescription
         case let error as CreationError: return error.localizedDescription
@@ -243,6 +255,11 @@ final class ProposalCreationSession: ObservableObject {
               key == intent.creator, let identity, identity.publicKey == key, identity.walletName == app.displayName,
               wallet.identity == identity else { throw CreationError.stale }
         if case .payments = intent, settings != context.settings { throw CreationError.stale }
+        if case .jupiter(let request) = intent {
+            guard settings == context.settings else { throw CreationError.stale }
+            guard request.plan.isCurrent(now: Int64(Date().timeIntervalSince1970 * 1_000))
+            else { throw JupiterPositionError.stale }
+        }
         if case .swap(let request) = intent {
             guard settings == context.settings else { throw CreationError.stale }
             guard request.quote.isFresh() else { throw SwapError.expired }
@@ -282,6 +299,8 @@ final class ProposalCreationSession: ObservableObject {
             case .payments(let input): checked = .vault(try await composer.preparePayments(input))
             case .swap(let request):
                 checked = .swap(try await SwapProposalComposer(rpc: client, client: swaps).prepare(request))
+            case .jupiter(let request):
+                checked = .jupiter(try await JupiterProposalComposer(rpc: client).prepare(request))
             case .imported(let request, _): checked = .vault(try await composer.prepare(request))
             case .website(let request, _):
                 checked = .website(try await request.prepare(rpc: client, client: swaps))

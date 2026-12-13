@@ -114,7 +114,7 @@ struct SwapAccounts: Sendable, Equatable {
         )
     }
 
-    private static func verifyProgram(_ row: RpcAccountInfo, strict: Bool) throws -> String? {
+    static func verifyProgram(_ row: RpcAccountInfo, strict: Bool) throws -> String? {
         if row.owner == DecodePrograms.bpfUpgradeableLoader {
             let bytes = try row.decodedData()
             let expected = try SquadsPda.findProgramAddress(

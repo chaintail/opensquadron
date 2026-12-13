@@ -6,7 +6,7 @@ enum MarketIssue: Error, Equatable, LocalizedError, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case .server: return "Add a valuation server in Settings to read positions and market prices."
+        case .server: return "A valuation server is needed for combined portfolio totals. You can still check Jupiter positions by vault."
         case .unavailable: return "The position read did not finish. Check the server and try again."
         case .unsupported: return "This read includes a market or venue the app can’t verify. Totals are unavailable."
         case .address: return "A position address, collateral mint or vault could not be verified."

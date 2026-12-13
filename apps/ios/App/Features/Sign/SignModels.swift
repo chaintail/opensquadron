@@ -86,6 +86,31 @@ public enum SignBlockReason: Equatable, Sendable {
 
 /// The proposal as this device read and decoded it from two independent RPC endpoints.
 public struct VerifiedSigningRead: Equatable, Sendable {
+    var requiresJupiterProof: Bool {
+        if verifiedState?.resolvedInstructions.contains(where: { $0.programId == JupiterPerpsDecoder.programId }) == true {
+            return true
+        }
+        return actions.contains { action in
+            switch action {
+            case .perpOpen(let open): return open.venue == .jupiter
+            case .perpClose(let close): return close.venue == .jupiter
+            default: return false
+            }
+        }
+    }
+
+    var jupiterRestriction: JupiterPositionError? {
+        guard requiresJupiterProof else { return nil }
+        guard actions.count == 1, let action = actions.first else { return .batch }
+        switch action {
+        case .perpOpen(let open):
+            return open.venue == .jupiter && open.side == .short && open.market == "SOL" ? nil : .direction
+        case .perpClose(let close):
+            return close.venue == .jupiter && close.sizeBase == nil && close.sizeUsd == nil ? nil : .partial
+        default: return .batch
+        }
+    }
+
     var requiresSwapProof: Bool {
         actions.contains(where: { $0.kind == "swap" }) ||
         verifiedState?.resolvedInstructions.contains(where: { $0.programId == JupiterSwap.program }) == true
@@ -332,6 +357,7 @@ public enum SignRules {
                 return .unknownInstruction
             }
             if action == .approve && !read.paymentsVerified { return .refused(unverifiedPayments) }
+            if action == .approve, let reason = read.jupiterRestriction { return .refused(reason.localizedDescription) }
             return nil
 
         case .cancel:
@@ -360,6 +386,7 @@ public enum SignRules {
                 return .unknownInstruction
             }
             if !read.paymentsVerified { return .refused(unverifiedPayments) }
+            if let reason = read.jupiterRestriction { return .refused(reason.localizedDescription) }
             let releaseChainMs = read.executableAtMs ?? (read.statusAtMs + read.timeLockSec * 1000)
             if read.chainTime(localNowMs: nowMs) < releaseChainMs {
                 return .locked(releaseAtMs: read.localTime(forChainMs: releaseChainMs))
@@ -388,6 +415,7 @@ public enum SignRules {
         projection: ProposalView? = nil
     ) -> Bool {
         if action == .reject || action == .cancel { return false }
+        if read.requiresJupiterProof { return true }
         if let payments = VaultPaymentSummary(read.actions), payments.grouped,
            payments.repeated || payments.total == nil { return true }
         if read.flags.contains(where: { flag in
