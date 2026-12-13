@@ -4,7 +4,7 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#fff;color:#111418;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;display:flex;flex-direction:column;min-height:100vh}
-header{padding:18px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding:15px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .brand{display:flex;align-items:center;gap:10px;color:#111418;text-decoration:none}
 .star{display:inline-flex;align-items:center;padding:9px 14px;border:1.5px solid #111418;border-radius:8px;font-weight:700;font-size:14px;color:#111418;text-decoration:none;white-space:nowrap}
 main{flex:1;display:flex;flex-direction:column;justify-content:center;padding:0 24px 8vh;max-width:1100px;width:100%;margin:0 auto}
@@ -14,7 +14,7 @@ p{font-size:clamp(19px,2.3vw,26px);line-height:1.4;color:#3d434a;margin:0 0 6px}
 a.btn{display:inline-flex;align-items:center;padding:16px 26px;border-radius:10px;font-weight:700;font-size:18px;text-decoration:none;border:2px solid #111418;color:#111418}
 a.btn.primary{background:#204c3b;border-color:#204c3b;color:#fff}
 a:focus-visible{outline:3px solid #204c3b;outline-offset:3px}
-footer{padding:20px 24px;font-size:14px;color:#4a5058;display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between;border-top:1px solid #e6e8ea}
+footer{padding:8px 24px;font-size:14px;color:#4a5058;display:flex;gap:18px;flex-wrap:wrap;justify-content:space-between;border-top:1px solid #e6e8ea}
 footer a{color:#204c3b;font-weight:700;text-decoration:none}
 .biglogo{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin:0 0 34px}
 h1{font-size:clamp(34px,6vw,76px)!important}
@@ -60,7 +60,8 @@ footer a.folio{display:inline-flex;align-items:center;gap:7px;font-size:17px;fon
 .os-splash__wm{opacity:0;animation:osfade 500ms cubic-bezier(.25,.1,.25,1) 550ms forwards}
 .os-splash__wm svg{display:block;width:230px;height:auto}
 @keyframes ossplashfly{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
-@keyframes ossplashout{to{opacity:0;visibility:hidden}}
+/* WebKit can finish one rounding step short of 100% and keep catching taps. */
+@keyframes ossplashout{99%,100%{opacity:0;visibility:hidden}}
 .biglogo svg:first-child path{opacity:1!important;animation:none!important}
 .biglogo svg:last-child{opacity:1!important;animation:none!important}
 .heromark path:nth-child(1){animation-delay:2300ms!important}
@@ -68,7 +69,29 @@ footer a.folio{display:inline-flex;align-items:center;gap:7px;font-size:17px;fon
 .heromark path:nth-child(3){animation-delay:2490ms!important}
 .heromark path:nth-child(4){animation-delay:2610ms!important}
 @media (prefers-reduced-motion:reduce){.os-splash{display:none}}
-</style></head>
+:root{--link-target:2.75rem}
+.star,footer a.folio{min-height:var(--link-target)}
+a:focus-visible{outline:3px solid #204c3b;outline-offset:4px}
+.entered .os-splash,body:focus-within .os-splash{display:none}
+.entered .heromark path{animation:none!important;opacity:1}
+</style>
+<script>
+(function(){
+  var key='opensquadron.intro.v1';
+  function enter(){document.documentElement.classList.add('entered');}
+  try{
+    if(sessionStorage.getItem(key)) enter();
+    sessionStorage.setItem(key,'1');
+  }catch(e){} // Private browsing can disable storage. The page still works.
+  document.addEventListener('focusin',enter,{once:true});
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Tab'||e.key==='Escape') enter();
+  });
+  document.addEventListener('click',function(e){
+    if(e.target.closest('.os-splash')) enter();
+  },true);
+})();
+</script></head>
 <body>
 <div class="os-splash" aria-hidden="true"><div class="os-splash__in"><svg class="os-splash__mark" viewBox="0 0 64 64"><g fill="#ECE9E0"><path d="M32 5 42 25 32 20 22 25Z"/><path d="M16 22 26 42 16 37 6 42Z"/><path d="M48 22 58 42 48 37 38 42Z"/><path d="M32 39 42 59 32 54 22 59Z"/></g></svg><div class="os-splash__wm"><svg viewBox="81.1 -699.5 11468.5 830.1">
   <g fill="#ECE9E0">
@@ -79,7 +102,7 @@ footer a.folio{display:inline-flex;align-items:center;gap:7px;font-size:17px;fon
 <div class="heromark" aria-hidden="true"><svg viewBox="0 0 64 64"><g fill="#15171D"><path d="M32 5 42 25 32 20 22 25Z"/><path d="M16 22 26 42 16 37 6 42Z"/><path d="M48 22 58 42 48 37 38 42Z"/><path d="M32 39 42 59 32 54 22 59Z"/></g></svg></div><div class="bg" aria-hidden="true"><svg viewBox="0 0 1060 1060" aria-hidden="true" focusable="false"><g id="ros-a"></g><g id="ros-b" class="rev"></g></svg></div>
 <header><span></span><a class="star" href="https://github.com/chaintail/opensquadron"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true" style="vertical-align:-3px;margin-right:8px"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>★ Star</a></header>
 <main>
-<div class="biglogo" aria-label="OpenSquadron"><svg style="height:84px;width:auto;display:block" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<div class="biglogo" role="img" aria-label="OpenSquadron"><svg style="height:84px;width:auto;display:block" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <g fill="#15171D">
     <path d="M32 5 42 25 32 20 22 25Z"/>
     <path d="M16 22 26 42 16 37 6 42Z"/>
