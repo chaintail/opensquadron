@@ -54,9 +54,14 @@ internal data class TransferReview(
     val block: RecentHash,
     val cost: ProposalCost,
     val reviewedAt: Long,
+    private val accepts: ((TransferProposal) -> Boolean)? = null,
 ) {
     val envelope = TransferEnvelope(state.proposal, block.hash, block.expires)
     val proposal get() = state.proposal
+    fun requestActive(): Boolean {
+        val check = accepts ?: return proposal.additional?.repeatedRequest == null
+        return runCatching { check(proposal) }.getOrDefault(false)
+    }
     fun current(elapsed: Long) = elapsed - reviewedAt in 0 until MAX_QUOTE_AGE_MS
 }
 
@@ -167,21 +172,22 @@ internal class TransferWorkflow(
     suspend fun preview(
         draft: TransferDraft,
         minSlot: Long,
-        accepts: (TransferProposal) -> Boolean = { true },
+        accepts: ((TransferProposal) -> Boolean)? = null,
     ): TransferReview {
         requireScope(draft.scope)
         available(draft.scope.multisig.value)
         rpc.mainnet()
         val state = rpc.transferState(draft, minSlot)
-        ensureTransfer(accepts(state.proposal), CHANGED)
+        ensureTransfer(state.proposal.additional?.repeatedRequest == null || accepts != null, CHANGED)
+        ensureTransfer(accepts?.invoke(state.proposal) != false, CHANGED)
         val block = rpc.freshHash(state.accounts.slot)
         val cost = rpc.simulatedCost(state, block)
         rpc.checkHash(block, state.accounts.slot)
         val current = rpc.transferState(draft, maxOf(state.accounts.slot, block.slot), state.proposal)
         state.checkUnchanged(current)
         requireScope(draft.scope)
-        ensureTransfer(accepts(current.proposal), CHANGED)
-        return TransferReview(current, block, cost, now())
+        ensureTransfer(accepts?.invoke(current.proposal) != false, CHANGED)
+        return TransferReview(current, block, cost, now(), accepts)
     }
 
     /**
@@ -192,6 +198,7 @@ internal class TransferWorkflow(
         val state = review.state
         requireScope(state.draft.scope)
         ensureTransfer(review.current(now()), EXPIRED)
+        ensureTransfer(review.requestActive(), CHANGED)
         rpc.mainnet()
         if (beforeWallet) ensureTransfer(rpc.simulatedCost(state, review.block) == review.cost, CHANGED)
         rpc.checkHash(review.block, minSlot)
@@ -199,10 +206,16 @@ internal class TransferWorkflow(
         state.checkUnchanged(current)
         requireScope(state.draft.scope)
         ensureTransfer(review.current(now()), EXPIRED)
+        ensureTransfer(review.requestActive(), CHANGED)
         return current.accounts.slot
     }
 
-    suspend fun submit(review: TransferReview, progress: (String) -> Unit = {}): TransferResult {
+    suspend fun submit(
+        review: TransferReview,
+        acknowledgedRequest: String? = null,
+        progress: (String) -> Unit = {},
+    ): TransferResult {
+        ensureTransfer(acknowledgedRequest == review.proposal.additional?.repeatedRequest && review.requestActive(), CHANGED)
         val scope = review.state.draft.scope
         val key = JournalKey.Config(scope.multisig.value).key
         ensureTransfer(ProposalReservations.take(key), IN_PROGRESS)
@@ -214,7 +227,8 @@ internal class TransferWorkflow(
             // A crash while the external wallet is open is a pending result, never permission to try twice.
             update(attempt, null, attempt)
             val signing = currentCoroutineContext()
-            fun canRelease() = signing[kotlinx.coroutines.Job]?.isActive == true && active(scope) && review.current(now())
+            fun canRelease() = signing[kotlinx.coroutines.Job]?.isActive == true && active(scope) &&
+                review.current(now()) && review.requestActive()
             if (!canRelease()) {
                 update(attempt, attempt, null)
                 throw SendStop(EXPIRED)

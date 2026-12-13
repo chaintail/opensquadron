@@ -193,6 +193,42 @@ class TransferProposalTest {
     }
 
     @Test
+    fun exactSiteRepeatKeepsBothInstructionsAndNeverRelaxesComposedPayments() {
+        val repeated = TransferLine(transfer.recipient, transfer.amountRaw)
+        val lines = mutableListOf(nextLine(1), nextLine(2), repeated)
+        val requestId = "11".repeat(32)
+        val imported = AdditionalPayments.importedRepeats(lines, requestId)
+        val pair = transfer.copy(additional = imported)
+        lines.clear()
+        assertEquals(4, pair.payments.size)
+        assertEquals(requestId, pair.additional!!.repeatedRequest)
+        val instructions = pair.innerInstructions()
+        assertEquals(4, instructions.size)
+        assertEquals(instructions.first().accounts, instructions.last().accounts)
+        assertContentEquals(instructions.first().data, instructions.last().data)
+        assertFailsWith<IllegalArgumentException> { pair.copy(additional = AdditionalPayments(imported.lines)) }
+        assertFailsWith<IllegalArgumentException> { pair.copy(memo = "changed") }
+        assertFailsWith<IllegalArgumentException> { AdditionalPayments.importedRepeats(imported.lines, "bad") }
+        assertFailsWith<IllegalArgumentException> {
+            pair.copy(additional = AdditionalPayments.importedRepeats(listOf(nextLine(1)), requestId))
+        }
+    }
+
+    @Test
+    fun oneImportedTokenAccountCanReceiveTwiceButCanOnlyBeCreatedOnce() {
+        val repeated = TransferLine(transfer.recipient, "7")
+        fun extra(line: TransferLine) = AdditionalPayments.importedRepeats(listOf(line), "aa".repeat(32))
+        val pair = transfer.copy(asset = token, additional = extra(repeated))
+        assertEquals(3, pair.innerInstructions().size)
+        assertEquals(pair.destinations.first(), pair.destinations.last())
+        assertFailsWith<IllegalArgumentException> { pair.copy(additional = extra(repeated.copy(createRecipientAccount = true))) }
+        assertFailsWith<IllegalArgumentException> {
+            pair.copy(additional = AdditionalPayments.importedRepeats(listOf(repeated, TransferLine(pair.source, "2")),
+                "ab".repeat(32)))
+        }
+    }
+
+    @Test
     fun invalidAmountsReservedKeysAndInvisibleMemosStopBeforeCompilation() {
         for (raw in listOf("0", "-1", "01", "1.0", "1e3", "18446744073709551616")) {
             assertFailsWith<IllegalArgumentException> { transfer.copy(amountRaw = raw) }

@@ -31,6 +31,7 @@ import opensquadron.chaincore.model.SignatureStatus
 import opensquadron.chaincore.model.U64
 import opensquadron.chaincore.rpc.Base58
 import opensquadron.chaincore.tx.create.AdditionalPayments
+import opensquadron.chaincore.tx.create.CreateBuilder
 import opensquadron.chaincore.tx.create.MessageCodec
 import opensquadron.chaincore.tx.create.TransferLine
 import opensquadron.chaincore.tx.create.TransferAsset
@@ -64,13 +65,18 @@ internal class TransferFixture(
     val memo: String? = null,
     vectorActor: Address? = null,
     val extra: List<TransferLine> = emptyList(),
+    val recipient: Address = Address("Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A"),
+    val createKey: String? = null,
+    repeatedRequest: String? = null,
 ) : TransferRpc, TransferWallet, TransferSubmitter, TransferJournal {
     private val signer = WalletTestData.keyPair(311)
     override val pair = endpoints
-    val scope = SendScope(multisig, 0, vectorActor ?: Address(signer.address), pair)
-    val recipient = Address("Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A")
-    val p = TransferProposal(multisig.value, "9007199254740993", 0, scope.creator.value, recipient.value, asset, amount, memo,
-        extra.takeIf { it.isNotEmpty() }?.let(::AdditionalPayments))
+    val scope = SendScope(createKey?.let { Address(CreateBuilder.multisigAddress(it)) } ?: multisig,
+        0, vectorActor ?: Address(signer.address), pair)
+    val p = TransferProposal(scope.multisig.value, "9007199254740993", 0, scope.creator.value, recipient.value, asset, amount, memo,
+        extra.takeIf { it.isNotEmpty() }?.let {
+            if (repeatedRequest == null) AdditionalPayments(it) else AdditionalPayments.importedRepeats(it, repeatedRequest)
+        })
     private val token = asset as? TransferAsset.Token
     private val sol = if (vectorActor == null) 20_000_000_000L else 9_007_199_274_740_993L
     private val payerSol = 1_000_000_000L
@@ -80,7 +86,7 @@ internal class TransferFixture(
     val holding = if (token == null) Holding(0, "SOL", sol.toString(), 9)
         else Holding(0, token.mint, tokenBalance.toString(), token.decimals, token2022 = token.program == Programs.TOKEN_2022)
     val draft = TransferDraft(scope, holding, amount, recipient, memo,
-        extra.takeIf { it.isNotEmpty() }?.let { AdditionalPayments(it.map { line -> line.copy(createRecipientAccount = false) }) })
+        p.additional?.withVerifiedLines(extra.map { line -> line.copy(createRecipientAccount = false) }))
     val hash = RecentHash(BLOCK, 100_150L, 123_456L)
     val price = ProposalCost(fee.toBigInteger(), 7_000_000L.toBigInteger(), rent.toBigInteger())
     var now = 1_000L
@@ -122,7 +128,7 @@ internal class TransferFixture(
             rows[p.source] = tokenRow(p.source, p.vault, tokenBalance)
             p.payments.forEachIndexed { i, line ->
                 val key = p.destinations[i]
-                if (!line.createRecipientAccount) rows[key] = tokenRow(key, line.recipient, 9L)
+                if (!line.createRecipientAccount && p.destinations.indexOf(key) == i) rows[key] = tokenRow(key, line.recipient, 9L)
             }
         }
     }
@@ -136,6 +142,13 @@ internal class TransferFixture(
 
     fun roster(advanced: Boolean, permissions: Int = 7): AccountInfo {
         val bytes = rosterVector.copyOf()
+        createKey?.let {
+            val key = Base58.address(it)
+            key.copyInto(bytes, 8)
+            bytes[127] = opensquadron.chaincore.rpc.Pda.findProgramAddress(
+                listOf("multisig".toByteArray(), "multisig".toByteArray(), key), SquadsPda.PROGRAM_ID,
+            ).second.toByte()
+        }
         little(p.index.toLong() - if (advanced) 0 else 1).copyInto(bytes, 78)
         Base58.address(p.creator).copyInto(bytes, 132)
         bytes[164] = permissions.toByte()
@@ -198,8 +211,11 @@ internal class TransferFixture(
                 put(p.vault, account(p.vault, sol - if (token == null) amount else if (omittedRent) 0L else rent))
                 if (token != null) put(p.source, tokenRow(p.source, p.vault, tokenBalance - amount))
                 p.payments.forEachIndexed { i, line ->
-                    val debit = line.amountRaw.toLong() - if (i == 1) shortSecondBy else 0L
                     val key = p.destinations[i]
+                    if (p.destinations.indexOf(key) != i) return@forEachIndexed
+                    val debit = p.payments.indices.filter { p.destinations[it] == key }.sumOf { n ->
+                        p.payments[n].amountRaw.toLong() - if (n == 1) shortSecondBy else 0L
+                    }
                     if (token == null) {
                         val before = if (line.recipient == p.creator) payerSol - fee else 2_000_000L
                         put(key, account(key, before + debit))

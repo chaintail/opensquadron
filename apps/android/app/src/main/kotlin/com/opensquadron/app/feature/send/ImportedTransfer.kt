@@ -27,6 +27,7 @@ import java.net.URI
 import kotlinx.coroutines.launch
 import opensquadron.chaincore.decode.core.Programs
 import opensquadron.chaincore.model.Address
+import opensquadron.chaincore.tx.create.AdditionalPayments
 import opensquadron.chaincore.tx.create.TransferAsset
 import opensquadron.chaincore.tx.create.TransferProposal
 
@@ -45,25 +46,38 @@ internal class ImportedTransfer(
     compactMessage: ByteArray,
     requestBytes: ByteArray,
     val origin: String,
+    val additional: AdditionalPayments?,
     private val isCurrent: () -> Boolean,
 ) {
+    constructor(
+        multisig: Address, vaultIndex: Int, creator: Address, recipient: Address, asset: TransferAsset,
+        amountRaw: String, compactMessage: ByteArray, requestBytes: ByteArray, origin: String, isCurrent: () -> Boolean,
+    ) : this(multisig, vaultIndex, creator, recipient, asset, amountRaw, compactMessage, requestBytes, origin, null, isCurrent)
+
     init {
         require(origin.length in 1..253 && origin.all { it.code in 33..126 } &&
             URI("https://$origin").host == origin && !origin.endsWith('.'))
         require(vaultIndex in 0..255 && compactMessage.size in 1..1232 && requestBytes.size in 1..16_384)
         require(amountRaw.matches(Regex("[1-9][0-9]{0,19}")) && amountRaw.toBigInteger().bitLength() <= 64)
         require(parseRecipient(recipient.value) == recipient)
+        val recipients = listOf(recipient.value) + additional?.lines.orEmpty().map { it.recipient }
+        require(recipients.all { parseRecipient(it)?.value == it })
+        require((recipients.distinct().size < recipients.size) == (additional?.repeatedRequest != null))
     }
 
     private val compact = compactMessage.copyOf()
     val requestHash = TransferProposal.sha256Hex(requestBytes.copyOf())
+
+    init {
+        additional?.repeatedRequest?.let { require(it == requestHash) }
+    }
 
     fun current(): Boolean = runCatching(isCurrent).getOrDefault(false)
 
     fun matches(proposal: TransferProposal): Boolean =
         current() && proposal.multisig == multisig.value && proposal.vaultIndex == vaultIndex &&
             proposal.creator == creator.value && proposal.recipient == recipient.value &&
-            proposal.additional == null && proposal.asset == asset && proposal.amountRaw == amountRaw && proposal.memo == null &&
+            proposal.additional == additional && proposal.asset == asset && proposal.amountRaw == amountRaw && proposal.memo == null &&
             compact.contentEquals(proposal.compactMessage())
 
     suspend fun preview(scope: SendScope, rpc: TransferRpc, workflow: TransferWorkflow): TransferReview {
@@ -81,7 +95,8 @@ internal class ImportedTransfer(
             val balance = checkedToken(accounts[source], token, vault)
             Holding(vaultIndex, token.mint, balance.toString(), token.decimals, token2022 = token.program == Programs.TOKEN_2022)
         }
-        return workflow.preview(TransferDraft(scope, holding, amountRaw, recipient, null), accounts.slot, ::matches)
+        val extra = additional?.withVerifiedLines(additional.lines.map { it.copy(createRecipientAccount = false) })
+        return workflow.preview(TransferDraft(scope, holding, amountRaw, recipient, null, extra), accounts.slot, ::matches)
     }
 }
 
@@ -107,6 +122,23 @@ internal fun ImportedTransferReview(
             }
         }
         val workflow = remember { TransferWorkflow.live(app, scope, active) }
+        val rpc = remember { DualTransferRpc(scope.endpoints) }
+        ImportedTransferPanel(request, scope, rpc, workflow, active, onClose, onSubmitted)
+    }
+}
+
+/** Native review owns verification, hold and the exact pending/confirmed callback for one request. */
+@Composable
+internal fun ImportedTransferPanel(
+    request: ImportedTransfer,
+    scope: SendScope,
+    rpc: TransferRpc,
+    workflow: TransferWorkflow,
+    active: (SendScope) -> Boolean,
+    onClose: () -> Unit,
+    onSubmitted: (index: String, proposalPda: String, confirmed: Boolean) -> Unit,
+) {
+    key(request) {
         val work = rememberCoroutineScope()
         var review by remember { mutableStateOf<TransferReview?>(null) }
         var busy by remember { mutableStateOf<String?>("Verifying the site request…") }
@@ -114,7 +146,7 @@ internal fun ImportedTransferReview(
         LaunchedEffect(request) {
             try {
                 ensureTransfer(active(scope), CHANGED)
-                review = request.preview(scope, DualTransferRpc(scope.endpoints), workflow)
+                review = request.preview(scope, rpc, workflow)
             } catch (failure: Exception) {
                 status = transferProblem(failure)
             } finally {
@@ -130,13 +162,13 @@ internal fun ImportedTransferReview(
                 Message(status ?: CHANGED)
                 OsButton("Close", onClose, wide = true)
             } else {
-                Review(ready, null, onClose, submit = {
+                val send: (String?) -> Unit = { acknowledged ->
                     if (busy == null && status == null) {
                         busy = "Checking the proposal…"
                         work.launch {
                             try {
                                 ensureTransfer(request.matches(ready.proposal), CHANGED)
-                                val result = workflow.submit(ready) { busy = it }
+                                val result = workflow.submit(ready, acknowledged) { busy = it }
                                 when (result) {
                                     is TransferResult.Stopped -> status = result.detail
                                     is TransferResult.Created, is TransferResult.Pending -> {
@@ -154,7 +186,8 @@ internal fun ImportedTransferReview(
                             }
                         }
                     }
-                }, source = request)
+                }
+                Review(ready, null, onClose, submit = { send(null) }, source = request, confirmedRepeat = { send(it) })
             }
         }
     }

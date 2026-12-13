@@ -152,6 +152,7 @@ internal fun BrowserVisit.importedTransfer(call: SiteCall, transfer: BrowserTran
         recipient = Address(proposal.recipient),
         asset = proposal.asset,
         amountRaw = proposal.amountRaw,
+        additional = proposal.additional,
         compactMessage = transfer.compactMessage,
         requestBytes = transfer.requestBytes,
         origin = site.host,

@@ -16,7 +16,6 @@ import opensquadron.chaincore.accounts.VaultTransactionAccount
 import opensquadron.chaincore.decode.core.Programs
 import opensquadron.chaincore.model.AccountInfo
 import opensquadron.chaincore.model.Address
-import opensquadron.chaincore.tx.create.AdditionalPayments
 import opensquadron.chaincore.tx.create.CreateBuilder
 import opensquadron.chaincore.tx.create.MessageCodec
 import opensquadron.chaincore.tx.create.TransferAsset
@@ -78,6 +77,10 @@ internal data class TransferState(
     }
 }
 
+/** The message keeps every ordered payment. Simulation returns one closing balance per account. */
+private fun TransferProposal.destinationTotal(index: Int): BigInteger =
+    payments.indices.filter { destinations[it] == destinations[index] }.sumOf { BigInteger(payments[it].amountRaw) }
+
 /** The form supplies a mint hint. It cannot select either of the token account addresses. */
 internal suspend fun TransferRpc.transferState(
     draft: TransferDraft,
@@ -134,13 +137,16 @@ internal suspend fun TransferRpc.transferState(
             TransferAsset.Sol -> account.lamports()
             is TransferAsset.Token -> account?.let { checkedToken(it, asset, line.recipient) } ?: BigInteger.ZERO
         }
-        ensureTransfer((current + BigInteger(line.amountRaw)).bitLength() <= 64, "Recipient ${i + 1} can’t hold this amount.")
+        ensureTransfer((current + base.destinationTotal(i)).bitLength() <= 64, "Recipient ${i + 1} can’t hold this amount.")
         current
     }
     val proposal = if (asset is TransferAsset.Token) {
-        val extra = base.additional?.lines?.mapIndexed { i, line ->
-            line.copy(createRecipientAccount = all[base.destinations[i + 1]] == null)
-        }?.let(::AdditionalPayments)
+        val extra = base.additional?.let { more ->
+            more.withVerifiedLines(more.lines.mapIndexed { i, line ->
+                val key = base.destinations[i + 1]
+                line.copy(createRecipientAccount = all[key] == null && base.destinations.indexOf(key) == i + 1)
+            })
+        }
         base.copy(asset = asset.copy(createRecipientAccount = all[base.destination] == null), additional = extra)
     } else base
     ensureTransfer((expected == null || expected == proposal) && proposal.totalRaw == draft.totalRaw.toString(), CHANGED)
@@ -201,8 +207,8 @@ internal fun TransferState.checkVaultSimulation(simulation: Simulated): BigInteg
     val after = simulation.accounts
     val total = BigInteger(p.totalRaw)
     ensureTransfer(after[p.vault].native() && after[p.creator].native(), SIMULATION_STOP)
-    val actorDelta = if (p.asset == TransferAsset.Sol) p.payments.singleOrNull { it.recipient == p.creator }
-        ?.amountRaw?.toBigInteger() ?: BigInteger.ZERO else BigInteger.ZERO
+    val actorDelta = if (p.asset == TransferAsset.Sol) p.payments.filter { it.recipient == p.creator }
+        .sumOf { BigInteger(it.amountRaw) } else BigInteger.ZERO
     ensureTransfer(simulation.fee.signum() > 0 && after[p.creator].lamports() == walletBalance + actorDelta - simulation.fee,
         SIMULATION_STOP)
     return when (val asset = p.asset) {
@@ -212,7 +218,7 @@ internal fun TransferState.checkVaultSimulation(simulation: Simulated): BigInteg
             p.payments.forEachIndexed { i, line ->
                 val account = after[line.recipient]
                 val fee = if (line.recipient == p.creator) simulation.fee else BigInteger.ZERO
-                val expected = beforeDestinations[i] + BigInteger(line.amountRaw) - fee
+                val expected = beforeDestinations[i] + p.destinationTotal(i) - fee
                 ensureTransfer(account != null && account.native() && account.lamports() == expected, SIMULATION_STOP)
             }
             BigInteger.ZERO
@@ -233,9 +239,10 @@ internal fun TransferState.checkVaultSimulation(simulation: Simulated): BigInteg
             var rent = BigInteger.ZERO
             p.payments.forEachIndexed { i, line ->
                 val key = p.destinations[i]
+                if (p.destinations.indexOf(key) != i) return@forEachIndexed
                 val destination = after[key]
                 val received = checkedToken(destination, asset, line.recipient)
-                ensureTransfer(received == beforeDestinations[i] + BigInteger(line.amountRaw), SIMULATION_STOP)
+                ensureTransfer(received == beforeDestinations[i] + p.destinationTotal(i), SIMULATION_STOP)
                 if (line.createRecipientAccount) {
                     ensureTransfer(accounts[key] == null && destination.lamports().signum() > 0, SIMULATION_STOP)
                     rent += destination.lamports()
