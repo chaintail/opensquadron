@@ -177,13 +177,21 @@ public struct NativeProposalReview: View {
     }
 
     private func stopped(_ title: String, _ message: String) -> some View {
-        VStack(spacing: TreasuryStyle.inset) {
-            Image(systemName: "exclamationmark.circle").font(.largeTitle).foregroundStyle(TreasuryStyle.muted)
-            Text(title).font(.headline)
-            Text(message).foregroundStyle(TreasuryStyle.muted).multilineTextAlignment(.center)
-            closeButton(back)
+        ScrollView {
+            VStack(spacing: TreasuryStyle.inset) {
+                Image(systemName: "exclamationmark.circle").font(.largeTitle).foregroundStyle(TreasuryStyle.muted)
+                Text(title).font(.headline)
+                Text(message).foregroundStyle(TreasuryStyle.muted).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let history = session.proposalHistory {
+                    Link("Check proposals on the web", destination: history)
+                        .frame(minHeight: TreasuryStyle.target)
+                        .kitTestId("proposal-history-web")
+                }
+                closeButton(back)
+            }
+            .padding(TreasuryStyle.section)
         }
-        .padding(TreasuryStyle.section)
     }
 
     private func result(_ entry: CreationReceipt, confirmed: Bool) -> some View {
