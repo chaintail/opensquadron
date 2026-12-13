@@ -1,5 +1,5 @@
 import { batchPage, batchVersion } from "./batch.ts";
-import { createContext, createElement, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
@@ -8,6 +8,7 @@ import type { DataProvider } from "./provider.ts";
 import type { ProposalHistoryProgress } from "@opensquadron/squads";
 import { historyPage, combineHistory, ledgerLifetime, readRoster, readDecisions, readAccountBalances, readVenueAccounts } from "./windows.ts";
 import { dataQueryOptions } from "./query.ts";
+import { readActivityRange, type ActivityRange } from "./range.ts";
 
 const ProviderContext = createContext<DataProvider | null>(null);
 
@@ -89,6 +90,20 @@ export function useProposalHistory({ multisig }: DataHookParams<"useProposals">,
     nextBeforeIndex: pages?.at(-1)?.before ?? null,
     checkedOpen: !!pages?.length && (!!pages[0]?.checkedOpen || !query.hasNextPage),
   };
+}
+
+/** A click starts a single paired read outside all query caches, retries and full-history actions. */
+export function useReadActivityRange() {
+  const provider = useContext(ProviderContext);
+  if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const source = useMemo(() => ({ provider, lifetime: new AbortController() }), [provider]);
+  useLayoutEffect(() => {
+    // Strict Mode also cleans up and reattaches the initial effect.
+    if (source.lifetime.signal.aborted) source.lifetime = new AbortController();
+    return () => source.lifetime.abort();
+  }, [source]);
+  return useCallback((input: ActivityRange, signal: AbortSignal) =>
+    readActivityRange(source.provider, input, AbortSignal.any([signal, source.lifetime.signal])), [source]);
 }
 
 /** Only Activity may reuse its full, strict display read. A changed head hides
