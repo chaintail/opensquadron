@@ -10,6 +10,7 @@ import { Field, Head, Line, List, Page, QrCode, RosterSkeleton, StaleBanner } fr
 import { AddSheet } from "./AddSheet.tsx";
 import { archiveSquadron, addSquadron, confirmPendingSquadron, openSquadron, pendingSquadronOf, renameSquadron, restoreSquadron, roster, squadronLink } from "./book.ts";
 import { ExtraRow, Row, toRowModel } from "./Rows.tsx";
+import { SavedCreation } from "./SavedCreation.tsx";
 import type { RowModel } from "./Rows.tsx";
 import { classifySquadronsList } from "./state.ts";
 import { useBook } from "./useBook.ts";
@@ -113,7 +114,20 @@ export function Squadrons() {
           retry={() => void listing.refetch()} fallback="Squadrons did not load. You can still add a multisig by address." />
       ) : null}
 
-      {empty ? (
+      <SavedCreation>{saved => saved ? (
+        <List label="Saved on this device" testId="s03-saved">
+          <li>
+            <Link className="ob-row ob-row--roster" to="/create" data-testid="s03-resume-create">
+              <span className="ob-tile"><Glyph name="clock" /></span>
+              <span className="ob-row__main">
+                <strong className="os-t-label">{saved.title}</strong>
+                <span className="os-t-body-small os-muted">{saved.detail}</span>
+              </span>
+              <Glyph name="right" />
+            </Link>
+          </li>
+        </List>
+      ) : empty ? (
         <section className="os-card s03-empty" data-testid="s03-empty">
           <span className="ob-choice-icon"><Glyph name="members" /></span>
           <h2 className="os-t-heading">No squadrons yet</h2>
@@ -123,7 +137,7 @@ export function Squadrons() {
             <Link className="os-btn os-btn--quiet" to="/connect" data-testid="s03-empty-connect">Find with wallet</Link>
           ) : null}
         </section>
-      ) : null}
+      ) : null}</SavedCreation>
 
       {active.length > 0 ? <List label="Squadrons" testId="s03-list">{active.map((k) => renderRow(k, false))}</List> : null}
 

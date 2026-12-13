@@ -8,6 +8,8 @@ export const SHOTS = process.env.SHOTS_DIR ?? "";
 export interface OpenOptions {
   scenario?: Partial<Scenario>;
   wallets?: readonly string[];
+  /** A curve-valid public key for screens that validate wallet identities. */
+  walletPublicKey?: readonly number[];
   /** Values to put in localStorage before the page loads. */
   storage?: Record<string, string>;
   /** Answers for the two endpoints the Settings test asks, by host. */
@@ -26,7 +28,7 @@ export async function open(page: Page, path: string, options: OpenOptions = {}):
   await page.route(/^https?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/])/, (route) => route.abort());
   const scenario: Scenario = { list: "two", ...options.scenario };
   await page.route(/\/src\/app\/devProvider\.ts(\?.*)?$/, (route) => route.fulfill({ contentType: "text/javascript", body: MODULE(scenario) }));
-  await page.addInitScript(walletScript(options.wallets ?? []));
+  await page.addInitScript(walletScript(options.wallets ?? [], options.walletPublicKey));
   if (options.storage) {
     await page.addInitScript((entries) => {
       if (sessionStorage.getItem("__seeded")) return;
