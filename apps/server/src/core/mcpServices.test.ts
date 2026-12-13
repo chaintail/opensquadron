@@ -471,6 +471,61 @@ test("proposal provenance requires a verified creator and a matching host run, n
   assert.equal((await analyze()).runId, undefined);
 });
 
+test("historical settings keep the creator and votes without inferring a former agent role or run from current membership", async () => {
+  const { tools, reader, proposal, agentKey, key, context, multisig } = fixture();
+  reader.readAgent = async () => ({
+    multisig, key: agentKey, label: "Agent", state: "active", mode: "rule", provider: "none",
+    duties: ["watch"], proposalsCreated: 1, createdAt: now - 5000, rentLamports: "1000000",
+  });
+  let lookups = 0;
+  reader.readRun = () => {
+    lookups++;
+    return {
+      multisig, runId: "run-23", trigger: "schedule", status: "proposed", at: now - 1000,
+      policyHash: "0".repeat(64), inputsHash: "1".repeat(64), inputs: [], evaluations: [], options: [],
+      proposal: { index: proposal.index, sig: "1".repeat(64) },
+    };
+  };
+  proposal.kind = "config";
+  proposal.creator = agentKey;
+  proposal.approved = [key];
+  proposal.actions = [{ kind: "config", op: "changeThreshold", before: "", after: "1 approval" }];
+  proposal.executableAt = now + 60_000;
+  const list = async () => (await tools.list_proposals({ multisig }, context)).structuredContent.proposals[0]!;
+  const analyze = async () => ProposalCardSchema.parse((await tools.analyze_proposal({ multisig, index: proposal.index }, context)).structuredContent);
+  for (const status of ["approved", "active", "executed", "rejected", "cancelled"] as const) {
+    proposal.status = status;
+    proposal.stale = status !== "cancelled";
+    const obsolete = status === "approved" || status === "active";
+    const item = await list();
+    assert.equal(item.byAgent, false);
+    assert.equal(item.creator, agentKey);
+    assert.equal(item.approvals, 1);
+    assert.equal(item.title.startsWith("No longer executable · "), obsolete);
+    assert.doesNotMatch(item.title, /Stale/);
+    const card = await analyze();
+    assert.equal(card.creator, agentKey);
+    assert.equal(card.approvals.approved, 1);
+    assert.equal(card.byAgent, false);
+    assert.equal(card.runId, undefined);
+    assert.equal(card.executableAt, undefined);
+    assert.deepEqual(card.actions, proposal.actions);
+    assert.ok(card.findings.some(f => f.check === "agent.configProposal" && f.verdict === "review" && f.inputs.creatorKind === "unknown"));
+    assert.equal(card.findings.some(f => f.check === "proposal.stale" && f.inputs.obsoleteConfig === "true"), obsolete);
+  }
+  assert.equal(lookups, 0);
+  proposal.status = "approved";
+  proposal.stale = false;
+  proposal.actions = [{ kind: "config", op: "changeThreshold", before: "2 approvals of 3 voters", after: "1 approval of 3 voters" }];
+  const current = await analyze();
+  assert.equal(current.byAgent, true);
+  assert.equal(current.runId, "run-23");
+  assert.equal(current.executableAt, proposal.executableAt);
+  assert.equal((await list()).byAgent, true);
+  assert.ok(current.findings.some(f => f.check === "agent.configProposal" && f.verdict === "stop"));
+  assert.equal(lookups, 1);
+});
+
 test("hosted and HTTP proposal reviews compare the payment against the same net treasury as the overview", async () => {
   const f = fixture();
   const { multisig } = f;
