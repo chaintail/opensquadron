@@ -163,9 +163,14 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         Object.keys(range).some(key => !["from", "to", "highest", "report"].includes(key)))) {
       throw new LiveDataError("INVALID_DATA", "A proposal range must be checked on its own");
     }
-    // A person refreshing a proposal, vote, batch or range needs a new observation on both legs,
-    // including the same-origin relay. Keep sharing for ordinary summaries and list browsing.
-    const projectionReads = !range && !context.decisionsOnly && name !== "useProposal" && name !== "useIntel" && name !== "useSettlement";
+    if (context.activityGroup !== undefined && (context.activityGroup !== true || name !== "useSquadron" ||
+        Object.keys(context).some(key => key !== "signal" && key !== "activityGroup"))) {
+      throw new LiveDataError("INVALID_DATA", "An Activity group check must run on its own");
+    }
+    // Explicit checks require new observations on both legs, including the same-origin relay.
+    // Keep sharing for ordinary summaries and list browsing.
+    const projectionReads = !range && !context.activityGroup && !context.decisionsOnly &&
+      name !== "useProposal" && name !== "useIntel" && name !== "useSettlement";
     const { signal } = context;
     const customFetch = options.fetch;
     const transport: typeof fetch = customFetch && customFetch !== globalThis.fetch
