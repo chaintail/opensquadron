@@ -6,11 +6,11 @@ import { useMemo, useState } from "react";
 import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { DETAIL_PANEL_ORDER } from "@opensquadron/contracts";
 import { isConfigRecord } from "@opensquadron/decode";
-import { perpReference } from "../intel/marketChecks.ts";
-import { quote, outdated } from "../../data/market/prices.ts";
+import { ReviewedSquadron } from "./venueContext.ts";
+import { isMovement, isOrder } from "./venueTerms.ts";
 import { Button, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
 import { DetailPanels, ReadErrorText, explorerUrl, readFailure, useSettings } from "../../app/index.ts";
-import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
+import { useProposal, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { changedDecision } from "./history.ts";
 import { Dock } from "./Dock.tsx";
@@ -19,7 +19,7 @@ import { proposalLink } from "./share.ts";
 import { useNow } from "./hooks.ts";
 import {
   amountLine, chainLocked, approvalRows, changeRows, classifyProposalDetailReads, createdAt, formationInput, initials, isFinished, kindWord, memberOf, needsYou,
-  perpActions, proposalDescription, rawInstructions, simView, statusView,
+  proposalDescription, rawInstructions, simView, statusView,
 } from "./model.ts";
 import type { Viewer } from "./model.ts";
 import { Timing } from "./Timing.tsx";
@@ -40,7 +40,7 @@ function hostOf(url: string): string {
   }
 }
 
-function Head({ p, snapshot, viewer, now, needs, mark, link }: { link: string | null; p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; now: UnixMs; needs: boolean; mark: string | undefined }) {
+function Head({ p, snapshot, viewer, now, needs, link }: { link: string | null; p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; now: UnixMs; needs: boolean }) {
   const record = isConfigRecord(p);
   const creator = record ? undefined : memberOf(snapshot, p.creator);
   const isAgent = creator?.kind === "agent";
@@ -48,7 +48,7 @@ function Head({ p, snapshot, viewer, now, needs, mark, link }: { link: string | 
   const name = isYou ? W.you : (creator?.label ?? shortKey(p.creator));
   const status = statusView(p, needs);
   const at = p.kind === "batch" ? undefined : unlockTime(p, snapshot);
-  const amount = amountLine(p, mark);
+  const amount = amountLine(p);
   const payment = p.kind === "batch" ? null : paymentReview(p.actions);
   const perms = creator ? ([creator.initiate && W.permPropose, creator.vote && W.permVote, creator.execute && W.permExecute].filter(Boolean) as string[]) : [];
   return (
@@ -127,12 +127,12 @@ function VerdictBar({ p, previous }: { p: ProposalView; previous: boolean }) {
   );
 }
 
-function Changes({ p, snapshot, mark }: { p: ProposalView; snapshot: SquadronSnapshot; mark: string | undefined }) {
-  const rows = useMemo(() => changeRows(p, snapshot, mark), [p, snapshot, mark]);
+function Changes({ p, snapshot }: { p: ProposalView; snapshot: SquadronSnapshot }) {
+  const rows = useMemo(() => changeRows(p, snapshot), [p, snapshot]);
   if (rows.length === 0) return null;
   return (
     <section className="pd-sec" aria-labelledby="pd-changes">
-      <SectionHead title={W.secChanges} id="pd-changes" />
+      <SectionHead title={p.actions.some(a => isOrder(a) || isMovement(a)) ? "Simulated balance changes" : W.secChanges} id="pd-changes" />
       <div className="os-card pd-rows" data-testid="s10-changes">
         {rows.map((r) => (
           <div key={r.key} className="pd-row pd-chg">
@@ -320,9 +320,6 @@ export function ProposalDetail({ multisig, index, viewer, walletName, onBack, li
     if (readState.proposalBehind) jobs.push(prop.refetch());
     return Promise.all(jobs);
   });
-  const perp = p && p.kind !== "batch" ? perpActions(p)[0] : undefined;
-  // A decided proposal shows its own amounts, never ones worked out at today's price.
-  const markets = useVenueMarkets({ venue: perp?.venue ?? "jupiter" }, { enabled: perp !== undefined && !isFinished(p!) });
   const now = useNow(30_000, p?.executableAt);
   const back = onBack ? (
     <div className="pd-back">
@@ -364,12 +361,11 @@ export function ProposalDetail({ multisig, index, viewer, walletName, onBack, li
   const previous = failed || prop.isStale || !p.read.match;
   const link = readOnly || batch || failed || !p.read.match ? null : proposalLink({ network: settings.network, multisig, index, snapshot, proposal: p });
   const needs = needsYou(p, snapshot, viewer, now);
-  const reference = !isFinished(p) && perp ? quote(perpReference(perp, markets.data ?? [])) : null;
-  const mark = reference && !markets.isError && !outdated(reference, Date.now(), 60_000) ? reference.value : undefined;
+  const reviewed = previous || prop.isPaused || squad.isPaused || squad.isStale ? null : snapshot;
   return (
     <article className="pd" aria-label={`Proposal ${p.index}`} data-testid="s10" data-status={p.status}>
       {back}
-      <Head link={link} p={p} snapshot={snapshot} viewer={viewer} now={now} needs={needs} mark={mark} />
+      <Head link={link} p={p} snapshot={snapshot} viewer={viewer} now={now} needs={needs} />
       {failed ? (
         <div className="pp-note" role="alert" data-testid="s10-cached">
           <p className="os-t-body-small">{batch ? "The batch or its members could not be verified. Refresh to review the items." : changed
@@ -388,8 +384,10 @@ export function ProposalDetail({ multisig, index, viewer, walletName, onBack, li
           expired={previous || squad.isStale || prop.isPaused || squad.isPaused} />} /> : <>
         {!readOnly && !failed && !prop.isFetching && !squad.isFetching && !prop.isPaused && !squad.isPaused &&
           <NestedVote p={p} snapshot={snapshot} />}
-        <Changes p={p} snapshot={snapshot} mark={mark} />
-        <DetailPanels order={DETAIL_PANEL_ORDER} input={{ proposal: p }} />
+        <Changes p={p} snapshot={snapshot} />
+        <ReviewedSquadron.Provider value={reviewed}>
+          <DetailPanels order={DETAIL_PANEL_ORDER} input={{ proposal: p }} />
+        </ReviewedSquadron.Provider>
         <Instructions p={p} />
       </>}
       <Approvals p={p} snapshot={snapshot} viewer={viewer} needs={needs} />

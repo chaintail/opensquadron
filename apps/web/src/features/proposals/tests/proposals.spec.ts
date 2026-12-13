@@ -88,6 +88,9 @@ test.describe("S09 proposals", () => {
 
   test("numeric targets", async ({ page }) => {
     await open(page, listPath());
+    // Row 6 is also visible in the public Open list while the fixture identity connects.
+    await expect(page.getByTestId("s09-tab-needs")).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByTestId("s09-row-6")).toHaveAttribute("data-state", "you");
     await expect(page.getByTestId("s09-row-6")).toBeVisible();
     const h = height(page);
     const desk = isDesk(page);

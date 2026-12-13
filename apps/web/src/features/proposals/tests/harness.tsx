@@ -32,6 +32,26 @@ type HarnessScenario = Scenario | "flaggedKnown" | "unknownApproved";
 function edit(scenario: HarnessScenario): FixtureData {
   const data = createFixtureData();
   switch (scenario) {
+    case "twoOrders":
+    case "closedOrder": {
+      const p = proposal(data, "6");
+      const order = p.actions.find(a => a.kind === "perp.close");
+      if (order?.kind !== "perp.close") throw new Error("Missing order");
+      const asset = { mint: FIXTURE_USDC, symbol: "SOL", decimals: 6 };
+      p.actions = [
+        { ...order, kind: "perp.open", sizeUsd: "14.97", collateral: { asset, amount: "5" } },
+        { ...order, kind: "perp.open", market: "BTC", side: "long", sizeUsd: "17.123456", limitPrice: "100000.125",
+          account: data.positions[1]!.account, collateral: { asset, amount: "7.000001" } },
+      ];
+      if (scenario === "closedOrder") p.status = "cancelled";
+      break;
+    }
+    case "lateReading":
+      data.markets[0]!.mark.observedAt = OBSERVED_AT + 120_000;
+      break;
+    case "repeatedLeg":
+      data.positions.unshift({ ...data.positions[0]!, liquidationPrice: "99999" });
+      break;
     case "records":
       return configRecords(data);
     case "payments":

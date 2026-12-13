@@ -7,7 +7,7 @@
  */
 import type { AssetRef, DecodedAction, Exact, ProposalView, RiskFlag, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { compare, divide, fromRaw, multiply, subtract } from "@opensquadron/risk";
-import { age, clock, shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
+import { age, clock, shortKey, tokenAmount } from "@opensquadron/ui-web";
 import type { TagId } from "@opensquadron/ui-web";
 import { describe, parseStoredMessage } from "@opensquadron/decode";
 import { verifiedSymbol } from "../../data/live/tokens.ts";
@@ -16,7 +16,8 @@ import { isEndpointBehindError } from "../../data/live/index.ts";
 import { isExecuteCheckBehind } from "./executeCheck.ts";
 import { paymentReview } from "./payments.ts";
 import { duration, unlockTime } from "./timing.ts";
-import { VENUE_WORDS, W } from "./words.ts";
+import { exactUnits, fundingTerm, isMovement, isOrder, sizeTerms, venueTerms } from "./venueTerms.ts";
+import { W } from "./words.ts";
 import type { KindWord } from "./words.ts";
 
 import { voters, memberOf, isWatchOnly, isOpen, isFinished, hasVoted, executionBlock, chainLocked, unlocked, hasUnknownInstruction, needsYou, type Viewer } from "./eligibility.ts";
@@ -109,13 +110,15 @@ const SETUP = new Set<DecodedAction["kind"]>(["compute.budget", "memo", "account
 
 /** The action that names the proposal: the first one that is not budget or account setup. */
 export function leadAction(p: ProposalView): DecodedAction | undefined {
-  return p.actions.find((a) => !SETUP.has(a.kind)) ?? p.actions[0];
+  return p.actions.find((a) => !SETUP.has(a.kind)) ?? p.actions.find(isMovement) ?? p.actions.find(a => a.kind === "perp.account") ?? p.actions[0];
 }
 
 export function actionHeading(p: ProposalView): string {
   if (p.kind === "batch") return "Review batch items";
   const payment = paymentReview(p.actions);
   if (payment?.heading) return payment.heading;
+  const { heading } = venueTerms(p.actions);
+  if (heading) return heading;
   const lead = leadAction(p);
   return lead ? proposalDescription(lead).title : `#${p.index}`;
 }
@@ -123,6 +126,7 @@ export function actionHeading(p: ProposalView): string {
 export function kindWord(p: ProposalView): KindWord {
   if (p.kind === "batch") return "Batch";
   if (p.kind === "config") return "Settings change";
+  if (venueTerms(p.actions).heading) return "Multiple";
   const a = leadAction(p);
   switch (a?.kind) {
     case "transfer":
@@ -142,86 +146,44 @@ export function kindWord(p: ProposalView): KindWord {
   }
 }
 
-type Perp = Extract<DecodedAction, { kind: "perp.open" | "perp.close" }>;
-
-export function perpActions(p: ProposalView): Perp[] {
-  return p.actions.filter((a): a is Perp => a.kind === "perp.open" || a.kind === "perp.close");
-}
-
 export function isKeeper(p: ProposalView): boolean {
-  return perpActions(p).some((a) => a.settle === "keeper");
+  return p.actions.some(a => isOrder(a) && a.settle === "keeper");
 }
 
-/** "SOL" from "SOL-PERP". */
-export function baseSymbol(market: string): string {
-  return market.split("-")[0] ?? market;
-}
-
-/** Base size of a perp action: its own, or its USD size at the mark, four places toward zero. */
-export function perpBase(a: Perp, mark: Exact | undefined): Exact | undefined {
-  if (a.sizeBase !== undefined) return a.sizeBase;
-  if (a.sizeUsd !== undefined && mark !== undefined && compare(mark, "0") > 0) return divide(a.sizeUsd, mark, { places: 4, rounding: "towardZero" });
-  return undefined;
-}
-
-export function perpNotional(a: Perp, mark: Exact | undefined): Exact | undefined {
-  if (a.sizeUsd !== undefined) return a.sizeUsd;
-  if (a.sizeBase !== undefined && mark !== undefined) return multiply(a.sizeBase, mark);
-  return undefined;
-}
-
-const SOL_DECIMALS = 9;
-
-/** Only show collateral explicitly decoded for this account and this venue. */
-function collateralLine(p: ProposalView, a: Perp): string | undefined {
-  const eligible = p.actions.filter((x): x is Extract<DecodedAction, { kind: "perp.collateral" }> =>
-    x.kind === "perp.collateral" && x.account === a.account && x.venue === a.venue && x.direction === "deposit");
-  const amount = a.collateral ?? (a.kind === "perp.open" && eligible.length === 1 && perpActions(p).length === 1 ? eligible[0] : undefined);
-  if (!amount) return undefined;
-  return tokenAmount(amount.amount, assetLabel(amount.asset), amount.asset.decimals, "halfEven") + " collateral";
-}
-
-/** A leveraged position size and the funds committed to it have different units. */
-export function stripAmount(p: ProposalView): string | undefined {
-  if (p.kind === "batch") return;
-  const payments = paymentReview(p.actions);
-  if (payments) return payments.total?.display;
-  const a = leadAction(p);
-  if (!a) return undefined;
-  switch (a.kind) {
-    case "swap":
-      return tokenAmount(a.sellAmount, assetLabel(a.sell), a.sell.decimals, "halfEven");
-    case "perp.open":
-    case "perp.close": {
-      const size = a.sizeUsd !== undefined ? usd(a.sizeUsd, "halfEven") + " notional"
-        : a.sizeBase !== undefined ? tokenAmount(a.sizeBase, baseSymbol(a.market), SOL_DECIMALS, "halfEven") + " position" : undefined;
-      return [size, collateralLine(p, a)].filter(Boolean).join(" · ") || undefined;
-    }
-    case "perp.collateral":
-      return tokenAmount(a.amount, assetLabel(a.asset), a.asset.decimals, "halfEven") + " collateral";
-    default:
-      return undefined;
-  }
-}
-
-/** The S10 amount line: "1.0000 SOL short, $130.00 notional" for a perp, the strip amount otherwise. */
-export function amountLine(p: ProposalView, mark: Exact | undefined): string | undefined {
+/** Report only explicit proposal terms. A venue mark belongs with the live estimate. */
+function proposalAmount(p: ProposalView, detail: boolean): string | undefined {
   if (p.kind === "batch") return;
   const payments = paymentReview(p.actions);
   if (payments) {
-    if (!payments.total) return undefined;
-    return payments.lines.length > 1 ? "Transfer total · " + payments.total.display : payments.total.display;
+    if (!payments.total) return;
+    return detail && payments.lines.length > 1 ? "Transfer total · " + payments.total.display : payments.total.display;
   }
+  const { heading, movements, orders, mixed } = venueTerms(p.actions);
+  if (detail && orders.length > 1 && !mixed) {
+    const markets = new Set(orders.map(o => o.market));
+    return orders.length + " orders · " + [...markets].join(", ");
+  }
+  if (heading) return;
   const a = leadAction(p);
-  if (a && (a.kind === "perp.open" || a.kind === "perp.close")) {
-    const base = perpBase(a, mark);
-    const notional = perpNotional(a, mark);
-    const side = a.side === "short" ? "short" : "long";
-    const size = base === undefined ? undefined : `${tokenAmount(base, baseSymbol(a.market), SOL_DECIMALS, "halfEven")} ${side}`;
-    const value = notional === undefined ? undefined : `${usd(notional, "halfEven")} notional`;
-    return [size, value, collateralLine(p, a)].filter(Boolean).join(", ") || undefined;
-  }
-  return stripAmount(p);
+  if (!a) return;
+  if (a.kind === "swap") return tokenAmount(a.sellAmount, assetLabel(a.sell), a.sell.decimals, "halfEven");
+  if (isMovement(a)) return fundingTerm(a) + (a.direction === "deposit" ? " deposit" : " withdrawal");
+  if (!isOrder(a)) return;
+  const { base, notional } = sizeTerms(a);
+  const size = base && base + (detail ? " " + a.side : " position");
+  const collateral = a.collateral && fundingTerm(a.collateral) + " collateral";
+  // A separate deposit funds an account. It may back other markets too.
+  const step = movements.length === 1 ? movements[0] : undefined;
+  const funding = step && fundingTerm(step) + (step.direction === "deposit" ? " deposit" : " withdrawal");
+  return [size, notional, collateral, funding].filter(Boolean).join(detail ? ", " : " · ") || undefined;
+}
+
+export function stripAmount(p: ProposalView): string | undefined {
+  return proposalAmount(p, false);
+}
+
+export function amountLine(p: ProposalView, _mark?: Exact): string | undefined {
+  return proposalAmount(p, true);
 }
 
 // ---- simulation ----
@@ -327,9 +289,9 @@ function percentOf(part: Exact, whole: Exact): Exact {
   return divide(multiply(part, "100"), whole, { places: 2, rounding: "towardZero" });
 }
 
-export function changeRows(p: ProposalView, snapshot: SquadronSnapshot, mark: Exact | undefined): ChangeRow[] {
-  const keeper = isKeeper(p) && perpActions(p).some((a) => a.kind === "perp.open");
-  const rows: ChangeRow[] = (p.simulation?.verdict === "confirmed" ? p.simulation.diffs : []).map((d, i) => {
+/** Only simulated balance changes. A keeper request is not evidence of a changed position. */
+export function changeRows(p: ProposalView, snapshot: SquadronSnapshot): ChangeRow[] {
+  return (p.simulation?.verdict === "confirmed" ? p.simulation.diffs : []).map((d, i) => {
     const symbol = assetLabel(d.asset);
     const before = fromRaw(d.before, d.asset.decimals);
     const after = fromRaw(d.after, d.asset.decimals);
@@ -338,30 +300,14 @@ export function changeRows(p: ProposalView, snapshot: SquadronSnapshot, mark: Ex
     return {
       key: `d${i}`,
       account: accountLabel(d.account, snapshot),
-      asset: keeper && compare(delta, "0") < 0 ? `${symbol}, ${W.heldUntilFill}` : symbol,
-      change: tokenAmount(delta, symbol, d.asset.decimals, "halfEven", "always"),
+      asset: symbol,
+      change: exactUnits(delta, symbol, d.asset.decimals, true),
       up: compare(delta, "0") > 0,
-      before: tokenAmount(before, symbol, d.asset.decimals, "halfEven"),
-      after: tokenAmount(after, symbol, d.asset.decimals, "halfEven"),
+      before: exactUnits(before, symbol, d.asset.decimals),
+      after: exactUnits(after, symbol, d.asset.decimals),
       gauge: { before: percentOf(before, big), after: percentOf(after, big) },
     };
   });
-  if (keeper) {
-    for (const [i, a] of perpActions(p).entries()) {
-      if (a.kind !== "perp.open") continue;
-      const base = perpBase(a, i === 0 ? mark : undefined);
-      if (base === undefined) continue;
-      const symbol = baseSymbol(a.market);
-      rows.push({
-        key: `p${i}`,
-        account: W.position(VENUE_WORDS[a.venue]),
-        asset: `${a.market} ${a.side}`,
-        change: tokenAmount(base, symbol, SOL_DECIMALS, "halfEven", "always"),
-        up: true,
-      });
-    }
-  }
-  return rows;
 }
 
 // ---- approvals ----

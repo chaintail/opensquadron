@@ -141,12 +141,13 @@ export const proposalsCss = String.raw`
 .pd-flag--info>.os-glyph{color:var(--color-text-muted)}
 .pd-flag dl{grid-column:2/-1;display:grid;grid-template-columns:auto 1fr;gap:0 var(--spacing-3);margin:0;color:var(--color-text-secondary)}
 .pd-flag dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.pd-chg{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--spacing-3);align-items:end}
+.pd-chg{display:grid;grid-template-columns:minmax(0,1fr) fit-content(64%);column-gap:var(--spacing-3);align-items:end}
 .pd-chg__l{display:flex;flex-direction:column;min-width:0}
 .pd-chg__a{color:var(--color-text-muted)}
-.pd-chg__d{white-space:nowrap;color:var(--color-text-primary)}
+.pd-chg__d{text-align:right;overflow-wrap:anywhere;color:var(--color-text-primary)}
 .pd-chg__d.is-up{color:var(--color-verdict-pass)}
 .pd-chg__ba{grid-column:1/-1;display:flex;align-items:center;flex-wrap:wrap;gap:var(--spacing-1) var(--spacing-2);margin-top:var(--spacing-2);color:var(--color-text-muted)}
+.pd-chg__ba>*{overflow-wrap:anywhere;min-width:0}
 .pd-chg__ba b{font-weight:inherit;color:var(--color-text-primary)}
 .pd-chg__ba .os-glyph{width:var(--layout-icon-small);height:var(--layout-icon-small)}
 .pd-chg .os-gauge{grid-column:1/-1;margin-top:var(--spacing-2)}
