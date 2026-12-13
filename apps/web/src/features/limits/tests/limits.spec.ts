@@ -6,12 +6,14 @@ import { VERIFIED_USDC_MINT, WRAPPED_SOL_MINT } from "../../../data/live/tokens.
 import { AGENT, CONTROLLER, DIRECTOR, MULTISIG, NEW_KEY, TREASURER } from "../../members-change/tests/constants.ts";
 import { openFixture } from "../../members/tests/openFixture.ts";
 import { walletInit } from "../../send/check/fakeWallet.ts";
+import { installTransferWallet, verifiedPayer } from "../../send/check/signingWallet.ts";
 import type { WalletControl } from "../../send/check/fakeWallet.ts";
 
 const PAGE = "/src/features/limits/tests/harness.html";
 
 async function open(page: Page, state = "default", wallet: string | null = CONTROLLER) {
-  if (wallet) await page.addInitScript(walletInit, { address: wallet, payerMark: true });
+  if (wallet === "signer") await installTransferWallet(page);
+  else if (wallet) await page.addInitScript(walletInit, { address: wallet });
   await openFixture(page, `${PAGE}?state=${state}`, "s31");
   if (wallet) {
     await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
@@ -50,7 +52,7 @@ async function wire(page: Page) {
   expect(await signed(page)).toBe(1);
   const tx = VersionedTransaction.deserialize(Buffer.from(sent.transactions[0]!, "base64"));
   const message = TransactionMessage.decompile(tx.message);
-  expect(message.payerKey.toBase58()).toBe(CONTROLLER);
+  expect(message.payerKey.toBase58()).toBe(await verifiedPayer(page, sent.transactions[0]!));
   expect(tx.signatures).toHaveLength(1);
   expect(tx.signatures[0]?.some((b) => b !== 0)).toBe(true);
   const instructions = message.instructions.filter((ix) => ix.programId.equals(squads.PROGRAM_ID));
@@ -90,7 +92,7 @@ test("existing limits identify all exceptions, precise Unix windows and retained
 });
 
 test("SOL proposal requires a hold and encodes a public seed, the selected vault, two members and one recipient", async ({ page }) => {
-  await open(page);
+  await open(page, "default", "signer");
   await page.getByTestId("s31-add").focus();
   await page.keyboard.press("Enter");
   await page.getByTestId("s31-vault").selectOption("1");
@@ -120,7 +122,7 @@ test("SOL proposal requires a hold and encodes a public seed, the selected vault
 });
 
 test("SPL cap verifies the mint, full u64 precision and explicit unrestricted scope", async ({ page }) => {
-  await open(page, "empty");
+  await open(page, "empty", "signer");
   await expect(page.getByTestId("s31-empty")).toContainText("No spending limits");
   await page.getByTestId("s31-add").click();
   await page.getByTestId("s31-token").selectOption(VERIFIED_USDC_MINT);
@@ -144,7 +146,7 @@ test("SPL cap verifies the mint, full u64 precision and explicit unrestricted sc
 });
 
 test("removal sends exactly the reviewed limit address and no other config change", async ({ page }) => {
-  await open(page, "rich");
+  await open(page, "rich", "signer");
   await page.getByTestId("s31-keys-0").locator("summary").click();
   const id = await page.getByTestId("s31-keys-0").locator(".s31-key").first().innerText();
   await page.getByTestId("s31-remove-0").click();
@@ -249,7 +251,7 @@ test("an externally removed limit blocks a completed keyboard hold before any wa
 });
 
 test("a changed limit during the wallet prompt invalidates the returned transaction before send", async ({ page }) => {
-  await open(page, "default");
+  await open(page, "default", "signer");
   await page.getByTestId("s31-remove-0").click();
   await page.evaluate(() => { (window as unknown as TestWindow).__sendWallet.next = "delay"; });
   await hold(page);
