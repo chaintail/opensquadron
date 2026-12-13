@@ -4,13 +4,16 @@ import type { ReactNode } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { Button, KitStyles, NBSP, SourceChip, Tag, ToneTag, shortKey, usd, Sheet } from "@opensquadron/ui-web";
 import type { AssetRef, ValuedBalance } from "@opensquadron/contracts";
+import { associatedTokenAddress } from "@opensquadron/solana";
+import { vaultPda } from "@opensquadron/txcheck";
 import { PRICE_FRESH_MS, outdated, positive } from "../../data/market/prices.ts";
-import { useSquadron, useBalances, useProposalHead } from "../../data/api/index.ts";
+import { useSquadron, useAccountBalances, useProposalHead } from "../../data/api/index.ts";
 import {
   IdentityControl, Link, navigate, ReadErrorText, useIdentity, useLocation, useOpenConnection, useOpenIdentity,
   useParams, usePushedScreen, useSettings,
 } from "../../app/index.ts";
 import { useAddressBook } from "../addressbook/store.ts";
+import { sourceNote } from "./accounts.ts";
 import { contactsOf } from "./addressbook.ts";
 import { useChain } from "./chain.ts";
 import { CreateSheet } from "./CreateSheet.tsx";
@@ -242,21 +245,22 @@ function SendEntry({ multisig, assetsPath, network }: { multisig: string; assets
     <DraftPreview draft={handoff.draft} hash={hash} path={pathname} network={network} copy={finish} fresh={fresh} />;
 
   const draft = handoff.step === "copied" ? handoff.terms : null;
-  const selection = draft ? { vaultIndex: draft.vaultIndex, mint: draft.mint, recipient: draft.to } : sendSelection(search);
+  const selection = draft ? { vaultIndex: draft.vaultIndex, mint: draft.mint, recipient: draft.to, source: undefined }
+    : sendSelection(search, network === "Devnet" ? "devnet" : "mainnet-beta");
   if (!selection) return (
     <section className="s07-note s07-note--stop" role="alert" data-testid="s07-invalid-selection">
-      <p>This link contains an invalid or repeated recipient, vault or token. Choose the details again in Assets.</p>
+      <p>This link contains an invalid or repeated recipient, vault or token, or a source for another network. Choose the details again in Assets.</p>
       <Link to={assetsPath} className="os-btn os-btn--secondary">{ADDED.openAssets}</Link>
     </section>
   );
   return <TransferForm key={JSON.stringify([multisig, selection, network, handoff.step])} multisig={multisig} assetsPath={assetsPath}
     vaultIndex={selection.vaultIndex} initialMint={selection.mint} initialRecipient={selection.recipient ?? ""} network={network}
-    draft={draft} fresh={fresh} />;
+    initialSource={selection.source} draft={draft} fresh={fresh} />;
 }
 
-function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRecipient, network, draft, fresh }: {
+function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSource, initialRecipient, network, draft, fresh }: {
   multisig: string; assetsPath: string; vaultIndex: number; initialMint: string | null; initialRecipient: string; network: string;
-  draft: TransferTerms | null; fresh: () => void;
+  initialSource: string | undefined; draft: TransferTerms | null; fresh: () => void;
 }) {
   const vault = `Vault ${vaultIndex}`;
   const { identity } = useIdentity();
@@ -264,16 +268,34 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
   const openIdentity = useOpenIdentity();
   const openConnection = useOpenConnection();
   const squadron = useSquadron({ multisig });
-  const balances = useBalances({ multisig, vaultIndex });
+  const balances = useAccountBalances({ multisig, vaultIndex });
   const key = identity.mode === "wallet" ? identity.key : null;
-  const { rows, multiple } = useMemo(() => transferSources(balances.data ?? [], vaultIndex), [balances.data, vaultIndex]);
-  // Pin the first selection. A price refresh may reorder rows, or a balance may disappear.
-  const [mint, setMint] = useState(initialMint);
-  const holding = mint === null ? rows[0] : rows.find(row => row.asset.mint === mint);
+  const { rows: sources, multiple, groups } = useMemo(() => transferSources(balances.data ?? [], vaultIndex), [balances.data, vaultIndex]);
+  const rows = draft ? sources.filter(row => !multiple.has(row.asset.mint)) : sources;
+  const blocked = [...groups.values()].filter(group => group.accounts && !group.available);
+  const vaultAddress = squadron.data?.vaults.find(v => v.index === vaultIndex)?.address;
+  // A split source requires an explicit selection, including when it ranks first by value.
+  // Keep the selected key when the feed reorders or an account disappears.
+  const [{ mint, source }, setSelection] = useState({ mint: initialMint, source: initialSource });
+  const candidate = mint === null ? rows.find(row => !multiple.has(row.asset.mint)) : rows.find(row => row.asset.mint === mint);
+  const group = groups.get(mint ?? candidate?.asset.mint ?? rows[0]?.asset.mint ?? blocked[0]?.asset.mint ?? "");
+  const evidence = candidate?.balance.tokenAccount;
+  const invalidSource = useMemo(() => {
+    if (!candidate || !evidence) return false;
+    try {
+      return !vaultAddress || vaultAddress !== candidate.balance.owner || vaultAddress !== vaultPda(multisig, vaultIndex) ||
+        associatedTokenAddress(vaultAddress, candidate.asset.mint, evidence.program) !== evidence.address;
+    } catch {
+      return true;
+    }
+  }, [candidate, evidence, vaultAddress, vaultIndex, multisig]);
+  const staleSource = source !== undefined && source !== evidence?.address;
+  const needsSelection = !source && group?.available && group.accounts > 1;
+  const holding = invalidSource || staleSource || needsSelection ? undefined : candidate;
   const asset = holding?.asset;
   useLayoutEffect(() => {
-    if (mint === null && asset) setMint(asset.mint);
-  }, [asset, mint]);
+    if (asset && (mint === null || (!source && evidence))) setSelection({ mint: asset.mint, source: evidence?.address });
+  }, [asset, mint, source, evidence]);
   const held = holding ? holdingAmount(holding) : "0";
   const symbol = asset ? sendLabel(asset) : "";
   const [entries, setEntries] = useState<Entry[]>(() => [
@@ -345,7 +367,6 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
       .flatMap(p => p.actions.flatMap(a => (a.kind === "transfer" ? [a.to] : [])));
     return knownRecipients(contacts, prior);
   }, [contacts, proposals.data, proposals.isError, multisig]);
-  const vaultAddress = squadron.data?.vaults.find(v => v.index === vaultIndex)?.address;
   const { rows: lines, total, payments, metadata, combinedError, many, max } = evaluate(entries,
     { asset, symbol, held, multisig, vault, vaultAddress, payer: key, contacts, scope, known });
   const changedContact = lines.some(row => row.changed);
@@ -363,8 +384,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
   }, [entries]);
   const loading = squadron.isPending || balances.isPending;
   const failed = (squadron.isError && !squadron.data) || (balances.isError && !balances.data);
-  const empty = !loading && !failed && rows.length === 0 && multiple.size === 0;
-  const splitSource = mint === null ? multiple.size > 0 && rows.length === 0 : multiple.has(mint);
+  const empty = !loading && !failed && mint === null && !group;
   const missing = !empty && !loading && !failed && !holding;
   const refreshFailed = !failed && (squadron.isRefetchError || balances.isRefetchError);
   const unavailable = loading || failed || empty || missing;
@@ -412,7 +432,10 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
     !unavailable && !previous && !storageError && !refreshFailed && !mismatched && !memoError && scanning === null && recipient && payments &&
     asset && holding && key && mayPropose && chain.status === "ready"
       ? { multisig: chain.multisig, vaultIndex, creator: key, asset, balanceRaw: holding.raw,
-          ...(broadcast && squadron.data ? { reviewedVault: holding.balance.owner, minContextSlot: squadron.data.slot } : {}),
+          ...((broadcast || evidence) && squadron.data ? {
+            reviewedVault: holding.balance.owner, minContextSlot: Math.max(squadron.data.slot, evidence?.slot ?? 0),
+          } : {}),
+          ...(evidence ? { reviewedSource: { address: evidence.address, program: evidence.program } } : {}),
           ...recipient, additional: payments.slice(1), memo }
       : null;
   // Normalized wire amounts can be identical after an edit. Still retire the earlier review.
@@ -449,9 +472,9 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
     if (scanning !== null) update(scanning, row => chosen(row, address));
     setScanning(null);
   }, [scanning, update]);
-  const chooseAsset = (next: string) => {
-    if (next !== mint) setEntries(current => current.map(row => ({ ...row, amount: "" })));
-    setMint(next);
+  const chooseAsset = (next: string, address: string | undefined) => {
+    if (next !== mint || address !== source || !holding) setEntries(current => current.map(row => ({ ...row, amount: "" })));
+    setSelection({ mint: next, source: address });
     setPickAsset(false);
   };
   const begin = (alsoApprove: boolean) => {
@@ -501,17 +524,29 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
     : <Tag id="notSimulated" />;
   const current = !!review && checkedInput && rpc === review.rpc && !!input && plannedFor(review.planned, input) &&
     simulation.planned === review.planned && (!review.alsoApprove || holdsToApprove);
+  const split = holding && group && group.accounts > 1;
+  const showPicker = rows.length > 1 || blocked.length > 0;
+  const unavailableNote = invalidSource ? "Couldn’t verify the associated token account for this vault."
+    : draft && group && group.accounts > 1 ? "Assistant drafts can’t use a balance split across multiple token accounts."
+    : group ? sourceNote(group, sendLabel(group.asset)) : "";
+  const unavailableList = blocked.map(other => (
+    <p className="os-t-caption s07-mint" key={other.asset.mint}>
+      <strong>{sendLabel(other.asset)} unavailable</strong>
+      <bdi className="os-t-mono-small" dir="ltr">{other.asset.mint}</bdi>
+      {sourceNote(other, sendLabel(other.asset))}
+    </p>
+  ));
   const selector = (
     <span data-testid="s07-asset">
-      <button type="button" className="s07-select os-press" disabled={inert || rows.length < 2}
+      <button type="button" className="s07-select os-press" disabled={inert || !showPicker}
         aria-haspopup="dialog" aria-label={`Choose asset, ${symbol}`} onClick={() => setPickAsset(true)}>
         <span className="os-t-label">{asset ? symbol : <Skel />}</span>
-        {rows.length > 1 ? <Caret /> : null}
+        {showPicker ? <Caret /> : null}
       </button>
     </span>
   );
   const balance = <span className="s07-sub os-t-caption" data-numeric="" data-testid="s07-balance">
-    {asset ? `${balanceText(held, asset)} balance` : <Skel />}
+    {asset ? `${balanceText(held, asset)} ${split ? "available" : "balance"}` : <Skel />}
   </span>;
   const detail = <>
     {asset?.mint === "SOL" ? (
@@ -522,6 +557,13 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
       <div className="os-t-caption s07-mint" data-testid="s07-identity">
         <span>{assetIdentity(asset)}</span>
         <bdi className="os-t-mono-small" dir="ltr">{asset.mint}</bdi>
+        {split && evidence && (
+          <div className="s07-mint" data-testid="s07-source-breakdown">
+            <span>{sourceNote(group, symbol)}</span>
+            <span>Send from the associated account</span>
+            <bdi className="os-t-mono-small" dir="ltr">{evidence.address}</bdi>
+          </div>
+        )}
       </div>
     ) : null}
     {holding ? <PriceEstimate price={holding.balance.price} amount={total ?? "0"} /> : null}
@@ -556,18 +598,20 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
       ) : null}
       {empty || missing ? (
         <div className="s07-note" role="status" data-testid={empty ? "s07-empty" : "s07-missing"}>
-          <p className="os-t-label">{empty ? `${vault} has no funds to send.` :
-            splitSource ? `This balance is split across multiple token accounts in ${vault}.` :
+          <p className="os-t-label">{empty ? `No funds to send were found in ${vault}.` :
+            staleSource ? "The selected source account is unavailable." :
+            needsSelection && !draft ? `Choose a source in ${vault}.` :
             `The selected token is unavailable in ${vault}.`}</p>
-          {splitSource ? <p className="os-t-caption">Send requires one funded source account per token.</p> : null}
+          {mint === null && !rows.length ? unavailableList : unavailableNote ? <p className="os-t-caption">{unavailableNote}</p> : null}
           {empty ? <p className="os-t-caption">Receive funds into {vault} first.</p> : rows.length > 0 ?
             <Button small onClick={() => setPickAsset(true)}>{ADDED.pickAsset}</Button> : null}
-          <Link to={assetsPath} className="os-btn os-btn--small os-btn--secondary">{ADDED.openAssets}</Link>
+          {!empty && <Button small onClick={retry} testId="s07-source-refresh">Refresh balances</Button>}
+          <Link to={vaultAddress ? `${assetsPath}?vault=${vaultIndex}` : assetsPath} className="os-btn os-btn--small os-btn--secondary">{ADDED.openAssets}</Link>
         </div>
       ) : null}
-      {!missing && !loading && !failed && multiple.size > 0 ? (
+      {!missing && !loading && !failed && blocked.some(other => other.accounts > 1) ? (
         <p className="s07-note s07-note--review os-t-caption" role="status" data-testid="s07-split-accounts">
-          Tokens held across multiple funded accounts are unavailable for this transfer.
+          Some tokens are unavailable. Choose an asset to see which accounts hold them.
         </p>
       ) : null}
       {refreshFailed ? (
@@ -641,7 +685,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
                 <dd className="os-t-label" data-numeric="">{loading ? <Skel /> : asset && total ? shownAmount(total, symbol, asset.decimals) : "—"}</dd>
               </div>
               <div className="s07-row" data-testid="s07-preview-after">
-                <dt className="os-t-body">{WORDS.after(vault)}{preview.keepsReserve ? <span className="os-t-caption s07-note-line">{WORDS.keeps(`${preview.keepsReserve}${NBSP}SOL`)}</span> : null}</dt>
+                <dt className="os-t-body">{split ? "Associated account after transfer" : WORDS.after(vault)}{preview.keepsReserve ? <span className="os-t-caption s07-note-line">{WORDS.keeps(`${preview.keepsReserve}${NBSP}SOL`)}</span> : null}</dt>
                 <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : asset && total && !combinedError ? shownAmount(preview.after, symbol, asset.decimals) : "—"}</dd>
               </div>
               {rent ? (
@@ -704,16 +748,21 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
         <div className="s07-assets" role="listbox" aria-label={WORDS.asset}>
           {rows.map((r, i) => (
             <button key={`${r.asset.mint}-${i}`} type="button" role="option" aria-selected={r.asset.mint === asset?.mint}
-              className="s07-assetrow os-press" onClick={() => chooseAsset(r.asset.mint)}>
+              className="s07-assetrow os-press" onClick={() => chooseAsset(r.asset.mint, r.balance.tokenAccount?.address)}>
               <AssetDisc asset={r.asset} />
               <span className="s07-assetinfo">
-                <span className="os-t-label">{balanceText(holdingAmount(r), r.asset)}</span>
+                <span className="os-t-label">{balanceText(holdingAmount(r), r.asset)}{multiple.has(r.asset.mint) && " available"}</span>
                 {r.asset.mint !== "SOL" && <span className="os-t-caption s07-sub">{assetIdentity(r.asset)}</span>}
                 <span className="os-t-mono-small s07-sub">{r.asset.mint === "SOL" ? "Native SOL" : r.asset.mint}</span>
+                {multiple.has(r.asset.mint) && <>
+                  <span className="os-t-caption">{sourceNote(groups.get(r.asset.mint)!, sendLabel(r.asset))}</span>
+                  <span className="os-t-mono-small">{r.balance.tokenAccount?.address}</span>
+                </>}
               </span>
             </button>
           ))}
         </div>
+        {unavailableList}
       </Sheet>
       <Scanner open={scanning !== null} onClose={() => setScanning(null)} onFound={scanned} />
       {review ? (

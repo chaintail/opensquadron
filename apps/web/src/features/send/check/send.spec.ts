@@ -12,7 +12,7 @@ import { decodeStoredMessage } from "@opensquadron/decode";
 import { encodeVaultMessage, sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { SignIntent } from "@opensquadron/contracts";
 import { draftPath } from "@opensquadron/contracts/agentic";
-import { MULTISIG, READ_AT, RECIPIENT, TREASURER } from "./constants.ts";
+import { ACCOUNT_CREATE_KEY, MULTISIG, READ_AT, RECIPIENT, TREASURER } from "./constants.ts";
 import type { WalletControl } from "./fakeWallet.ts";
 import type { Bank } from "../dev/bank.ts";
 import { walletInit } from "./fakeWallet.ts";
@@ -28,7 +28,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function open(page: Page, o: { case?: string; wallet?: boolean; query?: string } = {}) {
-  if (o.wallet !== false) await installTransferWallet(page);
+  if (o.wallet !== false && o.case?.startsWith("account-")) await page.addInitScript(walletInit, { address: TREASURER, refuse: true });
+  else if (o.wallet !== false) await installTransferWallet(page);
   await page.clock.setFixedTime(READ_AT + 4_000);
   await page.goto(`${PAGE}?case=${o.case ?? "default"}&${o.query ?? ""}`);
   await page.getByTestId("s07").waitFor();
@@ -1047,6 +1048,105 @@ test("multiple funded accounts cannot silently resolve to one balance", async ({
   await expect(page.getByTestId("s07-amount")).toHaveValue("");
   await expect(page.getByTestId("s07-split-accounts")).toBeVisible();
   await expect(page.getByTestId("s07-create")).toBeDisabled();
+});
+
+test.describe("associated source", () => {
+  const [multisigPda] = squads.getMultisigPda({ createKey: new PublicKey(ACCOUNT_CREATE_KEY) });
+  const [vault] = squads.getVaultPda({ multisigPda, index: 0 });
+  const source = getAssociatedTokenAddressSync(new PublicKey(USDC), vault, true).toBase58();
+  const query = `vault=0&mint=${USDC}`;
+  const pinned = `${query}&source=${source}&network=mainnet-beta`;
+
+  test("an unpinned split requires a choice and the picker identifies the account, total and separate funds", async ({ page }) => {
+    await open(page, { case: "account-split", query });
+    await expect(page.getByTestId("s07-missing")).toContainText("Choose a source in Vault 0");
+    await expect(page.getByTestId("s07-create")).toHaveCount(0);
+    await page.getByRole("button", { name: "Choose an asset" }).click();
+    const pick = page.getByTestId("s07-asset-sheet").getByRole("option").filter({ hasText: "USDC" });
+    await expect(pick).toContainText(source);
+    await expect(pick).toContainText("12 USDC total in these accounts. 4 USDC in the associated account. 8 USDC held separately.");
+    await pick.press("Enter");
+    await expect(page.getByTestId("s07-source-breakdown")).toContainText(source);
+    await page.getByTestId("s07-quick-max").click();
+    await expect(page.getByTestId("s07-amount")).toHaveValue("4");
+    await fillForm(page, "4.000001");
+    await expect(page.getByTestId("s07-create")).toBeDisabled();
+    await page.getByTestId("s07-amount").fill("3");
+    await expect(page.getByTestId("s07-create")).toBeEnabled();
+    await expect(page.getByTestId("s07-preview-after")).toContainText("Associated account after transfer");
+    await expect(page.getByTestId("s07-preview-after").locator("dd")).toHaveText("1.00 USDC");
+    await readablePayments(page, ['[data-testid="s07-source-breakdown"] span', '[data-testid="s07-source-breakdown"] bdi']);
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("the selected source caps every payment and the review shows its exact key and balance", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await open(page, { case: "account-split", query: pinned });
+    await expect(page.getByTestId("s07-balance")).toContainText("4.00 USDC available");
+    await fillForm(page, "3");
+    await page.getByTestId("s07-add").click();
+    await page.getByTestId("s07-recipient-2").fill(second);
+    await page.getByTestId("s07-amount-2").fill("1.000001");
+    await expect(page.getByTestId("s07-create")).toBeDisabled();
+    await page.getByTestId("s07-amount-2").fill("1");
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-hold")).toBeEnabled();
+    await expect(page.getByTestId("s07-review-source")).toHaveText(source);
+    await expect(page.getByTestId("s07-review-balance")).toHaveText("4.00 USDC");
+    await readablePayments(page, ['[data-testid="s07-review-source"]', '[data-testid="s07-review-balance"]']);
+    await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.disconnect());
+    await expect(page.getByTestId("s07-sign-stopped")).toContainText("changed");
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("a network switch retires an account-specific review and its entry link", async ({ page }) => {
+    await open(page, { case: "account-split", query: pinned });
+    await fillForm(page, "2");
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-hold")).toBeEnabled();
+    await page.evaluate(() => {
+      const key = "opensquadron.settings.v1";
+      localStorage.setItem(key, JSON.stringify({ version: 1, network: "devnet" }));
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    });
+    await expect(page.getByTestId("s07-invalid-selection")).toContainText("another network");
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("a changed account amount after simulation requires another review", async ({ page }) => {
+    await open(page, { case: "account-split", query: pinned });
+    await fillForm(page, "2");
+    await expect(page.getByTestId("s07-create")).toBeEnabled();
+    await page.evaluate(key => {
+      const [bank] = (window as unknown as FixtureWindow).__opensquadronBanks.values();
+      const data = bank!.read(key)!.data;
+      data[64] = data[64]! ^ 1;
+    }, source);
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-sign-stopped")).toContainText("balance differs");
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  for (const [name, reason] of [
+    ["separate", "8 USDC held separately"], ["empty", "Use Receive"], ["frozen", "account is frozen"],
+    ["unsupported", "doesn’t support"], ["forged", "Couldn’t verify"], ["stale", "selected source account is unavailable"],
+  ] as const) test(`${name} holdings keep the selected token unavailable without substituting SOL`, async ({ page }) => {
+    await open(page, { case: name === "stale" ? "account-split" : "account-" + name,
+      query: name === "stale" ? pinned.replace(source, TREASURER) : query, wallet: false });
+    await expect(page.getByTestId("s07-missing")).toContainText(reason);
+    await expect(page.getByTestId("s07-create")).toHaveCount(0);
+    await expect(page.getByTestId("s07-amount")).toHaveCount(0);
+    await expect(page.getByTestId("s07-missing").getByRole("link")).toHaveAttribute("href", /\/assets\?vault=0$/);
+  });
+
+  test("duplicate source evidence stops the read before entry", async ({ page }) => {
+    await open(page, { case: "account-duplicate", query, wallet: false });
+    await expect(page.getByTestId("s07-error")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("s07-create")).toHaveCount(0);
+  });
 });
 
 test.describe("contact and balance provenance", () => {

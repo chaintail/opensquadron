@@ -42,6 +42,8 @@ export interface TransferInput extends Payment {
   /** The raw balance visible in the form. A projection can block a stale review, never authorize one. */
   balanceRaw?: string;
   reviewedVault?: Address;
+  /** A veto only. The verified mint owner and derived vault always determine the instruction source. */
+  reviewedSource?: { address: Address; program: Address };
   /** Don't accept signing reads below the source snapshot's slot. */
   minContextSlot?: number;
   memo: string;
@@ -171,6 +173,8 @@ export function plannedFor(planned: PlannedTransfer, input: TransferInput): bool
   return a.multisig === input.multisig && a.vaultIndex === input.vaultIndex && a.creator === input.creator &&
     a.asset.mint === input.asset.mint && a.asset.decimals === input.asset.decimals &&
     a.memo === input.memo && a.balanceRaw === input.balanceRaw && a.reviewedVault === input.reviewedVault &&
+    a.reviewedSource?.address === input.reviewedSource?.address && a.reviewedSource?.program === input.reviewedSource?.program &&
+    (!input.reviewedSource || (planned.source === input.reviewedSource.address && planned.tokenProgram === input.reviewedSource.program)) &&
     a.minContextSlot === input.minContextSlot && JSON.stringify(paymentsOf(a)) === JSON.stringify(paymentsOf(input));
 }
 
@@ -287,6 +291,9 @@ async function transferState(rpc: Rpc, input: TransferInput, minContextSlot = 0)
     bytes.fill(0, 36, 44);
     mintState = b64(bytes);
   }
+  if (input.reviewedSource && (tokenProgram !== input.reviewedSource.program || source !== input.reviewedSource.address ||
+      input.balanceRaw === undefined || input.reviewedVault !== vault))
+    throw new SendStop("assetMismatch", "The associated token account differs from the one selected. Refresh balances.");
   if (input.balanceRaw !== undefined && input.balanceRaw !== balanceRaw)
     throw new SendStop("planChanged", "The vault balance differs from the form. Refresh balances and review again.");
   const total = sum(payments.map(p => rawOf(p.amount, input.asset)));

@@ -8,6 +8,8 @@ import { add, compare, divide, fromRaw, multiply, normalize, quantize, subtract,
 import { NBSP, tokenAmount } from "@opensquadron/ui-web";
 import { verifiedSymbol, verifiedToken, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
 import { assetLabel, isAddress } from "../../app/address.ts";
+import type { AccountBalance } from "../../data/api/index.ts";
+import { accountGroups, type AccountGroup } from "./accounts.ts";
 
 /** Lamports a system account must keep to stay open: 128 bytes of account overhead at 6,960 lamports per byte. */
 export const VAULT_RESERVE_LAMPORTS: U64 = "890880";
@@ -47,23 +49,23 @@ export interface Holding {
   asset: AssetRef;
   /** Raw base units. */
   raw: U64;
-  balance: ValuedBalance;
+  balance: AccountBalance;
 }
 
-/** The balance feed has one row per funded account, with no account key.
- * Multiple funded accounts for a mint cannot safely be treated as the associated account. */
-export function transferSources(balances: readonly ValuedBalance[], vaultIndex: number) {
-  const rows = balances.filter((b) => b.holder === "vault" && b.vaultIndex === vaultIndex && compare(b.amount, "0") > 0);
-  rows.sort((a, b) => compare(b.valueUsd ?? "0", a.valueUsd ?? "0"));
-  const sources = new Map<string, Holding>();
+/** The available balance is the associated row alone. Keep the split marker even
+ * for a usable source so an assistant draft never acquires a new permission. */
+export function transferSources(balances: readonly AccountBalance[], vaultIndex: number) {
+  const rows: Holding[] = [];
   const multiple = new Set<string>();
-  for (const balance of rows) {
-    const { mint } = balance.asset;
-    if (sources.has(mint)) multiple.add(mint);
-    sources.set(mint, { asset: balance.asset, raw: balance.amount, balance });
+  const groups = new Map<string, AccountGroup>();
+  for (const group of accountGroups(balances, vaultIndex)) {
+    groups.set(group.asset.mint, group);
+    if (group.accounts > 1) multiple.add(group.asset.mint);
+    const balance = group.available;
+    if (balance) rows.push({ asset: balance.asset, raw: balance.amount, balance });
   }
-  for (const mint of multiple) sources.delete(mint);
-  return { rows: [...sources.values()], multiple };
+  rows.sort((a, b) => compare(b.balance.valueUsd ?? "0", a.balance.valueUsd ?? "0"));
+  return { rows, multiple, groups };
 }
 
 /** One unambiguous funded holding per mint, by value. */
@@ -80,19 +82,29 @@ export function reserveOf(asset: AssetRef): Exact {
   return asset.mint === "SOL" ? fromRaw(VAULT_RESERVE_LAMPORTS, 9) : "0";
 }
 
-/** A link can name a vault, a mint and one recipient. Invalid links never fall back to Vault 0. */
-export function sendSelection(search: string): { vaultIndex: number; mint: string | null; recipient?: Address } | null {
+/** A source key is a check against the associated address on this network, never an instruction target. */
+export function sendSelection(search: string, network?: string): {
+  vaultIndex: number; mint: string | null; recipient?: Address; source?: Address;
+} | null {
   const params = new URLSearchParams(search);
   const vault = params.get("vault") ?? "0";
   const mint = params.get("mint");
   const recipient = params.get("recipient");
+  const source = params.get("source");
+  if ([...params.keys()].some(name => /^(source|network)(\[.*\])?$/i.test(name.trim()) &&
+      name !== "source" && name !== "network")) return null;
+  if (source !== null || params.has("network")) {
+    if (!source || !isAddress(source) || !params.has("vault") || !mint || mint === "SOL" ||
+        params.getAll("source").length !== 1 || params.getAll("network").length !== 1 ||
+        !network || params.get("network") !== network) return null;
+  }
   const alternate = [...params.keys()].some((name) => name !== "recipient" && /^(recipient(s|\[[^\]]*\])?|address|to)$/i.test(name.trim()));
   if (alternate || params.getAll("recipient").length > 1 ||
       (recipient !== null && (recipient !== recipient.trim() || readRecipient(recipient).kind !== "ok"))) return null;
   if (params.getAll("vault").length > 1 || params.getAll("mint").length > 1 ||
       !/^(?:0|[1-9]\d{0,2})$/.test(vault) || Number(vault) > 255 ||
       (mint !== null && mint !== "SOL" && !isAddress(mint))) return null;
-  return { vaultIndex: Number(vault), mint, ...(recipient === null ? {} : { recipient }) };
+  return { vaultIndex: Number(vault), mint, ...(recipient === null ? {} : { recipient }), ...(source ? { source } : {}) };
 }
 
 /** A token name is metadata. Never let it impersonate native SOL or hide the mint with control characters. */

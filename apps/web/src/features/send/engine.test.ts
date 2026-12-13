@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { TREASURER as creator, RECIPIENT as recipient } from "./check/constants.ts";
 import type { Rpc } from "@opensquadron/contracts";
 import { decodeStoredMessage, describe } from "@opensquadron/decode";
-import { associatedTokenAddress } from "@opensquadron/solana";
+import { associatedTokenAddress, TOKEN_PROGRAM, TOKEN_2022_PROGRAM } from "@opensquadron/solana";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { encodeVaultMessage, verifyPrepared } from "@opensquadron/txcheck";
 import { Keypair } from "@solana/web3.js";
@@ -78,6 +78,62 @@ test("an SPL transfer to an existing token account carries no account create", a
   const p2 = await planTransfer(b.rpc, input(b, { recipient: other }));
   assert.equal(p2.createsAccount, false);
   assert.deepEqual(p2.actions.map((a) => a.kind), ["transfer"]);
+});
+
+test("a source pin cannot supply another instruction key, vault, token program, amount or balance", async () => {
+  const b = bank();
+  const source = associatedTokenAddress(b.vault, USDC);
+  const reviewedSource = { address: source, program: TOKEN_PROGRAM };
+  const selected = input(b, { reviewedSource, balanceRaw: "12230000000", reviewedVault: b.vault, minContextSlot: 4000 });
+  const plan = await planTransfer(b.rpc, selected);
+  const prepared = await prepareCreate(b.rpc, selected, plan, false);
+  assert.ok(prepared.ok);
+  const { checked } = prepared.value;
+  assert.equal(carriedTransfer(checked, selected, plan)?.from, source);
+  const changed: TransferInput[] = [
+    { ...selected, reviewedSource: { ...reviewedSource, address: other } },
+    { ...selected, reviewedSource: { ...reviewedSource, program: TOKEN_2022_PROGRAM } },
+    { ...selected, balanceRaw: "12230000001" },
+    { ...selected, vaultIndex: 1 },
+    { ...selected, minContextSlot: 4001 },
+    { ...selected, asset: { ...usdc, decimals: 9 } },
+    { ...selected, asset: sol, balanceRaw: "7000000000", amount: "1" },
+    { ...selected, amount: "12230", additional: [{ recipient: other, amount: "0.000001" }] },
+  ];
+  for (const altered of changed) {
+    assert.equal(carriedTransfer(checked, altered, plan), null);
+    assert.equal((await prepareCreate(b.rpc, altered, plan, false)).ok, false);
+    await assert.rejects(planTransfer(b.rpc, altered), SendStop);
+  }
+  assert.equal(b.sent.length, 0);
+});
+
+test("every recipient uses the pinned associated account and a changed balance or freeze stops a fresh review", async () => {
+  const b = bank();
+  const address = associatedTokenAddress(b.vault, USDC);
+  const selected = input(b, { reviewedSource: { address, program: TOKEN_PROGRAM }, balanceRaw: "12230000000",
+    reviewedVault: b.vault, amount: "2", additional: [{ recipient: other, amount: "1.000001" }] });
+  const plan = await planTransfer(b.rpc, selected);
+  const simulation = await simulatePlanned(b.rpc, plan, creator);
+  assert.equal(simulation.verdict, "confirmed");
+  const prepared = await prepareCreate(b.rpc, selected, plan, false);
+  assert.ok(prepared.ok);
+  const { actions } = carried(prepared.value.checked);
+  assert.deepEqual(actions.filter(a => a.kind === "transfer").map(a => [a.from, a.amount]),
+    [[address, "2"], [address, "1.000001"]]);
+  const check = () => recheckForWallet(b.rpc, selected, plan, false, simulation, prepared.value);
+  await check();
+  const src = b.read(address)!;
+  for (const [offset, change] of [[64, 1], [108, 3], [0, 1], [32, 1]] as const) {
+    const before = src.data[offset]!;
+    src.data[offset] = before ^ change;
+    await assert.rejects(planTransfer(b.rpc, selected), SendStop);
+    await assert.rejects(check(), SendStop);
+    src.data[offset] = before;
+  }
+  src.owner = TOKEN_2022_PROGRAM;
+  await assert.rejects(check(), SendStop);
+  assert.equal(b.sent.length, 0);
 });
 
 test("a SOL transfer and create-and-approve", async () => {

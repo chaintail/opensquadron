@@ -8,12 +8,14 @@
 import "../../../data/live/runtime.ts";
 import { createRoot } from "react-dom/client";
 import { vaultPda } from "@opensquadron/squads";
+import { multisigPda } from "@opensquadron/txcheck";
+import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
 import "../../../app/shell.css";
 import { App } from "../../../app/App.tsx";
 import { registerMobileWallet } from "../../../app/wallet.tsx";
-import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
-import type { DataProvider } from "../../../data/api/index.ts";
-import { MULTISIG, RECIPIENT, TREASURER } from "./constants.ts";
+import { createFixtureData, createFixtureProvider, FIXTURE_USDC } from "../../../data/fixture/index.ts";
+import type { AccountBalance, DataProvider, TokenAccountEvidence } from "../../../data/api/index.ts";
+import { ACCOUNT_CREATE_KEY, MULTISIG, RECIPIENT, TREASURER } from "./constants.ts";
 import type { WalletControl } from "./fakeWallet.ts";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 
@@ -21,11 +23,40 @@ installSigningNetwork();
 registerMobileWallet();
 const params = new URLSearchParams(window.location.search);
 const which = params.get("case") ?? "default";
+const accountCase = which.startsWith("account-");
+const multisig = accountCase ? multisigPda(ACCOUNT_CREATE_KEY) : MULTISIG;
 
 function provider(): DataProvider {
   const data = createFixtureData();
   const payer = (window as unknown as { __sendWallet?: WalletControl }).__sendWallet?.testPayer;
   if (payer) data.snapshot.members.find(m => m.key === TREASURER)!.key = payer;
+  if (accountCase) {
+    data.snapshot.multisig = multisig;
+    data.snapshot.createKey = ACCOUNT_CREATE_KEY;
+    data.snapshot.slot = 3999;
+    for (const vault of data.snapshot.vaults) vault.address = vaultPda(multisig, vault.index);
+    const owner = vaultPda(multisig, 0);
+    const address = associatedTokenAddress(owner, FIXTURE_USDC);
+    const evidence: TokenAccountEvidence = { address, program: TOKEN_PROGRAM, associated: true, state: "initialized", slot: 4000 };
+    const token: AccountBalance = { holder: "vault", vaultIndex: 0, owner, asset: { mint: FIXTURE_USDC, decimals: 6 },
+      amount: "4000000", tokenAccount: evidence };
+    const extra = { ...token, amount: "8000000", tokenAccount: { ...evidence, address: TREASURER, associated: false } };
+    if (which === "account-empty") token.amount = "0";
+    if (which === "account-frozen") evidence.state = "frozen";
+    if (which === "account-unsupported") evidence.state = "unsupported";
+    if (which === "account-forged") evidence.address = RECIPIENT;
+    if (which === "account-duplicate") extra.tokenAccount.address = address;
+    const balances: AccountBalance[] = [
+      { holder: "vault", vaultIndex: 0, owner, asset: { mint: "SOL", decimals: 9 }, amount: "1000000000" },
+      ...(which === "account-separate" ? [] : [token]), extra,
+    ];
+    data.overview.balances = balances.map(({ tokenAccount: _, ...balance }) => balance);
+    const reader = createFixtureProvider(data);
+    return { read(name, args, context) {
+      if (name === "useBalances") context.tokenAccounts?.(balances);
+      return reader.read(name, args, context);
+    } };
+  }
   if (which === "empty") data.overview.balances = data.overview.balances.filter((b) => !(b.holder === "vault" && b.vaultIndex === 0));
   if (which === "stale") for (const b of data.overview.balances) if (b.price) b.price = { ...b.price, stale: true };
   if (which === "keyed-age" || which === "future-price" || which === "invalid-price") {
@@ -97,5 +128,5 @@ function provider(): DataProvider {
 
 // The screen is reached by its own address; the page file only hosts the app.
 params.delete("case");
-window.history.replaceState(null, "", `/s/${MULTISIG}/send${params.size ? "?" + params : ""}${window.location.hash}`);
+window.history.replaceState(null, "", `/s/${multisig}/send${params.size ? "?" + params : ""}${window.location.hash}`);
 createRoot(document.getElementById("root") as HTMLElement).render(<App dataProvider={provider()} />);
