@@ -11,7 +11,7 @@ import { describeConfigActions, configProposalFlags } from "@opensquadron/decode
 import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Button, IconButton, KitStyles, NBSP, shortKey } from "@opensquadron/ui-web";
 import { Glyph } from "@opensquadron/ui-web";
-import { useProposals, useSquadron } from "../../data/api/index.ts";
+import { useDecisionProposals, useProposals, useSquadron } from "../../data/api/index.ts";
 import { useAgentRoles } from "../../data/live/useAgentRoles.ts";
 import { useGrantReview } from "./GrantReview.tsx";
 import { authorityKeys } from "../../data/live/agentAuthority.ts";
@@ -45,7 +45,11 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
   const { identity } = useIdentity();
   const key = identity.mode === "wallet" ? identity.key : null;
   const squadron = useSquadron({ multisig });
-  const proposals = useProposals({ multisig });
+  // Impact estimates compare the number of checked indexes with the full sequence.
+  const needsSequence = kind === "timelock" || kind === "threshold";
+  const decisions = useDecisionProposals({ multisig }, { enabled: !needsSequence });
+  const sequence = useProposals({ multisig }, { enabled: needsSequence });
+  const proposals = needsSequence ? sequence : decisions;
   const now = Math.max(useNow(5_000), Date.now());
   const roles = useAgentRoles(multisig, squadron.data);
   const hook = roles.snapshot;
