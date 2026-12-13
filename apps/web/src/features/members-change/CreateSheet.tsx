@@ -11,6 +11,7 @@ import { describe, describeConfigActions } from "@opensquadron/decode";
 import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Sheet, shortKey } from "@opensquadron/ui-web";
 import { navigate, readErrorLine, useSettings } from "../../app/index.ts";
+import { useReviewSigner } from "../../app/reviewSigner.ts";
 import { BROADCAST_EXPIRED_MESSAGE, bytesToBase64 } from "../../data/live/broadcast.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { verifySignedTransaction } from "../sign/intent.ts";
@@ -64,10 +65,13 @@ export function CreateSheet(props: {
   const receiptKey = configReceiptKey(originalSettings.current.network, routeMultisig, input.creator);
   const initialPending = useRef(props.pending);
   const wallet = useWallet();
+  const signing = useReviewSigner();
   const live = useRef({ props, wallet, settings });
   live.current = { props, wallet, settings };
   const initialAdapter = useRef(wallet.wallet?.adapter);
-  const sameSession = useCallback(() => {
+  // Status for a saved signature belongs to the account. A new signature also requires
+  // the uninterrupted session in which this particular sheet was opened.
+  const sameAccount = useCallback(() => {
     const { props: p, wallet: w, settings: latest } = live.current;
     return p.open && p.device === device && p.routeMultisig === routeMultisig && p.input.creator === input.creator &&
       sameConnection(originalSettings.current, latest) && !w.disconnecting && w.connected &&
@@ -76,10 +80,10 @@ export function CreateSheet(props: {
   }, [device, routeMultisig, input.creator]);
   const currentContext = useCallback(() => {
     const { props: p } = live.current;
-    return sameSession() && !p.blocked &&
+    return signing.current() && sameAccount() && !p.blocked &&
       JSON.stringify(p.input) === JSON.stringify(input) && JSON.stringify(p.known) === JSON.stringify(known) &&
       sameControlState(p.snapshot, snapshot);
-  }, [sameSession, input, known, snapshot]);
+  }, [signing, sameAccount, input, known, snapshot]);
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const run = useRef(0);
   const consumed = useRef<Prepared | null>(null);
@@ -94,7 +98,7 @@ export function CreateSheet(props: {
       sendAbort.current = abort;
       setPhase({ at: "sending", value: entry.value });
       try {
-        const current = () => run.current === mine && !abort.signal.aborted && sameSession();
+        const current = () => run.current === mine && !abort.signal.aborted && sameAccount();
         const outcome = await settleReceipt({
           key: receiptKey, receipt: entry.receipt, settings: originalSettings.current, current, resumeOnly,
           broadcast: () => broadcastPreparedConfig({
@@ -134,7 +138,7 @@ export function CreateSheet(props: {
         setPhase({ at: "failed", value: entry.value, message, pending: entry });
       }
     },
-    [device, routeMultisig, sameSession, receiptKey],
+    [device, routeMultisig, sameAccount, receiptKey],
   );
 
   const prepare = useCallback(async () => {
@@ -201,8 +205,8 @@ export function CreateSheet(props: {
         setPhase({ at: "wallet", value });
         let signed;
         try {
-          if (!wallet.signTransaction) throw new Error("no signer");
-          signed = await wallet.signTransaction(toTransaction(value.prepared));
+          if (!signing.signTransaction) throw new Error("no signer");
+          signed = await signing.signTransaction(toTransaction(value.prepared));
         } catch {
           throw new Error(C.walletClosed);
         }
@@ -239,8 +243,19 @@ export function CreateSheet(props: {
         setPhase({ at: "failed", value, message, pending: null });
       }
     },
-    [wallet, device, known, input, currentContext, settle, receiptKey],
+    [signing, device, known, input, currentContext, settle, receiptKey],
   );
+
+  const statusOnly = phase.at === "sending" || (phase.at === "failed" && phase.pending !== null) ||
+    (phase.at === "preparing" && !!initialPending.current);
+  const ended = !statusOnly && phase.at !== "stopped" && !signing.current();
+  const returnButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (ended) {
+      run.current += 1;
+      returnButton.current?.focus();
+    }
+  }, [ended]);
 
   const busy = phase.at === "checking" || phase.at === "wallet" || phase.at === "sending";
   const walletName = wallet.wallet?.adapter.name ?? "";
@@ -254,6 +269,14 @@ export function CreateSheet(props: {
   const title = input.alsoApprove ? C.createApprove : C.create;
   const heading = carried.length === 0 ? undefined : carried.length === 1 ? describe(carried[0]!).title : `${carried.length} changes`;
 
+  if (ended) return (
+    <Sheet open={open} onClose={onClose} label={title} title={title} testId="wc-sign">
+      <div className="os-block" role="alert" data-testid="wc-sign-ended">{C.sessionEnded}</div>
+      <button type="button" ref={returnButton} className="os-btn os-btn--primary os-btn--wide wc-retry" onClick={onClose}>
+        {C.returnToChanges}
+      </button>
+    </Sheet>
+  );
   return (
     <Sheet open={open} onClose={onClose} dismissible={!busy} label={title} title={title} meta={index ? `#${index}` : undefined} heading={heading} testId="wc-sign">
       {phase.at === "preparing" ? (
