@@ -252,6 +252,98 @@ test('release copy checks permit an input placeholder property and reject its fo
   f.write('dist/app.js', 'const input={label:"Placeholder"};'); f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
 });
 
+// Reduced from the URL encoder and CSV formatter in the application bundles.
+// Both used to reverse the meaning of quotes in the following DOM options.
+const beforeForm = [
+  'const clean=s=>s.replace(/\\//g,`_`);const lines=rows.join(`\n`);',
+  'function csv(v){return /[",\\r\\n]/.test(v)?`"${v.replace(/"/g,`""`)}"`:v}',
+];
+
+test('regular expressions cannot turn DOM keys into text or hide the corresponding display value', (t) => {
+  const f = fixture(t);
+  for (const prefix of beforeForm) {
+    f.write('dist/input.js', prefix + 'const input={type:`text`,placeholder:`Wallet`};');
+    f.expect('text-gate', undefined, '--release', 'dist');
+    for (const label of ['`Sample`', '"Demo"', '`${ready ? "Ready" : "Coming soon"}`']) {
+      f.write('dist/input.js', prefix + 'const input={type:`text`,placeholder:' + label + '};');
+      f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+    }
+  }
+});
+
+test('source and generated scripts inspect conditionals, escapes, divisions and template expressions', (t) => {
+  const f = fixture(t);
+  f.write('apps/web/src/form.tsx', 'const term=/["/]/g; const panel=<input placeholder="Wallet" />;');
+  f.write('dist/input.js', 'const fields={"placeholder":"Amount"};');
+  f.expect('text-gate', undefined, '--release', 'dist');
+  for (const code of [
+    'const title=ready?"Demo":"Ready";',
+    'const label="Sa\\u{6D}ple\\n";',
+    'const title=`${/[",]/.test(q) ? `Sample` : "Ready"}`;',
+    'const title=`Sample${name}label`;',
+    'const label=x / "Sample" / y;',
+    'const cost=fee++ / "Sample" / scale;',
+    'const message=lookup.return / "Demo" / d;',
+  ]) {
+    f.write('dist/input.js', code);
+    f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+  }
+  f.write('apps/web/src/form.tsx', beforeForm[0] + 'const field=<input placeholder="Sample" />;');
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY');
+});
+
+test('a real minified form with both slash patterns retains source and generated checks', async (t) => {
+  const { build } = await import('esbuild');
+  const f = fixture(t);
+  const source = 'apps/web/src/form.tsx';
+  const compile = async (text) => {
+    f.write(source, beforeForm.join('\n') + '\nrender(<input placeholder="' + text + '" value={csv(clean(lines))} />);');
+    await build({ entryPoints: [join(f.root, source)], outfile: join(f.root, 'dist/form.js'),
+      bundle: true, minify: true, sourcemap: true, target: 'es2022', logLevel: 'silent' });
+  };
+  await compile('Wallet');
+  f.expect('text-gate', undefined, '--release', 'dist');
+  await compile('Sample');
+  const findings = f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+  assert.match(findings, /TEXT_FORBIDDEN_COPY dist\/form\.js /);
+  assert.match(findings, /TEXT_FORBIDDEN_COPY apps\/web\/src\/form\.tsx /);
+});
+
+test('original scripts distinguish private syntax from data, loaders, display text and public references', (t) => {
+  const f = fixture(t);
+  const mapped = text => f.write('dist/form.js.map', JSON.stringify({
+    version: 3, names: [], mappings: 'AAAA', sources: ['../apps/web/src/form.tsx'], sourcesContent: [text],
+  }));
+  f.write('dist/form.js', 'console.log("Wallet");\n//# sourceMappingURL=form.js.map');
+  const syntax = '/* A fixture for <small>Sample</small> */\nlet fixture: Loader | null = null;\n' +
+    'function get(){const fixture = useContext(dev); return fixture ? fixture() : null}';
+  mapped(syntax);
+  f.expect('text-gate', undefined, '--release', 'dist');
+  for (const reference of [
+    'const load=()=>import("./fixture/local.ts")',
+    'const load=()=>import("./fi\\u0078ture/local.ts")',
+    'const ref=`./fixture/${kind}`',
+    'export const fixture = make()',
+    'import { fixture } from "./hidden.ts"',
+    'const fixture = make(); const publicData = {fixture}',
+    'const fixture = make(); export default fixture',
+    'const ref=window.fixture',
+    'const ref={fixture: true}',
+    'const ref="RecordedTreasuryIdentity12345"',
+    'const ref="Rec\\u006FrdedTreasuryIdentity12345"',
+    '// RecordedTreasuryIdentity12345',
+  ]) {
+    f.write('apps/web/fixtures/ledger.json', '{"multisig":"RecordedTreasuryIdentity12345"}');
+    mapped(reference);
+    f.expect('text-gate', 'TEXT_RELEASE_FIXTURE', '--release', 'dist');
+  }
+  mapped(syntax + '\nconst text=<small>Sample</small>');
+  f.expect('text-gate', 'TEXT_FORBIDDEN_COPY', '--release', 'dist');
+  mapped(syntax);
+  f.write('dist/form.js', 'const fixture = make();');
+  f.expect('text-gate', 'TEXT_RELEASE_FIXTURE', '--release', 'dist');
+});
+
 test('a URL before a key array cannot masquerade as a line comment', () => {
   const bytes = Array(64).fill('1').join(',');
   assert.ok(secretFindings('const url="https://rpc.example"; const key=[' + bytes + '];', 'keys').some((s) => s.startsWith('SECRET_KEY_ARRAY_64')));
