@@ -44,6 +44,27 @@ test("a missing page chunk has a keyboard recovery path that retains the origina
   await expect(page).toHaveURL(/\/ai-apps$/);
 });
 
+test("the local menu is reachable after a missing chunk without reloading or abandoning the tab", async ({ page }) => {
+  await open(page, "/");
+  await page.route(aiApps, route => route.abort());
+  await go(page, "/ai-apps");
+  const error = page.getByRole("alert");
+  await expect(error).toContainText("unsaved changes");
+  await expect(error).toContainText("pending transaction");
+  const reload = await error.getByRole("button", { name: "Reload" }).boundingBox();
+  const menu = await error.getByRole("link", { name: "Open menu" }).boundingBox();
+  expect(reload!.height).toBeGreaterThanOrEqual(44);
+  expect(menu!.height).toBeGreaterThanOrEqual(44);
+  expect(menu!.x > reload!.x + reload!.width || menu!.y > reload!.y + reload!.height).toBe(true);
+  await page.context().setOffline(true);
+  await error.getByRole("link", { name: "Open menu" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("more")).toBeVisible();
+  await expect(page).toHaveURL(/\/more$/);
+  await expect(page.getByTestId("read-continuity")).toHaveCount(0);
+  expect(await page.evaluate(() => performance.getEntriesByType("navigation").length)).toBe(1);
+});
+
 test("direct treasury links and deferred screens load with the intended scope", async ({ page }) => {
   test.setTimeout(75_000);
   const errors: string[] = [];

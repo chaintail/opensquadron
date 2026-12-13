@@ -15,7 +15,7 @@
  * page. More (`/more`) lists what the tab bar leaves out, and the appearance control.
  */
 import { Component, Suspense, createElement, isValidElement, useEffect, useMemo, useReducer, useRef } from "react";
-import type { ErrorInfo, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Chevrons, Glyph, IconButton, KitStyles, Mark, SectionHead, Segmented, SetRow, SourceChip, usd, WordMark } from "@opensquadron/ui-web";
 import { usePrices, useDecisionProposals, useSquadron } from "../data/api/index.ts";
 import { useBook } from "../features/squadrons/useBook.ts";
@@ -31,6 +31,7 @@ import { useIdentity } from "./identity.tsx";
 import { useSettings } from "./SettingsProvider.tsx";
 import { personalQueue, type PersonalQueue } from "./attention.ts";
 import { QueueStatus, queueHint } from "./QueueStatus.tsx";
+import { ReadContinuity, ReloadPage, useReadContinuity } from "./ReadContinuity.tsx";
 import { shortAddress } from "./address.ts";
 import { iconOf, moreGroups, sideGroups, tabItems } from "./nav.ts";
 import { FindButton, QuickFind } from "./QuickFind.tsx";
@@ -90,7 +91,7 @@ interface Squad {
   read: "ok" | "failed" | "waiting";
 }
 
-function useSquad(): Squad | null {
+function useSquad(countPaused: boolean): Squad | null {
   const { book } = useBook();
   const multisig = useStickyParams().multisig ?? null;
   const enabled = multisig !== null;
@@ -103,7 +104,7 @@ function useSquad(): Squad | null {
   const props = useDecisionProposals({ multisig: multisig ?? "" },
     { enabled: !!member && (member.vote || member.execute) });
   const [tick, wake] = useReducer((i: number) => i + 1, 0);
-  const queue = personalQueue(current, member?.key ?? null, props, Date.now());
+  const queue = personalQueue(current, member?.key ?? null, countPaused ? { ...props, fetchStatus: "paused" } : props, Date.now());
   const nextUnlock = queue?.state === "known" ? queue.nextUnlock : null;
   const refreshProposals = props.refetch;
   useEffect(() => {
@@ -314,25 +315,12 @@ class ScreenBoundary extends Component<{ children: ReactNode; resetKey: string }
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
   }
-  override componentDidCatch(error: unknown, info: ErrorInfo): void {
-    console.error(error, info.componentStack);
-  }
   override componentDidUpdate(prev: { resetKey: string }): void {
     if (prev.resetKey !== this.props.resetKey && this.state.failed) this.setState({ failed: false });
   }
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children;
-    return (
-      <div className="os-empty" role="alert">
-        <p className="os-empty__title">Couldn’t open this page</p>
-        <p className="os-empty__text">Check your connection and reload to try again.</p>
-        <div className="os-empty__act">
-          <button type="button" onClick={() => window.location.reload()} className="os-btn os-btn--secondary">
-            Reload
-          </button>
-        </div>
-      </div>
-    );
+    return <ReloadPage title="Couldn’t open this page" />;
   }
 }
 
@@ -429,7 +417,7 @@ function Page({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
     return (
       <ScreenBoundary resetKey={pathname}>
         {match.route.path === "/s/:multisig/proposals" && squad?.queue &&
-          squad.queue.state !== "known" && squad.queue.state !== "checking" &&
+          squad.queue.state !== "known" && squad.queue.state !== "checking" && squad.queue.state !== "paused" &&
           <QueueStatus queue={squad.queue} retry={squad.retryQueue} />}
         <Suspense key={match.route.feature} fallback={
           <div className="os-empty" role="status" data-testid="page-opening">
@@ -541,7 +529,8 @@ export function Shell() {
   usePushArrival(shownPushed !== null, pathname);
   const { settings, temporary } = useSettings();
   useThemeSync(settings.theme);
-  const squad = useSquad();
+  const continuity = useReadContinuity();
+  const squad = useSquad(continuity.countPaused);
 
   return (
     <PushedProvider api={api}>
@@ -558,6 +547,7 @@ export function Shell() {
                     Settings apply to this tab only. Your browser couldn’t save them. Check the network after reloading.
                   </p>
                 ) : null}
+                <ReadContinuity {...continuity} />
                 <Page items={items} squad={squad} />
               </main>
               <TabBar items={items} hidden={shownPushed !== null} squad={squad} />

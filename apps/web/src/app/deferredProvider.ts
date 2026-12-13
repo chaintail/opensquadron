@@ -3,6 +3,7 @@ import type { DataProvider, DataReadContext } from "../data/api/provider.ts";
 import { abortable } from "../data/live/errors.ts";
 import { unavailablePair } from "../data/live/pair.ts";
 import { endpointPair, type Settings } from "./settings.ts";
+import { AccountModuleError } from "./readError.ts";
 
 type Factory = typeof import("./liveProvider.ts").createStartupProvider;
 const loadProvider = () => import("./liveProvider.ts").then(module => module.createStartupProvider);
@@ -18,7 +19,7 @@ export function createDeferredProvider(settings: Settings, watching: string | nu
   let pending: Promise<DataProvider> | undefined;
   const prepare = async () => {
     const factory = await load().catch(() => {
-      throw new Error("Couldn’t load account data. Check your connection and reload the page.");
+      throw new AccountModuleError();
     });
     return factory(saved, watching, member);
   };
