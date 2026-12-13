@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import com.opensquadron.app.feature.sign.SignRules
+import com.opensquadron.app.feature.sign.SubmissionNotice
 import com.opensquadron.app.feature.sign.paymentReview
 import com.opensquadron.app.feature.squadrons.*
 import com.opensquadron.app.shell.theme.OsSpacing
@@ -35,6 +36,7 @@ internal fun ProposalList(
     settings: () -> Unit,
     open: (ProposalTarget) -> Unit,
     earlier: () -> Unit = {},
+    notices: List<SubmissionNotice> = emptyList(),
 ) {
     val tabs = QueueTab.entries.filter { queue.showMine || it != QueueTab.Mine }
     var requested by rememberSaveable(queue.multisig.value, queue.owner?.value) { mutableStateOf<QueueTab?>(null) }
@@ -71,6 +73,9 @@ internal fun ProposalList(
                 if (!queue.showMine && queue.roster != null) {
                     Note(if (queue.member == null) "Viewing only" else "This key can’t vote or execute.")
                 }
+            }
+            itemsIndexed(notices, key = { _, notice -> "pending-${notice.index.value}" }) { _, notice ->
+                SubmissionCard(notice) { open(ProposalTarget(queue.multisig, notice.index)) }
             }
             item(key = "tabs") {
                 Segments(tabs.map {
@@ -199,6 +204,25 @@ private fun <T> FilterMenu(all: String, options: List<T>, selected: T?, label: (
             options.forEach { value ->
                 DropdownMenuItem(text = { Text(label(value)) }, onClick = { expanded = false; choose(value) })
             }
+        }
+    }
+}
+
+@Composable
+private fun SubmissionCard(notice: SubmissionNotice, open: () -> Unit) {
+    val status = when (notice.state) {
+        SubmissionNotice.State.NoReceipt -> "The wallet may have sent this vote. No receipt arrived."
+        SubmissionNotice.State.MemoryOnly -> "The receipt is only in memory. Copy the signature before closing the app."
+        SubmissionNotice.State.Receipt -> "A receipt on this device still needs confirmation."
+        SubmissionNotice.State.OtherExecution -> "Another member’s execution needs confirmation."
+        SubmissionNotice.State.Unreadable -> "This device couldn’t read the full request."
+    }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.extraLarge) {
+        Column(Modifier.fillMaxWidth().padding(OsSpacing.md), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
+            Text("Check wallet status · ${notice.action.placard}", style = MaterialTheme.typography.titleMedium)
+            Note(status)
+            OsButton("Review proposal #${notice.index.value}", open,
+                Modifier.testTag("pending-proposal-${notice.index.value}"), wide = true)
         }
     }
 }

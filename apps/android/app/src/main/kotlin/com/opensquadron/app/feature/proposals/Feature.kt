@@ -5,11 +5,13 @@ import androidx.activity.compose.LocalActivity
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.LockState
 import com.opensquadron.app.data.api.DataRepositories
+import com.opensquadron.app.feature.sign.PendingSubmissionStore
 import com.opensquadron.app.feature.squadrons.Heading
 import com.opensquadron.app.feature.squadrons.Note
 import com.opensquadron.app.feature.squadrons.Page
@@ -49,9 +51,12 @@ object ProposalsFeature : Feature {
         }
         // Never retain a previous squadron’s rows, filters or permissions across a scope change.
         key(session) {
+            val app = LocalContext.current.applicationContext
+            val pending = remember(app) { PendingSubmissionStore.preferences(app) }
             ProposalInbox(
                 address, session.member, listOf(session.endpoints.primary, session.endpoints.secondary),
                 session.repositories, foreground(), settings = { nav.open("settings") }, open = { nav.open(it.route) },
+                pending = pending,
             )
         }
     }
@@ -66,6 +71,7 @@ internal fun ProposalInbox(
     visible: Boolean,
     settings: () -> Unit,
     open: (ProposalTarget) -> Unit,
+    pending: PendingSubmissionStore? = null,
 ) {
     key(address, member, endpoints, repositories) {
         var state by remember { mutableStateOf(ProposalQueue(address, member, expectedEndpoints = endpoints)) }
@@ -85,8 +91,16 @@ internal fun ProposalInbox(
                 delay(45_000)
             }
         }
+        // A device receipt can be older than every row loaded, even if the first page
+        // failed. Show only this key’s requests until a checked roster grants execution.
+        val notices = remember(pending, visible, refresh, state.refreshing, state.warning, state.member) {
+            if (visible && member != null) pending?.notices(address, member,
+                otherExecutions = !state.refreshing && state.warning == null && state.member?.execute == true,
+            ).orEmpty() else emptyList()
+        }
         ProposalList(
             queue = state,
+            notices = notices,
             now = displayClock(visible),
             refresh = { earlier = false; refresh++ },
             settings = settings,
