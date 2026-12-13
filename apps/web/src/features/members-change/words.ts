@@ -81,6 +81,8 @@ export const C = {
   confirmInWallet: (wallet: string) => `Confirm in ${wallet}`,
   signsWith: (wallet: string, key: string) => `Signs with ${wallet}, key ${key}`,
   walletClosed: "The wallet closed before signing.",
+  sessionEnded: "Wallet session ended. Review the changes again before signing.",
+  returnToChanges: "Return to changes",
   walletChanged: "The wallet changed the transaction. Nothing was sent.",
   summary: "Changes",
 

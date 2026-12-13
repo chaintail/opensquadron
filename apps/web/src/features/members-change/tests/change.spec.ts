@@ -12,7 +12,7 @@ import * as squads from "@sqds/multisig";
 import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { ConfigAction } from "@opensquadron/contracts";
 import { tokens } from "@opensquadron/ui-tokens";
-import { walletInit } from "../../send/check/fakeWallet.ts";
+import { walletInit, type WalletControl } from "../../send/check/fakeWallet.ts";
 import { installTransferWallet, verifiedPayer } from "../../send/check/signingWallet.ts";
 import { openFixture } from "../../members/tests/openFixture.ts";
 import { AGENT, CONTROLLER, DIRECTOR, NEW_KEY, TREASURER, MULTISIG } from "./constants.ts";
@@ -25,18 +25,19 @@ test.beforeEach(async ({ context, baseURL }) => {
   await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
 });
 
-async function open(page: Page, o: { case?: string; wallet?: string | null; signed?: boolean } = {}) {
+async function open(page: Page, o: { case?: string; wallet?: string | null; signed?: boolean; limits?: boolean } = {}) {
   const wallet = o.signed ? await installTransferWallet(page) : o.wallet === undefined ? CONTROLLER : o.wallet;
   // The screen refuses a wallet answer without the fee payer's signature, as the sign sheet does.
   if (wallet && !o.signed) await page.addInitScript(walletInit, { address: wallet });
-  await openFixture(page, `${PAGE}?case=${o.case ?? "default"}`, "wc");
+  if (o.limits) await openFixture(page, "/src/features/limits/tests/harness.html?state=rich", "s31");
+  else await openFixture(page, `${PAGE}?case=${o.case ?? "default"}`, "wc");
   if (wallet) {
     await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
     await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
     await page.getByRole("dialog").getByText("Connected").waitFor();
     await page.keyboard.press("Escape");
     await expect(page.locator("dialog[open]")).toHaveCount(0);
-    await expect(page.getByTestId("wc")).toHaveAttribute("data-state", o.case === "partial" ? "error" : "ready");
+    await expect(page.getByTestId(o.limits ? "s31" : "wc")).toHaveAttribute("data-state", o.case === "partial" ? "error" : "ready");
   }
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
@@ -360,6 +361,9 @@ test.describe("receipt recovery", () => {
     const receipt = await page.evaluate(k => JSON.parse(localStorage.getItem(k)!), key);
     expect(Object.keys(receipt).sort()).toEqual(["index", "lastValidBlockHeight", "signature"]);
     expect(receipt.index).toBe("1");
+    await page.evaluate(() => (window as unknown as ReviewFixture).__sendWallet.cycle());
+    await expect(page.getByTestId("wc-sign-retry")).toHaveText("Check status");
+    await expect(page.getByTestId("wc-hold")).toHaveCount(0);
     expect(await sentCount(page)).toBe(1);
     await page.keyboard.press("Escape");
     await page.getByTestId("wc-check-status").click();
@@ -744,5 +748,137 @@ test.describe("registered agent permissions", () => {
     await page.getByTestId("wc-propose-only").click();
     await deviceReady(page);
     await expect(page.getByTestId("wc-create")).toBeEnabled();
+  });
+});
+
+type ReviewFixture = { __sendWallet: WalletControl; cycledAfterResponse?: boolean };
+
+test.describe("review session", () => {
+  async function review(page: Page, limits = false) {
+    await open(page, { signed: true, limits });
+    if (limits) await page.getByTestId("s31-remove-0").click();
+    else {
+      await page.getByTestId("wc-add-key").fill(NEW_KEY);
+      await page.getByTestId("wc-create").click();
+    }
+    await expect(page.getByTestId("wc-hold")).toBeEnabled();
+  }
+
+  async function cycle(page: Page) {
+    await page.evaluate(() => (window as unknown as ReviewFixture).__sendWallet.cycle());
+  }
+
+  async function ended(page: Page, prompts: number) {
+    await expect(page.getByTestId("wc-hold")).toHaveCount(0);
+    await expect(page.getByTestId("wc-sign-ended")).toContainText("Wallet session ended");
+    await expect(page.getByTestId("wc-sign-retry")).toHaveCount(0);
+    const calls = await page.evaluate(() => {
+      const wallet = (window as unknown as ReviewFixture).__sendWallet;
+      return [wallet.calls, wallet.responses, Object.keys(localStorage).filter(k => k.startsWith("opensquadron.members.pending.")).length];
+    });
+    expect(calls).toEqual([prompts, prompts, 0]);
+    expect(await sentCount(page)).toBe(0);
+  }
+
+  for (const scope of ["Members", "Limits"]) test(`${scope} requires a new review after returning to the original account`, async ({ page }) => {
+    const limits = scope === "Limits";
+    await review(page, limits);
+    await cycle(page);
+    await ended(page, 0);
+    const close = page.getByRole("button", { name: "Return to changes" });
+    await expect(close).toBeFocused();
+    await close.press("Enter");
+    await expect(page.getByTestId("wc-sign")).toHaveCount(0);
+    if (!limits) await expect(page.getByTestId("wc-add-key")).toHaveValue(NEW_KEY);
+    if (limits) await page.getByTestId("s31-keys-0").locator("summary").click();
+    const limit = limits ? await page.getByTestId("s31-address-0").innerText() : "";
+    await page.getByTestId(limits ? "s31-remove-0" : "wc-create").click();
+    const button = page.getByTestId("wc-hold");
+    await expect(button).toBeEnabled();
+    if (limits) await expect(page.getByTestId("wc-sign-action-0")).toContainText(limit);
+    await page.evaluate(() => (window as unknown as ReviewFixture).__sendWallet.unchanged());
+    await button.focus();
+    await page.keyboard.down("Space");
+    await expect(page).toHaveURL(/\/proposals\/1$/, { timeout: 10_000 });
+    await page.keyboard.up("Space");
+    expect(await sentCount(page)).toBe(1);
+    const sent = await created(page);
+    const payer = await verifiedPayer(page, sent.txB64);
+    const change: ConfigAction = limits
+      ? { op: "removeSpendingLimit", spendingLimit: limit }
+      : { op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: true, execute: true } };
+    checkSent(sent, "config.create", [change], payer);
+  });
+
+  test("account change during a hold disarms creation", async ({ page }) => {
+    await review(page);
+    await hold(page, "wc-hold");
+    await expect(page.getByTestId("wc-hold")).toHaveAttribute("data-phase", "holding");
+    await cycle(page);
+    await page.mouse.up();
+    await ended(page, 0);
+  });
+
+  test("account change while signing discards the valid late response", async ({ page }) => {
+    await review(page);
+    await page.evaluate(() => { (window as unknown as ReviewFixture).__sendWallet.next = "delay"; });
+    await hold(page, "wc-hold");
+    await page.waitForFunction(() => !!(window as unknown as ReviewFixture).__sendWallet.release);
+    await page.mouse.up();
+    await page.evaluate(() => {
+      const wallet = (window as unknown as ReviewFixture).__sendWallet;
+      wallet.cycle();
+      wallet.release!();
+    });
+    await page.waitForFunction(() => (window as unknown as ReviewFixture).__sendWallet.responses === 1);
+    await ended(page, 1);
+  });
+
+  test("a submission already received keeps its status after an account cycle", async ({ page }) => {
+    await review(page);
+    await page.evaluate(() => {
+      type Port = { device: { rpc: { confirm: (...args: unknown[]) => Promise<unknown> } } };
+      const fixture = window as unknown as ReviewFixture & { __opensquadronChange: Map<string, Port> };
+      const rpc = [...fixture.__opensquadronChange.values()][0]!.device.rpc;
+      const confirm = rpc.confirm;
+      rpc.confirm = async (...args) => {
+        const result = await confirm(...args);
+        fixture.cycledAfterResponse = true;
+        fixture.__sendWallet.cycle();
+        return result;
+      };
+    });
+    await hold(page, "wc-hold");
+    await expect(page).toHaveURL(/\/proposals\/1$/, { timeout: 10_000 });
+    await page.mouse.up();
+    expect(await page.evaluate(() => {
+      const fixture = window as unknown as ReviewFixture;
+      return [fixture.cycledAfterResponse, fixture.__sendWallet.calls, fixture.__sendWallet.responses];
+    })).toEqual([true, 1, 1]);
+    expect(await sentCount(page)).toBe(1);
+    expect(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("opensquadron.members.pending.")))).toBe(false);
+  });
+
+  test("account change after signing but before reserving a receipt stops submission", async ({ page }) => {
+    await review(page);
+    await page.evaluate(() => {
+      const wallet = (window as unknown as ReviewFixture).__sendWallet;
+      const fetch = window.fetch.bind(window);
+      window.fetch = async (url, init) => {
+        if (wallet.responses === 1 && String(url) === "https://test-vault-b.invalid" && init?.method === "POST" &&
+            JSON.parse(String(init.body)).method === "getGenesisHash") {
+          window.fetch = fetch;
+          (window as unknown as ReviewFixture).cycledAfterResponse = true;
+          wallet.cycle();
+        }
+        return fetch(url, init);
+      };
+    });
+    await hold(page, "wc-hold");
+    await page.waitForFunction(() => (window as unknown as ReviewFixture).cycledAfterResponse, undefined, { timeout: 6_000 });
+    await page.mouse.up();
+    await expect(page.getByTestId("wc-sign-ended").or(page.getByTestId("wc-toast"))).toBeVisible();
+    expect(await sentCount(page)).toBe(0);
+    await ended(page, 1);
   });
 });
