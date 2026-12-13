@@ -1,6 +1,5 @@
 package com.opensquadron.app.feature.positions
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -12,8 +11,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import com.opensquadron.app.feature.proposals.ProposalTarget
 import com.opensquadron.app.feature.proposals.Segments
 import com.opensquadron.app.feature.send.transferProblem
@@ -105,17 +108,25 @@ private fun HedgeControls(inputs: HedgeInputs, change: (HedgeInputs) -> Unit) {
         Heading("SOL to cover")
         val options = listOf(25, 50, 75, 100)
         Segments(options.map { "$it%" }, options.indexOf(inputs.ratio)) { change(inputs.copy(ratio = options[it])) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            TextButton({ change(inputs.copy(ratio = inputs.ratio - 1)) }, enabled = inputs.ratio > 1) { Text("−1%") }
-            Text("${inputs.ratio}%", style = MaterialTheme.typography.titleLarge)
-            TextButton({ change(inputs.copy(ratio = inputs.ratio + 1)) }, enabled = inputs.ratio < 100) { Text("+1%") }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ change(inputs.copy(ratio = inputs.ratio - 1)) },
+                Modifier.semantics { contentDescription = "Decrease coverage by one percentage point" },
+                enabled = inputs.ratio > 1) { Text("−1%") }
+            Text("${inputs.ratio}%", Modifier.weight(1f).testTag("s19-ratio"),
+                textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
+            TextButton({ change(inputs.copy(ratio = inputs.ratio + 1)) },
+                Modifier.semantics { contentDescription = "Increase coverage by one percentage point" },
+                enabled = inputs.ratio < 100) { Text("+1%") }
         }
         Note("Target leverage")
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton({ change(inputs.copy(leverageSteps = inputs.leverageSteps - 1)) },
+                Modifier.semantics { contentDescription = "Decrease target leverage by 0.5 times" },
                 enabled = inputs.leverageSteps > 1) { Text("−0.5×") }
-            Text("${inputs.leverage}×", style = MaterialTheme.typography.titleLarge)
+            Text("${inputs.leverage}×", Modifier.weight(1f).testTag("s19-target-leverage"),
+                textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
             TextButton({ change(inputs.copy(leverageSteps = inputs.leverageSteps + 1)) },
+                Modifier.semantics { contentDescription = "Increase target leverage by 0.5 times" },
                 enabled = inputs.leverageSteps < 6) { Text("+0.5×") }
         }
         Note("Collateral rounds up to the next 0.50 USDC. More leverage leaves less room for a price rise.")
