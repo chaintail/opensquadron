@@ -1,6 +1,6 @@
 import type { Address, ProposalView, ReadOptions, Rpc, U64 } from '@opensquadron/contracts';
 import { decodeMultisig, requireAddress } from './accounts.ts';
-import { pageAddresses, proposalAt, proposalViews, verified } from './page.ts';
+import { pageAddresses, proposalAt, proposalViews, samePair, verified, withReadSignal } from './page.ts';
 import { proposalPda, u64 } from './pdas.ts';
 
 export interface ProposalHistoryOptions extends ReadOptions {
@@ -27,12 +27,6 @@ function bounded(value: number, min: number, max: number) {
   return value;
 }
 
-function host(endpoint: string) {
-  const url = new URL(endpoint);
-  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Invalid RPC host');
-  return url.hostname.replace(/\.$/, '').toLowerCase();
-}
-
 /** Exact paired reads only, for read-only projections. A gap is a verified absent PDA. No listing
  * can hide an older record. Never publishes a partial result, even when an RPC ignores cancellation. */
 export async function loadProposalHistory(rpc: Rpc, multisig: Address, options: ProposalHistoryOptions = {}): Promise<ProposalView[]> {
@@ -50,27 +44,19 @@ export async function loadProposalHistory(rpc: Rpc, multisig: Address, options: 
   }
   if (commitment === 'processed') throw new Error('Verified history needs confirmed or finalized reads');
   const initialSlot = bounded(options.minContextSlot ?? 0, 0, Number.MAX_SAFE_INTEGER);
-  const pending = new AbortController();
-  const abort = () => pending.abort(signal?.reason);
-  signal?.addEventListener('abort', abort, { once: true });
-  let endpoints: [string, string] | undefined;
-  let latestSlot = initialSlot;
-  async function check(addresses: Address[], minContextSlot: number) {
-    pending.signal.throwIfAborted();
-    const context = { commitment, minContextSlot, signal: pending.signal };
-    const result = await verified(rpc, addresses, context, true);
-    pending.signal.throwIfAborted();
-    const pair = result.read.endpoints;
-    if (host(pair[0]) === host(pair[1])) throw new Error('Stop: independent RPC hosts required');
-    if (endpoints && (endpoints[0] !== pair[0] || endpoints[1] !== pair[1])) {
-      throw new Error('Stop: verification endpoints changed during proposal history');
+  return withReadSignal(signal, async pending => {
+    let endpoints: [string, string] | undefined;
+    let latestSlot = initialSlot;
+    async function check(addresses: Address[], minContextSlot: number) {
+      pending.throwIfAborted();
+      const context = { commitment, minContextSlot, signal: pending };
+      const result = await verified(rpc, addresses, context, true);
+      pending.throwIfAborted();
+      samePair(result.read, endpoints);
+      endpoints ??= [...result.read.endpoints];
+      for (const receipt of result.read.accounts) latestSlot = Math.max(latestSlot, receipt.slot);
+      return result;
     }
-    endpoints ??= [pair[0], pair[1]];
-    for (const receipt of result.read.accounts) latestSlot = Math.max(latestSlot, receipt.slot);
-    return result;
-  }
-
-  async function scan(): Promise<ProposalView[]> {
     const initial = await check([multisig], initialSlot);
     const info = requireAddress(initial.accounts[0], multisig, initialSlot);
     const highest = u64(decodeMultisig(info).transactionIndex.toString());
@@ -136,15 +122,5 @@ export async function loadProposalHistory(rpc: Rpc, multisig: Address, options: 
     // Also check governance after an all-absent or all-terminal pass with no selected payloads.
     unchanged(await check([multisig], latestSlot));
     return views;
-  }
-
-  try {
-    const interrupted = new Promise<never>((_, reject) => {
-      pending.signal.addEventListener('abort', () => reject(pending.signal.reason), { once: true });
-    });
-    return await Promise.race([scan(), interrupted]);
-  } finally {
-    signal?.removeEventListener('abort', abort);
-    pending.abort();
-  }
+  });
 }

@@ -39,6 +39,23 @@ Each verified read requests at most `maxAccountsPerRead` keys (3–100, default 
 Use the caller's `AbortSignal` to bound elapsed time. Never substitute a short page, a prior
 snapshot or an empty list for a failed, interrupted or inconsistent history read.
 
+## Additional proposal context
+
+`loadProposalContext(rpc, view, { minContextSlot, expectedTransactionIndex, commitment, signal })`
+reloads the selected multisig, proposal and transaction together with the address
+tables named by its stored compact message. Use it for the configuration body or
+when a vault message references a table. The result contains the transaction account,
+decoded lookup tables and a combined verified read. The initial view must have
+receipts for all three canonical addresses. Their hashes and host pair must stay
+the same, at or above both the caller's floor and the original receipts. A different
+vote, threshold or transaction requires a fresh selection.
+
+The group is bounded at 100 accounts. New table entries require both providers
+past the extension slot. If the existing floor cannot guarantee this, one more
+identical group is read at the stricter floor and every hash must still match.
+An incomplete, invalid, changed or interrupted read throws. This is advisory
+context for the reviewed proposal, never a signature or a guarantee of settlement.
+
 ## Squadron and recent page reads
 
 SQ-01 implements the read side of `@opensquadron/squads` against the frozen contracts and `@sqds/multisig` 2.1.4. Import public functions from `@opensquadron/squads`.
