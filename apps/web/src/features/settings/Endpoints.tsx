@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Sheet } from "@opensquadron/ui-web";
-import { useSettings } from "../../app/index.ts";
+import { Link, useSettings } from "../../app/index.ts";
 import { applyPatch, primaryEndpoint, secondaryEndpoint, SECONDARY_PUBLIC_RPC } from "../../app/settings.ts";
 import { Chevron, Dots, Field, Group, HealthDot, Line, List } from "../connect/bridge/ui.tsx";
 import { compareProbes, probeEndpoint, shortHost, slotText } from "./probe.ts";
 import type { Probe } from "./probe.ts";
+import { rpcHelp } from "./setup.ts";
+import type { EndpointNumber as Which, PairProbes } from "./setup.ts";
 
-type Which = 1 | 2;
 type Run<T> = null | "testing" | T;
 const sameProvider = "Choose a different RPC provider. Two subdomains of one provider count as one.";
 const post = (url: string, init: RequestInit) => fetch(url, init);
@@ -113,7 +114,9 @@ function EndpointEditor({ which, url, onClose }: { which: Which; url: string | n
   );
 }
 
-function Outcome({ probes }: { probes: [Probe, Probe] }) {
+function Outcome({ probes }: { probes: PairProbes }) {
+  const { settings, pair } = useSettings();
+  const help = rpcHelp(settings.network === "devnet" ? "Devnet" : "Mainnet", pair, probes);
   const verdict = compareProbes(...probes);
   if (verdict.kind === "agree") {
     return <Line tone="pass" testId="s02-rpc-result" live>Both providers returned matching account data. Latest slot {slotText(verdict.slot)}.</Line>;
@@ -121,17 +124,38 @@ function Outcome({ probes }: { probes: [Probe, Probe] }) {
   const message = verdict.kind === "disagree" ? "The providers disagree. Check that both use the same network." :
     verdict.which === "both" ? "Neither endpoint returned account data. Check your connection and both URLs." :
       failure(verdict.which, probes[verdict.which - 1]!);
-  return <Line tone="stop" testId="s02-rpc-result" live>{message}</Line>;
+  return <>
+    <Line tone="stop" testId="s02-rpc-result" live>
+      {help.limited ? help.status + ". Wait before testing again." : message}
+    </Line>
+    <Link replace className="s02-rpc-help os-btn os-btn--quiet" to="/settings?help=rpc" data-testid="s02-rpc-help">Get help</Link>
+  </>;
 }
 
-/** This group is remounted for each network and pair so a previous test cannot outlive them. */
-export function Endpoints() {
+/** Shared by Settings and its help sheet. Only an explicit test starts a request. */
+export function useEndpointCheck() {
   const { pair } = useSettings();
-  const [first, second] = pair.pair;
   const [editing, setEditing] = useState<Which | null>(null);
-  const { result, run } = useProbe<[Probe, Probe]>();
+  const { result, run } = useProbe<PairProbes>();
   const testing = result === "testing";
   const probes = result && result !== "testing" ? result : undefined;
+  const test = () => {
+    const [first, second] = pair.pair;
+    if (!pair.ok || !second || testing) return;
+    void run(signal => Promise.all([
+      probeEndpoint(first, post, { signal }),
+      probeEndpoint(second, post, { signal }),
+    ]));
+  };
+  return { editing, setEditing, probes, testing, test };
+}
+
+export type EndpointCheck = ReturnType<typeof useEndpointCheck>;
+
+export function Endpoints({ check }: { check: EndpointCheck }) {
+  const { pair } = useSettings();
+  const [first, second] = pair.pair;
+  const { editing, setEditing, probes, testing, test } = check;
 
   return (
     <Group title="RPC endpoints">
@@ -143,10 +167,7 @@ export function Endpoints() {
         {pair.ok && second ? (
           <>
             {probes ? <Outcome probes={probes} /> : <Line>Two providers check the same account data before you sign.</Line>}
-            <Button onClick={() => void run((signal) => Promise.all([
-              probeEndpoint(first, post, { signal }),
-              probeEndpoint(second, post, { signal }),
-            ]))} disabled={testing} testId="s02-rpc-test">
+            <Button onClick={test} disabled={testing} testId="s02-rpc-test">
               {testing ? <><Dots /> Testing</> : "Test endpoints"}
             </Button>
           </>
