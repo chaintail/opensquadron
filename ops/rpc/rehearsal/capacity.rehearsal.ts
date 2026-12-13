@@ -219,6 +219,70 @@ rehearsal("noindex", 1001, async ({ page, site, record }) => {
   assert.ok(next.secondary && next.forwarded);
 });
 
+rehearsal("lag", 8, async visit => {
+  const { page, site, record } = visit;
+  site.mode("lag");
+  await page.goto(home + "/activity");
+  // Fail only requests carrying a real read floor, on the second leg alone.
+  await expect.poll(() => site.metrics().lagged).toBeGreaterThanOrEqual(2);
+  await expect(page.getByTestId("s15-row-2")).toHaveCount(0);
+  for (const ext of ["csv", "json"]) {
+    await expect(page.locator(`[data-testid="s15-export-${ext}"]:enabled`)).toHaveCount(0);
+  }
+  const pending = await record("behind");
+  assert.ok(pending.replies && pending.secondary >= pending.lagged);
+  site.mode("none");
+  await exportsReady(visit);
+  const settled = await record("aligned");
+  assert.ok(settled.secondary && !settled.lagged);
+});
+
+// Compare a direct Activity reload with leaving and returning in the same
+// document. Only primary/secondary observations count as evidence of a read.
+rehearsal("revisit", 1001, async visit => {
+  const { page, record, advance, site } = visit;
+  const browse = async (phase: string) => {
+    await expect(page.getByTestId("s15-row-1000")).toBeVisible();
+    await held(page);
+    await record(phase);
+  };
+  const full = async (phase: string) => {
+    await page.getByTestId("s15-read-all").click();
+    await exportsReady(visit);
+    return record(phase);
+  };
+  const leaveAndReturn = async () => {
+    await page.locator(`a.os-nav[href="${home}/proposals"]:visible`).first().click();
+    await expect(page.getByTestId("s09-row-1001")).toBeVisible();
+    await page.locator(`a.os-nav[href="${home}/activity"]:visible`).first().click();
+  };
+  await page.goto(home + "/activity");
+  await browse("direct");
+  await full("initial");
+  await advance(5_000);
+  await leaveAndReturn();
+  await browse("recent");
+  const reuse = await full("reused");
+  assert.equal(reuse.transactions + reuse.secondaryTransactions, 0);
+  await advance(15_000);
+  // The first window and full read may overlap within the projection TTL.
+  // Verify all records across those reads in the new document alone.
+  for (const side of Object.values(site.seen)) {
+    side.proposals.clear();
+    side.transactions.clear();
+  }
+  await page.reload();
+  await browse("reloaded");
+  const newRead = await full("reread");
+  assert.ok(newRead.transactions >= 950 && newRead.secondaryTransactions >= 950);
+
+  // After the public counter resets but within a minute of the last strict read.
+  await advance(45_000);
+  await leaveAndReturn();
+  await browse("later");
+  await full("laterRead");
+});
+
 rehearsal("keyless", 8, async visit => {
   const { page, site, record } = visit;
   await page.goto(home + "/activity");

@@ -55,6 +55,8 @@ const suites = {
   "disagree-8": ["withheld", "updated"],
   "fallback-8": ["fallback"],
   "keyless-8": ["unpriced"],
+  "lag-8": ["behind", "aligned"],
+  "revisit-1001": ["direct", "initial", "recent", "reused", "reloaded", "reread", "later", "laterRead"],
   "noindex-1001": ["unindexed", "earlier"],
   "control-8": ["sharing", "expired", "queued", "seeded", "reset"],
 };
@@ -64,7 +66,7 @@ const counts = [
   "auxiliary", "auxiliaryLimited", "marketPrices", "marketComposite", "marketHistory", "agentLookups",
   "retrySeconds", "queueMs", "forwarded", "blocked", "throttled", "fallback", "peak", "listings",
   "proposals", "transactions", "secondaryProposals", "secondaryTransactions", "primaryKeys", "secondary",
-  "secondaryKeys", "secondaryDenied", "prices", "faults",
+  "secondaryKeys", "secondaryDenied", "lagged", "prices", "faults",
 ] as const;
 export type Phase = Record<typeof counts[number], number> & { phase: string; methods: Record<string, number> };
 const count = (x: number) => Number.isSafeInteger(x) && x >= 0 && x <= 1_000_000;
@@ -84,6 +86,7 @@ export function summarize(rows: Phase[]) {
     assert.equal(r.primary, r.replies + r.publicLimit + r.proxyLimit + r.busy + r.unavailable);
     assert.equal(r.auxiliary, r.agentLookups + r.marketPrices + r.marketComposite + r.marketHistory);
     assert.equal(r.auxiliaryLimited + r.secondaryDenied + r.faults, 0);
+    assert.ok(r.lagged <= r.secondary);
     assert.ok(r.primaryKeys <= 100 && r.secondaryKeys <= 10 && r.forwarded <= r.replies);
     assert.ok(r.projections <= r.primary && r.peak <= r.primary && r.replies - r.forwarded <= r.projections);
     assert.ok(r.queueMs <= r.primary * 6_000);
@@ -128,6 +131,20 @@ export function report(dir: string, pin: string, files: number) {
         }
         results[key] = { visit, remaining, refresh: summarize([reopened, limited]), publicLimit: limited.publicLimit, recovery: summarize([rechecked]) };
       } else results[key] = { visit, remaining };
+    } else if (scenario === "revisit") {
+      const window = summarize(rows.slice(0, 6));
+      assert.ok(window.http <= data.rateLimitMax && !total.withheld && rows[5]!.ms < data.rateLimitWindowMs);
+      results[key] = {
+        direct: summarize(rows.slice(0, 2)),
+        recentReturn: summarize([rows[2]!]), recentFull: summarize([rows[3]!]),
+        reload: summarize(rows.slice(4, 6)), remaining: data.rateLimitMax - window.http,
+        laterReturn: summarize([rows[6]!]), laterFull: summarize([rows[7]!]),
+      };
+    } else if (scenario === "lag") {
+      assert.ok(rows[0]!.lagged >= 2 && rows[1]!.lagged === 0);
+      results[key] = { ...total, behind: rows[0]!.lagged };
+    } else if (scenario === "keyless") {
+      results[key] = { ...total, missingPriceHistory: rows[0]!.marketHistory };
     } else results[key] = total;
     hashes[key] = sha(bytes);
   }

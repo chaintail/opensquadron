@@ -53,7 +53,7 @@ const phase: Phase = {
   unavailable: 0, auxiliary: 2, auxiliaryLimited: 0, marketPrices: 1, marketComposite: 1, marketHistory: 0,
   agentLookups: 0, retrySeconds: 3, queueMs: 0, forwarded: 2, blocked: 1, throttled: 0, fallback: 1, peak: 2,
   listings: 0, proposals: 8, transactions: 8, secondaryProposals: 8, secondaryTransactions: 8,
-  primaryKeys: 17, secondary: 3, secondaryKeys: 10, secondaryDenied: 0, prices: 0, faults: 0,
+  primaryKeys: 17, secondary: 3, secondaryKeys: 10, secondaryDenied: 0, lagged: 0, prices: 0, faults: 0,
   methods: { getMultipleAccounts: 4 },
 };
 
@@ -67,7 +67,7 @@ test("public HTTP, proxy success, shared reads and upstream attempts are differe
 test("reject inconsistent counters, unsupported requests, bad clocks and unrecognized fields", () => {
   for (const change of [
     { replies: 4 }, { publicLimit: -1 }, { secondaryKeys: 11 }, { primaryKeys: 101 }, { faults: 1 },
-    { retrySeconds: 0 }, { forwarded: 4 }, { projections: 0 }, { methods: { sendTransaction: 4 } },
+    { retrySeconds: 0 }, { lagged: 4 }, { forwarded: 4 }, { projections: 0 }, { methods: { sendTransaction: 4 } },
     { methods: { getBalance: 3 } }, { arbitrary: "text" }, { auxiliary: 1.5 }, { queueMs: 24_001 },
   ]) assert.throws(() => summarize([{ ...phase, ...change } as Phase]));
   assert.throws(() => summarize([{ ...phase, ms: 1 }, phase]));
