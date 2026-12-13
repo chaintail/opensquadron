@@ -56,8 +56,12 @@ async function bootSignPage(page: Page, scenario: SignFlowScenario = {}, wrongNe
       return route.fulfill({ json: { jsonrpc: "2.0", id: data.id, result: i === 1 && wrongNetwork ? otherGenesis : genesis } });
     });
   }
-  const wallet = await attachEd25519Wallet(page, kp, { name: "Squadron Wallet" });
-  return { harness, wallet, networkChecks, signer: kp.publicKey.toBase58() };
+  const callsAtWallet: number[] = [];
+  const wallet = await attachEd25519Wallet(page, kp, {
+    name: "Squadron Wallet",
+    beforeSign() { callsAtWallet.push(networkChecks.length); },
+  });
+  return { harness, wallet, networkChecks, callsAtWallet, signer: kp.publicKey.toBase58() };
 }
 
 async function steerSignChain(page: Page, scenario: SignFlowScenario): Promise<void> {
@@ -68,7 +72,25 @@ async function steerSignChain(page: Page, scenario: SignFlowScenario): Promise<v
   }, scenario);
 }
 
-async function approveThenExecute(page: Page, signedCount: () => number): Promise<void> {
+type SignPage = Awaited<ReturnType<typeof bootSignPage>>;
+
+/** Each action checks both genesis hashes before wallet handoff, after the wallet returns,
+ * after the initial send and before accepting a terminal signature status. Preserve each
+ * pair independently so duplicate calls to one provider cannot offset omissions later. */
+function expectNetworkChecks({ wallet, networkChecks, callsAtWallet }: SignPage, actions: 1 | 2) {
+  const perPair = testEndpoints.length;
+  const perAction = 4 * perPair;
+  const start = (actions - 1) * perAction;
+  expect(wallet.signedSignatures).toHaveLength(actions);
+  expect(callsAtWallet).toHaveLength(actions);
+  expect(callsAtWallet.at(-1)).toBe(start + perPair);
+  expect(networkChecks).toHaveLength(start + perAction);
+  for (let i = start; i < start + perAction; i += perPair) {
+    expect(networkChecks.slice(i, i + perPair).sort()).toEqual([...testEndpoints]);
+  }
+}
+
+async function approveThenExecute(page: Page, flow: SignPage): Promise<void> {
   await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign`);
   await expect(page.getByTestId("sign-strip")).toBeVisible({ timeout: 30_000 });
   // Time lock is 600 s, so Approve and execute is not offered.
@@ -78,6 +100,7 @@ async function approveThenExecute(page: Page, signedCount: () => number): Promis
   await expect(page.getByTestId("s11-hold")).toContainText("Hold to approve", { timeout: 15_000 });
   await holdToConfirm(page);
   await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
+  expectNetworkChecks(flow, 1);
   await expect(page.getByTestId("s11-countdown")).toContainText(/Unlocks\sin\s(10:00|9:5\d)/);
   await expect(page.getByTestId("s11-formation")).toContainText(/2\sof\s2/);
   await page.getByTestId("s11-done").click();
@@ -94,7 +117,7 @@ async function approveThenExecute(page: Page, signedCount: () => number): Promis
   await expect(page.getByTestId("s11-result")).toContainText("Executed", { timeout: 15_000 });
   await expect(page.getByTestId("s11-step-request")).toHaveAttribute("data-state", "done");
   await expect(page.getByTestId("s11-step-keeper")).toHaveAttribute("data-state", "now", { timeout: 10_000 });
-  expect(signedCount()).toBe(2);
+  expectNetworkChecks(flow, 2);
 }
 
 test.describe("S11 signing flows with injected wallet", () => {
@@ -114,33 +137,32 @@ test.describe("S11 signing flows with injected wallet", () => {
   }
 
   test("approve, countdown, execute, and keeper fill", async ({ page }) => {
-    const { harness, wallet, networkChecks } = await bootSignPage(page, { settlement: "filled" });
-    await approveThenExecute(page, () => wallet.signedSignatures.length);
-    expect(networkChecks.sort()).toEqual([...testEndpoints, ...testEndpoints].sort());
+    const flow = await bootSignPage(page, { settlement: "filled" });
+    await approveThenExecute(page, flow);
     await page.clock.fastForward("00:08");
     await expect(page.getByTestId("s11-step-fill")).toHaveAttribute("data-state", "done", { timeout: 15_000 });
     await expect(page.getByTestId("s11-step-fill")).toContainText("Filled");
     await assertNoHorizontalOverflow(page);
-    harness.assertClean();
+    flow.harness.assertClean();
   });
 
   test("execute and keeper refund", async ({ page }) => {
-    const { harness, wallet } = await bootSignPage(page, { settlement: "refunded" });
-    await approveThenExecute(page, () => wallet.signedSignatures.length);
+    const flow = await bootSignPage(page, { settlement: "refunded" });
+    await approveThenExecute(page, flow);
     await page.clock.fastForward("00:08");
     await expect(page.getByTestId("s11-step-fill")).toContainText("Refund pending", { timeout: 15_000 });
     await page.clock.fastForward("00:08");
     await expect(page.getByTestId("s11-step-fill")).toContainText("Refunded", { timeout: 15_000 });
-    harness.assertClean();
+    flow.harness.assertClean();
   });
 
   test("execute and keeper failure", async ({ page }) => {
-    const { harness, wallet } = await bootSignPage(page, { settlement: "failed" });
-    await approveThenExecute(page, () => wallet.signedSignatures.length);
+    const flow = await bootSignPage(page, { settlement: "failed" });
+    await approveThenExecute(page, flow);
     await page.clock.fastForward("00:08");
     await expect(page.getByTestId("s11-step-fill")).toHaveAttribute("data-state", "stop", { timeout: 15_000 });
     await expect(page.getByTestId("s11-step-fill")).toContainText("Failed");
-    harness.assertClean();
+    flow.harness.assertClean();
   });
 
   test("endpoint reads that disagree keep hold locked and sign nothing", async ({ page }) => {
