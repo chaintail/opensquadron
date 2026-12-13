@@ -5,11 +5,13 @@
  */
 import { expect, test } from "@playwright/test";
 import { VersionedTransaction } from "@solana/web3.js";
+import { makeTraderAccount } from "@opensquadron/venue-phoenix/testing";
+import { phoenixTraderAddress } from "@opensquadron/venue-phoenix";
 import { calculateHedgeNotional, compare, divide, multiply } from "@opensquadron/risk";
 import { SQUADS_PROGRAM_ID, squadsInstructionName } from "@opensquadron/txcheck";
 import { usd } from "@opensquadron/ui-web";
 import { decodeVaultMessage } from "../engine/build.ts";
-import { LEDGER } from "../ledger.ts";
+import { LEDGER, ledgerData } from "../ledger.ts";
 import { injectWallet } from "./wallet.ts";
 
 test.beforeEach(async ({ page }) => {
@@ -64,7 +66,7 @@ test("ratio 0% proposes nothing", async ({ page }) => {
 test("only a venue that can close looks ready", async ({ page }) => {
   await page.goto(HARNESS);
   await expect(page.getByTestId("s20-venue-jupiter-status")).toHaveText("Ready");
-  await expect(page.getByTestId("s20-venue-phoenix-status")).toHaveText("Data only");
+  await expect(page.getByTestId("s20-venue-phoenix-status")).toHaveText("Trading unavailable");
   await expect(page.getByTestId("s20-venue-percolator-status")).toHaveText("Markets closed");
   await expect(page.getByTestId("s20-watch")).toBeVisible();
 });
@@ -184,6 +186,11 @@ test("FIX-S20: each venue's status word and reason fit inside the venues card", 
 
 test("Phoenix ready: its row can be chosen and the result follows it", async ({ page }) => {
   await injectWallet(page, MEMBER);
+  const authority = ledgerData().snapshot.vaults[0]!.address;
+  const address = phoenixTraderAddress(authority, 0, 0);
+  await page.addInitScript(account => {
+    Object.assign(window, { __s20FixtureChain: { accounts: { [account.address]: account } } });
+  }, makeTraderAccount({ address, authority, collateralQuoteLots: 50_000_000n }));
   await page.goto(`${HARNESS}?case=phoenix-ready`);
   await expect(page.getByTestId("s20-venue-phoenix-status")).toHaveText("Ready");
   await setRatio(page, 50);

@@ -34,6 +34,8 @@ export function ledgerData(): FixtureData {
   const balances: FixtureData["overview"]["balances"] = [
     { holder: "vault", vaultIndex: 0, owner: vault, asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: LEDGER.heldLamports, price: reading(LEDGER.price, "pyth"), valueUsd: LEDGER.spotUsd },
     { holder: "vault", vaultIndex: 0, owner: vault, asset: { mint: FIXTURE_USDC, symbol: "USDC", decimals: 6 }, amount: LEDGER.usdcRaw, price: reading("1", "pyth"), valueUsd: "59.844" },
+    ...vaults.slice(1).map(v => ({ holder: "vault" as const, vaultIndex: v.index, owner: v.address,
+      asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: "0" })),
   ];
   const exposure = [{ asset: "SOL", spotUsd: LEDGER.spotUsd, perpUsd: "0", netUsd: LEDGER.spotUsd, grossUsd: LEDGER.spotUsd, navSharePct: "81.27" }];
   return {
