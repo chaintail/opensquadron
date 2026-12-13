@@ -310,6 +310,15 @@
 .s05 .os-strip__end { width: 100%; flex-wrap: wrap; gap: var(--spacing-2); }
 .s05 .os-strip__end :is(.os-form,.os-pips) { flex-wrap: wrap; max-width: 100%; }
 .s05 .os-strip__tg :is(.os-tag,.os-chk) { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.s05 .os-strip__tg:has(.s05-blocked) { row-gap: var(--spacing-1); }
+.s05-blocked {
+  display: block;
+  width: 100%;
+  line-height: 1.45;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
 .s05-open {
   display: inline-flex;
   align-items: center;

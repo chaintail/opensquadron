@@ -4,7 +4,7 @@ import { EndpointBehindError } from "@opensquadron/solana";
 import { LiveDataError } from "../../data/live/index.ts";
 import { createFixtureData } from "../../data/fixture/index.ts";
 import { comparePrice } from "../../data/market/prices.ts";
-import { allocation, classifyOverviewReads, comparisonInputs, exposurePrice, hero, metrics, needs, positionRows, reserveAssets, vaultRows, kindWord, amountOf, checksOf, links, STRIPS_PHONE, STRIPS_DESKTOP } from "./model.ts";
+import { allocation, classifyOverviewReads, comparisonInputs, exposurePrice, hero, metrics, needs, positionRows, reserveAssets, vaultRows, kindWord, amountOf, blockedReasons, checksOf, links, STRIPS_PHONE, STRIPS_DESKTOP } from "./model.ts";
 
 const NBSP = " ";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -389,4 +389,22 @@ test("the list distinguishes notional position size from the collateral posted",
   const position = positionRows(d.positions)[0]!;
   assert.equal(position.notional, "$483.70");
   assert.equal(position.collateral, "$250.00");
+});
+
+test("one blocked status keeps every stop visible without displaying an earlier success", () => {
+  const { d, now } = data();
+  const p = d.proposals.find(p => p.index === "7")!;
+  const viewer = { key: null, canSign: false };
+  const [blocked] = needs([p], [], d.snapshot, viewer, now).strips;
+  assert.ok(blocked);
+  assert.equal(blockedReasons(blocked), "Vault ownership changes · Unknown program · Simulation mismatch");
+  const [conflict] = needs([{ ...p, read: { ...p.read, match: false } }], [], d.snapshot, viewer, now).strips;
+  assert.ok(conflict);
+  assert.equal(blockedReasons(conflict), "Endpoints disagree · Vault ownership changes · Unknown program · Simulation mismatch");
+  assert.equal(blockedReasons({ ...blocked, checks: [
+    { tone: "pass", text: "Simulated as vault" },
+    { tone: "stop", text: "Simulation contradicts the proposal" },
+    { tone: "stop", text: "Contradicted" },
+  ] }), "Simulation mismatch");
+  assert.equal(blockedReasons({ ...blocked, end: { type: "text", text: "Approved", tone: "none" } }), undefined);
 });

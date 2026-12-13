@@ -28,7 +28,7 @@ import type { TagId } from "@opensquadron/ui-web";
 import { Link, ReadErrorText, navigate } from "../../app/index.ts";
 import { PRICE_FRESH_MS as FRESH_MS, outdated as isOld } from "../../data/market/prices.ts";
 import type { VaultOption } from "../assets/model.ts";
-import { ROUND, STRIPS_DESKTOP, links } from "./model.ts";
+import { ROUND, STRIPS_DESKTOP, blockedReasons, links } from "./model.ts";
 import type { HeroModel, Metric, MetricsModel, NeedsModel, PositionRow, StripModel, VaultRow } from "./model.ts";
 
 // ---- time ----
@@ -398,7 +398,19 @@ const CHECK_TAG_ID: Partial<Record<string, TagId>> = {
   Stale: "stale",
 };
 
+function stripChecks(s: StripModel, reasons: string | undefined) {
+  if (reasons === "") return [];
+  if (reasons !== undefined) return [
+    <span key="reasons" className="s05-blocked os-t-caption" data-testid="s05-blocked-reasons">{reasons}</span>,
+  ];
+  return s.checks.map(c => {
+    const tag = CHECK_TAG_ID[c.text];
+    return tag ? <Tag key={c.text} id={tag} /> : <CheckChip key={c.text} tone={c.tone}>{c.text}</CheckChip>;
+  });
+}
+
 function Strip({ s, testId }: { s: StripModel; testId: string }) {
+  const reasons = blockedReasons(s);
   const end =
     s.end?.type === "formation" ? (
       <Formation {...s.end.formation} />
@@ -417,21 +429,12 @@ function Strip({ s, testId }: { s: StripModel; testId: string }) {
       age={s.age}
       title={s.title}
       amount={s.amount}
-      checks={s.checks.map((c) => {
-        const tagId = CHECK_TAG_ID[c.text];
-        return tagId ? (
-          <Tag key={c.text} id={tagId} />
-        ) : (
-          <CheckChip key={c.text} tone={c.tone}>
-            {c.text}
-          </CheckChip>
-        );
-      })}
+      checks={stripChecks(s, reasons)}
       end={
         <>
           {end}
           <span className="s05-open">
-            {s.action}
+            {s.action ?? (reasons !== undefined ? "Details" : undefined)}
             <Glyph name="right" />
           </span>
         </>
