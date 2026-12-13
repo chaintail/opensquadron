@@ -4,8 +4,10 @@
  */
 import "@opensquadron/ui-tokens/tokens.css";
 import "./risk.css";
-import { Risk } from "./Risk.tsx";
+import { lazy } from "react";
 import { W } from "./words.ts";
+
+const Risk = lazy(() => import("./Risk.tsx").then(m => ({ default: m.Risk })));
 
 export const path = "/s/:multisig/risk";
 export const title = W.title;
