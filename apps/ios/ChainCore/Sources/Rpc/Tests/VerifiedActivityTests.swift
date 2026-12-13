@@ -41,7 +41,7 @@ private struct HistoryRPC: RpcTransport {
             return reply(.array(list))
         case "getTransaction":
             guard options.first == .string(Self.sig), options.last?["encoding"] == .string("json"),
-                  options.last?["maxSupportedTransactionVersion"] == .int(0) else { throw ActivityReadError.malformed }
+                  options.last?["maxSupportedTransactionVersion"] == .int(1) else { throw ActivityReadError.malformed }
             if fault == .missing && secondary { return reply(.null) }
             let amount = fault == .badAmount ? "9e9" : "9007199254740993"
             let delta: UInt64 = fault == .inconsistent && secondary ? 1 : 0
@@ -70,14 +70,18 @@ private struct HistoryRPC: RpcTransport {
                 "data": .string(Base58.encode(try ByteCodec.hexDecode("9025a488bcd82af800")))
             ])
             let message: JSONValue = .object([
-                "header": .object(["numRequiredSignatures": .int(1)]), "instructions": .array([ix]),
+                "header": .object(["numRequiredSignatures": .int(1), "numReadonlySignedAccounts": .int(0),
+                                  "numReadonlyUnsignedAccounts": .int(1)]), "instructions": .array([ix]),
+                "recentBlockhash": .string(Self.mint),
+                "addressTableLookups": .array([.object(["accountKey": .string(Self.mint),
+                    "writableIndexes": .array([.int(3)]), "readonlyIndexes": .array([])])]),
                 "accountKeys": .array([.string(Self.signer), .string(SquadsPda.programId)])
             ])
             let tx: JSONValue = .object([
                 "message": message, "signatures": .array([.string(fault == .wrongSignature ? "wrong" : Self.sig)])
             ])
             return reply(.object([
-                "meta": .object(meta), "transaction": tx, "slot": .int(fault == .wrongSlot ? 201 : 200),
+                "meta": .object(meta), "transaction": tx, "version": .int(0), "slot": .int(fault == .wrongSlot ? 201 : 200),
                 "blockTime": .int(1_700_000_000)
             ]))
         default: throw RpcError.protocolViolation("History must stay read-only")
@@ -94,6 +98,8 @@ final class VerifiedActivityTests: XCTestCase {
         XCTAssertNil(page.before)
         let detail = try await reader.detail(XCTUnwrap(page.entries.first))
         XCTAssertEqual(detail.operations, ["Approve"])
+        XCTAssertEqual(detail.format, .v0)
+        XCTAssertNil(detail.config)
         XCTAssertEqual(detail.feeLamports, 5_000)
         XCTAssertEqual(detail.signers, [HistoryRPC.signer])
         XCTAssertEqual(detail.changes.map(\.account), [HistoryRPC.signer, HistoryRPC.target])

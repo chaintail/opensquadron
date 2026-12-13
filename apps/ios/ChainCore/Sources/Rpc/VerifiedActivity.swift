@@ -34,6 +34,8 @@ public struct ActivityBalanceChange: Equatable, Sendable {
 
 public struct ActivityDetail: Equatable, Sendable {
     public let entry: ActivityEntry
+    public let format: ActivityTransactionFormat
+    public let config: ActivityTransactionConfig?
     public let signers: [String]
     public let feeLamports: UInt64
     /// Observed instructions, not an assertion that any individual call succeeded.
@@ -92,15 +94,17 @@ public struct ActivityReader: Sendable {
     public func detail(_ entry: ActivityEntry) async throws -> ActivityDetail {
         let (a, b) = try await rpc.historyPair(.getTransaction, params: [
             .string(entry.signature),
-            .object(["maxSupportedTransactionVersion": .int(0), "commitment": .string("finalized"), "encoding": .string("json")])
+            .object(["maxSupportedTransactionVersion": .int(1), "commitment": .string("finalized"), "encoding": .string("json")])
         ])
         try Task.checkCancellation()
         guard a != .null, b != .null else { throw ActivityReadError.unavailable }
+        guard a["version"] == b["version"], a["transaction"] == b["transaction"],
+              a["meta"]?["loadedAddresses"] == b["meta"]?["loadedAddresses"]
+        else { throw ActivityReadError.disagreement }
         let left = try Self.parse(a, entry: entry)
-        guard a["transaction"] == b["transaction"], try left == Self.parse(b, entry: entry),
+        guard try left == Self.parse(b, entry: entry),
               !left.paymentGroups.contains(where: { $0.operation == .executed }) ||
-                 (a["meta"]?["innerInstructions"] == b["meta"]?["innerInstructions"] &&
-                  a["meta"]?["loadedAddresses"] == b["meta"]?["loadedAddresses"])
+                 a["meta"]?["innerInstructions"] == b["meta"]?["innerInstructions"]
         else { throw ActivityReadError.disagreement }
         return left
     }
@@ -138,7 +142,7 @@ public struct ActivityReader: Sendable {
     }
 
     private static func addresses(_ value: JSONValue?) throws -> [String] {
-        guard let rows = value?.arrayValue else { throw ActivityReadError.malformed }
+        guard let rows = value?.arrayValue, rows.count <= 256 else { throw ActivityReadError.malformed }
         return try rows.map { item in
             guard let key = item.stringValue else { throw ActivityReadError.malformed }
             _ = try Base58.decodePublicKey(key)
@@ -151,7 +155,7 @@ public struct ActivityReader: Sendable {
         guard let message = payload["transaction"]?["message"], let meta = payload["meta"],
               try number(payload["slot"]) == entry.slot, try time(payload["blockTime"]) == entry.timestamp,
               meta["err"] == entry.error, let signatures = payload["transaction"]?["signatures"]?.arrayValue,
-              signatures.first == .string(entry.signature),
+              signatures.first == .string(entry.signature), (1...12).contains(signatures.count),
               try number(message["header"]?["numRequiredSignatures"]) == signatures.count
         else { throw invalid }
         for value in signatures { _ = try Base58.decodeSignature(value.stringValue ?? "") }
@@ -178,17 +182,23 @@ public struct ActivityReader: Sendable {
         let tokens = meta["preTokenBalances"]?.arrayValue != nil && meta["postTokenBalances"]?.arrayValue != nil
         if tokens { changes += try tokenChanges(meta: meta, accounts: accounts) }
         guard let instructions = message["instructions"]?.arrayValue else { throw invalid }
-        let operations = try instructions.compactMap { ix -> String? in
+        let envelope = try ActivityEnvelope(
+            version: payload["version"], message: message, signatures: signatures, keys: keys,
+            loaded: meta["loadedAddresses"], instructions: instructions
+        )
+        let operations = try instructions.enumerated().compactMap { offset, ix -> String? in
             let program = try number(ix["programIdIndex"])
             guard program < keys.count else { throw invalid }
             guard keys[Int(program)] == SquadsPda.programId else { return nil }
-            guard let data = ix["data"]?.stringValue, data.utf8.count <= 1_700 else { throw invalid }
-            let prefix = try Base58.decode(data).prefix(8)
+            let prefix = envelope.data[offset].prefix(8)
             return operationsByPrefix[Data(prefix)] ?? "Other Squads instruction"
         }
-        let groups = entry.failed ? [] : ActivityPayments.groups(instructions: instructions, accounts: accounts, meta: meta)
+        let groups = entry.failed ? [] : ActivityPayments.groups(
+            instructions: instructions, accounts: accounts, meta: meta, checkedData: envelope.data
+        )
         return ActivityDetail(
-            entry: entry, signers: Array(keys.prefix(signatures.count)), feeLamports: try number(meta["fee"]),
+            entry: entry, format: envelope.format, config: envelope.config,
+            signers: Array(keys.prefix(signatures.count)), feeLamports: try number(meta["fee"]),
             operations: operations, changes: changes, tokenBalancesAvailable: tokens, paymentGroups: groups
         )
     }

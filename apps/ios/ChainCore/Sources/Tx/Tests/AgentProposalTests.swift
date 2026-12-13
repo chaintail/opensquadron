@@ -12,6 +12,7 @@ private struct AgentBank: RpcTransport {
         case none, wrongCluster, historyMismatch, executionError, alteredSignature, forgedSigner, alternateCreator
         case unsignedRole, changedRole, wrongProposal, disagreeingAccount, changedPlan, changedTable, changedMemo
         case staleIndex, writable, extraInstruction, badBuffer, expiredMembership, noAgentMemo
+        case wrongVersion, versionDisagreement
     }
     let member = SquadronSDKVectors.members[0]
     let agent: String
@@ -107,9 +108,11 @@ private struct AgentBank: RpcTransport {
             return reply(.string(secondary && fault == .wrongCluster ? "other" : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
         case "getTransaction":
             guard params.first == .string(signature), params.last?["commitment"] == .string("finalized"),
+                  params.last?["maxSupportedTransactionVersion"] == .int(0),
                   params.last?["encoding"] == .string("base64") else { throw AgentProposalEvidence.Failure.reference }
             return reply(.object([
-                "slot": .int(secondary && fault == .historyMismatch ? 501 : 500), "version": .int(0),
+                "slot": .int(secondary && fault == .historyMismatch ? 501 : 500),
+                "version": .int(fault == .wrongVersion || (secondary && fault == .versionDisagreement) ? 1 : 0),
                 "transaction": .array([.string(history), .string("base64")]),
                 "meta": .object(["err": fault == .executionError ? .string("failure") : .null])
             ]))

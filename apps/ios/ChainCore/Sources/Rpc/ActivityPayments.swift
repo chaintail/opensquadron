@@ -8,11 +8,15 @@ public struct ActivityPayments: Equatable, Sendable {
     public let operation: Operation
     public let summary: VaultPaymentSummary
 
-    static func groups(instructions: [JSONValue], accounts: [String], meta: JSONValue) -> [Self] {
-        instructions.enumerated().compactMap { index, ix in
+    static func groups(instructions: [JSONValue], accounts: [String], meta: JSONValue, checkedData: [Data]? = nil) -> [Self] {
+        func instructionData(_ ix: JSONValue, _ index: Int) -> Data? {
+            if let checkedData { return checkedData.indices.contains(index) ? checkedData[index] : nil }
+            guard let encoded = ix["data"]?.stringValue, encoded.utf8.count <= 1_700 else { return nil }
+            return try? Base58.decode(encoded)
+        }
+        return instructions.enumerated().compactMap { index, ix in
             guard key(ix["programIdIndex"], accounts) == SquadsPda.programId,
-                  let encoded = ix["data"]?.stringValue, encoded.utf8.count <= 1_700,
-                  let bytes = try? Base58.decode(encoded), bytes.count >= 8 else { return nil }
+                  let bytes = instructionData(ix, index), bytes.count >= 8 else { return nil }
             let prefix = ByteCodec.hexEncode(Data(bytes.prefix(8)))
             if prefix == discriminator("vault_transaction_create"),
                let first = ix["accounts"]?.arrayValue?.first, let multisig = key(first, accounts) {

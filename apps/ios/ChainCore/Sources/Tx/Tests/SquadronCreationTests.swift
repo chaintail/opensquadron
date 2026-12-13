@@ -29,6 +29,8 @@ private actor SquadRPC: RpcTransport {
     private var lastCreated: (address: String, data: Data, rent: UInt64)?
     private var confirmation: Bool?
     private var history: Data?
+    private var secondaryVersion = 0
+    func mislabelHistory(_ enabled: Bool) { secondaryVersion = enabled ? 1 : 0 }
     private var changedSinceSigning = false
     private(set) var methods: [String] = []
 
@@ -153,8 +155,9 @@ private actor SquadRPC: RpcTransport {
             return context(.array([confirmation == nil ? .null : found]))
         case "getTransaction":
             guard let history else { return reply(.null) }
+            guard params.last?["maxSupportedTransactionVersion"] == .int(0) else { throw ActivityReadError.malformed }
             return reply(.object([
-                "meta": .object(["err": .null]), "slot": .int(1_200),
+                "meta": .object(["err": .null]), "slot": .int(1_200), "version": .int(second ? secondaryVersion : 0),
                 "transaction": .array([.string(history.base64EncodedString()), .string("base64")])
             ]))
         default: throw RpcError.protocolViolation("Unexpected creation request")
@@ -301,6 +304,10 @@ final class SquadronCreationTests: XCTestCase {
         result = try await composer.check(review.proof, signature: signature)
         XCTAssertEqual(result, .pending)
         await transport.confirm(showAccount: true, changed: true, history: signed)
+        await transport.mislabelHistory(true)
+        result = try await composer.check(review.proof, signature: signature)
+        XCTAssertEqual(result, .pending)
+        await transport.mislabelHistory(false)
         result = try await composer.check(review.proof, signature: signature)
         XCTAssertEqual(result, .confirmed)
         let methods = await transport.methods
