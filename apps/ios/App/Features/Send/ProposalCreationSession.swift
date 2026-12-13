@@ -12,7 +12,7 @@ public enum NativeProposalOutcome: Equatable, Sendable {
 }
 
 enum CreationIntent: Sendable, Equatable {
-    case transfer(VaultTransferRequest)
+    case payments(VaultPaymentRequest)
     case swap(SwapRequest)
     case imported(VaultProposalRequest, source: String)
     case website(WebsiteRequest, source: String)
@@ -20,7 +20,7 @@ enum CreationIntent: Sendable, Equatable {
 
     var multisig: String {
         switch self {
-        case .transfer(let input): return input.balance.multisig
+        case .payments(let input): return input.balance.multisig
         case .swap(let request): return request.quote.input.multisig
         case .imported(let request, _): return request.multisig
         case .website(let request, _): return request.multisig
@@ -30,7 +30,7 @@ enum CreationIntent: Sendable, Equatable {
 
     var creator: String {
         switch self {
-        case .transfer(let input): return input.creator
+        case .payments(let input): return input.creator
         case .swap(let request): return request.creator
         case .imported(let request, _): return request.creator
         case .website(let request, _): return request.creator
@@ -242,6 +242,7 @@ final class ProposalCreationSession: ObservableObject {
               case .wallet(let app, let key) = context.mode,
               key == intent.creator, let identity, identity.publicKey == key, identity.walletName == app.displayName,
               wallet.identity == identity else { throw CreationError.stale }
+        if case .payments = intent, settings != context.settings { throw CreationError.stale }
         if case .swap(let request) = intent {
             guard settings == context.settings else { throw CreationError.stale }
             guard request.quote.isFresh() else { throw SwapError.expired }
@@ -278,7 +279,7 @@ final class ProposalCreationSession: ObservableObject {
             let composer = VaultProposalComposer(rpc: client)
             let checked: PreparedCreation
             switch intent {
-            case .transfer(let input): checked = .vault(try await composer.prepareTransfer(input))
+            case .payments(let input): checked = .vault(try await composer.preparePayments(input))
             case .swap(let request):
                 checked = .swap(try await SwapProposalComposer(rpc: client, client: swaps).prepare(request))
             case .imported(let request, _): checked = .vault(try await composer.prepare(request))
