@@ -13,7 +13,7 @@ read no keys, consult no clock, and accept no acknowledgement state.
 | `payment.duplicate` | No matching payment in the supplied history window | Matching executed or executable pending payment, repeated transfer, missing or stale history | — |
 | `data.stale` | All supplied readings within the age limit | No readings, stale bit, old provider/observation time, future timestamp | — |
 | `simulation.verdict` | Confirmed result for the requested scope | Missing/unconfirmed pre-approval result | Contradiction, error, wrong scope, or missing/unconfirmed execute result |
-| `agent.configProposal` | Human configuration proposal, or no configuration change | Creator cannot be identified in this squadron | Agent-created configuration proposal |
+| `agent.configProposal` | Current human configuration proposal, or no configuration change | Creator is unknown or the historical role is unavailable | Current agent configuration proposal |
 | `endpoint.mismatch` | Matching comparison with account evidence and distinct endpoint hosts | — | Mismatch, empty/invalid account evidence, or endpoints without distinct hosts |
 
 ## Input preparation

@@ -181,6 +181,40 @@ test("agent.configProposal fixtures: human pass, unidentified review, agent stop
   check(checkAgentConfigProposal(proposal({ actions: [config] }), { ...snapshot, multisig: recipient }), "review", "AGENT_CONFIG_PROPOSAL");
 });
 
+test("later membership cannot prove or disprove a historical agent role", () => {
+  const remove: DecodedAction = { kind: "config", op: "removeMember", before: "", after: recipient };
+  for (const creator of [human, agent, recipient]) {
+    for (const [status, stale] of [
+      ["executed", false], ["cancelled", false], ["rejected", false],
+      ["draft", true], ["active", true], ["approved", true],
+    ] as const) {
+      const view = proposal({ creator, kind: "config", status, stale, actions: [remove] });
+      const role = check(checkAgentConfigProposal(view, snapshot, [source]), "review", "AGENT_CONFIG_PROPOSAL");
+      assert.deepEqual(role.inputs, { creator, creatorKind: "unknown", configuration: "true" });
+      assert.deepEqual(role.sources, [source]);
+      assert.match(role.title, /role at the time is unknown/);
+    }
+  }
+  const authority = check(checkAuthorityChange([remove]), "review", "AUTHORITY_CHANGE");
+  assert.deepEqual(JSON.parse(authority.inputs.changes!), [remove]);
+  assert.match(authority.title, /Recorded request/);
+  check(checkAuthorityChange([remove, { kind: "system.takeover", op: "assign", account: vault, to: agent }]), "stop", "VAULT_TAKEOVER");
+  for (const status of ["active", "draft", "approved"] as const) {
+    check(checkAgentConfigProposal(proposal({ creator: agent, kind: "config", status, actions: [config] }), snapshot),
+      "stop", "AGENT_CONFIG_PROPOSAL");
+  }
+  for (const kind of ["vault", "batch"] as const) {
+    check(checkAgentConfigProposal(proposal({ creator: agent, kind, stale: true, status: "approved", actions: [config] }), snapshot),
+      "stop", "AGENT_CONFIG_PROPOSAL");
+  }
+  const mismatched = proposal({ creator: human, kind: "config", status: "executed", actions: [remove, unknown],
+    read: { ...proposal().read, match: false } });
+  const rows = checkProposal({ proposal: mismatched, snapshot, sources: [source], now, maxAgeMs: 60_000, scope: "innerAsVault" });
+  assert.equal(rows.find(r => r.check === "agent.configProposal")?.verdict, "review");
+  assert.equal(rows.find(r => r.check === "endpoint.mismatch")?.verdict, "stop");
+  assert.equal(rows.find(r => r.check === "program.unknown")?.verdict, "stop");
+});
+
 test("endpoint.mismatch fixtures: compared matching reads pass; mismatch is an unacknowledgeable stop", () => {
   check(checkEndpointMismatch(proposal().read, [source]), "pass");
   const result = check(checkEndpointMismatch({ ...proposal().read, match: false }, [source]), "stop", "ENDPOINT_MISMATCH");
