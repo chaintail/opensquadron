@@ -35,6 +35,10 @@ export function useBatchReview(p: DataHookResult<"useProposal">, first: number, 
     queryKey: [...base.queryKey, "batch-review", batchVersion(p), first] as const,
     queryFn: ({ signal }) => batchPage(provider, p, first, signal),
     enabled: p.kind === "batch" && options.enabled !== false,
+    // A wallet may have advanced a batch or closed an item while this page was hidden.
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: false,
   });
 }
 
