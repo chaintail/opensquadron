@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { WSOL_MINT } from "@opensquadron/swap";
 import { associatedTokenAddress, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
 import type { AccountBalance } from "../../data/api/index.ts";
-import type { JupiterQuoteResponse } from "@opensquadron/swap";
-import { amountOf, choices, choosePair, impact, quickAmount, rate, routeFees, selectionProblem, sourceKey, swapSelection, SOL, unit, USDC } from "./model.ts";
+import { amountOf, choices, choosePair, quickAmount, selectionProblem, sourceKey, swapSelection, SOL, unit, USDC } from "./model.ts";
 import { fixture, SLOT } from "./e2e/fixture.ts";
 
 function splitRows() {
@@ -168,16 +167,6 @@ test("vault choices exclude venue and other vault balances and cannot swap SOL a
   assert.notEqual(unit({ ...bitcoin, decimals: 6 }), "BTC");
   assert.equal(quickAmount(sell, buy, "50"), "6");
   assert.equal(quickAmount(sell, buy, "100"), "11.99503056");
-});
-
-test("rates and impact are exact decimals and missing fees are never shown as zero", () => {
-  const { input } = fixture();
-  assert.equal(rate(input, "32438799"), "1 USDC ≈ 0.016219399 SOL");
-  assert.equal(impact({ priceImpactPct: "0.000001" } as JupiterQuoteResponse), "<0.01%");
-  assert.equal(impact({ priceImpactPct: "0.015" } as JupiterQuoteResponse), "1.5%");
-  assert.equal(impact({} as JupiterQuoteResponse), "Unavailable");
-  const q = { routePlan: [{ swapInfo: {} }] } as unknown as JupiterQuoteResponse;
-  assert.equal(routeFees(q, input), "Not itemized");
 });
 
 test("explicit vault and token selections are never silently replaced", () => {

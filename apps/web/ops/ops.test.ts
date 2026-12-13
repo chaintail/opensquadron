@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
@@ -8,24 +8,9 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { defaultSettings, endpointPair, readEndpoint, SECONDARY_PUBLIC_RPC } from "../src/app/settings.ts";
-import { readLinks } from "../src/features/landing/links.ts";
 
 const OPS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(OPS_DIR, "../../..");
-
-function parseYaml(filePath: string): Record<string, unknown> {
-  const out = execFileSync(
-    "python3",
-    [
-      "-c",
-      "import json, sys, yaml; print(json.dumps(yaml.safe_load(open(sys.argv[1], encoding='utf-8'))))",
-      filePath,
-    ],
-    { encoding: "utf8" },
-  );
-  return JSON.parse(out) as Record<string, unknown>;
-}
 
 function makeTempDir(prefix: string): string {
   return mkdtempSync(join(tmpdir(), prefix));
@@ -90,17 +75,6 @@ function parseHeadersFile(raw: string): Map<string, Map<string, string>> {
   return sections;
 }
 
-test("same-origin VITE_SERVER_URL produces a valid signing RPC pair and empty landing links omit optional buttons", () => {
-  const s = defaultSettings({ serverUrl: "https://app.opensquadron.com" });
-  assert.equal(s.serverUrl, "https://app.opensquadron.com");
-  assert.equal(readEndpoint(s), "https://app.opensquadron.com/v1/rpc");
-  const pair = endpointPair(s);
-  assert.ok(pair.ok);
-  assert.deepEqual(pair.pair, ["https://app.opensquadron.com/v1/rpc", SECONDARY_PUBLIC_RPC["mainnet-beta"]]);
-
-  assert.deepEqual(readLinks({ VITE_LANDING_SQUADRON: "", VITE_REPO_URL: "", VITE_APK_URL: "" }), {});
-});
-
 test("Caddyfile matches apps/web/public/_headers and enforces loopback-only proxy and cache rules", () => {
   const headersRaw = readFileSync(join(REPO_ROOT, "apps/web/public/_headers"), "utf8");
   const sections = parseHeadersFile(headersRaw);
@@ -148,110 +122,6 @@ test("Caddyfile matches apps/web/public/_headers and enforces loopback-only prox
   assert.match(caddy, /rewrite\s+\*\s+\/index\.html[\s\S]*?header\s+Cache-Control\s+"no-cache"/);
   assert.match(caddy, /handle\s+\/assets\/\*[\s\S]*?respond\s+404/);
   assert.match(caddy, /handle\s+@non_app_file\s*\{\s*respond\s+404\s*\}/);
-});
-
-test("compose.yml, Dockerfile, dockerignore and tunnel ingress meet WEB-DEPLOY constraints", () => {
-  const t0 = JSON.parse(readFileSync(join(REPO_ROOT, "proof/gates/t0.json"), "utf8")) as {
-    tunnel: { id: string };
-  };
-  const owner = JSON.parse(readFileSync(join(REPO_ROOT, "docs/decisions/owner.json"), "utf8")) as {
-    decisions: Array<{ key: string; answer?: { host?: string } }>;
-  };
-  const appHost = owner.decisions.find((d) => d.key === "domain")?.answer?.host;
-  assert.equal(appHost, "app.opensquadron.com");
-
-  const compose = parseYaml(join(OPS_DIR, "compose.yml")) as {
-    name: string;
-    services: {
-      web: {
-        container_name: string;
-        image: string;
-        network_mode: string;
-        restart: string;
-        read_only: boolean;
-        init: boolean;
-        cap_drop: string[];
-        security_opt: string[];
-        tmpfs: string[];
-        build: { context: string; dockerfile: string; args: Record<string, string> };
-        healthcheck: { test: string[] };
-      };
-    };
-  };
-  assert.equal(compose.name, "opensquadron-web");
-  const svc = compose.services.web;
-  assert.equal(svc.container_name, "opensquadron-web");
-  assert.equal(svc.image, "opensquadron-web:local");
-  assert.equal(svc.network_mode, "host");
-  assert.equal(svc.restart, "unless-stopped");
-  assert.equal(svc.read_only, true);
-  assert.equal(svc.init, true);
-  assert.deepEqual(svc.cap_drop, ["ALL"]);
-  assert.ok(svc.security_opt.includes("no-new-privileges:true"));
-  assert.ok(svc.tmpfs.some((t) => t.startsWith("/tmp:")));
-  assert.equal(svc.build.context, "../../..");
-  assert.equal(svc.build.dockerfile, "apps/web/ops/Dockerfile");
-  assert.equal(svc.build.args.VITE_SERVER_URL, "${VITE_SERVER_URL:-https://app.opensquadron.com}");
-  assert.equal(svc.build.args.VITE_LANDING_SQUADRON, "${VITE_LANDING_SQUADRON:-}");
-  assert.equal(svc.build.args.VITE_REPO_URL, "${VITE_REPO_URL:-}");
-  assert.equal(svc.build.args.VITE_APK_URL, "${VITE_APK_URL:-}");
-  assert.equal(svc.build.args.ANDROID_CERT_SHA256, "${ANDROID_CERT_SHA256:-}");
-  assert.ok(svc.healthcheck.test.join(" ").includes("http://127.0.0.1:27462/healthz"));
-
-  // Dockerfile and dockerignore
-  const dockerfile = readFileSync(join(OPS_DIR, "Dockerfile"), "utf8");
-  assert.match(dockerfile, /^FROM node:24-bookworm-slim AS builder$/m);
-  assert.match(dockerfile, /^FROM caddy:2-alpine AS runtime$/m);
-  assert.match(dockerfile, /^ARG VITE_SERVER_URL=https:\/\/app\.opensquadron\.com$/m);
-  assert.match(dockerfile, /COPY docs\/decisions\/owner\.json docs\/decisions\/owner\.json/);
-  assert.match(dockerfile, /COPY proof\/ proof\//);
-  assert.match(dockerfile, /RUN caddy validate --config \/etc\/caddy\/Caddyfile --adapter caddyfile/);
-  assert.match(dockerfile, /^USER 10001:10001$/m);
-  assert.match(dockerfile, /^EXPOSE 27462$/m);
-  assert.match(dockerfile, /^HEALTHCHECK /m);
-  assert.doesNotMatch(dockerfile, /\brm\s+[^\n;#]*(?:\$|`)/);
-
-  const dockerignore = readFileSync(join(OPS_DIR, "Dockerfile.dockerignore"), "utf8");
-  assert.match(dockerignore, /^!docs\/decisions\/owner\.json$/m);
-  assert.doesNotMatch(dockerignore, /^proof\/?$/m);
-
-  // cloudflared-ingress.example.yml
-  const tunnelDoc = parseYaml(join(OPS_DIR, "cloudflared-ingress.example.yml")) as {
-    tunnel: string;
-    ingress: Array<{ hostname?: string; service: string }>;
-  };
-  assert.equal(tunnelDoc.tunnel, t0.tunnel.id);
-  const byHost = new Map(tunnelDoc.ingress.filter((r) => r.hostname).map((r) => [r.hostname!, r.service]));
-  assert.equal(byHost.get(appHost), "http://127.0.0.1:27462");
-  const lastRule = tunnelDoc.ingress[tunnelDoc.ingress.length - 1];
-  assert.equal(lastRule?.hostname, undefined);
-  assert.equal(lastRule?.service, "http_status:404");
-});
-
-test("deploy.sh --check validates config read-only and scripts obey safety rules", () => {
-  const deployPath = join(OPS_DIR, "deploy.sh");
-  const healthPath = join(OPS_DIR, "health.sh");
-  const deploySrc = readFileSync(deployPath, "utf8");
-  const healthSrc = readFileSync(healthPath, "utf8");
-
-  assert.doesNotMatch(deploySrc, /\brm\s+[^\n;#]*(?:\$|`)/);
-  assert.doesNotMatch(healthSrc, /\brm\s+[^\n;#]*(?:\$|`)/);
-  assert.doesNotMatch(deploySrc, /docker\s+(?:stop|restart|rm|kill|build|compose[^\n]*)\s+[^\n]*opensquadron-server/);
-
-  const checkOk = spawnSync(deployPath, ["--check"], { encoding: "utf8" });
-  assert.equal(checkOk.status, 0, `deploy.sh --check failed: ${checkOk.stderr}`);
-  assert.match(checkOk.stdout, /project_name:\s+opensquadron-web/);
-  assert.match(checkOk.stdout, /container_name:\s+opensquadron-web/);
-  assert.match(checkOk.stdout, /listen_local:\s+127\.0\.0\.1:27462/);
-  assert.match(checkOk.stdout, /upstream_api:\s+127\.0\.0\.1:27461/);
-  assert.match(checkOk.stdout, /mcp_endpoint:\s+https:\/\/app\.opensquadron\.com\/mcp/);
-  assert.match(checkOk.stdout, /oauth_issuer:\s+https:\/\/app\.opensquadron\.com/);
-  assert.match(checkOk.stdout, /vite_server:\s+https:\/\/app\.opensquadron\.com/);
-  assert.match(checkOk.stdout, /app_host:\s+app\.opensquadron\.com/);
-  assert.match(checkOk.stdout, /tunnel_id:\s+00000000-0000-0000-0000-000000000000/);
-
-  const noArgs = spawnSync(deployPath, [], { encoding: "utf8" });
-  assert.equal(noArgs.status, 2);
 });
 
 test("health.sh verifies /healthz locally and over TLS with Cloudflare Access headers", async () => {

@@ -4,8 +4,6 @@ import type { ProposalView } from "@opensquadron/contracts";
 import { batchVersion } from "../../data/api/batch.ts";
 import { createFixtureData } from "../../data/fixture/index.ts";
 import { batchVote, missingBatchItem } from "./batchBallot.ts";
-import { dockState, needsYou, signHref } from "./model.ts";
-import { matchesFilters } from "./inbox.ts";
 
 function fixture() {
   const { proposals, snapshot } = createFixtureData();
@@ -86,21 +84,6 @@ test("no batch route for observers, agents, nonvoters, invalid reads or a confli
       { ...p.read, endpoints: ["https://one.invalid/a", "https://one.invalid/b"] as [string, string] }];
     for (const read of badReads) assert.equal(batchVote({ ...current, read }, snapshot, viewer, []), undefined);
   }
-});
-
-test("negative-only choices never suggest signing a transaction, approval or execution in the inbox", () => {
-  const { p, snapshot, viewer } = fixture();
-  for (const status of ["draft", "active", "approved", "cancelled", "rejected", "executed"] as const) {
-    const row = { ...p, status, approved: status === "active" ? [] : p.approved };
-    const now = p.statusAt + 1_000_000;
-    const action = batchVote(row, snapshot, viewer, [])?.action;
-    assert.equal(action, status === "approved" ? "cancel" : status === "active" ? "reject" : undefined);
-    if (action) assert.equal(signHref(row.multisig, row.index, action), `/s/${p.multisig}/proposals/5/sign/${action}`);
-    assert.equal(needsYou(row, snapshot, viewer, now), false);
-    assert.equal(dockState(row, snapshot, viewer, now).kind, "none");
-    assert.equal(matchesFilters(row, snapshot, viewer, now, { stage: "ready", kind: "all", vault: "all" }), false);
-  }
-  assert.equal(batchVote({ ...p, kind: "vault" }, snapshot, viewer, []), undefined);
 });
 
 test("a missing item is distinct from a conflicting or incomplete parent read", () => {

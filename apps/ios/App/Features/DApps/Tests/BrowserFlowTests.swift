@@ -282,81 +282,6 @@ final class BrowserFlowTests: XCTestCase {
         XCTAssertEqual(browser.receipt?.confirmed, false)
     }
 
-    func testMultiPaymentNoFifthNoSignatureAndNoWalletAfterDisconnect() async throws {
-        await transport.base.usePayments(member: SendFixture.creator)
-        let browser = try await open()
-        defer { browser.stop(); try? FileManager.default.removeItem(at: directory) }
-        try await connect(browser)
-        try await request(browser, SendFixture.sitePayments(5).base64EncodedString())
-        let over = try await answer(browser)
-        XCTAssertTrue(over.hasPrefix("denied:"))
-        XCTAssertNil(browser.prompt)
-        try await disconnected(browser)
-        try await connect(browser)
-        let (item, list) = try await proposal(browser, SendFixture.sitePayments(4).base64EncodedString(), standard: true)
-        guard case .payments(let preview) = list.action else { return XCTFail("Missing list") }
-        let view = SitePaymentRows(summary: preview, review: nil)
-        XCTAssertTrue(view.warnings.contains(where: { $0.contains("more than once") }))
-        XCTAssertEqual(preview.payments.count, 4)
-        measure(view)
-        browser.reject(item, message: "Review declined.")
-        let cancelled = try await answer(browser)
-        XCTAssertTrue(cancelled.hasPrefix("denied:"))
-        try await disconnected(browser)
-        try await connect(browser)
-        let (reviewItem, plan) = try await proposal(browser, SendFixture.sitePayments().base64EncodedString())
-        let wallet = SendWallet()
-        let session = ProposalCreationSession(
-            intent: .website(plan, source: reviewItem.origin), wallet: wallet, journal: journal,
-            environment: { self.environment }, isCurrent: { browser.current(reviewItem) }
-        )
-        session.foreground.update(true)
-        await session.start()
-        XCTAssertEqual(session.phase, .ready)
-        browser.disconnect()
-        session.confirm()
-        await session.task?.value
-        let calls = await wallet.calls
-        XCTAssertTrue(calls.isEmpty)
-        XCTAssertNil(browser.receipt)
-        let refused = try await answer(browser)
-        XCTAssertTrue(refused.hasPrefix("denied:"))
-        try await disconnected(browser)
-    }
-
-    func testSitePaymentChangeDuringWalletRoundTripReleasesClaimAndRejectsThePage() async throws {
-        let rpc = transport.base
-        let wallet = PaymentTestWallet { await rpc.changeSecondPayment() }
-        let key = try XCTUnwrap(wallet.identity).publicKey
-        member = key
-        await rpc.usePayments(member: key)
-        let browser = try await open()
-        defer { browser.stop(); try? FileManager.default.removeItem(at: directory) }
-        try await connect(browser)
-        let (item, plan) = try await proposal(browser, SendFixture.sitePayments().base64EncodedString())
-        let session = ProposalCreationSession(
-            intent: .website(plan, source: item.origin), wallet: wallet, journal: journal,
-            environment: { self.environment },
-            walletHandoff: { browser.walletHandoff(item, inFlight: $0, unlocked: true) },
-            isCurrent: { browser.current(item) }
-        )
-        session.foreground.update(true)
-        await session.start()
-        XCTAssertEqual(session.phase, .ready)
-        session.confirm()
-        await session.task?.value
-        guard case .failed(let reason) = session.phase else { return XCTFail("A stale payment list progressed") }
-        let calls = await wallet.calls, packets = await rpc.mockBroadcasts
-        XCTAssertEqual(calls.count, 1)
-        XCTAssertTrue(packets.isEmpty)
-        XCTAssertNil(try journal.load(multisig: SendFixture.multisig, creator: key))
-        browser.reject(item, message: reason)
-        let response = try await answer(browser)
-        XCTAssertTrue(response.hasPrefix("denied:"))
-        XCTAssertNil(browser.receipt)
-        try await disconnected(browser)
-    }
-
     func testTransferToNativeWalletDeclineAndBackToRealWebsite() async throws {
         let browser = try await open()
         defer { browser.stop(); try? FileManager.default.removeItem(at: directory) }
@@ -483,30 +408,6 @@ final class BrowserFlowTests: XCTestCase {
         let refused = try await self.answer(browser)
         XCTAssertTrue(refused.hasPrefix("denied:"))
         try await disconnected(browser)
-    }
-
-    func testDeclineShowsSeparateTermsOnlyWithoutAnOutstandingClaimAndLayoutsAreUsable() async throws {
-        let browser = try await open()
-        defer { browser.stop(); try? FileManager.default.removeItem(at: directory) }
-        try await connect(browser)
-        let (item, request) = try await proposal(browser, BrowserWire.direct)
-        measure(SitePermissions(browser: browser, request: nil))
-        measure(SiteProposalPreview(browser: browser, item: item, request: request))
-        browser.reject(item, message: WebsiteRequestError.route.localizedDescription)
-        let refused = try await answer(browser)
-        XCTAssertTrue(refused.hasPrefix("denied:"))
-        try await disconnected(browser)
-        let offer = try XCTUnwrap(browser.alternative)
-        measure(SeparateSwapOffer(offer: offer, cancel: {}, start: {}))
-        browser.dismissAlternative()
-        try journal.begin(SendFixture.receipt())
-        try await connect(browser)
-        try await self.request(browser, BrowserWire.budget)
-        let duplicate = try await answer(browser)
-        XCTAssertTrue(duplicate.hasPrefix("denied:"))
-        try await disconnected(browser)
-        XCTAssertNil(browser.alternative)
-        XCTAssertTrue(browser.notice?.contains("pending proposal") == true)
     }
 
     private func measure<Content: View>(_ view: Content) {

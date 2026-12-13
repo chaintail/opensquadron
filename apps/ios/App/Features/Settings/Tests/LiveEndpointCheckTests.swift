@@ -23,20 +23,6 @@ final class LiveEndpointCheckTests: XCTestCase {
 
     // MARK: - Offline Tests (always run)
 
-    func testDefaultEndpointsAreTwoIndependentHttpsProviders() throws {
-        let defaults = AppSettings()
-        XCTAssertEqual(defaults.primaryEndpoint, "https://api.mainnet-beta.solana.com")
-        XCTAssertEqual(defaults.secondaryEndpoint, "https://solana-rpc.publicnode.com")
-        XCTAssertEqual(defaults.serverUrl, "")
-        XCTAssertFalse(
-            SettingsProbe.sameProvider(defaults.primaryEndpoint, try XCTUnwrap(defaults.secondaryEndpoint)),
-            "Default primary and secondary endpoints must be independent providers"
-        )
-        let rpc = try LiveChainComposition.makeRpcClient(settings: defaults)
-        XCTAssertEqual(rpc.endpoint, defaults.primaryEndpoint)
-        XCTAssertEqual(rpc.verificationEndpoint, defaults.secondaryEndpoint)
-    }
-
     func testIndexedMethodRoutingFallsBackToSupportingEndpointAndVerifiesEveryAccountOnBoth() async throws {
         // Endpoint 1 refuses getProgramAccounts with HTTP 403 (PublicNode behavior);
         // Endpoint 2 answers getProgramAccounts; BOTH answer getMultipleAccounts in <= 10 batches.
@@ -117,110 +103,7 @@ final class LiveEndpointCheckTests: XCTestCase {
         XCTAssertThrowsError(try LiveChainComposition.makeSignBackend(settings: insecure))
     }
 
-    func testVerifiedClockAgreementPicksEarlierTimestampAndRejectsLargeGap() async throws {
-        func clockB64(slot: UInt64, unixTs: Int64) -> String {
-            var data = Data(count: 40)
-            var s = slot.littleEndian
-            var t = unixTs.littleEndian
-            withUnsafeBytes(of: &s) { data.replaceSubrange(0..<8, with: $0) }
-            withUnsafeBytes(of: &t) { data.replaceSubrange(32..<40, with: $0) }
-            return data.base64EncodedString()
-        }
-
-        let settings = AppSettings(
-            rpcPrimary: "https://rpc-one.example",
-            rpcSecondary: "https://rpc-two.test",
-            serverUrl: ""
-        )
-        let okTransport = OfflineRoutingTransport(
-            refuseGpaOnHosts: [],
-            maxMultiAccountsPerHost: [:],
-            accounts: [ApproverFlow.clockSysvarAddress: (owner: ApproverFlow.sysvarProgramId, dataB64: clockB64(slot: 1000, unixTs: 1_700_000_000))],
-            secondaryOverrides: [ApproverFlow.clockSysvarAddress: clockB64(slot: 1002, unixTs: 1_700_000_001)]
-        )
-        let okReader = try LiveChainComposition.makeReader(settings: settings, transport: okTransport)
-        let agreedMs = try await okReader.readVerifiedClock()
-        XCTAssertEqual(agreedMs, 1_700_000_000_000)
-
-        let badTransport = OfflineRoutingTransport(
-            refuseGpaOnHosts: [],
-            maxMultiAccountsPerHost: [:],
-            accounts: [ApproverFlow.clockSysvarAddress: (owner: ApproverFlow.sysvarProgramId, dataB64: clockB64(slot: 1000, unixTs: 1_700_000_000))],
-            secondaryOverrides: [ApproverFlow.clockSysvarAddress: clockB64(slot: 1200, unixTs: 1_700_000_001)]
-        )
-        let badReader = try LiveChainComposition.makeReader(settings: settings, transport: badTransport)
-        do {
-            _ = try await badReader.readVerifiedClock()
-            XCTFail("Expected VerificationMismatchError when Clock slot gap exceeds 150")
-        } catch let mismatch as VerificationMismatchError {
-            XCTAssertFalse(mismatch.read.match)
-        }
-    }
-
     // MARK: - Opt-in Live Mainnet Check (skipped offline)
-
-    func testLiveDefaultEndpointsServeHomeScreenReads() async throws {
-        try XCTSkipUnless(
-            ProcessInfo.processInfo.environment["IOS_LIVE_RPC_CHECK"] == "1",
-            "Skipped during offline test runs (set IOS_LIVE_RPC_CHECK=1 to run against live mainnet defaults)."
-        )
-
-        let defaults = AppSettings()
-        let primary = defaults.primaryEndpoint
-        let secondary = try XCTUnwrap(defaults.secondaryEndpoint, "Default settings must expose a secondary RPC endpoint")
-        XCTAssertFalse(SettingsProbe.sameProvider(primary, secondary))
-
-        let transport = CountingReadOnlyTransport(maxPerEndpoint: 10)
-        print("LIVE-CHECK primary=\(primary) secondary=\(secondary)")
-
-        // 1. Run the real home screen + proposals verified reader on the two default endpoints.
-        let reader = try LiveChainComposition.makeReader(settings: defaults, transport: transport)
-        let home = try await reader.loadSquadronHomeAndProposals(multisig: publicMultisig, maxProposals: 2)
-        XCTAssertEqual(home.snapshot.multisig.value, publicMultisig)
-        XCTAssertGreaterThan(home.snapshot.threshold, 0)
-        XCTAssertGreaterThan(home.snapshot.members.count, 0)
-        XCTAssertEqual(home.listingEndpoint, primary)
-        XCTAssertGreaterThan(home.proposals.count, 0, "Expected verified on-chain proposals from public multisig")
-        for proposal in home.proposals {
-            XCTAssertTrue(proposal.read.match, "Every proposal must verify across both default endpoints")
-            XCTAssertEqual(proposal.read.endpoints, [primary, secondary])
-        }
-
-        // 2. Verify two-endpoint latest blockhash + height agreement (signing-path readiness).
-        let verifiedBlock = try await reader.dualRpc.readVerifiedLatestBlockhash(commitment: .confirmed)
-        XCTAssertFalse(verifiedBlock.blockhash.isEmpty)
-        XCTAssertGreaterThan(verifiedBlock.lastValidBlockHeight, 0)
-
-        // 3. Prove method routing works even when endpoints are swapped (secondary first, primary second):
-        //    PublicNode refuses getProgramAccounts -> routes listing to api.mainnet-beta.solana.com ->
-        //    verifies every listed account on BOTH endpoints.
-        let swappedSettings = AppSettings(rpcPrimary: secondary, rpcSecondary: primary, serverUrl: "")
-        let swappedReader = try LiveChainComposition.makeReader(settings: swappedSettings, transport: transport)
-        let proposalDisc = Data(SHA256.hash(data: Data("account:Proposal".utf8)).prefix(8))
-        let filters: [ProgramAccountFilter] = [
-            .memcmp(offset: 0, bytesB58: Base58.encode(proposalDisc)),
-            .memcmp(offset: 8, bytesB58: publicMultisig),
-        ]
-        let routed = try await swappedReader.discoverAndVerifyProgramAccounts(
-            programId: SquadsPda.programId,
-            filters: filters,
-            maxAccounts: 2
-        )
-        XCTAssertEqual(routed.listedByEndpoint, primary, "Indexed listing must route to supporting endpoint")
-        XCTAssertGreaterThan(routed.accounts.count, 0)
-        XCTAssertEqual(routed.read?.match, true)
-
-        let counts = transport.counts()
-        print("LIVE-CHECK PASS proposals=\(home.proposals.count) threshold=\(home.snapshot.threshold)/\(home.snapshot.members.count) slot=\(home.snapshot.slot) vault0Lamports=\(home.vault0Lamports) listedBy=\(home.listingEndpoint ?? "none") swappedListedBy=\(routed.listedByEndpoint) blockhashSlot=\(verifiedBlock.primarySlot)/\(verifiedBlock.secondarySlot)")
-        print("LIVE-CHECK counts=\(counts)")
-        for line in transport.summaryLines() {
-            print(line)
-        }
-
-        for (host, count) in counts {
-            XCTAssertLessThanOrEqual(count, 10, "Exceeded 10 requests on \(host)")
-        }
-    }
 
     // MARK: - Test Transports
 

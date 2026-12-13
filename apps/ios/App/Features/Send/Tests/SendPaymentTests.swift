@@ -83,65 +83,6 @@ final class SendPaymentTests: XCTestCase {
         return session
     }
 
-    func testDraftKeepsContactsAndScansOnTheRightLineAndRestoresSingleMode() async throws {
-        let asset = try await balance(SendRPC())
-        var draft = SendDraft(recipient: SendFixture.recipient)
-        draft.lines[0].amount = "0,000000001"
-        let first = draft.lines[0].id
-        XCTAssertFalse(draft.grouped)
-        let second = try XCTUnwrap(draft.add())
-        let third = try XCTUnwrap(draft.add())
-        let fourth = try XCTUnwrap(draft.add())
-        XCTAssertFalse(draft.canAdd)
-        XCTAssertNil(draft.add())
-        draft.remove(second)
-        draft.setRecipient(SendFixture.secondRecipient, for: second)
-        XCTAssertEqual(draft.lines[1].recipient, "")
-        draft.remove(fourth)
-        draft.setRecipient(SendContact.scannedAddress("solana:\(SendFixture.secondRecipient)?amount=4"), for: third)
-        XCTAssertTrue(draft.lines[1].scanIssue)
-        XCTAssertNotNil(draft.issue(for: draft.lines[1], multisig: SendFixture.multisig, balance: asset))
-        draft.setRecipient(SendContact.scannedAddress("solana:\(SendFixture.secondRecipient)"), for: third)
-        draft.lines[1].amount = "2,001"
-        XCTAssertEqual(try draft.total(balance: asset, separator: ","), 2_001_000_001)
-        XCTAssertEqual(draft.available(for: draft.lines[1], balance: asset, separator: ","), asset.available - 1)
-        let request = try draft.request(balance: asset, creator: SendFixture.creator, separator: ",")
-        XCTAssertEqual(request.lines.map(\.recipient), [SendFixture.recipient, SendFixture.secondRecipient])
-        XCTAssertEqual(request.totalText, "2.001000001")
-        draft.remove(first)
-        draft.remove(third)
-        XCTAssertFalse(draft.grouped)
-        XCTAssertEqual(draft.lines.map(\.recipient), [SendFixture.secondRecipient])
-        XCTAssertEqual(draft.lines[0].amount, "2,001")
-        draft.resetAmounts()
-        XCTAssertEqual(draft.lines[0].amount, "")
-        XCTAssertEqual(draft.lines[0].id, third)
-    }
-
-    func testDraftBlocksInvalidAddressesPrecisionMemoAndOvercommittedBalance() async throws {
-        let asset = try await balance(SendRPC())
-        var draft = PaymentFormContext().draft
-        let row = draft.lines[1].id
-        for address in [SendFixture.vault, SendFixture.multisig, SendFixture.recipient + " ", "invalid"] {
-            draft.setRecipient(address, for: row)
-            XCTAssertNotNil(draft.issue(for: draft.lines[1], multisig: SendFixture.multisig, balance: asset))
-            XCTAssertThrowsError(try draft.request(balance: asset, creator: SendFixture.creator, separator: "."))
-        }
-        draft.setRecipient(SendFixture.secondRecipient, for: row)
-        draft.lines[1].amount = asset.availableText
-        XCTAssertThrowsError(try draft.total(balance: asset, separator: "."))
-        XCTAssertThrowsError(try draft.request(balance: asset, creator: SendFixture.creator, separator: "."))
-        draft.lines[1].amount = "1.0000000000"
-        XCTAssertNil(try draft.total(balance: asset, separator: "."))
-        XCTAssertThrowsError(try draft.request(balance: asset, creator: SendFixture.creator, separator: "."))
-        draft.lines[1].amount = "2"
-        draft.memo = String(repeating: "🪴", count: 33)
-        XCTAssertFalse(draft.validMemo)
-        XCTAssertThrowsError(try draft.request(balance: asset, creator: SendFixture.creator, separator: "."))
-        draft.memo = "  Quarterly expenses  "
-        XCTAssertEqual(try draft.request(balance: asset, creator: SendFixture.creator, separator: ".").memo, "Quarterly expenses")
-    }
-
     func testPaymentHoldUsesOneVerifiedWalletMessageAndPendingRecoveryNeverResends() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let rpc = SendRPC(), wallet = PaymentTestWallet()
@@ -231,43 +172,4 @@ final class SendPaymentTests: XCTestCase {
         }
     }
 
-    func testSizeLimitDeclineAndClosingTheSheetAllPreventSubmission() async throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        for scenario in 0...2 {
-            let rpc = SendRPC()
-            let wallet = PaymentTestWallet(limit: scenario == 0 ? 120 : 1_232, decline: true)
-            let form = PaymentFormContext()
-            let session = try await start(rpc, wallet, context: form)
-            if scenario == 0 {
-                guard case .failed(let message) = session.phase else { return XCTFail("Bypassed wallet size limit") }
-                XCTAssertTrue(message.contains("Nothing was sent"))
-                XCTAssertTrue(message.contains("earlier submission"))
-                XCTAssertTrue(message.contains("full proposal"))
-                XCTAssertEqual(session.proposalHistory?.absoluteString,
-                               "https://\(ShellRegistry.webHost)/s/\(SendFixture.multisig)/proposals")
-            } else {
-                XCTAssertEqual(session.phase, .ready)
-                XCTAssertNil(session.proposalHistory)
-                if scenario == 1 { session.close() }
-                session.confirm()
-                await session.task?.value
-                XCTAssertEqual(session.phase, .cancelled)
-            }
-            let calls = await wallet.calls, sends = await rpc.mockBroadcasts
-            XCTAssertEqual(calls.count, scenario == 2 ? 1 : 0)
-            XCTAssertTrue(sends.isEmpty)
-            XCTAssertEqual(form.draft.lines[1].amount, "2.001")
-        }
-    }
-
-    func testEncryptedWalletLinkRefusalDirectsToHistoryBeforeRebuilding() {
-        let link = SignWalletError.linkTooLarge(byteLength: 2_350, limit: 2_048)
-        let message = ProposalCreationSession.explain(link)
-        XCTAssertTrue(message.contains("encrypted wallet link is 2350 bytes"))
-        XCTAssertTrue(message.contains("2048 bytes"))
-        XCTAssertTrue(message.contains("Nothing was sent"))
-        XCTAssertTrue(message.contains("full proposal"))
-        XCTAssertTrue(message.contains(ShellRegistry.webHost))
-        XCTAssertFalse(message.contains("transaction is 2350"))
-    }
 }

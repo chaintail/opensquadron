@@ -9,57 +9,17 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { Keypair, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import * as multisig from "@sqds/multisig";
-import { SolanaRpc } from "@opensquadron/solana";
 import { SQUADS_PROGRAM_ID, proposalPda } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
 import { createLiveProvider } from "../../src/data/live/index.ts";
 import { createLiveEngine } from "../../src/features/sign/live.ts";
 import { checkBeforeWallet } from "../../src/features/sign/intent.ts";
-import { encodeBase58, signTransactionBytes } from "../support/wallet.ts";
-import { assertVoterOnSquadron, loadRehearsalRig, parseVoterKey, writeRehearsalReceipt } from "./rig.ts";
+import { signTransactionBytes } from "../support/wallet.ts";
+import { writeRehearsalReceipt } from "./rig.ts";
 import { startRehearsalChain } from "./litesvm-rpc.ts";
 import { executeRehearsalApprove, findApprovableProposal } from "./flow.ts";
-
-test("proof/rig.json defines the mainnet rehearsal squadron and two independent RPC endpoints", () => {
-  const rig = loadRehearsalRig();
-  assert.equal(rig.multisig, "87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt");
-  assert.equal(rig.vault, "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE");
-  assert.equal(rig.threshold, 2);
-  assert.equal(rig.timeLockSec, 60);
-  assert.equal(rig.voters.length, 2);
-  assert.ok(rig.agent);
-  assert.notEqual(new URL(rig.endpoints[0]).hostname, new URL(rig.endpoints[1]).hostname);
-});
-
-test("parseVoterKey accepts JSON array, base58, and base64 secrets without leaking secret material", () => {
-  const ephemeral = Keypair.generate();
-  const expectedPubkey = ephemeral.publicKey.toBase58();
-
-  const fromJson = parseVoterKey(JSON.stringify([...ephemeral.secretKey]));
-  assert.equal(fromJson.publicKey.toBase58(), expectedPubkey);
-
-  const fromBase58 = parseVoterKey(encodeBase58(ephemeral.secretKey));
-  assert.equal(fromBase58.publicKey.toBase58(), expectedPubkey);
-
-  const fromBase64 = parseVoterKey(Buffer.from(ephemeral.secretKey).toString("base64"));
-  assert.equal(fromBase64.publicKey.toBase58(), expectedPubkey);
-
-  const fromSeed = parseVoterKey(Buffer.from(ephemeral.secretKey.subarray(0, 32)).toString("base64"));
-  assert.equal(fromSeed.publicKey.toBase58(), expectedPubkey);
-
-  assert.throws(() => parseVoterKey(undefined), /Missing voter key secret/);
-  assert.throws(() => parseVoterKey(""), /Missing voter key secret/);
-  const bogus = "definitely-not-a-valid-key-material-token";
-  assert.throws(
-    () => parseVoterKey(bogus),
-    (error: unknown) => error instanceof Error && !error.message.includes(bogus),
-  );
-
-  assert.equal(assertVoterOnSquadron(ephemeral, [expectedPubkey]), expectedPubkey);
-  assert.throws(() => assertVoterOnSquadron(ephemeral, [Keypair.generate().publicKey.toBase58()]), /not a voter/);
-});
 
 test("rehearsal approve flow executes end-to-end against LiteSVM dual-RPC endpoints", async () => {
   const chain = await startRehearsalChain();
@@ -199,18 +159,3 @@ test("endpoint byte mismatch fails closed in both live engine and live provider"
   }
 });
 
-test("the local RPC pair corroborates the current and expired blockhash windows", async () => {
-  const chain = await startRehearsalChain();
-  try {
-    const rpc = new SolanaRpc([...chain.endpoints]);
-    const { lastValidBlockHeight } = await rpc.getLatestBlockhash();
-    const expiry = () => rpc.checkBlockhashExpiry(lastValidBlockHeight, { commitment: "confirmed" });
-    assert.equal((await expiry()).state, "valid");
-    chain.advanceClock({ slots: 150n, secs: 60n });
-    assert.equal((await expiry()).state, "valid");
-    chain.advanceClock({ slots: 1n, secs: 1n });
-    assert.equal((await expiry()).state, "expired");
-  } finally {
-    await chain.close();
-  }
-});

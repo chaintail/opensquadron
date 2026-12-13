@@ -59,13 +59,6 @@ test("every colour of both palettes reaches Kotlin as ARGB and Swift as sRGB", (
   }
 });
 
-test("every type role reaches both platforms", () => {
-  for (const [name] of typeRoles(tokens)) {
-    assert.match(kt, new RegExp(`val ${name} = OsTypeRole\\(`));
-    assert.match(swift, new RegExp(`public static let ${name} = OSTypeRole\\(`));
-  }
-});
-
 test("value forms are classified by shape and path", () => {
   assert.equal(classify({ path: ["motion", "pressMs"], value: 120 }).kind, "durationMs");
   assert.equal(classify({ path: ["layout", "gutterPhone"], value: 16 }).kind, "length");

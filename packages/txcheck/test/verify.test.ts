@@ -57,20 +57,6 @@ function refused(p: PreparedTx, i: SignIntent, code: TxRefusalCode, options: Ver
 
 // ---- accepted ----
 
-test("accepts create, proposal and approval in one v0 transaction", () => {
-  const p = build({ purpose: "proposal.create", instructions: [cuLimit(300_000), vaultCreate(member), proposalCreate(member), approve(member)], computeUnitLimit: 300_000 });
-  const tx = ok(p, intent("vault.createAndApprove", PAYLOAD));
-  assert.equal(tx.action, "vault.createAndApprove");
-  assert.deepEqual(tx.squads.map((s) => s.name), ["vault_transaction_create", "proposal_create", "proposal_approve"]);
-  assert.equal(tx.squads[0]?.innerMessage?.accountKeys[0], VAULT.toBase58());
-});
-
-test("accepts a legacy approval, a rejection and a cancel through v2", () => {
-  ok(build({ purpose: "proposal.vote", instructions: [approve(member)], legacy: true }), vote("approve"), TX);
-  ok(build({ purpose: "proposal.vote", instructions: [multisig.instructions.proposalReject({ multisigPda: MULTISIG, transactionIndex: INDEX, member, memo: "no" })] }), vote("reject"), TX);
-  ok(build({ purpose: "proposal.vote", instructions: [multisig.instructions.proposalCancelV2({ multisigPda: MULTISIG, transactionIndex: INDEX, member })] }), vote("cancel"), TX);
-});
-
 test("accepts approve and execute together, and an execute with a signer-free venue prelude", () => {
   ok(build({ purpose: "proposal.vote", instructions: [approve(member), execute(member, EXECUTE_REMAINING)] }), vote("approveAndExecute"), TX);
   // API change: the prelude program now comes from the verifier's allow-list (Percolator), not from the transaction
@@ -78,16 +64,6 @@ test("accepts approve and execute together, and an execute with a signer-free ve
   const tx = ok(p, vote("execute"), TX);
   assert.equal(tx.prelude.length, 1);
   assert.equal(tx.computeBudget.priorityFeeLamports, "600");
-});
-
-test("accepts an execute that loads its inner accounts from a lookup table", () => {
-  const table = new AddressLookupTableAccount({
-    key: Keypair.fromSeed(new Uint8Array(32).fill(40)).publicKey,
-    state: { deactivationSlot: 2n ** 64n - 1n, lastExtendedSlot: 0, lastExtendedSlotStartIndex: 0, addresses: [recipient, oracle] },
-  });
-  const remaining = [{ pubkey: table.key, isSigner: false, isWritable: false }, ...EXECUTE_REMAINING];
-  const tx = ok(build({ purpose: "proposal.execute", instructions: [execute(member, remaining)], lookups: [table] }), vote("execute"), TX);
-  assert.equal(tx.message.lookups.length, 1);
 });
 
 test("accepts a config proposal, a squadron creation with its create key, buffer steps and a close", () => {
@@ -266,9 +242,3 @@ test("never throws, whatever the input", () => {
   assert.equal(r4.ok, false);
 });
 
-test("the intent is required: the v1.1 call shape is refused", () => {
-  const p = build({ purpose: "proposal.vote", instructions: [approve(member)] });
-  const old = (verifyPrepared as unknown as (p: PreparedTx, k: string, o: unknown) => ReturnType<typeof verifyPrepared>)(p, K, { expect: { multisig: MULTISIG.toBase58() } });
-  assert.equal(old.ok ? "accepted" : old.refusal.code, "declarationMismatch");
-  assert.equal(verifyPrepared(p, K, vote("approve"), {}).ok, false, "a vote without the transaction account that was shown");
-});

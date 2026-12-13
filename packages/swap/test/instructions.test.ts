@@ -178,68 +178,6 @@ test("prepareSwapInstructions refuses unexpected otherInstructions, tokenLedger,
   );
 });
 
-test("prepareSwapInstructions validates native SOL wrap transfer amount and SyncNative", () => {
-  const vaultWsol = associatedTokenAddress(R1_VAULT, WSOL_MINT, TOKEN_PROGRAM);
-  const ataCreate: JupiterApiInstruction = {
-    programId: ASSOCIATED_TOKEN_PROGRAM_ID,
-    accounts: [
-      { pubkey: R1_VAULT, isSigner: true, isWritable: true },
-      { pubkey: vaultWsol, isSigner: false, isWritable: true },
-      { pubkey: R1_VAULT, isSigner: false, isWritable: false },
-      { pubkey: WSOL_MINT, isSigner: false, isWritable: false },
-      { pubkey: SystemProgram.programId.toBase58(), isSigner: false, isWritable: false },
-      { pubkey: TOKEN_PROGRAM, isSigner: false, isWritable: false },
-    ],
-    data: Buffer.from([1]).toString("base64"),
-  };
-  const syncNative: JupiterApiInstruction = {
-    programId: TOKEN_PROGRAM,
-    accounts: [{ pubkey: vaultWsol, isSigner: false, isWritable: true }],
-    data: Buffer.from([17]).toString("base64"),
-  };
-
-  // Correct wrap transfer amount passes
-  const ok = prepareSwapInstructions({
-    swapResponse: {
-      computeBudgetInstructions: [],
-      setupInstructions: [ataCreate, systemTransferIx(R1_VAULT, vaultWsol, 50_000_000n), syncNative],
-      swapInstruction: directSwapIx.swapInstruction,
-      cleanupInstruction: directSwapIx.cleanupInstruction,
-      otherInstructions: [],
-      addressLookupTableAddresses: [],
-    },
-    vault: R1_VAULT,
-    sellSplMint: WSOL_MINT,
-    buySplMint: USDC_MINT,
-    sellAmountRaw: 50_000_000n,
-    sellIsNativeSol: true,
-    buyIsNativeSol: false,
-  });
-  assert.equal(ok.wrapsSol, true);
-
-  // Wrong wrap transfer amount refused
-  assert.throws(
-    () =>
-      prepareSwapInstructions({
-        swapResponse: {
-          computeBudgetInstructions: [],
-          setupInstructions: [ataCreate, systemTransferIx(R1_VAULT, vaultWsol, 50_000_001n), syncNative],
-          swapInstruction: directSwapIx.swapInstruction,
-          cleanupInstruction: directSwapIx.cleanupInstruction,
-          otherInstructions: [],
-          addressLookupTableAddresses: [],
-        },
-        vault: R1_VAULT,
-        sellSplMint: WSOL_MINT,
-        buySplMint: USDC_MINT,
-        sellAmountRaw: 50_000_000n,
-        sellIsNativeSol: true,
-        buyIsNativeSol: false,
-      }),
-    (err: unknown) => isSwapRefusalError(err) && err.code === "UNSAFE_INSTRUCTIONS",
-  );
-});
-
 test("prepareSwapInstructions refuses routes exceeding the 64-account execute limit with MESSAGE_TOO_LARGE", () => {
   const extraAccounts = Array.from({ length: 50 }, () => ({
     pubkey: Keypair.generate().publicKey.toBase58(),

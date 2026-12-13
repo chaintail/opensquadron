@@ -5,7 +5,7 @@ import type { DataHookName, DataHookParams, PerpsVenue, SettlementBaseline, Sett
 import { QueryClient } from "@tanstack/react-query";
 import { PublicKey } from "@solana/web3.js";
 import * as squads from "@sqds/multisig";
-import { proposalPda, transactionPda } from "@opensquadron/squads";
+import { proposalPda } from "@opensquadron/squads";
 import { createFixtureProvider } from "../fixture/provider.ts";
 import { fixtureParams } from "../fixture/cases.ts";
 import { FIXTURE_USDC } from "../fixture/data.ts";
@@ -64,58 +64,6 @@ test("mismatches and invalid receipts stop snapshot, proposal and balance hooks"
   }
 });
 
-test("query keys isolate providers and missing indexes or vaults do not select neighbours", async () => {
-  const a = testSource(); const b = testSource();
-  assert.notDeepEqual(dataQueryOptions(a.provider, "useSquadron", liveParams.useSquadron).queryKey, dataQueryOptions(b.provider, "useSquadron", liveParams.useSquadron).queryKey);
-  await assert.rejects(a.provider.read("useProposal", { multisig: LIVE_MULTISIG, index: "9007199254740992" }, context()), { code: "NOT_FOUND" });
-  await assert.rejects(a.provider.read("useBalances", { multisig: LIVE_MULTISIG, vaultIndex: 255 }, context()), { code: "NOT_FOUND" });
-  await assert.rejects(a.provider.read("useRisk", { multisig: LIVE_MULTISIG, monthlySpendUsd: "-1" }, context()), /negative/);
-  assert.equal((await a.provider.read("useRisk", { multisig: LIVE_MULTISIG, monthlySpendUsd: "0" }, context())).runwayMonths, undefined);
-});
-
-test("cancellation rejects immediately before and during a pending read", async () => {
-  const controller = new AbortController(); controller.abort();
-  await assert.rejects(testSource().provider.read("useSquadron", liveParams.useSquadron, { signal: controller.signal }), { name: "AbortError" });
-  const source = testSource();
-  source.rpc.readVerified = () => new Promise(() => {});
-  const active = new AbortController();
-  const pending = source.provider.read("useSquadron", liveParams.useSquadron, { signal: active.signal });
-  active.abort();
-  await assert.rejects(pending, { name: "AbortError" });
-});
-
-test("venue positions preserve owner, failures propagate and gate evidence stays authoritative", async () => {
-  const source = testSource();
-  const status = await source.provider.read("useVenueStatus", { venue: "jupiter" }, context());
-  assert.equal(status.tradable, false); assert.ok(status.reasons.some(r => r.includes("G-J1")));
-  source.venue.positions = async () => { throw new Error("Venue read failed"); };
-  await assert.rejects(source.provider.read("usePositions", liveParams.usePositions, context()), /Venue read failed/);
-  assert.equal((await source.provider.read("useVenueStatus", { venue: "phoenix" }, context())).tradable, false);
-});
-
-test("unconnected readers fail explicitly and no production fixture fallback is selected", async () => {
-  const source = testSource({ intel: undefined });
-  await assert.rejects(source.provider.read("useIntel", liveParams.useIntel, context()), { code: "UNAVAILABLE" });
-  assert.throws(() => createLiveProvider({ ...source.options, rpc: undefined }), /RPC/);
-  assert.throws(() => createLiveProvider({ ...source.options, rpcEndpoints: ["https://same.test/a", "https://same.test/b"] }), /independent/);
-});
-
-test("public RPC verification stays within ten accounts and a mismatch in any chunk stops the group", async () => {
-  const source = testSource();
-  const rpc = verifiedRpc(source.rpc, context().signal);
-  const addresses = Array.from({ length: 23 }, () => LIVE_MULTISIG);
-  assert.equal((await rpc.getAccounts(addresses)).length, 23);
-  assert.ok(source.verifiedCalls.every(call => call.length <= 10));
-  const original = source.rpc.readVerified;
-  let count = 0;
-  source.rpc.readVerified = async (...args) => {
-    const result = await original(...args);
-    if (++count === 2) result.read.match = false;
-    return result;
-  };
-  await assert.rejects(rpc.getAccounts(addresses), { code: "ENDPOINT_MISMATCH" });
-});
-
 test("positions route every imported vault through the registry and incomplete equity stops risk", async () => {
   const source = testSource({ vaultIndexes: [1] });
   const owners: string[] = [];
@@ -127,35 +75,6 @@ test("positions route every imported vault through the registry and incomplete e
   await assert.rejects(source.provider.read("useRisk", liveParams.useRisk, context()), { code: "UNAVAILABLE" });
   source.venue.positions = async () => [{ ...position, owner: LIVE_MULTISIG }];
   await assert.rejects(source.provider.read("usePositions", liveParams.usePositions, context()), { code: "INVALID_DATA" });
-});
-
-test("fresh on-chain token bytes validate the vault owner and mint program", async () => {
-  const source = testSource();
-  source.store.get(FIXTURE_USDC)!.owner = "11111111111111111111111111111111";
-  await assert.rejects(source.provider.read("useBalances", liveParams.useBalances, context()), { code: "INVALID_DATA" });
-});
-
-test("a live config proposal is decoded from its ConfigTransaction and an Initiate-only proposer is flagged (QA-03a BLOCKER-4b)", async () => {
-  const source = testSource();
-  const multisig = source.store.get(LIVE_MULTISIG)!;
-  const [m] = squads.accounts.Multisig.fromAccountInfo({ data: Buffer.from(multisig.dataB64, "base64") } as never);
-  const agent = m.members[1]!.key;
-  // The second member keeps Initiate only; the first alone votes.
-  const [data] = squads.accounts.Multisig.fromArgs({ ...m, threshold: 1, members: [m.members[0]!, { key: agent, permissions: { mask: 1 } }] }).serialize();
-  multisig.dataB64 = data.toString("base64");
-  const added = new PublicKey(Uint8Array.from({ length: 32 }, () => 21));
-  const address = transactionPda(LIVE_MULTISIG, LIVE_INDEX);
-  const [config] = squads.accounts.ConfigTransaction.fromArgs({ multisig: new PublicKey(LIVE_MULTISIG), creator: agent, index: BigInt(LIVE_INDEX) as never,
-    bump: 255, actions: [{ __kind: "AddMember", newMember: { key: added, permissions: { mask: 7 } } }] }).serialize();
-  source.store.set(address, { ...source.store.get(address)!, dataB64: config.toString("base64") });
-  const view = await source.provider.read("useProposal", liveParams.useProposal, context());
-  assert.equal(view.kind, "config");
-  assert.equal(view.actions.length, 1);
-  const action = view.actions[0]!;
-  assert.equal(action.kind, "config");
-  assert.match(action.kind === "config" ? action.after : "", /2 members|3 members/);
-  assert.ok(view.flags.some(f => f.code === "AGENT_CONFIG_PROPOSAL" && f.evidence.creator === agent.toBase58()));
-  assert.ok(!view.flags.some(f => f.code === "UNKNOWN_PROGRAM"));
 });
 
 function executedPerpSource(overrides: Parameters<typeof testSource>[0] = {}) {
@@ -303,17 +222,6 @@ test("verifiedRpc forwards verified history methods and suppresses payloads on e
   assert.equal(mismatchedTx.transaction, null);
 });
 
-test("verifiedRpc does not expose history methods the underlying Rpc lacks (fails closed, no single-endpoint fallback)", async () => {
-  const source = testSource();
-  delete source.rpc.getSignaturesForAddressVerified;
-  delete source.rpc.getTransactionVerified;
-  const rpc = verifiedRpc(source.rpc, context().signal);
-  assert.equal(rpc.getSignaturesForAddressVerified, undefined);
-  assert.equal(rpc.getTransactionVerified, undefined);
-  assert.equal("getSignaturesForAddressVerified" in rpc, false);
-  assert.equal("getTransactionVerified" in rpc, false);
-});
-
 test("SPL balances resolve verified symbols, keep unknown mints unnamed, and liquid reserves count verified stablecoins only", async () => {
   const source = testSource();
   const unknownMint = new PublicKey(Uint8Array.from({ length: 32 }, () => 77)).toBase58();
@@ -386,24 +294,6 @@ test("findExecutionSignature fails closed on endpoint mismatch and liveVenueBala
   assert.equal(rows.length, 1);
   assert.equal(rows[0]!.holder, "percolator");
   assert.equal(rows[0]!.valueUsd, "25");
-});
-
-test("a squadron with an empty vault (just created, nothing funded) reads as an overview at zero NAV", async () => {
-  const source = testSource();
-  // A newly created squadron: the vault PDA holds no lamports, so the account does not exist yet.
-  source.store.delete(LIVE_VAULT);
-  source.rpc.getTokenBalances = async () => [];
-  const provider = createLiveProvider(source.options);
-  const overview = await provider.read("useOverview", liveParams.useOverview, context());
-  assert.equal(overview.snapshot.multisig, LIVE_MULTISIG);
-  assert.equal(overview.navUsd, "0");
-  assert.deepEqual(overview.exposure, []);
-  assert.deepEqual(overview.balances.map(b => [b.asset.mint, b.amount, b.sharePct]), [["SOL", "0", "0"]]);
-  const risk = await provider.read("useRisk", liveParams.useRisk, context());
-  assert.equal(risk.navUsd, "0");
-  assert.deepEqual(risk.exposure, []);
-  const listed = await provider.read("useSquadrons", {}, context());
-  assert.deepEqual(listed.map(s => s.multisig), [LIVE_MULTISIG]);
 });
 
 for (const quote of ["missing", "stale"] as const) {

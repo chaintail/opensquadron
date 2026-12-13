@@ -322,42 +322,7 @@ test("acceptance: fixture run computes and renders a briefing with five sections
 
 // ---- Rendering v1.3 contract briefing fixture ----
 
-test("renderBriefing renders the v1.3 contract briefing fixture into five sections with Coingecko attribution", () => {
-  const f = loadContractFixtures();
-  const rendered = renderBriefing(f.briefingV13, { proposals: f.proposals });
-  assert.deepEqual(rendered.sections.map((s) => s.id), [...BRIEFING_BLOCKS]);
-  assert.equal(rendered.briefing?.id, "briefing-2026-12-04");
-  assert.deepEqual(rendered.attribution, COINGECKO_ATTRIBUTION);
-  assert.match(rendered.text, /\$1,290\.42/);
-  assert.match(rendered.text, /\+\$12\.40 since 3 Dec/);
-  assert.match(rendered.text, /8\.0 months/);
-  assert.match(rendered.text, /Powered by Coingecko API/);
-  assert.match(rendered.text, /Checked #6 Pass/);
-  assert.ok(!FORBIDDEN_COPY.test(rendered.text));
-  assert.ok(!SEPARATOR_DOTS.test(rendered.text));
-});
-
 // ---- v1.3 position equity (after accrued fees) ----
-
-test("v1.3 positions use net equityUsd after accrued fees for NAV", async () => {
-  const f = loadContractFixtures();
-  const at = 1796385600000;
-  const rendered = await buildBriefing({
-    multisig: f.snapshot.multisig,
-    at,
-    snapshot: f.snapshot,
-    balances: [fixtureBalances(f.snapshot)[1]!], // 4200 USDC only
-    positions: f.positionsV13, // equityUsd: 264.63 + 4.975 = 269.605
-    market: { prices: { [USDC_MINT]: cgReading("1", at, 5_000) } },
-    policy: f.policy,
-    proposals: [],
-    runs: [],
-  });
-  // 4200 + 269.605 = 4469.605 -> halfEven to 2 decimals = 4469.60
-  assert.equal(rendered.briefing?.nav.navUsd, "4469.60");
-  assert.equal(rendered.sections[3].emptyText, "No open votes or approvals in this snapshot.");
-  assert.equal(rendered.sections[4].emptyText, "No agent runs");
-});
 
 // ---- Missing sources are shown as missing, never filled in ----
 

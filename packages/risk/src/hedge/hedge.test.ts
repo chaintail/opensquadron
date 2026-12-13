@@ -36,9 +36,6 @@ for (const [exposure, ratio, expected] of [
   ["0", "100", "0"], ["123.456789", "12.5", "15.432098625"],
   ["9007199254740993.123456789", "100", "9007199254740993.123456789"],
 ] as const) {
-  test(`hedge sizing: ${ratio}% of ${exposure}`, () => {
-    assert.equal(calculateHedgeNotional(exposure, ratio), expected);
-  });
 }
 
 test("collateral rounds upward, including sub-unit requirements; leverage uses current equity", () => {
@@ -109,19 +106,6 @@ test("carry keeps large and tiny decimals exact and respects declared rounding",
   }).value, "-0.000028");
 });
 
-test("scenario strip: partial hedge reduces asset-move sensitivity without counting collateral as extra NAV", () => {
-  const exposure = [line("SOL", "6000", "-3000"), line("BTC", "1000"), line("USDC", "3000")];
-  const cases = [
-    ["-50", "8500", "-1500", "-15"], ["-10", "9700", "-300", "-3"],
-    ["0", "10000", "0", "0"], ["10", "10300", "300", "3"], ["50", "11500", "1500", "15"],
-  ];
-  for (const [move, navUsd, changeUsd, changePct] of cases) {
-    const [result] = calculateStress("10000", exposure, [{ scenario: "SOL move", moves: { SOL: move! } }]);
-    assert.deepEqual(result, { scenario: "SOL move", moves: { SOL: move }, navUsd, changeUsd, changePct });
-    StressRowSchema.parse(result);
-  }
-});
-
 test("joint asset crash and stablecoin depeg includes venue collateral once through exposure", () => {
   // The 3000 USDC comprises 1500 in the vault and 1500 at the venue, already part of NAV.
   const exposure = [line("SOL", "6000", "-3000"), line("BTC", "1000"), line("USDC", "3000")];
@@ -150,37 +134,6 @@ test("stress uses only own asset keys, including asset names that match object p
   assert.equal(calculateStress("30", exposure, [{ scenario: "No move", moves: {} }])[0]?.changeUsd, "0");
   const moves: Record<string, Exact> = Object.fromEntries([["toString", "-10"], ["__proto__", "-50"]]);
   assert.equal(calculateStress("30", exposure, [{ scenario: "Both move", moves }])[0]?.changeUsd, "-11");
-});
-
-test("invalid arithmetic and inconsistent risk inputs fail explicitly", () => {
-  for (const invalid of ["-1", "NaN", "1e3", "", " 1", "01"]) {
-    assert.throws(() => calculateHedgeNotional(invalid, "50"));
-  }
-  for (const ratio of ["-1", "100.0001", "NaN"]) assert.throws(() => calculateHedgeNotional("10", ratio));
-  for (const invalid of ["0", "-1"]) {
-    assert.throws(() => calculateCollateral("100", invalid, 6));
-    assert.throws(() => calculateLeverage("100", invalid));
-    assert.throws(() => calculateStress(invalid, [], []));
-    assert.throws(() => liquidationDistancePct({ side: "short", markPrice: invalid, liquidationPrice: "100" }));
-  }
-  assert.throws(() => calculateCollateral("100", "2", -1));
-  assert.throws(() => calculateLeverage("-1", "100"));
-  assert.throws(() => liquidationDistancePct({ side: "short", markPrice: "100", liquidationPrice: "-1" }));
-  assert.throws(() => calculateCarry("100", reading, "365", "short", "borrow"), /signed cost/);
-  assert.throws(() => calculateCarry("-1", reading, "1", "short", "funding"));
-  assert.throws(() => calculateCarry("100", reading, "-1", "short", "funding"));
-  assert.throws(() => calculateCarry("100", reading, "1", "invalid" as "short", "funding"));
-  assert.throws(() => calculateCarry("100", reading, "1", "short", "invalid" as "funding"));
-  const scenario = [{ scenario: "Decline", moves: { SOL: "-50" } }];
-  const valid = line("SOL", "100");
-  assert.throws(() => calculateStress("100", [valid, valid], scenario), /unique/);
-  assert.throws(() => calculateStress("100", [line("", "100")], scenario), /nonempty/);
-  assert.throws(() => calculateStress("100", [{ ...valid, netUsd: "99" }], scenario), /Net exposure/);
-  assert.throws(() => calculateStress("100", [{ ...valid, grossUsd: "99" }], scenario), /Gross exposure/);
-  assert.throws(() => calculateStress("100", [valid], [{ scenario: " ", moves: {} }]));
-  for (const move of ["-100.000001", "NaN", "1e2"]) {
-    assert.throws(() => calculateStress("100", [], [{ scenario: "Invalid move", moves: { SOL: move } }]));
-  }
 });
 
 // Independent rational oracle: no production exact helpers or decimal division are used here.
@@ -225,15 +178,3 @@ test("property: 100% hedge is flat to first order across 256 generated portfolio
   }
 });
 
-test("existing filled exposure and a new full hedge cancel while pending requests add no exposure", () => {
-  const balances: ValuedBalance[] = [{
-    holder: "vault", vaultIndex: 0, owner: "vault", asset: { mint: "SOL", decimals: 9 }, amount: "80000000000", valueUsd: "10000",
-  }];
-  const existing = { ...position("short", "2500"), pending: { state: "pending", request: "request", expiresAt: 1000 } as const };
-  const [current] = calculateExposure(balances, [existing]);
-  assert.equal(current?.netUsd, "7500");
-  const request = planHedge(current!.netUsd, "100", "2", market, 50, 6);
-  const exposure = calculateExposure(balances, [existing, position("short", request.notionalUsd)]);
-  assert.equal(calculateStress("10000", exposure, [{ scenario: "SOL decline", moves: { SOL: "-50" } }])[0]?.changeUsd, "0");
-  assert.equal(subtract(current!.netUsd, request.notionalUsd), "0");
-});

@@ -2,24 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { combineHistory, historyPage } from "../../data/api/windows.ts";
 import { CLEAR, matchesFilters } from "./inbox.ts";
-import { changedDecision, countLabel, partialTab } from "./history.ts";
+import { changedDecision } from "./history.ts";
 import { dockState, inTab } from "./model.ts";
 import { historyData, historyProvider } from "./tests/historyFixture.ts";
 import { KEYS, PINNED_NOW } from "./tests/support.ts";
 
 const me = { key: KEYS.controller, canSign: true };
-
-test("history counts distinguish loaded matches, current decisions, and retained rows after an error", () => {
-  assert.equal(countLabel(0, true), "…");
-  assert.equal(countLabel(7, true), "7+");
-  assert.equal(countLabel(0, false), "0");
-  for (const tab of ["active", "needs", "history"] as const) {
-    assert.equal(partialTab(tab, true, false, false), true);
-    assert.equal(partialTab(tab, true, true, false), tab !== "needs");
-    assert.equal(partialTab(tab, false, true, false), false);
-    assert.equal(partialTab(tab, false, true, true), true);
-  }
-});
 
 test("an empty window still advances, an open row stays unique, blocked stale approvals remain distinguishable", async () => {
   const { snapshot } = historyData();

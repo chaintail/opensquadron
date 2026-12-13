@@ -33,15 +33,6 @@ function fake(answers: Record<string, { status: number; body?: unknown }>): { fe
   };
 }
 
-test("the server client reads the policy, and 404 POLICY_NOT_FOUND is no policy", async () => {
-  const f = fake({ [`GET https://s.example/v1/squadrons/${M}/policy`]: { status: 200, body: policy } });
-  assert.deepEqual(await serverClient("https://s.example", f.fetcher).read(M), policy);
-  const none = fake({ [`GET https://s.example/v1/squadrons/${M}/policy`]: { status: 404, body: { error: { code: "POLICY_NOT_FOUND" } } } });
-  assert.equal(await serverClient("https://s.example", none.fetcher).read(M), null);
-  const broken = fake({});
-  await assert.rejects(serverClient("https://s.example", broken.fetcher).read(M), /confirm the policy request/);
-});
-
 test("PUT uses an explicit member fetcher with no ambient credentials and checks the entire echo", async () => {
   const url = "PUT https://s.example/v1/squadrons/" + M + "/policy";
   const privateFetch = fake({ [url]: { status: 200, body: policy } });

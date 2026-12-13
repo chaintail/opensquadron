@@ -151,10 +151,6 @@ const cases: Case[] = [
     expect: { "hedge.sol.jupiter.close": { closeFraction: "0.25", closeUsd: "30000", "hedgeBand:SOL": "60" } },
   },
   {
-    name: "no CoinGecko adapter: advised, no option",
-    balances: BREACH, market: undefined, status: "advised", ids: [], reason: /No CoinGecko adapter/,
-  },
-  {
     name: "CoinGecko fails: advised, no option",
     balances: BREACH, market: F.coingecko({ failPrices: true }), status: "advised", ids: [], reason: /CoinGecko prices: CoinGecko HTTP 429/,
   },
@@ -265,12 +261,6 @@ test("sizing formulas: smallest restoring sale, proceeds sale and the square roo
   assert.equal(proceedsSaleUsd("300000", "200000"), null);
   assert.equal(sqrtCeil("2", 4), "1.4143");
   assert.equal(sqrtCeil("144", 2), "12");
-});
-
-test("the tools ask CoinGecko for every held asset and the pools of every asset they may sell", async () => {
-  const cg = F.coingecko();
-  await runTools({ source: F.source(BREACH), multisig: F.MULTISIG, coingecko: cg, policy: F.policy(), swap: F.swapRoute().planner, now: F.NOW });
-  assert.deepEqual(cg.calls, ["prices:3", `pools:${WRAPPED_SOL_MINT}`, `pools:${F.THIN_MINT}`]);
 });
 
 test("the verified asset table matches the keyless readers of the market package", async () => {

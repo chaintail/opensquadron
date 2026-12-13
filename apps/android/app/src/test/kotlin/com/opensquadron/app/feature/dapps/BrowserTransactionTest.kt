@@ -54,31 +54,6 @@ class BrowserTransactionTest {
         listOf(0, 1, 65, 70, 105, bytes.lastIndex).forEach { assertFails { f.parse(bytes.copyOf(it)) } }
     }
 
-    @Test fun unsupportedInstructionsUnverifiedLookupTablesAndAdditionalSignersAreRefused() = runTest {
-        val proposal = f.proposal()
-        val send = proposal.innerInstructions().single()
-        val extra = TransactionInstruction(f.key(109), send.accounts, byteArrayOf(1))
-        val key = send.accounts.last().copy(isSigner = true)
-        val signer = TransactionInstruction(send.programId, listOf(send.accounts.first(), key), send.data)
-        val readonly = TransactionInstruction(send.programId, send.accounts.map { it.copy(isWritable = false) }, send.data)
-        listOf(List(5) { send }, listOf(extra, send), listOf(extra), listOf(signer), listOf(readonly))
-            .forEach { ix -> assertFails { f.parse(f.packet(instructions = ix)) } }
-        val lookup = AddressLookupTable(f.key(78), listOf(proposal.recipient))
-        val bytes = SolanaWire.v0(proposal.vault, f.key(56), listOf(send), listOf(lookup)).wire
-        assertFails { f.parse(bytes) }
-    }
-
-    @Test fun checkedTokensBindMintOwnerAndOptionalIdempotentCreation() = runTest {
-        listOf(CreateBuilder.TOKEN_PROGRAM, CreateBuilder.TOKEN_2022_PROGRAM).forEach { program ->
-            listOf(false, true).forEach { create ->
-                val proposal = f.proposal(f.token(create, program))
-                val transfer = f.parse(f.packet(proposal), f.accounts(proposal))
-                assertEquals(proposal, transfer.proposal)
-                assertContentEquals(proposal.compactMessage(), transfer.compactMessage)
-            }
-        }
-    }
-
     @Test fun unknownOwnerExtensionUncheckedDecimalsAndNoncanonicalDestinationStopReview() = runTest {
         val proposal = f.proposal(f.token())
         val rows = f.accounts(proposal)

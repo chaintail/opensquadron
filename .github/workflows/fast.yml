@@ -79,7 +79,10 @@ jobs:
         run: node .github/actions/fast-gate/run-guards.mjs
 
       - name: Install workspace dependencies
-        if: steps.plan.outputs.needs_npm == 'true'
+        if: >-
+          steps.plan.outputs.needs_npm == 'true'
+          || steps.plan.outputs.run_guard_tests == 'true'
+          || steps.plan.outputs.run_verify_tests == 'true'
         run: npm ci
 
       # Web workspace tests launch Chromium through @playwright/test; install the build the

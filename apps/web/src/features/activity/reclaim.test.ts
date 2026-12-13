@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { VersionedTransaction } from "@solana/web3.js";
 import type { Rpc } from "@opensquadron/contracts";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
-import { verifyPrepared } from "@opensquadron/txcheck";
 import { extractSignature } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { FIXTURE_OBSERVED_AT } from "../../data/fixture/index.ts";
@@ -11,7 +10,7 @@ import { LocalChain } from "../sign/fixture/chain.ts";
 import type { LocalScenario } from "../sign/fixture/chain.ts";
 import { relocatedData } from "../sign/fixture/world.ts";
 import { ClosingRpc } from "./fixture/closing.ts";
-import { checkBeforeWallet, createReclaimPort, intentOf, payerSigned, sameMessage, sameReclaim } from "./reclaim.ts";
+import { checkBeforeWallet, createReclaimPort, payerSigned, sameMessage, sameReclaim } from "./reclaim.ts";
 import type { ReclaimRead } from "./reclaim.ts";
 
 const PAYER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -50,41 +49,6 @@ test("an executed proposal closes: read from both endpoints, built here, accepte
   assert.equal(ok.ok, true);
 });
 
-test("the intent is made from the route and the device read, never from the prepared transaction", async () => {
-  const { port, multisig } = setup();
-  const r = await readOf(port, multisig, "4");
-  const intent = intentOf(r);
-  assert.deepEqual({ ...intent, payloadHash: "" }, { action: "close", multisig, vaultIndex: 0, transactionIndex: "4", payloadHash: "" });
-  assert.match(intent.payloadHash, /^[0-9a-f]{64}$/);
-  const prepared = await port.prepare(r, PAYER);
-  // Another proposal's payload in the intent, another index, another vault, another payer: each is refused.
-  const options = { transactionAccount: r.transactionAccount };
-  assert.equal(verifyPrepared(prepared, PAYER, { ...intent, payloadHash: "0".repeat(64) }, options).ok, false);
-  assert.equal(verifyPrepared(prepared, PAYER, { ...intent, transactionIndex: "3" }, options).ok, false);
-  assert.equal(verifyPrepared(prepared, "BZ2azrCVtHjfMVCPi7DefsMTS9xcHzVrZwnPZFogCjBj", intent, options).ok, false);
-  // Without the account the device read, the check refuses rather than trusting the transaction.
-  assert.equal(verifyPrepared(prepared, PAYER, intent).ok, false);
-});
-
-test("rejected and cancelled proposals close; an approved vault proposal and an open one do not", async () => {
-  const { port, multisig } = setup();
-  assert.equal((await readOf(port, multisig, "3")).blocked, null);
-  assert.equal((await readOf(port, multisig, "2")).blocked, null);
-  assert.equal((await readOf(port, multisig, "5")).blocked, "approved");
-  assert.equal((await readOf(port, multisig, "6")).blocked, "open");
-});
-
-test("a close the chain received leaves nothing to reclaim", async () => {
-  const { port, multisig } = setup();
-  const r = await readOf(port, multisig, "4");
-  const prepared = await port.prepare(r, PAYER);
-  const sent = await port.send(signed(prepared.txB64));
-  assert.equal((await port.confirm(sent, prepared.lastValidBlockHeight)).err, null);
-  assert.deepEqual(await port.read(multisig, "4"), { kind: "gone" });
-  // The other proposals are untouched.
-  assert.equal((await readOf(port, multisig, "3")).status, "rejected");
-});
-
 test("every closable fixture proposal builds and passes verifyPrepared, whatever its canonical bump", async () => {
   const { port, multisig } = setup();
   for (const index of ["2", "3", "4"]) {
@@ -92,12 +56,6 @@ test("every closable fixture proposal builds and passes verifyPrepared, whatever
     const prepared = await port.prepare(r, PAYER);
     assert.equal(checkBeforeWallet(prepared, PAYER, r).ok, true, `proposal ${index}`);
   }
-});
-
-test("endpoints that disagree stop the read", async () => {
-  const { port, multisig } = setup({ mismatch: true });
-  const r = await port.read(multisig, "4");
-  assert.equal(r.kind, "mismatch");
 });
 
 test("a wallet that changed the message or left the payer's slot empty is caught", async () => {

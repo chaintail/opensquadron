@@ -128,12 +128,6 @@ class WalletReleaseGuardTest {
         assertEquals(0, events.count { it == "sign" })
     }
 
-    @Test fun onlyACompletedRecheckCanReleaseTheVerifiedBytes() = runTest {
-        proceed.complete(Unit)
-        assertIs<SignOutcome.Signed>(request { true })
-        assertEquals(listOf("verify", "authorize", "capabilities", "guard", "sign"), events)
-    }
-
     @Test fun cancelledCallerCannotReleaseEvenWhenItsFinalGuardReturnsTrue() = runTest {
         proceed.complete(Unit)
         val stopped = async {

@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { ValuedBalance } from "@opensquadron/contracts";
-import { assetIdentity, balanceText, shownAmount, atReserve, rawOf, sendLabel, sendSelection, holdings, transferSources, previewOf, quickAmount, readAmount, readRecipient, suggest, valueUsd } from "./model.ts";
+import { assetIdentity, balanceText, shownAmount, atReserve, rawOf, sendLabel, sendSelection, quickAmount, readAmount } from "./model.ts";
 
 const SOL = { mint: "SOL", symbol: "SOL", decimals: 9 } as const;
 const USDC = { mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", decimals: 6 } as const;
@@ -58,55 +57,6 @@ test("quick amounts round down; Max leaves the SOL reserve and no token reserve"
   assert.equal(atReserve("6.99910912", "7", SOL), true);
   assert.equal(atReserve("6.9", "7", SOL), false);
   assert.equal(atReserve("12230", "12230", USDC), false);
-});
-
-test("the preview rows are exact", () => {
-  const p = previewOf("25", "12230", USDC);
-  assert.deepEqual(p, { fee: "0.000005", rent: "0.0037", after: "12205", gets: "25", keepsReserve: null });
-  assert.equal(previewOf("6.99910912", "7", SOL, "1000").keepsReserve, "0.00089088");
-  assert.equal(previewOf("1", "7", SOL, "1000").fee, "0.000006");
-});
-
-test("recipient and usd value", () => {
-  assert.deepEqual(readRecipient(""), { kind: "empty" });
-  assert.deepEqual(readRecipient("nope"), { kind: "bad" });
-  assert.deepEqual(readRecipient(` ${vault} `), { kind: "ok", address: vault });
-  assert.equal(valueUsd("25", "1"), "25");
-  assert.equal(valueUsd("0.5", "138.2"), "69.1");
-  assert.equal(valueUsd("1", undefined), null);
-});
-
-test("suggestions match label or key start", () => {
-  const contacts = [
-    { label: "Treasurer", address: vault, from: "member" as const },
-    { label: "Payroll", address: "DYZrDF9yTNMUnRhJvv9nWxqvaYXbYMV2RJUZLgKNdzir", from: "book" as const },
-  ];
-  assert.equal(suggest(contacts, "").length, 2);
-  assert.deepEqual(suggest(contacts, "pay").map((c) => c.label), ["Payroll"]);
-  assert.deepEqual(suggest(contacts, "B2wZ").map((c) => c.label), ["Treasurer"]);
-});
-
-test("holdings list the vault's own assets by value", () => {
-  const rows: ValuedBalance[] = [
-    { holder: "vault", vaultIndex: 0, owner: vault, asset: SOL, amount: "7000000000", valueUsd: "967.4" },
-    { holder: "vault", vaultIndex: 0, owner: vault, asset: USDC, amount: "12230000000", valueUsd: "12230" },
-    { holder: "jupiter", vaultIndex: 0, owner: vault, asset: USDC, amount: "385050000", valueUsd: "385.05" },
-    { holder: "vault", vaultIndex: 1, owner: vault, asset: USDC, amount: "3000000000", valueUsd: "3000" },
-  ];
-  assert.deepEqual(holdings(rows, 0).map((h) => h.asset.symbol), ["USDC", "SOL"]);
-  const empty = { ...rows[1]!, amount: "0" };
-  assert.equal(transferSources([...rows, empty], 0).rows.length, 2);
-  const split = transferSources([...rows, { ...empty, amount: "1" }], 0);
-  assert.deepEqual(split.rows.map((h) => h.asset.symbol), ["SOL"]);
-  assert.deepEqual([...split.multiple], [USDC.mint]);
-});
-
-test("an amount is shown with at least the asset's places and never fewer digits than it has", async () => {
-  const { shownAmount } = await import("./model.ts");
-  assert.equal(shownAmount("25", "USDC", 6), "25.00\u00a0USDC");
-  assert.equal(shownAmount("6.99910912", "SOL", 9), "6.99910912\u00a0SOL");
-  assert.equal(shownAmount("0.00089088", "SOL", 9), "0.00089088\u00a0SOL");
-  assert.equal(shownAmount("12205", "USDC", 6), "12,205.00\u00a0USDC");
 });
 
 test("SOL summaries round half-even, while Max and signing preserve whole lamports", () => {

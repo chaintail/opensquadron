@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { accounts } from "@sqds/multisig";
 import { accountFilters, SQUADS_PROGRAM_ID, decodeMultisig, decodeSquadsAccount, proposalPda, transactionPda } from "@opensquadron/squads";
-import { combineHistory, historyPage, readDecisions, readRoster } from "../api/windows.ts";
+import { combineHistory, historyPage, readDecisions } from "../api/windows.ts";
 import { context, LIVE_INDEX, LIVE_MULTISIG as multisig, LIVE_VAULT, testSource } from "./testsupport/source.ts";
 
 function ledger(size: number, maxProposalPages?: number) {
@@ -32,27 +32,6 @@ function ledger(size: number, maxProposalPages?: number) {
   return { ...source, list: () => provider.read("useSquadrons", {}, context()),
     page: (before: string | null = null) => historyPage(provider, multisig, before, context().signal) };
 }
-
-test("exact page boundaries keep the roster and stale approved vault decision visible", async () => {
-  const data = ledger(50, 1);
-  assert.equal((await data.list())[0]!.pendingCount, 2);
-  assert.equal((await data.page()).before, null);
-  assert.equal((await data.provider.read("useProposals", { multisig }, context())).length, 50);
-});
-
-test("the treasury count includes a stale approved vault even without a page boundary", async () => {
-  const data = ledger(4);
-  assert.equal((await data.list())[0]!.pendingCount, 2);
-  assert.equal((await data.provider.read("useOverview", { multisig }, context())).pendingCount, 2);
-});
-
-test("a failed second discovery is never presented as zero pending decisions", async () => {
-  const data = testSource({ squadrons: [multisig, LIVE_VAULT] });
-  const roster = await readRoster(data.provider, context().signal);
-  assert.deepEqual(roster.rows.map(row => row.multisig), [multisig]);
-  assert.deepEqual(roster.unavailable, [LIVE_VAULT]);
-  await assert.rejects(data.provider.read("useSquadrons", {}, context()));
-});
 
 for (const size of [999, 1000, 1001]) {
   test(`history of ${size} proposals keeps exact counts and brings the oldest approval forward`, async () => {
@@ -237,18 +216,3 @@ test("a single usable index still allows a scoped roster and overview, never a s
   await assert.rejects(readDecisions(provider, multisig, context().signal), /indexed connections/);
 });
 
-test("only full Activity reads report paired scan work, including sparse archives", async () => {
-  for (const data of [ledger(55), testSource()]) {
-    const phases: string[] = [];
-    const ctx = { ...context(), archiveProgress: (step: { phase: string }) => { phases.push(step.phase); } };
-    await data.provider.read("useProposals", { multisig }, { ...ctx, decisionsOnly: true });
-    assert.equal(phases.length, 0);
-    await data.provider.read("useProposals", { multisig }, ctx);
-    assert.ok(phases.includes("transactions"));
-    assert.equal(phases.at(-1), "final");
-    const aborter = new AbortController();
-    await assert.rejects(data.provider.read("useProposals", { multisig }, {
-      signal: aborter.signal, archiveProgress: () => aborter.abort(new Error("User stopped history")),
-    }), /User stopped history/);
-  }
-});

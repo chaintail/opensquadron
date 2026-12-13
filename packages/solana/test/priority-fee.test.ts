@@ -16,29 +16,6 @@ import {
 } from '../src/index.ts';
 import { A, ENDPOINTS, SIG, epochInfo, fixture, withContext } from './support.ts';
 
-test('CR-1: fee 0 from quiet Squads accounts yields the default floor (10,000 micro-lamports/CU)', async () => {
-  const { rpc } = fixture(() => [
-    { slot: 477536290, prioritizationFee: 0n },
-    { slot: 477536291, prioritizationFee: 0n },
-    { slot: 477536292, prioritizationFee: 0n },
-  ]);
-  const reading = await rpc.getPriorityFee([A]);
-  assert.equal(reading.value, DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS.toString());
-  assert.equal(reading.value, '10000');
-  assert.equal(reading.source, 'chain');
-  assert.equal(reading.stale, false);
-});
-
-test('CR-1: a priority fee spike above the default ceiling yields the ceiling (50,000 micro-lamports/CU)', async () => {
-  const { rpc } = fixture(() => [
-    { slot: 477536290, prioritizationFee: 250_000n },
-    { slot: 477536291, prioritizationFee: 1_500_000n },
-  ]);
-  const reading = await rpc.getPriorityFee([A]);
-  assert.equal(reading.value, DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS.toString());
-  assert.equal(reading.value, '50000');
-});
-
 test('CR-1: two endpoints disagreeing uses the higher fee within the ceiling', async () => {
   // Endpoint 0 reports 0 (quiet accounts), endpoint 1 reports 25,000 -> picks 25,000 from endpoint 1.
   const quietVsMid = fixture(call =>

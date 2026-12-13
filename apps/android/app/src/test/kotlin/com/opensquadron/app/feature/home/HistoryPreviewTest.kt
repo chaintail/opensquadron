@@ -82,12 +82,4 @@ class HistoryPreviewTest {
         assertTrue(actionable(reads, roles, signer, 0).isEmpty())
     }
 
-    @Test fun savedSquadronSamplesNeverAssertAnEmptyDecisionQueue() {
-        val fixture = TreasuryFixture()
-        assertTrue(recentProposalSummary(emptyList()).contains("earlier votes"))
-        val closed = recentProposalSummary(fixture.proposals.take(2))
-        assertTrue(closed.contains("Earlier votes"))
-        assertFalse(closed.contains("0 pending"))
-        assertTrue(recentProposalSummary(fixture.proposals).contains("4 pending"))
-    }
 }

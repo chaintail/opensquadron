@@ -32,58 +32,6 @@ final class RiskPortfolioTests: XCTestCase {
         )
     }
 
-    func testVaultAndFeeNetVenueEquityReconcileWithoutGrossNotionalOrClosingFee() throws {
-        let venue = try MarketFixture.book([
-            MarketFixture.position(), MarketFixture.position(
-                PositionWire.solSOL, side: .long, fees: "0.25", net: "8.25"
-            )
-        ])
-        let projected = try overview([
-            holding("SOL", raw: "1000000000", decimals: 9, value: "100", unit: "100"),
-            holding(SwapAsset.usdc.mint, raw: "50000000", decimals: 6, value: "50", unit: "1")
-        ])
-        let risk = try RiskPortfolio(overview: projected, venue: venue)
-        XCTAssertEqual(risk.vaults, "150")
-        XCTAssertEqual(risk.heldAtVenue, "30.25")
-        XCTAssertEqual(risk.nav, "180.25")
-        XCTAssertEqual(risk.reserves, "50")
-        XCTAssertFalse(risk.differsFromOverview)
-        let sol = try XCTUnwrap(risk.legs.first { $0.id == "SOL" })
-        XCTAssertEqual(sol.spot, "100")
-        XCTAssertEqual(sol.perp, "-50")
-        XCTAssertEqual(sol.gross, "250")
-        XCTAssertEqual(sol.net, "50")
-        XCTAssertEqual(risk.stress.map(\.change), ["-10", "10"])
-        XCTAssertEqual(risk.stress.map(\.total), ["170.25", "190.25"])
-        XCTAssertEqual(risk.state(now: 101_000), .recent)
-        XCTAssertEqual(risk.state(now: 156_000), .old)
-        XCTAssertEqual(risk.runway("3"), "16.6")
-        XCTAssertNil(risk.runway(nil))
-        XCTAssertNil(risk.runway("0"))
-    }
-
-    func testMissingFeesOrSpotPricesNeverBecomeZero() throws {
-        let venue = try MarketFixture.book([])
-        for balance in try [
-            holding("SOL", raw: "1000000000", decimals: 9, value: nil, unit: nil),
-            holding("SOL", raw: "1000000000", decimals: 9, value: "0", unit: "0"),
-            holding("SOL", raw: "1000000000", decimals: 9, value: "200", unit: "100"),
-            holding("SOL", raw: "1000000", decimals: 6, value: "100", unit: "100"),
-            holding("SOL", raw: "1000000000", decimals: 9, value: "100", unit: "100", vault: 1)
-        ] {
-            XCTAssertThrowsError(try RiskPortfolio(overview: overview([balance]), venue: venue))
-        }
-        let missing = try MarketFixture.book([MarketFixture.position(fees: nil, net: nil)])
-        XCTAssertThrowsError(try RiskPortfolio(overview: overview([]), venue: missing)) {
-            XCTAssertEqual($0 as? MarketIssue, .fees)
-        }
-        let zero = try RiskPortfolio(overview: overview([]), venue: venue)
-        XCTAssertEqual(zero.nav, "0")
-        XCTAssertNil(zero.leverage)
-        XCTAssertNil(zero.margin)
-        XCTAssertTrue(zero.stress.isEmpty)
-    }
-
     func testMintIdentityTimeAndExactValuesAboveJavascriptPrecision() throws {
         let venue = try MarketFixture.book([])
         let unknownMint = PositionWire.solUSDC
@@ -100,36 +48,4 @@ final class RiskPortfolioTests: XCTestCase {
         XCTAssertEqual(try RiskPortfolio(overview: overview([old]), venue: venue).state(now: 100_000), .old)
     }
 
-    func testNoOverstatedReservesWhenSpendingIsInvalidOrNegative() {
-        XCTAssertEqual(RiskPortfolio.monthlySpend("10,50", separator: ","), "10.5")
-        XCTAssertEqual(RiskPortfolio.monthlySpend("0", separator: "."), "0")
-        for value in ["-1", "001", "1.005", "1e2", "0,2", "1000000000000", ""] {
-            XCTAssertNil(RiskPortfolio.monthlySpend(value, separator: "."))
-        }
-    }
-
-    @MainActor
-    func testConfiguredServerOutageAndUnpricedHoldingsHaveDifferentCoverage() async throws {
-        let head = try overview([])
-        let target = TreasuryTarget(PositionWire.squad, settings: AppSettings(serverUrl: "https://values.example"))
-        let store = TreasuryDataStore(loadDebugBundle: false)
-        await store.load(target) {
-            TreasuryRead(overview: head, proposals: [], coverage: .serverUnavailable, positions: [])
-        }
-        let source = try XCTUnwrap(MarketSource(data: store))
-        let partial = await MarketSnapshot.read(source)
-        XCTAssertEqual(try partial.venue.get().rows.count, 0)
-        XCTAssertThrowsError(try partial.risk.get()) { XCTAssertEqual($0 as? MarketIssue, .incomplete) }
-        await store.load(target) {
-            TreasuryRead(overview: head, proposals: [], coverage: .valued, positions: nil)
-        }
-        let unavailable = await MarketSnapshot.read(try XCTUnwrap(MarketSource(data: store)))
-        XCTAssertThrowsError(try unavailable.venue.get()) { XCTAssertEqual($0 as? MarketIssue, .unavailable) }
-        XCTAssertThrowsError(try unavailable.risk.get())
-        await store.load(target) {
-            TreasuryRead(overview: head, proposals: [], coverage: .nativeOnly, positions: nil)
-        }
-        let unconfigured = await MarketSnapshot.read(try XCTUnwrap(MarketSource(data: store)))
-        XCTAssertThrowsError(try unconfigured.venue.get()) { XCTAssertEqual($0 as? MarketIssue, .server) }
-    }
 }

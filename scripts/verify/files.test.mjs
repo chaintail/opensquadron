@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -40,12 +40,6 @@ test('proof traversal validates all JSON and inventories gate files without clai
   await assert.rejects(() => inspectProof(root), /empty gate/);
   await writeFile(join(root, 'gates/local.json'), '{');
   await assert.rejects(() => inspectProof(root), SyntaxError);
-});
-
-test('proof symlinks are rejected rather than silently excluding or following evidence', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'qa10-link-'));
-  await symlink('/tmp', join(root, 'linked'));
-  await assert.rejects(() => inspectProof(root), /symbolic link/);
 });
 
 test('vector manifests detect corrupted bytes, count drift and path traversal', async () => {

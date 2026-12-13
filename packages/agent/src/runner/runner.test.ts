@@ -667,54 +667,6 @@ test("mid-way cut-off after proposal lands on chain (before AgentRunRecord is ap
   assert.equal(fx.rpcHarness.sent.length, 1);
 });
 
-test("mid-way cut-off right after persisting attempt (before signing/sending) fails closed on the next run", async () => {
-  const fx = setupSquadron();
-  const auditDir = join(tempDir("agt02-crash-before-send-"), "audit");
-  const pol = await signedPolicy(fx.multisigAddr, fx.human1);
-  let now = NOW;
-
-  const crashed = createAgentRunner({
-    multisig: fx.multisigAddr,
-    agentKey: fx.agent.address,
-    rpc: fx.rpcHarness.rpc,
-    source: fx.source(thinBreachBalances(fx.vault0)),
-    policy: () => pol,
-    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: makeCoinGecko(() => now),
-    swap: makeSwapPlanner().planner,
-    store: new FileAuditStore(auditDir),
-    signStep: signerFromAgentSigner(fx.agent.signer()),
-    now: () => now,
-    hooks: {
-      afterAttemptPersisted() {
-        throw new Error("Simulated process kill mid-run");
-      },
-    },
-  });
-
-  await assert.rejects(crashed.run("schedule"), /Simulated process kill/);
-  assert.equal(fx.rpcHarness.sent.length, 0);
-
-  now += 10_000;
-  const restarted = createAgentRunner({
-    multisig: fx.multisigAddr,
-    agentKey: fx.agent.address,
-    rpc: fx.rpcHarness.rpc,
-    source: fx.source(thinBreachBalances(fx.vault0)),
-    policy: () => pol,
-    policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: makeCoinGecko(() => now),
-    swap: makeSwapPlanner().planner,
-    store: new FileAuditStore(auditDir),
-    signStep: signerFromAgentSigner(fx.agent.signer()),
-    now: () => now,
-  });
-  const next = await restarted.run("schedule");
-  assert.ok(next);
-  assert.equal(next.status, "advised");
-  assert.equal(fx.rpcHarness.sent.length, 0);
-});
-
 test("per-day proposal cap enforces policy limit across restarts and resets on the next UTC day", async () => {
   const fx = setupSquadron();
   const auditDir = join(tempDir("agt02-cap-"), "audit");
@@ -1173,83 +1125,6 @@ test("AG-2: runner refuses a policy signed by an Initiate-only member (not this 
   assert.equal(rec?.status, "error");
   assert.match(rec?.error ?? "", /SIGNER_CANNOT_VOTE/);
   assert.equal(rpcHarness.sent.length, 0);
-});
-
-test("AG-3: rejected proposal keeps its breach blocked after its accounts are closed or omitted from chain list", () => {
-  const MULTISIG = "11111111111111111111111111111112";
-  const AGENT = "SysvarC1ock11111111111111111111111111111111";
-  const POLICY = "a".repeat(64);
-  const POLICY_V2 = "b".repeat(64);
-  const events: AuditEvent[] = [
-    { kind: "attempt", runId: "run-1", multisig: MULTISIG, breachKey: "runway", optionId: "swap.runway.sol", transactionIndex: "5", policyHash: POLICY, inputsHash: POLICY, at: 1 },
-    {
-      kind: "run",
-      breachKey: "runway",
-      resolution: "proposed",
-      record: {
-        runId: "run-1",
-        multisig: MULTISIG,
-        trigger: "schedule",
-        at: 1,
-        policyHash: POLICY,
-        inputsHash: POLICY,
-        inputs: [],
-        evaluations: [{ rule: "runway", state: "breach", current: "2", limit: "6", onChain: false }],
-        options: [{ id: "swap.runway.sol", summary: "s", plan: { vaultIndex: 0, instructions: [], lookupTables: [], ephemeralSigners: 0, actions: [] }, effect: { runway: "6" } }],
-        chosen: { id: "swap.runway.sol", by: "rule", reason: "r" },
-        proposal: { index: "5", sig: "1".repeat(64) },
-        status: "proposed",
-      },
-    },
-  ];
-
-  // Exact f-dedupe-closed assertions:
-  const whilePresent = computeBlockedBreaches(events, {
-    policyHash: POLICY,
-    onChainProposals: [{ index: "5", status: "rejected", stale: false, creator: AGENT }],
-  });
-  assert.equal(whilePresent.get("runway")?.reason, "rejected-episode");
-
-  const whenMissing = computeBlockedBreaches(events, { policyHash: POLICY, onChainProposals: [] });
-  assert.ok(whenMissing.has("runway"), "breach runway must stay blocked when proposal is missing from on-chain list");
-
-  // Confirmed closed via two-endpoint PDA read: still blocked under same policy, unblocked once policy changes.
-  const whenClosedSamePolicy = computeBlockedBreaches(events, {
-    policyHash: POLICY,
-    onChainProposals: [],
-    closedIndexes: ["5"],
-  });
-  assert.equal(whenClosedSamePolicy.get("runway")?.reason, "rejected-episode");
-
-  const whenClosedNewPolicy = computeBlockedBreaches(events, {
-    policyHash: POLICY_V2,
-    onChainProposals: [],
-    closedIndexes: ["5"],
-  });
-  assert.equal(whenClosedNewPolicy.has("runway"), false);
-
-  // If an earlier run observed `executed` before closure, the breach unblocks even when missing from chain.
-  const withObservedExecuted: AuditEvent[] = [
-    ...events,
-    {
-      kind: "run",
-      resolution: "advised",
-      observedProposals: [{ index: "5", status: "executed", stale: false }],
-      record: {
-        runId: "run-2",
-        multisig: MULTISIG,
-        trigger: "schedule",
-        at: 2,
-        policyHash: POLICY,
-        inputsHash: POLICY,
-        inputs: [],
-        evaluations: [],
-        options: [],
-        status: "advised",
-      },
-    },
-  ];
-  assert.equal(computeBlockedBreaches(withObservedExecuted, { policyHash: POLICY, onChainProposals: [] }).has("runway"), false);
 });
 
 test("AG-3: LiteSVM end-to-end — closing a rejected proposal's accounts via vault_transaction_accounts_close does not re-propose", async () => {

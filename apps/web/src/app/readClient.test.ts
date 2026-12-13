@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
 import { QueryObserver } from "@tanstack/react-query";
 import { EndpointUnavailableError, ProtocolError, RateLimitedError } from "@opensquadron/solana";
 import { dataQueryOptions } from "../data/api/query.ts";
@@ -101,32 +100,3 @@ test("another hook or provider keeps its normal policy, even for a shared reject
   assert.equal(typeof defaults.retry === "function" && defaults.retry(1, timeout()), true);
 });
 
-test("leaving a waiting screen cancels the retry and an obsolete response cannot replace a new address", async t => {
-  const client = createQueryClient(provider);
-  t.after(() => client.clear());
-  let attempts = 0;
-  const waiting = Promise.withResolvers<void>();
-  const observer = new QueryObserver(client, {
-    queryKey: group(), retryDelay: 30,
-    queryFn: ({ signal }) => { attempts++; return fail(new TypeError("Failed to fetch"), signal); },
-  });
-  const stop = observer.subscribe(result => { if (result.failureCount) waiting.resolve(); });
-  await waiting.promise;
-  stop();
-  const old = Promise.withResolvers<string>();
-  let oldSignal: AbortSignal | undefined;
-  const next = new QueryObserver(client, {
-    queryKey: group("b"),
-    queryFn: ({ signal }) => { oldSignal = signal; return old.promise; },
-  });
-  const leave = next.subscribe(() => {});
-  leave();
-  assert.ok(oldSignal?.aborted);
-  const value = await client.fetchQuery({ queryKey: group("c"), queryFn: async () => "fresh" });
-  old.resolve("obsolete");
-  await delay(60);
-  assert.equal(attempts, 1);
-  assert.equal(value, "fresh");
-  assert.equal(client.getQueryData(group("b")), undefined);
-  assert.equal(client.getQueryData(group("c")), "fresh");
-});

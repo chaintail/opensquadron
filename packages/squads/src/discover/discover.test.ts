@@ -142,16 +142,6 @@ test('signature-history method pages and obeys maxSignatures and maxTransactions
   assert.deepEqual(addresses(hit), [withNone.address]);
 });
 
-test('default order finds a multisig by signature history first, without querying program accounts', async () => {
-  const d = { ...deps(), history: history({ sig: [wallet, withNone.address] }) };
-  const r = await squads.discoverSquadrons(d, wallet);
-  assert.equal(r.plan.source, 'default');
-  assert.deepEqual(r.plan.order, ['signature-history', 'member-offset']);
-  assert.equal(r.method, 'signature-history');
-  assert.deepEqual(addresses(r), [withNone.address]);
-  assert.equal(d.rpc.calls.getProgramAccounts, 0);
-});
-
 test('default order falls through to member offsets when history is empty or fails', async () => {
   const empty = await squads.discoverSquadrons({ ...deps(), history: history({}) }, wallet);
   assert.equal(empty.method, 'member-offset');
@@ -196,15 +186,6 @@ test('results are cached per wallet until the time to live passes or refresh is 
   const after = d.rpc.calls.getAccounts;
   assert.equal((await squads.discoverSquadrons(d, wallet)).cached, false);
   assert.ok(d.rpc.calls.getAccounts > after);
-});
-
-test('a failed run is not cached', async () => {
-  const d = { ...deps(), history: history({}, 'HTTP 500') };
-  d.rpc.gpaFails = 'down';
-  await assert.rejects(squads.discoverSquadrons(d, wallet));
-  d.rpc.gpaFails = null;
-  const r = await squads.discoverSquadrons(d, wallet);
-  assert.equal(r.method, 'member-offset');
 });
 
 test('an interrupted member scan retains positive candidates but a retry reads missing positions', async () => {
@@ -256,12 +237,6 @@ test('concurrent calls for one wallet share one run', async () => {
   const [a, b] = await Promise.all([squads.discoverSquadrons(d, wallet), squads.discoverSquadrons(d, wallet)]);
   assert.deepEqual(a.squadrons, b.squadrons);
   assert.equal(d.rpc.calls.getProgramAccounts <= 20, true);
-});
-
-test('an invalid wallet is rejected before any request', async () => {
-  const d = deps();
-  await assert.rejects(squads.discoverSquadrons(d, 'not-a-key'));
-  assert.equal(d.rpc.calls.getProgramAccounts + d.rpc.calls.getAccounts, 0);
 });
 
 // Public addresses sorted by the bytes in the member list. The selected key

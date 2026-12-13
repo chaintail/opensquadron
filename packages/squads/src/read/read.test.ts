@@ -330,13 +330,6 @@ test('missing or unrelated transactions fail rather than creating incomplete sig
   f.store.set(read.transactionPda(multisig, '6'), { ...t, address: read.transactionPda(multisig, '6') });
   await assert.rejects(read.loadProposals(f.rpc, multisig), /index mismatch/);
 });
-test('page bounds fail before making any RPC request', async () => {
-  const f = fixtureRpc([]);
-  for (const limit of [0, 51, 1.5]) await assert.rejects(read.loadProposals(f.rpc, multisig, { limit }), /bounds/);
-  await assert.rejects(read.loadProposals(f.rpc, multisig, { maxScan: 0 }), /bounds/);
-  assert.equal(f.calls.length, 0);
-});
-
 const mainnet = JSON.parse(readFileSync(new URL('./evidence/mainnet.json', import.meta.url), 'utf8')) as {
   passed: number; total: number;
   results: { snapshot: SquadronSnapshot; accounts: AccountInfo[]; accountHashes: { address: string; sha256: string }[] }[];

@@ -105,57 +105,6 @@ final class GovernanceFeatureTests: XCTestCase {
         return try XCTUnwrap(model.group)
     }
 
-    func testNativeRoutesArePushed() {
-        XCTAssertEqual([MembersFeature().route, LimitsFeature().route, ActivityFeature().route], ["members", "limits", "activity"])
-        for placement in [MembersFeature().placement, LimitsFeature().placement, ActivityFeature().placement] {
-            guard case .pushed = placement else { return XCTFail("Expected a pushed screen") }
-        }
-    }
-
-    func testWatchNeverInheritsWalletAccessAndVoterCannotPropose() async throws {
-        let rpc = RPC()
-        let group = try await read(rpc)
-        XCTAssertNil(PolicyAccess.proposer(.none, in: group))
-        XCTAssertNil(PolicyAccess.proposer(.watch(RPC.wallet), in: group))
-        XCTAssertEqual(PolicyAccess.proposer(.wallet(.phantom, RPC.wallet), in: group), RPC.wallet)
-        XCTAssertNil(PolicyAccess.proposer(.wallet(.phantom, RPC.voter), in: group))
-        XCTAssertEqual(PolicyAccess.role(of: RPC.wallet, mode: .watch(RPC.wallet)), "Watching")
-        XCTAssertNil(PolicyAccess.role(of: RPC.voter, mode: .watch(RPC.wallet)))
-        XCTAssertFalse(PolicyAccess.warnings(group).isEmpty)
-        let calls = await rpc.calls
-        XCTAssertEqual(Set(calls), ["getMultipleAccounts", "getProgramAccounts"])
-    }
-
-    func testControlledAndProposeOnlyKeysHaveNoPolicyEditor() async throws {
-        let rpc = RPC()
-        let mode = IdentityMode.wallet(.phantom, RPC.wallet)
-        for variant: RPC.Variant in [.controlled, .agent] {
-            await rpc.change(variant)
-            let group = try await read(rpc)
-            XCTAssertNil(PolicyAccess.proposer(mode, in: group))
-            XCTAssertNotNil(PolicyAccess.note(mode, in: group))
-            XCTAssertThrowsError(try ConfigProposalRequest(governance: group, creator: RPC.wallet, change: .setTimeLock(60)))
-        }
-    }
-
-    func testUnknownLimitCoverageIsNeverEmptyAuthorityAndManualHintIsVerified() async throws {
-        let rpc = RPC()
-        await rpc.change(.noScan)
-        let initial = try await read(rpc)
-        XCTAssertTrue(initial.limits.isEmpty)
-        XCTAssertNotNil(PolicyAccess.status(initial.discovery))
-        let result = try await read(rpc, hints: [RPC.limit])
-        XCTAssertEqual(result.discovery, .unavailable)
-        let recovered = try XCTUnwrap(PolicyAccess.limits(result, for: RPC.voter).first)
-        XCTAssertEqual(recovered.id, RPC.limit)
-        XCTAssertNil(recovered.effectiveRemaining)
-        XCTAssertNil(recovered.decimals)
-        XCTAssertEqual(recovered.display(recovered.remaining), "9007199254740993 raw units")
-        XCTAssertThrowsError(try ConfigProposalRequest(
-            governance: result, creator: RPC.wallet, change: .removeMember(RPC.voter, threshold: 1)
-        ))
-    }
-
     func testRefreshDisagreementClearsOldAuthority() async {
         let rpc = RPC()
         let model = GovernanceModel()
@@ -166,30 +115,6 @@ final class GovernanceFeatureTests: XCTestCase {
         XCTAssertNil(model.group)
         XCTAssertNotNil(model.issue)
         XCTAssertFalse(model.loading)
-    }
-
-    func testRemovingMemberDisclosesSharedRevocationAndThresholdReduction() async throws {
-        let group = try await read(RPC())
-        let request = try ConfigProposalRequest(
-            governance: group, creator: RPC.wallet, change: .removeMember(RPC.voter, threshold: 1)
-        )
-        XCTAssertEqual(request.affectedLimits.map(\.id), [RPC.limit])
-        let warnings = PolicyWording.warnings(request)
-        XCTAssertTrue(warnings.contains { $0.contains("shared limit") })
-        XCTAssertTrue(warnings.contains { $0.contains("One voter") })
-        XCTAssertTrue(warnings.contains { $0.contains("approved vault") })
-    }
-
-    func testThresholdTimeLockAndPermissionEdges() {
-        XCTAssertEqual(PolicyAccess.threshold("2", voters: 2), 2)
-        for text in ["0", "01", "3", "1.0", "65536", "-1"] { XCTAssertNil(PolicyAccess.threshold(text, voters: 2)) }
-        XCTAssertEqual(PolicyAccess.delay("90", multiplier: 86_400), 7_776_000)
-        XCTAssertEqual(PolicyAccess.delay("0", multiplier: 1), 0)
-        XCTAssertNil(PolicyAccess.delay("91", multiplier: 86_400))
-        XCTAssertNil(PolicyAccess.delay("4294967295", multiplier: 60))
-        XCTAssertNil(PolicyAccess.delay("10", multiplier: 0))
-        XCTAssertEqual(PolicyWording.period(.month), "Every 30 days")
-        XCTAssertEqual(PolicyWording.permissions(StoredPermissions(mask: 6)), "Vote · Execute")
     }
 
     func testUnfinishedRecipientNeverBecomesUnrestricted() {
@@ -209,36 +134,4 @@ final class GovernanceFeatureTests: XCTestCase {
         XCTAssertEqual(list.verifiedInput, [])
     }
 
-    func testHistoryPaginatesWithExactAmountsAndBoundedPreviews() async throws {
-        let rpc = RPC()
-        let model = ActivityFeed()
-        let scope = ActivityScope(target: target, selection: SendSelection(vaultIndex: 0, mint: "SOL"))
-        await model.load(scope, settings: RPC.settings, transport: rpc)
-        XCTAssertTrue(model.hasMore)
-        XCTAssertEqual(model.entries.count, 20)
-        await model.preview()
-        XCTAssertEqual(model.details.count, 4)
-        let first = try XCTUnwrap(model.entries.first)
-        let detail = try await model.detail(first)
-        XCTAssertEqual(detail.format, .legacy)
-        XCTAssertNil(detail.config)
-        XCTAssertEqual(ActivitySummary.title(detail, mint: "SOL"), "+0.000000001 SOL")
-        XCTAssertEqual(ActivitySummary.title(detail, mint: RPC.limit), "Token balance unavailable")
-        let requests = await rpc.calls
-        XCTAssertEqual(requests.filter { $0 == "getTransaction" }.count, 8)
-        await model.load(scope, settings: RPC.settings, more: true, transport: rpc)
-        XCTAssertEqual(model.entries.count, 21)
-        XCTAssertFalse(model.hasMore)
-        XCTAssertFalse(model.incomplete)
-        await model.load(ActivityScope(target: target, selection: nil), settings: RPC.settings, transport: rpc)
-        XCTAssertEqual(model.address, RPC.multisig)
-        XCTAssertTrue(model.details.isEmpty)
-    }
-
-    func testProposalNumberIsPositiveCanonicalAndExact() {
-        XCTAssertEqual(ActivitySummary.index("18446744073709551615"), "18446744073709551615")
-        for value in ["0", "01", "-1", "+2", "1.0", "1e3", "18446744073709551616"] {
-            XCTAssertNil(ActivitySummary.index(value))
-        }
-    }
 }

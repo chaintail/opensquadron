@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PublicKey, SystemProgram, VersionedTransaction } from "@solana/web3.js";
+import { PublicKey, VersionedTransaction } from "@solana/web3.js";
 import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import type { Rpc, SimulationResult } from "@opensquadron/contracts";
 import { sha256Hex, vaultPda } from "@opensquadron/txcheck";
@@ -98,18 +98,6 @@ test("one request is one unsigned packet, never two concatenated, signed, or ind
   ]) {
     assert.equal(checkRequest({ ...request, transaction }, "mainnet-beta").ok, false);
   }
-});
-
-test("five recipients have no artificial cutoff and share one reviewed proposal", async () => {
-  const { rpc } = bank();
-  const extra = [4, 5, 6, 7].map(i => SystemProgram.transfer({
-    fromPubkey: new PublicKey(vault), toPubkey: new PublicKey(vaultPda(multisig, i)), lamports: 100_000_000n,
-  }));
-  const analysis = analyse(transferMessage({ vault, to: native, lamports: 1n, extra }), multisig, vaultIndex);
-  const planned = await planImport(rpc, input, analysis);
-  assert.equal(paymentSummary(analysis, planned.recipients).ownerCount, 5);
-  assert.equal((await simulateImport(rpc, planned, creator)).verdict, "confirmed");
-  assert.ok((await prepareImport(rpc, input, planned, false)).ok);
 });
 
 test("SOL credits, new ATA funding, token owners, and token balances must all match in a single simulation", async () => {

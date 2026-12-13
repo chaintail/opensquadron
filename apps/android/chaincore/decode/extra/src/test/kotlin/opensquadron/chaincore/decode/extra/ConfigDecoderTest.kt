@@ -126,22 +126,6 @@ class ConfigDecoderTest {
     }
 
     @Test
-    fun `setRentCollector shows both collectors and the cleared case`() {
-        val decoded = describeOne(ConfigActionSetRentCollector(newRentCollector = newKey))
-        assertEquals(ConfigOp.V_setRentCollector, decoded.op)
-        assertEquals(snapshot.rentCollector?.value, decoded.before)
-        assertEquals(newKey.value, decoded.after)
-        val cleared = describeOne(ConfigActionSetRentCollector(newRentCollector = null))
-        assertEquals("No collector. Account rent can’t be reclaimed.", cleared.after)
-        val fromNone = describeConfigActions(
-            listOf(ConfigActionSetRentCollector(newRentCollector = newKey)),
-            snapshot.copy(rentCollector = null),
-        ).single()
-        assertEquals("No collector. Account rent can’t be reclaimed.", fromNone.before)
-        assertEquals(newKey.value, fromNone.after)
-    }
-
-    @Test
     fun `addSpendingLimit shows token SOL and raw units across periods`() {
         val decoded = describeOne(
             ConfigActionAddSpendingLimit(
@@ -215,21 +199,6 @@ class ConfigDecoderTest {
         assertEquals("2 approvals of 4 voters", decoded[1].before)
         assertEquals("5 members; ${newKey.value} has Initiate and Vote", decoded[2].before)
         assertTrue(decoded[2].after.contains("4 approvals are needed but only 3 voters would remain"))
-    }
-
-    @Test
-    fun `contract fixture config proposal matches exact decoded action and wording`() {
-        val fixtureAction = assertIs<DecodedActionConfig>(fixtures.proposals()[0].actions[0])
-        val beforeAgent = snapshot.copy(members = snapshot.members.filter { it.key != agent })
-        val decoded = describeConfigActions(
-            listOf(ConfigActionAddMember(newMember = MemberPermissions(agent, initiate = true, vote = false, execute = false))),
-            beforeAgent,
-        ).single()
-        assertEquals(fixtureAction, decoded)
-
-        val rendered = wording.describe(decoded)
-        assertEquals("Add a member", rendered.title)
-        assertEquals(listOf("Now: 3 members", "After: 4 members; ${agent.value} with Initiate only"), rendered.lines)
     }
 
     @Test

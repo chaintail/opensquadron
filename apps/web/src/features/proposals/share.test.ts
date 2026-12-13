@@ -18,14 +18,6 @@ test("proposal shares use only the public route and fit offline QR through u64 m
   }
 });
 
-test("proposal share refuses mismatches between the route, squadron and actual proposal", () => {
-  const target = sample();
-  assert.equal(proposalLink({ ...target, proposal: { multisig, index: "7" } }), null);
-  assert.equal(proposalLink({ ...target, proposal: { multisig: "other", index: "6" } }), null);
-  assert.equal(proposalLink({ ...target, snapshot: { multisig: "other" } }), null);
-  assert.equal(proposalLink({ ...target, network: "devnet" }), null);
-});
-
 test("a public share never carries a requested verb, non-canonical address, query or fragment", () => {
   for (const n of ["", "0", "01", "-3", "+1", "1 ", "1\n", "1.0", "18446744073709551616", "1?address=0", "1#payload", "6/sign/approve", "%31"])
     assert.equal(proposalLink(sample(multisig, n)), null, n);

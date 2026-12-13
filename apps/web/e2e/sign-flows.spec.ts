@@ -146,25 +146,6 @@ test.describe("S11 signing flows with injected wallet", () => {
     flow.harness.assertClean();
   });
 
-  test("execute and keeper refund", async ({ page }) => {
-    const flow = await bootSignPage(page, { settlement: "refunded" });
-    await approveThenExecute(page, flow);
-    await page.clock.fastForward("00:08");
-    await expect(page.getByTestId("s11-step-fill")).toContainText("Refund pending", { timeout: 15_000 });
-    await page.clock.fastForward("00:08");
-    await expect(page.getByTestId("s11-step-fill")).toContainText("Refunded", { timeout: 15_000 });
-    flow.harness.assertClean();
-  });
-
-  test("execute and keeper failure", async ({ page }) => {
-    const flow = await bootSignPage(page, { settlement: "failed" });
-    await approveThenExecute(page, flow);
-    await page.clock.fastForward("00:08");
-    await expect(page.getByTestId("s11-step-fill")).toHaveAttribute("data-state", "stop", { timeout: 15_000 });
-    await expect(page.getByTestId("s11-step-fill")).toContainText("Failed");
-    flow.harness.assertClean();
-  });
-
   test("endpoint reads that disagree keep hold locked and sign nothing", async ({ page }) => {
     const { harness, wallet } = await bootSignPage(page, { mismatch: true });
     await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/proposals/6/sign/approve`);

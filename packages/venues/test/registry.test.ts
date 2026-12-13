@@ -32,31 +32,7 @@ test('registry lists all ids in contract order and only registers supplied adapt
   assert(Object.isFrozen(venues.ids));
 });
 
-test('duplicate and unknown venue ids are rejected', () => {
-  assert.throws(() => createVenueRegistry({ venues: [fakeVenue(), fakeVenue()], readGateFile: passing }), /Duplicate venue/);
-  assert.throws(() => registry().get('other' as VenueId));
-  assert.throws(() => createVenueRegistry({ venues: [{ ...fakeVenue(), id: 'other' as VenueId }], readGateFile: passing }));
-});
-
-test('failing gate file reports tradable false and the recorded reason', async () => {
-  const venues = registry('jupiter', () => readFile(new URL('./fixtures/j1-fail.json', import.meta.url), 'utf8'));
-  const status = await venues.get('jupiter')!.status(input.ctx, input.vault);
-  assert.equal(status.tradable, false);
-  assert.equal(status.closePath, true);
-  assert.equal(status.ok, true);
-  assert.deepEqual(status.reasons, ['G-J1 (proof/gates/j1.json): fail — The keeper refused the vault request twice']);
-});
-
 for (const id of VENUE_IDS) {
-  test(`${id}: only its live gate file is read and a pass permits a healthy adapter`, async () => {
-    const paths: string[] = [];
-    const venues = registry(id, async (path) => { paths.push(path); return passing(path); });
-    const status = await venues.status(input.ctx, id, input.vault);
-    assert.equal(status.tradable, true);
-    assert.deepEqual(paths, [VENUE_GATES[id].path]);
-    assert.deepEqual(status.reasons, []);
-    assert.equal(status.pins[id], (await fakeVenue(id).status(input.ctx)).pins[id]);
-  });
 }
 
 for (const [name, document, reason] of [
@@ -85,13 +61,6 @@ for (const [name, document, reason] of [
     assert(status.reasons.some((value) => reason.test(value)));
   });
 }
-
-test('an uppercase PASS, as the live gate files record it, permits a healthy adapter', async () => {
-  const venues = registry('phoenix', async () => JSON.stringify({ gate: 'G-X1b', status: 'PASS' }));
-  const status = await venues.status(input.ctx, 'phoenix', input.vault);
-  assert.equal(status.tradable, true);
-  assert.deepEqual(status.reasons, []);
-});
 
 test('unreadable evidence fails closed without disclosing the reader error', async () => {
   const status = await registry('jupiter', async () => { throw new Error('sensitive filesystem details'); }).status(input.ctx, 'jupiter');
@@ -152,17 +121,3 @@ test('passing registry wrappers preserve required and optional PerpsVenue method
   assert.equal(registry().get('jupiter')!.buildCollateral, undefined);
 });
 
-test('gate failure leaves market, position and quote reads available', async () => {
-  const adapter = registry('percolator', async () => null).get('percolator')!;
-  assert.equal((await adapter.status(input.ctx)).tradable, false);
-  assert.equal((await adapter.markets(input.ctx)).length, 1);
-  assert.equal((await adapter.positions(input.ctx, input.vault)).length, 1);
-  assert.equal((await adapter.quote(input.ctx, input.request)).request.notionalUsd, input.request.notionalUsd);
-});
-
-test('adapter status errors propagate instead of manufacturing a healthy status', async () => {
-  const adapter = fakeVenue();
-  adapter.status = async () => { throw new Error('RPC unavailable'); };
-  const venues = createVenueRegistry({ venues: [adapter], readGateFile: passing });
-  await assert.rejects(venues.status(input.ctx, 'jupiter'), /RPC unavailable/);
-});

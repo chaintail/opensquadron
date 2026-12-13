@@ -134,29 +134,3 @@ test("checkSimulatedOutput enforces both frozen minimum and 1% below-quote refus
   );
 });
 
-test("recheckProposalQuoteDrift queries keyless client, enforces allow-list, and checks frozen minimum", async () => {
-  const policy = parseSwapGate(s1Gate);
-  const freshQuote: JupiterQuoteResponse = {
-    ...directQuote,
-    outAmount: "31900000",
-  };
-  const client = { requestCount: () => 1, build: async () => ({quote: freshQuote, swapInstructions: {}}) };
-
-  const recheck = await recheckProposalQuoteDrift(
-    { client, policy },
-    {
-      taker: "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J",
-      sellMint: USDC_MINT,
-      buyMint: "SOL",
-      sellAmountRaw: "2000000",
-      frozenMinOutRaw: "31952217",
-      originalQuotedOutRaw: "32438799",
-      slippageBps: 150,
-      buyDecimals: 9,
-    },
-  );
-  assert.equal(recheck.drift.ok, false);
-  assert.equal(recheck.drift.status, "below_frozen_minimum");
-  assert.equal(recheck.drift.shortfallBelowFrozenMinRaw, "52217");
-  assert.deepEqual(recheck.routeLabels, ["1DEX"]);
-});

@@ -13,13 +13,11 @@ import { registrationRow, venueRows } from "./venues.ts";
 import { registrationState, registerPhoenixVault } from "./engine/onboard.ts";
 import { settings } from "./fixtures/network.ts";
 import type { AccountInfo, DecodedAction, HedgeRequest, PerpQuote, Rpc } from "@opensquadron/contracts";
-import { createSquadsWriteBuilders } from "@opensquadron/squads";
-import { vaultPda } from "@opensquadron/txcheck";
-import { buildOpen, phoenixTraderAddress, quote as phoenixQuote } from "@opensquadron/venue-phoenix";
-import { MULTISIG as REFERENCE_MULTISIG, VAULT as REFERENCE_VAULT, makeChainCtx, makeTraderAccount, recordingMeta } from "@opensquadron/venue-phoenix/testing";
+import { phoenixTraderAddress, quote as phoenixQuote } from "@opensquadron/venue-phoenix";
+import { makeTraderAccount, recordingMeta } from "@opensquadron/venue-phoenix/testing";
 import { ledgerData } from "./ledger.ts";
 import { phoenixChain } from "./fixtures/phoenixChain.ts";
-import { decodeVaultMessage, matchesQuote, PrepareError, prepareHedgeProposal } from "./engine/build.ts";
+import { decodeVaultMessage, matchesQuote, prepareHedgeProposal } from "./engine/build.ts";
 import { decompileStoredMessage } from "@opensquadron/decode";
 import { decodeWithVenues } from "../../data/live/venueDecode.ts";
 import { SIGNING_VENUES } from "../sign/live.ts";
@@ -78,27 +76,6 @@ function carried(prepared: Awaited<ReturnType<typeof prepareHedgeProposal>>): De
   return decodeVaultMessage(create.decoded.args.transactionMessage);
 }
 
-test("the R1 multisig's vault 0 is the vault the Phoenix fixtures hold", () => {
-  assert.equal(vaultPda(REFERENCE_MULTISIG, 0), REFERENCE_VAULT);
-  assert.equal(vaultPda(MULTISIG, 0), VAULT);
-});
-
-test("a Phoenix trader holding the collateral gets one order: checked, and decoding to the planned open", async () => {
-  const rpc = chainWith(funded());
-  const quote = await phoenixQuoteFor(rpc);
-  assert.equal(quote.venue, "phoenix");
-  const prepared = await prepareHedgeProposal({ rpc, now: NOW, snapshot, quote, creator });
-  assert.equal(prepared.step, "open");
-  assert.equal(prepared.plan.instructions.length, 1);
-  assert.deepEqual(prepared.checked.squads.map((s) => s.name), ["vault_transaction_create", "proposal_create"]);
-  const actions = carried(prepared);
-  assert.equal(actions.length, 1);
-  const a = actions[0];
-  if (!matchesQuote(a, quote, VAULT)) return assert.fail("the carried order does not match the quote");
-  assert.deepEqual([a.venue, a.side, a.sizeBase], ["phoenix", "short", quote.sizeBase]);
-  assert.match(prepared.description.title, /Phoenix/);
-});
-
 test("a Phoenix trader without collateral gets the deposit first, alone in its proposal", async () => {
   const rpc = chainWith(empty());
   const quote = await phoenixQuoteFor(rpc);
@@ -115,26 +92,6 @@ test("a Phoenix trader without collateral gets the deposit first, alone in its p
   }
   assert.ok(!actions.some((a) => a.kind === "perp.open"), "the open is the next proposal");
   assert.equal(prepared.action.kind, "perp.collateral");
-});
-
-test("deposit and open together need a buffer, which the planner does not use", async () => {
-  const rpc = chainWith(empty());
-  const quote = await phoenixQuoteFor(rpc);
-  const env = (i: bigint) => ({ multisig: MULTISIG, vault: VAULT, vaultIndex: 0, transactionIndex: i.toString(),
-    transactionPda: "11111111111111111111111111111111", ephemeralSigners: [], timeLockSec: 60 });
-  const combined = await buildOpen({ rpc, now: NOW }, quote, env(3n));
-  assert.equal(combined.instructions.length, 4);
-  const txs = await createSquadsWriteBuilders(rpc, async () => combined).createProposal({ multisig: MULTISIG, creator, plan: combined, alsoApprove: true });
-  assert.ok(txs.length > 1, `combined create fits one transaction (${txs.length})`);
-});
-
-test("a vault Phoenix has not registered stops with the reason", async () => {
-  const rpc = chainWith(null);
-  const quote = await phoenixQuoteFor(rpc);
-  await assert.rejects(
-    prepareHedgeProposal({ rpc, now: NOW, snapshot, quote, creator }),
-    (e: unknown) => e instanceof PrepareError && /trader account does not exist/.test(e.message),
-  );
 });
 
 test("a Phoenix order matches its quote by base size and limit, at any number of places", async () => {

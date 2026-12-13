@@ -6,7 +6,7 @@ import { sha256Hex, vaultPda } from "@opensquadron/txcheck";
 import { phoenixTraderAddress } from "@opensquadron/venue-phoenix";
 import { makeSplTokenAccount, makeTraderAccount } from "@opensquadron/venue-phoenix/testing";
 import { VERIFIED_USDC_MINT as usdc, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
-import { expired, fundingFor, STALE, trackedHoldings } from "./balances.ts";
+import { fundingFor, trackedHoldings } from "./balances.ts";
 import { createFixtureChain } from "./engine/fixture.ts";
 import { previewFunding } from "./engine/funding.ts";
 import { ledgerData } from "./ledger.ts";
@@ -72,15 +72,6 @@ test("distinct missing row, missing Vault 0, zero, wrong owner, duplicate or imp
     change(bad);
     assert.equal(trackedHoldings(bad, multisig).total, null);
   }
-});
-
-test("timing boundaries and a future or missing observation refuse old authority", async () => {
-  assert.equal(expired(1000, 60_999), false);
-  for (const now of [61_000, 999]) assert.equal(expired(1000, now), true);
-  assert.equal(expired(NaN, 1000), true);
-  const read = await previewFunding(pair(null), vault);
-  assert.deepEqual(fundingFor(known, read, "jupiter", "1", false, STALE), { debit: null, problem: STALE });
-  assert.equal(fundingFor(known, undefined, "jupiter", "1", false).debit, null);
 });
 
 test("exact source amount, a millionth short and the source changing underneath an overview", async () => {

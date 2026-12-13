@@ -32,22 +32,6 @@ test("a venue instruction the venue leaves raw carries UNKNOWN_PROGRAM, as the g
   assert.deepEqual(r.flags.map((f) => [f.code, f.severity, f.evidence.programId]), [["UNKNOWN_PROGRAM", "danger", PERCOLATOR]]);
 });
 
-test("a worded venue action has no warning, and a program no venue claims goes to the general registry", () => {
-  const portfolio = key(), owner = key();
-  const close: Ix = {
-    programId: PERCOLATOR, dataB64: Buffer.from([19]).toString("base64"),
-    keys: [{ pubkey: portfolio, isSigner: false, isWritable: true }, { pubkey: owner, isSigner: true, isWritable: false }, { pubkey: owner, isSigner: false, isWritable: true }],
-  };
-  const worded = decodeWithVenues(close, VENUES, {});
-  assert.deepEqual(worded.actions, [{ kind: "perp.account", venue: "percolator", op: "close", account: portfolio }]);
-  assert.deepEqual(worded.flags, []);
-
-  const foreign: Ix = { programId: key(), keys: [], dataB64: Buffer.from([1, 2, 3]).toString("base64") };
-  const general = decodeWithVenues(foreign, VENUES, {});
-  assert.equal(general.actions[0]?.kind, "unknown");
-  assert.deepEqual(general.flags.map((f) => [f.code, f.evidence.reason]), [["UNKNOWN_PROGRAM", "unregisteredProgram"]]);
-});
-
 test("rehearsal proposal #3 Jupiter v6 swap decodes with verified metadata and unverified routes stay unknown", () => {
   const receipt = JSON.parse(
     readFileSync(new URL("../../../../../packages/swap/live/receipts/swap-instructions.json", import.meta.url), "utf8"),

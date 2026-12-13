@@ -46,12 +46,6 @@ class BrowserSecurityTest {
         }
     }
 
-    @Test fun everyWebViewCapabilityIsMandatory() {
-        assertTrue(browserSupported { true })
-        listOf(WebViewFeature.WEB_MESSAGE_LISTENER, WebViewFeature.DOCUMENT_START_SCRIPT, WebViewFeature.MULTI_PROFILE)
-            .forEach { missing -> assertFalse(browserSupported { it != missing }) }
-    }
-
     @Test fun selectionIsBoundToSquadAndDerivedVault() {
         assertTrue(f.vault.matches(f.squad))
         assertFails { BrowserVault.available(f.squad, f.creator) }

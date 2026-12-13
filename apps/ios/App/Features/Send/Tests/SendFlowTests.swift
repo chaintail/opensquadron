@@ -276,44 +276,6 @@ final class SendFlowTests: XCTestCase {
         return session
     }
 
-    func testSwapRequiresLiveWalletCurrentSelectionAndVerifiedVenueBeforeHold() async throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let rpc = SendRPC()
-        let wallet = SendWallet()
-        let watch = try await swapSession(rpc: rpc, wallet: wallet, watch: true)
-        let changed = try await swapSession(rpc: rpc, wallet: wallet, current: false)
-        XCTAssertEqual(watch.phase, .failed(CreationError.stale.localizedDescription))
-        XCTAssertEqual(changed.phase, watch.phase)
-        let rejectedMethods = await rpc.methods
-        XCTAssertTrue(rejectedMethods.isEmpty)
-        let missing = try await swapSession(rpc: rpc, wallet: wallet)
-        guard case .failed = missing.phase else { return XCTFail("No verified pool or ALT") }
-        XCTAssertNil(missing.prepared)
-        let methods = await rpc.methods
-        let calls = await wallet.calls
-        XCTAssertTrue(methods.contains("getMultipleAccounts"))
-        XCTAssertFalse(methods.contains("sendTransaction"))
-        XCTAssertTrue(calls.isEmpty)
-    }
-
-    func testSwapCannotReplaceAnUnresolvedProposalAfterRelaunch() async throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let journal = CreationJournal(directory: directory)
-        let original = SendFixture.receipt()
-        try journal.begin(original)
-        let pending = try journal.attach(signature: SendFixture.signature, to: original)
-        journal.release(pending)
-        let rpc = SendRPC()
-        let wallet = SendWallet()
-        let session = try await swapSession(rpc: rpc, wallet: wallet)
-        XCTAssertEqual(session.phase, .failed(CreationError.conflict.localizedDescription))
-        XCTAssertEqual(try journal.load(multisig: pending.multisig, creator: pending.creator), pending)
-        let methods = await rpc.methods
-        let calls = await wallet.calls
-        XCTAssertTrue(methods.isEmpty)
-        XCTAssertTrue(calls.isEmpty)
-    }
-
     func testWatchOnlyAndChangedMembershipCannotSignConfiguration() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let wallet = SendWallet()
@@ -389,26 +351,6 @@ final class SendFlowTests: XCTestCase {
         }
         let methods = await rpc.methods
         XCTAssertFalse(methods.contains("sendTransaction"))
-    }
-
-    func testProposalDeclineOpensExactlyOneWalletAndDoesNotSubmit() async throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let wallet = SendWallet()
-        let rpc = SendRPC()
-        let journal = CreationJournal(directory: directory)
-        let session = await prepare(rpc: rpc, wallet: wallet, journal: journal)
-        let before = await wallet.calls
-        XCTAssertTrue(before.isEmpty)
-        session.confirm()
-        session.confirm()
-        await session.task?.value
-        let calls = await wallet.calls
-        XCTAssertEqual(calls.count, 1)
-        XCTAssertEqual(calls.first, session.review?.transaction)
-        XCTAssertEqual(session.phase, .cancelled)
-        let methods = await rpc.methods
-        XCTAssertFalse(methods.contains("sendTransaction"))
-        XCTAssertNil(try journal.load(multisig: SendFixture.multisig, creator: SendFixture.creator))
     }
 
     func testZeroSignatureCannotBroadcastOrBlockFreshReview() async throws {

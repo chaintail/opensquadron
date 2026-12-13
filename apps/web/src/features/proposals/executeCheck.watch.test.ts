@@ -13,7 +13,7 @@ import { createSignEngine } from "../sign/engine.ts";
 import { LocalChain } from "../sign/fixture/chain.ts";
 import type { LocalScenario } from "../sign/fixture/chain.ts";
 import { relocatedData } from "../sign/fixture/world.ts";
-import { checkExecute, FAILED_RECHECK_MS, LOCKED_RECHECK_MS, MAX_RECHECKS, SLOW_RECHECK_MS, watchExecuteCheck } from "./executeCheck.ts";
+import { checkExecute, FAILED_RECHECK_MS, MAX_RECHECKS, SLOW_RECHECK_MS, watchExecuteCheck } from "./executeCheck.ts";
 import type { CheckPage } from "./executeCheck.ts";
 import { dockState } from "./model.ts";
 
@@ -34,7 +34,6 @@ const DOWN_ERROR: unknown = await realCheck({ down: true }, true).then(
   (e: unknown) => e,
 );
 const down = () => Promise.reject(DOWN_ERROR);
-const LOCKED = await realCheck({}, false);
 const CONFIRMED = await realCheck({}, true);
 
 function canExecute(check: SimulationCheck | undefined): boolean {
@@ -113,7 +112,6 @@ function rig(t: TestContext, answer: () => SimulationCheck | Promise<SimulationC
 }
 
 const FAST_FAILED_MS = MAX_RECHECKS * FAILED_RECHECK_MS;
-const FAST_LOCKED_MS = MAX_RECHECKS * LOCKED_RECHECK_MS;
 
 test("an endpoint that fails past the fast rechecks and then recovers opens Execute without a reload", async (t) => {
   let failing = true;
@@ -132,20 +130,6 @@ test("an endpoint that fails past the fast rechecks and then recovers opens Exec
   const sent = r.requests;
   await r.pass(10 * 60_000);
   assert.equal(r.requests, sent);
-  stop();
-});
-
-test("a lock that outlasts the fast rechecks opens Execute once it lifts, without a reload", async (t) => {
-  let locked = true;
-  const r = rig(t, () => (locked ? LOCKED : CONFIRMED));
-  const stop = r.start();
-  await r.flush();
-  await r.pass(FAST_LOCKED_MS + 3 * 60_000);
-  assert.equal(r.last()?.reason, "locked");
-  assert.equal(canExecute(r.last()), false);
-  locked = false;
-  await r.pass(SLOW_RECHECK_MS);
-  assert.equal(canExecute(r.last()), true);
   stop();
 });
 

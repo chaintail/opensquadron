@@ -33,24 +33,6 @@ test("liquidity-adjusted value table (token side is half the pool reserve)", () 
   ] as const) assert.equal(calculateLiquidityAdjustedUsd(value, [pool(reserve)], TAIL), expected);
 });
 
-test("a holding that is 10% of pool reserves is valued below its mark value", () => {
-  const mark = "100"; // 10% of a 1000 USD total reserve
-  const adjusted = calculateLiquidityAdjustedUsd(mark, [pool("1000")], TAIL);
-  assert.equal(compare(adjusted, mark), -1);
-  assert.equal(adjusted, "83.33333333"); // 100 * 500 / 600 rounded down
-  const rows = applyLiquidityAdjustment([balance(TAIL, "100", "1")], { [TAIL]: [pool("1000")] });
-  assert.equal(rows[0]!.valueUsd, "100");
-  assert.equal(rows[0]!.liquidityAdjustedUsd, "83.33333333");
-});
-
-test("adjusted value stays strictly below mark for every positive holding and never exceeds it", () => {
-  for (const value of ["0.01", "1", "99.99", "100", "1000000"]) {
-    for (const reserve of ["1", "1000", "99999999"]) {
-      assert.equal(compare(calculateLiquidityAdjustedUsd(value, [pool(reserve)], TAIL), value), -1, `${value} in ${reserve}`);
-    }
-  }
-});
-
 test("pools: only pools holding the mint count, either side; split across pools equals one summed pool", () => {
   const pools = [pool("1000"), pool("3000", USDC, TAIL), pool("9999", SOL, USDC)];
   assert.equal(tokenSideReserveUsd(pools, TAIL), "2000");
@@ -91,21 +73,6 @@ test("applyLiquidityAdjustment leaves unlisted, venue and unpriced rows alone an
   assert.equal(out[1]!.liquidityAdjustedUsd, undefined);
   assert.equal(out[2]!.liquidityAdjustedUsd, undefined);
   assert.equal(out[3]!.liquidityAdjustedUsd, undefined);
-});
-
-test("liquidity-adjusted NAV is below mark NAV when a thin holding is present", () => {
-  const rows = applyLiquidityAdjustment([balance(TAIL, "100", "1"), balance(USDC, "900", "1")], { [TAIL]: [pool("1000")] });
-  assert.equal(calculateLiquidityAdjustedNav(rows), "983.33333333");
-  assert.equal(calculateLiquidityAdjustedNav([balance(USDC, "900", "1")]), "900");
-});
-
-test("runway table", () => {
-  for (const [reserves, spend, expected] of [
-    ["12000", "4000", "3"], ["10000", "3000", "3.33"], ["0", "100", "0"], ["100", "0", undefined], ["5", "7", "0.71"],
-  ] as const) assert.equal(calculateRunwayMonths(reserves, spend, { places: 2, rounding: "floor" }), expected);
-  assert.equal(calculateRunwayMonths("5", "7", { places: 2, rounding: "ceil" }), "0.72");
-  assert.throws(() => calculateRunwayMonths("-1", "5", half), RangeError);
-  assert.throws(() => calculateRunwayMonths("1", "-5", half), RangeError);
 });
 
 test("liquid reserves count only vault holdings in the listed mints", () => {

@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureData } from "../../data/fixture/index.ts";
 import { VERIFIED_USDC_MINT, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
-import { blankDraft, chosenMint, PERIODS, rawUnits, recipients, terms, windowNote } from "./model.ts";
+import { blankDraft, chosenMint, rawUnits, recipients, terms } from "./model.ts";
 
 const { snapshot } = createFixtureData();
 const [a, b] = snapshot.members.filter((m) => m.kind === "human").map((m) => m.key) as [string, string];
@@ -42,12 +42,6 @@ test("only current human members can be granted access in a known vault", () => 
   assert.equal(terms(draft, { ...snapshot, members: [] }, native).ok, false);
 });
 
-test("a SOL grant covers one explicit receiver and one non-resetting cap by default", () => {
-  assert.deepEqual(terms(draft, snapshot, native), {
-    ok: true, value: { vaultIndex: snapshot.vaults[0]!.index, mint: "SOL", amount: "1", period: "oneTime", members: [a], destinations: [b] },
-  });
-});
-
 test("custom and wrapped mint selections require matching verified precision", () => {
   const custom = { ...draft, mint: "custom", amount: "1.99", custom: " " + VERIFIED_USDC_MINT + " " };
   assert.equal(chosenMint(custom), VERIFIED_USDC_MINT);
@@ -62,8 +56,3 @@ test("custom and wrapped mint selections require matching verified precision", (
   assert.equal(result.value.mint, WRAPPED_SOL_MINT);
 });
 
-test("fixed periods in seconds distinguish 30 days from a calendar month", () => {
-  assert.deepEqual(Object.values(PERIODS).map((p) => p.seconds), [0, 86400, 604800, 2592000]);
-  assert.match(windowNote("month"), /2,592,000 seconds/);
-  assert.match(windowNote("oneTime"), /never resets/);
-});

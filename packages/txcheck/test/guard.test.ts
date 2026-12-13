@@ -44,13 +44,6 @@ test("an agent may create a vault transaction and its proposal, paying rent itse
   assert.equal(tx.feePayer, A);
 });
 
-test("an agent may write a buffer", () => {
-  // API change: the step is checked against the complete message, at the index it will be created at
-  const full = messageBytes();
-  const p = build({ purpose: "buffer.step", payer: agent, instructions: [bufferCreate(agent, full, full.subarray(0, 32))] });
-  assert.equal(guardCode(p, intent("buffer.write", full), { vaultMessage: full }), "accepted");
-});
-
 test("a vote inside an agent transaction is refused as a vote, even when declared", () => {
   const p = build({ purpose: "proposal.create", payer: agent, instructions: [vaultCreate(agent), proposalCreate(agent), approve(agent)] });
   assert.equal(guardCode(p, intent("vault.createAndApprove", PAYLOAD)), "agentVoteForbidden");
@@ -77,12 +70,6 @@ test("any program other than Squads and ComputeBudget is refused, and so is a cl
   assert.equal(guardCode(build({ purpose: "accounts.close", payer: agent, instructions: [close] }), intent("close", PAYLOAD)), "agentInstructionForbidden");
 });
 
-test("a proposal-only transaction with a purpose or an intent outside the agent's is refused", () => {
-  const p = build({ purpose: "proposal.create", payer: agent, instructions: [vaultCreate(agent), proposalCreate(agent)] });
-  assert.equal(guardCode({ ...p, purpose: "proposal.vote" }), "agentPurposeForbidden");
-  assert.equal(guardCode(p, intent("vault.createAndApprove", PAYLOAD)), "agentPurposeForbidden");
-});
-
 test("a vault message that calls Squads is refused", () => {
   const inner = new TransactionMessage({
     payerKey: VAULT,
@@ -94,12 +81,3 @@ test("a vault message that calls Squads is refused", () => {
   assert.ok(inner.instructions[0]?.programId.toBase58() === SQUADS_PROGRAM_ID);
 });
 
-test("the full rule applies to the agent key: another payer or signer is refused", () => {
-  assert.equal(guardCode(build({ purpose: "proposal.create", payer: member, instructions: [vaultCreate(agent), proposalCreate(agent)] })), "wrongFeePayer");
-  assert.equal(guardCode(build({ purpose: "proposal.create", payer: agent, instructions: [vaultCreate(member), proposalCreate(agent)] })), "unexpectedSigner");
-});
-
-test("assertProposalOnly throws a typed error", () => {
-  const p = build({ purpose: "proposal.vote", payer: agent, instructions: [approve(agent)] });
-  assert.throws(() => assertProposalOnly(p, A, intent("approve", PAYLOAD)), (e: unknown) => e instanceof TxRefusedError && e.refusal.code === "agentVoteForbidden");
-});

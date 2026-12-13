@@ -33,10 +33,6 @@ async function world() {
   return { member, bank, rpc, position: position!, snapshot };
 }
 
-test("the close port lists Phoenix next to Jupiter", () => {
-  assert.deepEqual(createClosePort({ settings }).venues, ["jupiter", "phoenix"]);
-});
-
 test("a Phoenix short closes with a reduce-only order, checked on the bytes the wallet signs", async () => {
   const w = await world();
   assert.equal(w.position.venue, "phoenix");

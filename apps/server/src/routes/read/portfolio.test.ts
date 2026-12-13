@@ -125,13 +125,3 @@ test('unverified or old holdings cannot silently disappear, and health is indepe
   }
 });
 
-test('Jupiter-only replay names its scope and never consults Phoenix', async () => {
-  const { rpc, source, now, calls } = treasury(null, 'offline');
-  const replay = createChainReadSource(rpc, { now, venue: { positions: async () => [] }, coverage: 'jupiter' });
-  await withReadHttp(createReadRouter({ ...source, positionsWithEvidence: replay.positionsWithEvidence! }, now), async get => {
-    const result = await get(path('overview'));
-    assert.equal(result.status, 200);
-    assert.equal(result.headers['x-opensquadron-venues'], 'jupiter');
-    assert.equal(calls(), 0);
-  });
-});

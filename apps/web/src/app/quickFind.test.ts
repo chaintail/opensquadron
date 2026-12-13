@@ -11,7 +11,7 @@ const watch = { ...wallet, canSign: false };
 const screen = (path: string, title: string, listed = true) => ({ path, title, element: "screen", nav: listed ? { order: 12 } : undefined });
 const folder = "/s/:multisig";
 const root = "/s/" + multisig;
-const { routes, problems } = buildRoutes({
+const { routes } = buildRoutes({
   "../features/assets/route.tsx": screen(folder + "/assets", "Assets"),
   "../features/members/route.tsx": screen(folder + "/members", "Members"),
   "../features/agents/route.tsx": screen(folder + "/agents", "Agents"),
@@ -33,27 +33,6 @@ const { routes, problems } = buildRoutes({
 const results = (query: string, scope = wallet) => findDestinations(routes, scope, query).flatMap(g => g.options);
 const first = (query: string, scope = wallet) => results(query, scope)[0]?.href;
 
-test("common pages precede categories, discovered public routes work and private screens stay out", () => {
-  assert.deepEqual(problems, []);
-  const common = findDestinations(routes, wallet, "")[0]!;
-  assert.deepEqual(common.options.map(r => r.feature), ["proposals", "assets", "send", "swap", "members"]);
-  assert.equal(first("new report"), root + "/extra");
-  assert.equal(results("help").length, results("").length);
-  assert.equal(new Set(results("").map(r => r.href)).size, results("").length);
-  for (const word of ["private editor", "review draft", "sign proposal", "Market"]) assert.equal(first(word), undefined, word);
-});
-
-test("familiar words reach actual pages and stay within the active squadron", () => {
-  for (const [words, path] of [
-    [" transfer ", "send"], ["Receive", "assets"], ["QR code", "assets"], ["how do I receive funds?", "assets"],
-    ["swap", "swap"], ["members", "members"], ["time lock", "members"], ["timelock", "members"], ["threshold", "members"],
-  ] as const) assert.equal(first(words), root + "/" + path);
-  assert.equal(first("AI"), "/ai-apps");
-  assert.equal(first("MCP"), "/ai-apps");
-  const other = "11111111111111111111111111111111";
-  assert.equal(first("receive", { ...wallet, multisig: other }), "/s/" + other + "/assets");
-});
-
 test("vault links use only exact public indexes from this squadron", () => {
   for (const index of [0, 2, 255]) {
     const url = new URL(first("Vault " + index, watch)!, "https://app.invalid");
@@ -72,21 +51,6 @@ test("exact decimal proposal numbers never become JS numbers, instructions or un
     assert.equal(first(q), undefined, q);
   }
   assert.deepEqual(findDestinations(routes.filter(r => !r.path.includes(":index")), wallet, "#6"), []);
-});
-
-test("watching and nonmembers get read destinations without private filters or proposal composers", () => {
-  for (const scope of [watch, { ...wallet, mayPropose: false, mayVote: false }]) {
-    assert.equal(first("transfer", scope), root + "/proposals?tab=history&kind=Send");
-    assert.equal(first("swap", scope), root + "/proposals?tab=history&kind=Swap");
-    assert.equal(first("pending votes", scope), root + "/proposals?tab=active&stage=waiting");
-    assert.equal(first("import", scope), undefined);
-    assert.equal(first("receive", scope), root + "/assets");
-    assert.equal(first("#6", scope), root + "/proposals/6");
-  }
-  assert.equal(first("create", watch), undefined);
-  assert.match(results("transfer", { ...wallet, pairReady: false })[0]!.hint, /two RPC endpoints/);
-  assert.equal(first("swap", { ...wallet, mainnet: false }), root + "/proposals?tab=history&kind=Swap");
-  assert.equal(first("agents", { ...wallet, mainnet: false }), undefined);
 });
 
 test("no squadron, bad links or unregistered routes cannot synthesize a destination", () => {

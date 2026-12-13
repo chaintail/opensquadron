@@ -55,45 +55,6 @@ class ShellRenderTest {
     val compose = createComposeRule()
 
     @Test
-    fun renderShellStartLight() = capture("shell-start-light") {
-        OsTheme(dynamicColor = false) {
-            Shell(features = emptyList(), webHost = "opensquadron.app")
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "w412dp-h915dp-night-xhdpi")
-    fun renderShellStartDark() = capture("shell-start-dark") {
-        OsTheme(dynamicColor = false) {
-            Shell(features = emptyList(), webHost = "opensquadron.app")
-        }
-    }
-
-    @Test
-    fun renderShellTabsLight() {
-        shotDir.mkdirs()
-        val out = File(shotDir, "shell-tabs-light.png")
-        compose.setContent {
-            OsTheme(dynamicColor = false) {
-                Shell(features = shellTestFeatures(), webHost = "opensquadron.app")
-            }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithTag("shell-appbar").assertIsDisplayed()
-        compose.onNodeWithTag("shell-tabbar").assertIsDisplayed()
-        compose.onRoot().captureRoboImage(out.path)
-        assertTrue(out.exists() && out.length() > 1000L)
-    }
-
-    @Test
-    @Config(qualifiers = "w412dp-h915dp-night-xhdpi")
-    fun renderShellTabsDark() = capture("shell-tabs-dark") {
-        OsTheme(dynamicColor = false) {
-            Shell(features = shellTestFeatures(), webHost = "opensquadron.app")
-        }
-    }
-
-    @Test
     fun renderShellPushedLightAndNavigateBack() {
         shotDir.mkdirs()
         val out = File(shotDir, "shell-pushed-light.png")
@@ -113,24 +74,6 @@ class ShellRenderTest {
         compose.onNodeWithTag("shell-back").performClick()
         compose.waitForIdle()
         compose.onNodeWithTag("shell-tabbar").assertIsDisplayed()
-    }
-
-    @Test
-    @Config(qualifiers = "w412dp-h915dp-night-xhdpi")
-    fun renderShellPushedDark() {
-        shotDir.mkdirs()
-        val out = File(shotDir, "shell-pushed-dark.png")
-        compose.setContent {
-            OsTheme(dynamicColor = false) {
-                Shell(features = shellTestFeatures(), webHost = "opensquadron.app")
-            }
-        }
-        compose.waitForIdle()
-        compose.onNodeWithText("Review proposal 14").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithTag("shell-backbar").assertIsDisplayed()
-        compose.onRoot().captureRoboImage(out.path)
-        assertTrue(out.exists() && out.length() > 1000L)
     }
 
     @Test

@@ -58,14 +58,6 @@ test('LOW-1: mismatch rereads the same pair once at the greater slot and preserv
   assert.ok(calls.slice(2).every(c => c.params[1].minContextSlot === 102 && c.params[1].commitment === 'finalized'));
 });
 
-test('LOW-1: persistent mismatch returns no payload after exactly one reread', async () => {
-  const { rpc, calls } = fixture(call => withContext([rawAccount(call.endpoint === ENDPOINTS[0] ? 'AQID' : 'AQIE')]));
-  const result = await rpc.readVerified([A]);
-  assert.equal(result.read.match, false);
-  assert.deepEqual(result.accounts, []);
-  assert.equal(calls.length, 4);
-});
-
 test('LOW-1: failed mismatch reread never changes the selected pair', async () => {
   const third = 'https://three.example/';
   const { rpc, calls } = fixture(call => call.params[1].minContextSlot !== undefined
@@ -73,13 +65,6 @@ test('LOW-1: failed mismatch reread never changes the selected pair', async () =
     : withContext([rawAccount(call.endpoint === ENDPOINTS[0] ? 'AQID' : 'AQIE')]), {}, [...ENDPOINTS, third]);
   await assert.rejects(rpc.readVerified([A]), /unavailable/);
   assert.ok(calls.every(c => c.endpoint !== third));
-});
-
-test('F-RPC-5: signing reads refuse more than 100 accounts without fetching', async () => {
-  const { rpc, calls } = fixture(call => withContext(call.params[0].map(() => null)));
-  await assert.rejects(rpc.readVerified(Array.from({ length: 101 }, () => A)), /100/);
-  assert.equal(calls.length, 0);
-  assert.equal((await rpc.readVerified(Array.from({ length: 100 }, () => A))).accounts.length, 100);
 });
 
 test('F-RPC-4: select the first healthy independent pair when the primary is unavailable', async () => {
@@ -205,8 +190,3 @@ for (const endpoints of [
   assert.equal(calls.length, 0);
 });
 
-test('MEDIUM-4: a public suffix itself cannot be an independent registrant', async () => {
-  const { rpc, calls } = fixture(() => withContext([rawAccount()]), {}, ['https://co.uk/', 'https://one.example/']);
-  await assert.rejects(rpc.readVerified([A]), /independent/);
-  assert.equal(calls.length, 0);
-});

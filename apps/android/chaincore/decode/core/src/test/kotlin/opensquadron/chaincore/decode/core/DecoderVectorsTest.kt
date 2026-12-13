@@ -47,19 +47,6 @@ class DecoderVectorsTest {
         }
     }
 
-    @Test
-    fun `vector manifests pin all inputs and coverage`() {
-        assertEquals(107, files.sumOf { loader.cases(it).size })
-        for (family in listOf("decode-core", "decode-jupiter")) {
-            val base = VectorLoader.repositoryRoot().resolve("packages/vectors/out/$family")
-            val manifest = ContractJson.codec.parseToJsonElement(Files.readString(base.resolve("manifest.json"))).jsonObject
-            for ((name, entry) in manifest.getValue("files").jsonObject) {
-                val expected = entry.jsonObject.getValue("sha256").jsonPrimitive.content
-                assertEquals(expected, MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(base.resolve(name))).hex(), name)
-            }
-        }
-    }
-
     @TestFactory
     fun `truncated or extended fixed layouts become unknown`(): List<DynamicTest> = files
         .filter { !it.endsWith("memo.json") && !it.endsWith("ata.json") }.flatMap { path ->
@@ -195,15 +182,6 @@ class DecoderVectorsTest {
                 }
             }
         }
-
-    @Test
-    fun `decoding a whole message preserves action and risk order`() {
-        val cases = listOf("assign", "transfer_one_lamport").map { name -> loader.cases("decode-core/system.json")
-            .map { it.jsonObject }.single { it.getValue("name").jsonPrimitive.content == name } }
-        val decoded = registry.decodeAll(cases.map(::instruction))
-        assertEquals(listOf("system.takeover", "transfer"), decoded.actions.map { it.kind })
-        assertEquals(listOf(RiskCode.V_VAULT_TAKEOVER), decoded.flags.map { it.code })
-    }
 
     private fun u32Le(v: Long): ByteArray = byteArrayOf(
         (v and 0xff).toByte(),

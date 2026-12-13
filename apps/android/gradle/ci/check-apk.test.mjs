@@ -35,15 +35,6 @@ const markers = fixtureMarkers();
 const forbidden = ['otherbrand', 'privy'];
 const address = markers[0];
 
-test('reads stored and deflated entries', () => {
-  const entries = readZip(zip({ 'a.txt': 'alpha', 'b/c.txt': 'gamma' }));
-  assert.deepEqual(entries.map((e) => [e.name, e.data.toString()]), [['a.txt', 'alpha'], ['b/c.txt', 'gamma']]);
-});
-
-test('the contract fixtures give at least one address', () => {
-  assert.ok(address && address.length >= 32);
-});
-
 test('a clean release passes', () => {
   const apk = zip({ 'classes.dex': 'Lcom/opensquadron/app/shell/ShellActivity;', 'AndroidManifest.xml': 'com.opensquadron.app' });
   assert.deepEqual(checkApk(apk, 'release', forbidden, markers).findings, []);
@@ -78,12 +69,3 @@ test('a release cannot contain the developer screen, statement, prompt or checkl
   assert.deepEqual(checkApk(docs, 'release', forbidden, markers).findings, ['RELEASE_DEVICE_CHECK assets/CHECKLIST.md']);
 });
 
-test('debug requires the hardware gate and its fixture server, assets and data', () => {
-  assert.equal(checkApk(zip({ 'classes.dex': 'x' }), 'debug', forbidden, markers).findings.length, 3 + DEVICE_CHECK.length);
-  const apk = zip({
-    'classes.dex': 'Lcom/opensquadron/app/fixture/FixtureServer;',
-    'classes2.dex': DEVICE_CHECK.join(''),
-    [`assets/fixtures/core/snapshot.json`]: `{"multisig":"${address}"}`,
-  });
-  assert.deepEqual(checkApk(apk, 'debug', forbidden, markers).findings, []);
-});

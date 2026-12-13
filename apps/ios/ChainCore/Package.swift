@@ -14,6 +14,14 @@ func swiftFiles(in path: String) -> [String] {
 
 // Area owners can add Sources/<Area>/Tests without editing this manifest.
 let areaTests = areas.filter { !swiftFiles(in: "Sources/\($0)/Tests").isEmpty }
+let supportTests: [Target] = swiftFiles(in: "Tests/Support/Tests").isEmpty
+    ? []
+    : [
+        .testTarget(
+            name: "ChainCoreTests", dependencies: ["ChainCore", "ChainCoreTestSupport"],
+            path: "Tests/Support/Tests"
+        ),
+    ]
 let sourceFiles = swiftFiles(in: "Sources").filter {
     !$0.split(separator: "/").contains("Tests")
 }
@@ -33,11 +41,7 @@ let package = Package(
         core,
         // This helper is reachable only from tests, never from the app product.
         .target(name: "ChainCoreTestSupport", path: "Tests/Support/Helpers"),
-        .testTarget(
-            name: "ChainCoreTests", dependencies: ["ChainCore", "ChainCoreTestSupport"],
-            path: "Tests/Support/Tests"
-        ),
-    ] + areaTests.map { area in
+    ] + supportTests + areaTests.map { area in
         .testTarget(
             name: "ChainCore\(area)Tests", dependencies: ["ChainCore", "ChainCoreTestSupport"],
             path: "Sources/\(area)/Tests"

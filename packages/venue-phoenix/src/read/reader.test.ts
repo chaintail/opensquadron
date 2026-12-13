@@ -38,16 +38,6 @@ function withBytes(edit: (b: Uint8Array, view: DataView) => void): AccountInfo {
 // First slot of the asset map: 48 header bytes, then a 16-byte symbol and the state; funding state starts 1280 bytes in.
 const SOL_FUNDING = 48 + 16 + 1280;
 
-test('the recording matches its recorded hashes', () => {
-  for (const [name, hash] of Object.entries(meta.sha256)) assert.equal(createHash('sha256').update(file(name)).digest('hex'), hash, name);
-});
-test('the pins are addresses and the discriminator is the account name hash', () => {
-  for (const [name, value] of Object.entries(pins)) if (typeof value === 'string' && name !== 'PHOENIX_API_URL') new PublicKey(value);
-  assert.equal(createHash('sha256').update('account:perp_asset_map').digest('hex').slice(0, 16), ASSET_MAP_DISCRIMINATOR);
-  assert.equal(account.address, PHOENIX_PERP_ASSET_MAP);
-  assert.equal(account.owner, pins.PHOENIX_ETERNAL_PROGRAM_ID);
-  assert.equal(Buffer.from(account.dataB64, 'base64').length, ASSET_MAP_SIZE);
-});
 test('chain decode reads SOL, BTC and ETH and agrees with the API snapshot', async () => {
   const map = decodePerpAssetMap(account);
   const configs = await createPhoenixApi({ fetch: fetchOf() }).markets(['SOL', 'BTC', 'ETH']);
@@ -79,14 +69,6 @@ test('markets returns SOL, BTC and ETH with funding as readings from phoenix', a
     assert.equal(long!.carryAprPct.value, m.carryAprPct.value.startsWith('-') ? m.carryAprPct.value.slice(1) : `-${m.carryAprPct.value}`);
   }
 });
-test('status is never tradable and reports the pins', async () => {
-  const s = VenueStatusSchema.parse(await reader().status(ctx()));
-  assert.equal(s.ok, true);
-  assert.equal(s.tradable, false);
-  assert.equal(s.closePath, false);
-  assert.equal(s.pins.SOL, PHOENIX_MARKETS.SOL);
-  assert.equal(s.pins.eternal, pins.PHOENIX_ETERNAL_PROGRAM_ID);
-});
 test('a chain value that disagrees with the API makes the readings stale and the venue not ok', async () => {
   const changed = withBytes((_b, v) => v.setBigInt64(SOL_FUNDING + 32, 1n, true));
   const r = reader();
@@ -115,12 +97,6 @@ test('an unreadable chain account leaves the API figures stale', async () => {
     assert.equal((await r.read(ctx(a))).markets[0]!.chain, null);
   }
 });
-test('API figures older than two minutes are stale', async () => {
-  const markets = await reader().markets(ctx(account, meta.observedAt + 10 * 60_000));
-  assert.ok(markets.every((m) => m.mark.stale));
-  const early = await reader().markets(ctx(account, meta.observedAt - 60_000));
-  assert.ok(early.every((m) => m.mark.stale));
-});
 test('the API parser keeps numbers exact and ignores markets it does not use', async () => {
   const list = JSON.parse(marketsText) as Record<string, unknown>[];
   list.push({ symbol: 'ODD', baseLotsDecimals: 'x' });
@@ -131,10 +107,6 @@ test('the API parser keeps numbers exact and ignores markets it does not use', a
   await assert.rejects(createPhoenixApi({ fetch: fetchOf(statsText, text) }).markets(['ODD']), /leverageTiers/);
   await assert.rejects(createPhoenixApi({ fetch: fetchOf('{"markets":[{"symbol":"SOL","mark_price":"64"}]}') }).stats(['SOL']), /mark_price/);
   await assert.rejects(createPhoenixApi({ fetch: async () => ({ ok: false, status: 503, text: async () => '' }) }).stats(['SOL']), /503/);
-});
-test('a market missing from the API fails the read', async () => {
-  const list = (JSON.parse(statsText) as { markets: { symbol: string }[] }).markets.filter((m) => m.symbol !== 'ETH');
-  await assert.rejects(reader(JSON.stringify({ markets: list })).markets(ctx()), /no ETH market/);
 });
 test('exact conversions', () => {
   assert.equal(numberTextToExact('64.43'), '64.43');

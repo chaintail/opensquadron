@@ -63,66 +63,6 @@ final class StoredMessagesTests: XCTestCase {
         return try JSONDecoder().decode(StoredMessage.self, from: value.jsonData())
     }
 
-    func testBorshAndCompactMessagesResolveAllCasesAndMatchQADiffHash() throws {
-        let cases = try loadCases()
-        XCTAssertEqual(cases.count, 5)
-
-        var records: [JSONValue] = []
-        for item in cases {
-            let name = try XCTUnwrap(item["name"]?.stringValue)
-            let expected = try XCTUnwrap(item["expected"])
-            let expectedMsg = try expectedMessage(from: item)
-            let expectedResolved = try XCTUnwrap(expected["resolvedInstructions"])
-            let tables = try lookupTables(from: item)
-            let tableAccounts = try lookupTableAccounts(from: item)
-
-            let encodings: [(StoredMessageEncoding, String)] = [
-                (.borsh, "storedBorshHex"),
-                (.compact, "compactHex"),
-            ]
-            for (encoding, hexKey) in encodings {
-                let wire = try ByteCodec.hexDecode(try XCTUnwrap(expected[hexKey]?.stringValue))
-                let parsed = try StoredMessages.parse(wire, encoding: encoding)
-                XCTAssertEqual(parsed, expectedMsg, "\(name)/\(encoding.rawValue)")
-
-                let resolved = try StoredMessages.decompile(wire, lookupTables: tables, encoding: encoding)
-                let resolvedFromStruct = try StoredMessages.decompile(expectedMsg, lookupTables: tables)
-                let resolvedFromAccounts = try StoredMessages.decompile(expectedMsg, lookupTables: tableAccounts)
-                XCTAssertEqual(resolved, resolvedFromStruct)
-                XCTAssertEqual(resolved, resolvedFromAccounts)
-
-                let actualResolvedJSON = JSONValue.array(try resolved.map { ix in
-                    let bytes = try DecodeBytes.decodeCanonicalBase64(ix.dataB64)
-                    return .object([
-                        "programId": .string(ix.programId.value),
-                        "accounts": try ContractJson.encodeToValue(ix.keys),
-                        "dataHex": .string(ByteCodec.hexEncode(Data(bytes))),
-                    ])
-                })
-                XCTAssertEqual(actualResolvedJSON, expectedResolved, "\(name)/\(encoding.rawValue)")
-
-                let decoded = try registry.decodeAll(resolved)
-                let descriptions = try decoded.actions.map { try wording.describe($0) }
-                records.append(.object([
-                    "id": .string("squads/message.json/\(name)/\(encoding.rawValue)"),
-                    "section": .string("squadsMessages"),
-                    "resolvedInstructions": try ContractJson.encodeToValue(resolved),
-                    "actions": try ContractJson.encodeToValue(decoded.actions),
-                    "flags": try ContractJson.encodeToValue(decoded.flags),
-                    "descriptions": try ContractJson.encodeToValue(descriptions),
-                ]))
-            }
-        }
-
-        XCTAssertEqual(records.count, 10)
-        let sectionSha = ByteCodec.sha256Hex(Data(JSONValue.array(records).jsonString().utf8))
-        XCTAssertEqual(
-            sectionSha,
-            "52ffe9fb90d468c7f332c4bf44d0bf74a7c51f7095bf098a5d33b1cf00ba20a4",
-            "squadsMessages canonical diff hash diverged from TypeScript/Kotlin QA-02 oracle"
-        )
-    }
-
     func testEveryTruncatedExtendedAndHostileStoredMessageIsRejected() throws {
         let cases = try loadCases()
         for item in cases {

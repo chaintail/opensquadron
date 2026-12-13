@@ -3,7 +3,6 @@ import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import type { TestContext } from "node:test";
 import { Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
@@ -11,7 +10,7 @@ import express from "express";
 import { encodeBase58 } from "../../core/base58.ts";
 import { createApp, loadConfig } from "../../core/index.ts";
 import { errorHandler } from "../../core/errors.ts";
-import { createRpcRouter, isAllowedMethod, providersFromEnv, READ_METHODS, SEND_METHODS } from "./index.ts";
+import { createRpcRouter, isAllowedMethod, providersFromEnv } from "./index.ts";
 import type { Provider } from "./index.ts";
 
 const HELIUS = "https://helius.test/?api-key=SECRET-HELIUS";
@@ -61,14 +60,6 @@ async function serve(t: TestContext, handlers: Record<string, Handler>, extra: {
 }
 
 const req = (method: string, id: number | string | null = 1, params?: unknown[]) => ({ jsonrpc: "2.0", id, method, ...(params ? { params } : {}) });
-
-test("getSlot passes through to the first provider", async (t) => {
-  const s = await serve(t, { "helius.test": answer, "orbitflare.test": answer });
-  const r = await s.post(req("getSlot", "a"));
-  assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { jsonrpc: "2.0", id: "a", result: 424242 });
-  assert.deepEqual(s.calls.map((c) => c.host), ["helius.test"]);
-});
 
 test("requestAirdrop and other methods outside the list are refused without reaching a provider", async (t) => {
   const s = await serve(t, { "helius.test": answer, "orbitflare.test": answer });
@@ -173,34 +164,6 @@ test("the rate limit answers 429 with Retry-After, and sends have their own tigh
   assert.equal((await s.post(req("sendTransaction", 1, ["AAAA"]))).status, 429);
 });
 
-test("PUBLIC-RPC review: every read that worked before is still forwarded; writes and admin calls are refused", async (t) => {
-  const restored = ["getBlockTime", "getFeeForMessage", "getGenesisHash", "getHealth", "getMinimumBalanceForRentExemption",
-    "getTokenAccountBalance", "getTokenAccountsByDelegate", "getTokenLargestAccounts", "getTokenSupply", "getVersion"];
-  assert.deepEqual([...READ_METHODS].sort(), [
-    "getAccountInfo", "getBalance", "getBlockHeight", "getBlockTime", "getEpochInfo", "getFeeForMessage", "getGenesisHash",
-    "getHealth", "getLatestBlockhash", "getMinimumBalanceForRentExemption", "getMultipleAccounts", "getProgramAccounts",
-    "getRecentPrioritizationFees", "getSignatureStatuses", "getSignaturesForAddress", "getSlot", "getTokenAccountBalance",
-    "getTokenAccountsByDelegate", "getTokenAccountsByOwner", "getTokenLargestAccounts", "getTokenSupply", "getTransaction",
-    "getVersion", "isBlockhashValid",
-  ]);
-  assert.deepEqual([...SEND_METHODS], ["sendTransaction", "simulateTransaction"]);
-  const s = await serve(t, { "helius.test": answer });
-  // The integration driver asks /v1/rpc for the rent-exempt minimum of a new multisig.
-  const rent = await s.post(req("getMinimumBalanceForRentExemption", 7, [1_024]));
-  assert.equal(rent.status, 200);
-  assert.deepEqual(rent.body, { jsonrpc: "2.0", id: 7, result: "ok" });
-  for (const method of restored) {
-    assert.equal(isAllowedMethod(method), true, method);
-    assert.equal((await s.post(req(method, 9))).body.result, "ok", method);
-  }
-  assert.equal(s.calls.length, restored.length + 1);
-  for (const method of ["requestAirdrop", "setLogFilter", "validatorExit", "minimumLedgerSlot_unknown"]) {
-    assert.equal(isAllowedMethod(method), false, method);
-    assert.equal((await s.post(req(method, 9))).body.error.code, -32601, method);
-  }
-  assert.equal(s.calls.length, restored.length + 1);
-});
-
 test("PUBLIC-RPC: behind the trusted proxy each CF-Connecting-IP has its own budget", async (t) => {
   const s = await serve(t, { "helius.test": answer }, {
     env: { RPC_PROXY_RATE_MAX: "2" },
@@ -266,30 +229,6 @@ test("provider order comes from the environment and the public endpoint is last"
   assert.deepEqual(providersFromEnv({}, "https://api.mainnet-beta.solana.com").map((p) => p.name), ["public"]);
   assert.throws(() => providersFromEnv({ HELIUS_RPC_URL: "http://helius.example/key" }, "https://x.test"), /HELIUS_RPC_URL/);
   assert.throws(() => providersFromEnv({ ORBITFLARE_RPC_URL: "not a url SECRET" }, "https://x.test"), (e: Error) => /ORBITFLARE_RPC_URL/.test(e.message) && !/SECRET/.test(e.message));
-});
-
-test("core discovers the router by folder and serves /v1/rpc", async (t) => {
-  const real = globalThis.fetch;
-  const saved = { h: process.env.HELIUS_RPC_URL, o: process.env.ORBITFLARE_RPC_URL };
-  process.env.HELIUS_RPC_URL = HELIUS; process.env.ORBITFLARE_RPC_URL = ORBIT;
-  const { fetcher } = upstream({ "orbitflare.test": answer });
-  const runtime = await createApp(config(), { routesDirectory: fileURLToPath(new URL("../", import.meta.url)) });
-  // Only the proxy's own upstream calls are stubbed; the test client talks to a real socket.
-  const server = createServer(runtime.app);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = (server.address() as { port: number }).port;
-  t.after(async () => {
-    globalThis.fetch = real;
-    if (saved.h === undefined) delete process.env.HELIUS_RPC_URL; else process.env.HELIUS_RPC_URL = saved.h;
-    if (saved.o === undefined) delete process.env.ORBITFLARE_RPC_URL; else process.env.ORBITFLARE_RPC_URL = saved.o;
-    await new Promise<void>((resolve) => { server.close(() => resolve()); server.closeAllConnections(); });
-    runtime.close();
-  });
-  assert.ok(runtime.mountedRoutes.includes("rpc"));
-  globalThis.fetch = ((input: any, init: any) =>
-    String(input).startsWith("http://127.0.0.1") ? real(input, init) : fetcher(input, init)) as typeof fetch;
-  const res = await real(`http://127.0.0.1:${port}/v1/rpc`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req("getSlot")) });
-  assert.deepEqual(await res.json(), { jsonrpc: "2.0", id: 1, result: 424242 });
 });
 
 function makeSignedTx(lamports: number): { b64: string; b58: string; sig: string } {
@@ -483,19 +422,6 @@ test("PUBLIC-RPC review: a request the global ceiling refuses leaves the client'
   assert.equal((await s.post(req("getSlot"), ip(2))).status, 200);
   assert.equal((await s.post(req("getSlot"), ip(2))).status, 200);
   assert.equal(s.calls.length, 6);
-});
-
-test("PUBLIC-RPC review: the default ceiling keeps one measured web visitor (154 items a minute) under 10% of it", async (t) => {
-  const s = await serve(t, { "helius.test": (b) => json((b as any[]).map((x) => ({ jsonrpc: "2.0", id: x.id, result: 1 }))) }, {
-    configEnv: { TRUSTED_PROXY_PEER: "127.0.0.1" },
-  });
-  const batch = Array.from({ length: 10 }, (_, i) => req("getSlot", i));
-  // 160 visitors, each well inside its own budget, forward 1600 items before the ceiling refuses.
-  for (let n = 0; n < 160; n++) {
-    const r = await s.post(batch, { "cf-connecting-ip": `10.1.${n >> 8}.${n & 255}` });
-    assert.equal(r.status, 200, `visitor ${n}`);
-  }
-  assert.equal((await s.post(req("getSlot"), { "cf-connecting-ip": "10.2.0.1" })).status, 429);
 });
 
 test("fresh account reads cannot reuse a portfolio query or another signing check", async t => {

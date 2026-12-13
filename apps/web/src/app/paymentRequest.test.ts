@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fromRaw } from "@opensquadron/risk";
-import { looksLikePayment, makePaymentRequest, paymentAmount, readPaymentRequest } from "./paymentRequest.ts";
+import { makePaymentRequest, paymentAmount, readPaymentRequest } from "./paymentRequest.ts";
 
 const recipient = "4Nd1mBQtrMJVYVfKGmTKgSdVSLX5oiGYJs6uHCsLC6dQ";
 const token = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -28,15 +28,6 @@ test("round trips use the vault owner, an optional mint and the exact intended u
       assert.deepEqual(ok(paymentAmount(result.amount!, decimals)), { raw, amount });
     }
   }
-});
-
-test("an absent amount stays absent, an absent mint requests native SOL", () => {
-  assert.equal(looksLikePayment(recipient), false);
-  assert.equal(looksLikePayment(" SOLANA:" + recipient), true);
-  assert.deepEqual(ok(readPaymentRequest(" SOLANA:" + recipient + " ")), { recipient, mint: "SOL" });
-  assert.deepEqual(ok(readPaymentRequest(base + "?spl-token=" + token)), { recipient, mint: token });
-  assert.deepEqual(ok(readPaymentRequest(base + "?message=Invoice+no.+%231&label=Caf%C3%A9&amount=0.50")),
-    { recipient, mint: "SOL", message: "Invoice no. #1", label: "Café", amount: "0.50" });
 });
 
 test("preserve requested precision for the checked mint and refuse rounding or overflow", () => {

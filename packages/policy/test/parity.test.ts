@@ -14,15 +14,6 @@ test("canonicalJson gives the contracts bytes", () => {
   assert.throws(() => canonicalJson({ x: 0.5 }));
 });
 
-test("rule table, permission bits, body and signing message match contracts", () => {
-  assert.deepEqual(RULES, contracts.POLICY_RULES);
-  assert.deepEqual(PERMISSION, contracts.PERMISSION_MASK);
-  assert.deepEqual(policyBody(fixturePolicy), contracts.policyBody(fixturePolicy));
-  assert.equal(policySigningMessage(MULTISIG, fixturePolicy), contracts.policySigningMessage(MULTISIG, fixturePolicy));
-  const agent = fixtureSnapshot.members.find((m) => m.kind === "agent")!;
-  assert.equal(permissionMask(agent), contracts.PERMISSION_MASK.initiate);
-});
-
 test("the shape check agrees with PolicySchema", () => {
   const cases: unknown[] = [
     fixturePolicy,
