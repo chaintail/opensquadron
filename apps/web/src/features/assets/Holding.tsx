@@ -1,8 +1,8 @@
-import { Button, Sheet, SourceChip } from "@opensquadron/ui-web";
+import { Button, rawToExact, Sheet, SourceChip } from "@opensquadron/ui-web";
 import { Link, useSettings } from "../../app/index.ts";
 import { routes } from "../../app/discover.ts";
 import { sourceNote, type AccountGroup } from "../send/index.ts";
-import { actionUrl, FRESH_MS } from "./model.ts";
+import { actionUrl, FRESH_MS, swapProblem } from "./model.ts";
 import type { AssetRow, VaultOption } from "./model.ts";
 import { useDialogCleanup } from "./Receive.tsx";
 
@@ -12,19 +12,23 @@ export function TransferLinks({ multisig, vault, row, group, detail = false }: {
   const { settings } = useSettings();
   if (!group?.available || group.available.owner !== vault.address || group.index !== vault.index ||
       group.asset.mint !== row.key || group.asset.decimals !== row.decimals) return null;
-  // The generic Send button opens a choice for a split token. Only the holding sheet
-  // identifies the specific account the user selected.
+  // The generic Send button asks the member to choose a source. Swap supports only the
+  // verified associated account, which is pinned from either entry point.
   const source = group.available.tokenAccount?.address;
-  const pin = source && (detail || group.accounts === 1) ? { source, network: settings.network } : undefined;
+  const pin = source ? { source, network: settings.network } : undefined;
+  const limit = group.accounts > 1 ? rawToExact(group.available.amount, row.decimals) : null;
   return (
     <>
       {(["send", "swap"] as const).map((action) => {
-        if (action === "swap" && group.accounts !== 1) return null;
+        if (action === "swap" && swapProblem(group, vault, settings.network)) return null;
         if (!routes.some((r) => r.path === `/s/:multisig/${action}`)) return null;
         const verb = action === "send" ? "Send" : "Swap";
+        const explicit = action === "swap" || detail || group.accounts === 1;
         return (
-          <Link key={action} to={actionUrl(multisig, action, vault.index, row.key, pin)}
-            aria-label={`${verb} ${row.symbol} from ${vault.label}`}
+          <Link key={action} to={actionUrl(multisig, action, vault.index, row.key, explicit ? pin : undefined)}
+            aria-label={action === "swap" && limit
+              ? `Swap up to ${limit} ${row.symbol} from the associated account in ${vault.label}`
+              : `${verb} ${row.symbol} from ${vault.label}`}
             className="os-btn os-btn--secondary"
             data-testid={detail ? `s06-detail-${action}-${vault.index}` : `s06-${action}`}>
             {verb}
@@ -43,6 +47,7 @@ export function HoldingSheet({ row, open, onClose, multisig, vaults, canTransfer
   receive: ((index: number) => void) | undefined;
 }) {
   useDialogCleanup(open);
+  const { settings } = useSettings();
   return (
     <Sheet open={open} onClose={onClose} title="Holding" label="Holding details" heading={row?.symbol ?? "Holding unavailable"} testId="s06-holding">
       {row ? (
@@ -75,6 +80,7 @@ export function HoldingSheet({ row, open, onClose, multisig, vaults, canTransfer
             const group = sources(index, row.key);
             const address = group?.associated?.tokenAccount?.address;
             const note = group ? sourceNote(group, row.symbol) : "";
+            const unavailable = canTransfer && group?.available && swapProblem(group, vault, settings.network);
             return (
               <div key={index} className="s06-source" data-testid={`s06-source-${index}`}>
                 <div className="s06-source__name">
@@ -89,6 +95,7 @@ export function HoldingSheet({ row, open, onClose, multisig, vaults, canTransfer
                   <span className="os-t-caption os-muted">Associated token account</span>
                   <span className="os-t-mono-small" data-testid={`s06-associated-${index}`}>{address}</span>
                 </>}
+                {unavailable && <p className="os-t-caption os-muted" data-testid={`s06-swap-note-${index}`}>{unavailable}</p>}
                 {canTransfer && group?.available ? (
                   <div className="s06-actions"><TransferLinks multisig={multisig} vault={vault} row={row} group={group} detail /></div>
                 ) : receive && (group?.problem === "empty" || group?.problem === "separate") ? (

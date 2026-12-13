@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { actionUrl, addressGroups, holdingPrices, holdings, matchingBalances, validVaults, isOld, resolveSelection, splitUnit, vaultOptions, venueRows } from "./model.ts";
+import { associatedTokenAddress, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
+import { accountGroups } from "../send/index.ts";
+import { actionUrl, addressGroups, holdingPrices, holdings, matchingBalances, validVaults, isOld, resolveSelection, splitUnit, swapProblem, vaultOptions, venueRows } from "./model.ts";
 
 const data = createFixtureData();
 const balances = data.overview.balances;
@@ -232,13 +234,42 @@ test("an explicit source must be a canonical byte, with no duplicate or invalid 
   for (const amount of ["-1", "1.0", "1e9", "18446744073709551616"]) assert.ok(!matchingBalances([{ ...usdc, amount }], vaults));
 });
 
+test("Swap from a holding pins the exact associated account and network without an amount", () => {
+  const source = vaults[0]!.address;
+  const mint = vaults[1]!.address;
+  const pin = { source, network: "mainnet-beta" } as const;
+  assert.equal(actionUrl("squad", "swap", 1, mint, pin), `/s/squad/swap?vault=1&from=${mint}&source=${source}&network=mainnet-beta`);
+  assert.equal(actionUrl("squad", "swap", 1, "SOL", pin), "/s/squad/swap?vault=1&from=SOL");
+});
+
+test("Swap links admit only the derived source and network and preserve native SOL", () => {
+  const vault = vaults[0]!;
+  const token = balances.find(b => b.holder === "vault" && b.vaultIndex === 0 && b.asset.symbol === "USDC")!;
+  const make = (program: string, address = associatedTokenAddress(vault.address, token.asset.mint, program)) => ({
+    ...token, amount: "4000000", tokenAccount: { program, address, associated: true, state: "initialized" as const, slot: 100 },
+  });
+  const source = make(TOKEN_PROGRAM);
+  const separate = { ...source, amount: "8000000", tokenAccount: { ...source.tokenAccount, associated: false, address: vaults[1]!.address } };
+  const [group] = accountGroups([separate, source]);
+  assert.ok(!swapProblem(group!, vault, "mainnet-beta"));
+  assert.ok(swapProblem(group!, vault, "devnet"));
+  assert.ok(swapProblem(group!, vaults[1]!, "mainnet-beta"));
+  assert.ok(swapProblem(accountGroups([separate])[0]!, vault, "mainnet-beta"));
+  assert.ok(swapProblem(accountGroups([source, source])[0]!, vault, "mainnet-beta"));
+  assert.ok(swapProblem(accountGroups([make(TOKEN_PROGRAM, vault.address)])[0]!, vault, "mainnet-beta"));
+  assert.ok(swapProblem(accountGroups([make(TOKEN_2022_PROGRAM)])[0]!, vault, "mainnet-beta"));
+  assert.ok(swapProblem(accountGroups([{ ...source, asset: { ...token.asset, decimals: 5 } }])[0]!, vault, "mainnet-beta"));
+  const sol = balances.find(b => b.holder === "vault" && b.vaultIndex === 0 && b.asset.mint === "SOL")!;
+  assert.ok(!swapProblem(accountGroups([sol])[0]!, vault, "mainnet-beta"));
+});
+
 test("deep links bind the source and mint without including a rounded display quantity", () => {
   assert.equal(actionUrl("squad", "send", 1, "SOL"), "/s/squad/send?vault=1&mint=SOL");
   assert.equal(actionUrl("squad", "swap", 255, vaults[0]!.address), `/s/squad/swap?vault=255&from=${vaults[0]!.address}`);
   const pin = { source: vaults[0]!.address, network: "devnet" } as const;
   const mint = vaults[1]!.address;
   assert.equal(actionUrl("squad", "send", 1, mint, pin), `/s/squad/send?vault=1&mint=${mint}&source=${pin.source}&network=devnet`);
-  assert.equal(actionUrl("squad", "swap", 1, mint, pin), `/s/squad/swap?vault=1&from=${mint}`);
+  assert.equal(actionUrl("squad", "swap", 1, mint, pin), `/s/squad/swap?vault=1&from=${mint}&source=${pin.source}&network=devnet`);
   assert.equal(actionUrl("squad", "send", 1, "SOL", pin), "/s/squad/send?vault=1&mint=SOL");
 });
 

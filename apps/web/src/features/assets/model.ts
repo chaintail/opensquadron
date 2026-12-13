@@ -4,6 +4,8 @@
  * Nothing here reads a clock, a provider or the DOM.
  */
 import type { Address, Exact, PerpPosition, Reading, SquadronSnapshot, ValuedBalance, VenueId } from "@opensquadron/contracts";
+import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
+import type { AccountGroup } from "../send/index.ts";
 import { venueTotals } from "../../data/live/equity.ts";
 import { compare, divide, multiply, sum } from "@opensquadron/risk";
 import { NBSP, decimalParts, percent, rawToExact, tokenFromRaw, tokenPlaces, usd } from "@opensquadron/ui-web";
@@ -57,11 +59,28 @@ export function validVaults(vaults: readonly VaultOption[]): boolean {
     && new Set(vaults.map((v) => v.address)).size === vaults.length;
 }
 
-/** A Send pin identifies the account to check again. It cannot set the transfer amount. */
+/** Only show a Swap action for the classic SPL accounts supported by the independently verified routes.
+ * A source-free single holding can open the unpinned selector, which requires fresh proof to quote. */
+export function swapProblem(group: AccountGroup, vault: VaultOption, network: Network): string | null {
+  const { available, asset, index, accounts } = group;
+  const invalid = "Refresh balances to verify the associated account before swapping.";
+  if (!available || available.owner !== vault.address || index !== vault.index) return invalid;
+  if (network !== "mainnet-beta") return "Swaps are available on Solana mainnet only.";
+  const expected = verifiedToken(asset.mint)?.decimals;
+  if (expected !== undefined && asset.decimals !== expected) return "Token decimals don’t match. Refresh balances before swapping.";
+  const token = available.tokenAccount;
+  if (!token) return accounts === 1 ? null : invalid;
+  if (token.program !== TOKEN_PROGRAM) return "Token-2022 swaps aren’t supported. Choose another asset to swap.";
+  if (asset.mint === "SOL" || !token.associated || token.state !== "initialized" ||
+      token.address !== associatedTokenAddress(vault.address, asset.mint, TOKEN_PROGRAM)) return invalid;
+  return null;
+}
+
+/** A pin identifies the account to check again. It cannot set the transfer or swap amount. */
 export function actionUrl(multisig: string, action: "send" | "swap", vault: number, mint: string,
   pin?: { source: Address; network: Network }): string {
   const query = new URLSearchParams({ vault: String(vault), [action === "send" ? "mint" : "from"]: mint });
-  if (action === "send" && mint !== "SOL" && pin) {
+  if (mint !== "SOL" && pin) {
     query.set("source", pin.source);
     query.set("network", pin.network);
   }

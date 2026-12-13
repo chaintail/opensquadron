@@ -9,7 +9,7 @@
 // Buffer and process before any module of the app (main.tsx does the same before mounting).
 import "../../../data/live/runtime.ts";
 import { focusManager } from "@tanstack/react-query";
-import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
+import { associatedTokenAddress, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
 import { vaultPda } from "@opensquadron/txcheck";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 import { routes } from "../../../app/discover.ts";
@@ -220,14 +220,16 @@ function wrap(inner: DataProvider, name: string): DataProvider {
 
 function accountProvider(name: string): DataProvider {
   const data = createFixtureData();
+  const program = name === "account-2022" ? TOKEN_2022_PROGRAM : TOKEN_PROGRAM;
+  const mint = name === "account-2022" ? "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin" : FIXTURE_USDC;
   for (const vault of data.snapshot.vaults) vault.address = vaultPda(FIXTURE_MULTISIG, vault.index);
   data.positions = [];
   const token = (index: number, amount: string, separate = false): AccountBalance => {
     const owner = vaultPda(FIXTURE_MULTISIG, index);
-    return { holder: "vault", vaultIndex: index, owner, asset: { mint: FIXTURE_USDC, decimals: 6 }, amount,
+    return { holder: "vault", vaultIndex: index, owner, asset: { mint, decimals: 6 }, amount,
       tokenAccount: {
-        address: separate ? FIXTURE_MULTISIG : associatedTokenAddress(owner, FIXTURE_USDC),
-        program: TOKEN_PROGRAM, associated: !separate, state: "initialized", slot: data.snapshot.slot,
+        address: separate ? FIXTURE_MULTISIG : associatedTokenAddress(owner, mint, program),
+        program, associated: !separate, state: "initialized", slot: data.snapshot.slot,
       } };
   };
   const selected = token(1, name === "account-empty" ? "0" : "4000000");
@@ -239,6 +241,7 @@ function accountProvider(name: string): DataProvider {
   return { read(hook, p, ctx) {
     if (hook === "useBalances") {
       const vault = "vaultIndex" in p ? p.vaultIndex : undefined;
+      if (name === "account-drift" && vault === 1) selected.tokenAccount!.state = "frozen";
       ctx.tokenAccounts?.(balances.filter(b => vault === undefined || vault === b.vaultIndex));
     }
     return inner.read(hook, p, ctx);
