@@ -19,10 +19,10 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import type { Address, PricePoint, ProposalView, Settlement } from "@opensquadron/contracts";
 import { Button, Chip, SourceChip, shortKey } from "@opensquadron/ui-web";
 import { errorMessage, explorerUrl, IdentityControl, Link, navigate, rateLimit, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
-import { DataProviderRoot, useProposalHistory, useProposals, useSquadron } from "../../data/api/index.ts";
+import { DataProviderRoot, useProposalHistory, useActivityLedger, useSquadron } from "../../data/api/index.ts";
 import { useAddressBook } from "../addressbook/store.ts";
 import { firstPageFailure, HistoryControls } from "../proposals/HistoryControls.tsx";
-import { FRESH_MS, freshLedger, validLedger } from "./ledger.ts";
+import { FRESH_MS, freshLedger, ledgerScope, validLedger } from "./ledger.ts";
 import { Resume } from "../overview/Resume.tsx";
 import { useLabels } from "./useLabels.ts";
 import { download } from "./download.ts";
@@ -119,7 +119,15 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   // A window can include old open decisions, skip gaps and span different
   // observations. Even the final cursor cannot substitute for a strict read.
   const needAll = requested || (!!history.data && !history.hasNextPage);
-  const full = useProposals({ multisig }, { enabled: needAll });
+  const head = history.firstPage;
+  const scope = useMemo(() => squadron.data && head && squadron.data.multisig === multisig
+    ? ledgerScope(squadron.data, head.rows) : "", [squadron.data, head, multisig]);
+  const checking = history.fetchStatus !== "idle" || squadron.fetchStatus !== "idle";
+  const full = useActivityLedger({ multisig }, {
+    enabled: needAll && !!scope && !checking,
+    scope,
+    freshMs: head?.before ? FRESH_MS : 15_000,
+  });
   const ledger = useMemo(() => needAll && full.data && validLedger(multisig, full.data)
     ? full.data : undefined, [needAll, multisig, full.data]);
   const fullFailure = readFailure(full);
@@ -183,7 +191,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
 
   // ---- exports ----
   const exportAs = (ext: "csv" | "json") =>
-    canUseLedger && download(fileName(multisig, ext), ext === "csv" ? "text/csv" : "application/json", ext === "csv" ? toCsv(shown) : toJson(multisig, shown));
+    readyForAction() && download(fileName(multisig, ext), ext === "csv" ? "text/csv" : "application/json", ext === "csv" ? toCsv(shown) : toJson(multisig, shown));
 
   // ---- rent ----
   const [reclaiming, setReclaiming] = useState<string | null>(null);
@@ -223,24 +231,30 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   const proposalsFailure = firstPageFailure(history);
   const shownFailure = squadronFailure.failed ? squadronFailure : proposalsFailure;
   const wrongSquadron = !!squadron.data && squadron.data.multisig !== multisig;
-  const readFailed = squadronFailure.failed || (!showingLedger && proposalsFailure.failed);
+  const readFailed = squadronFailure.failed || proposalsFailure.failed;
   // A rate-limited first read waiting for its automatic retry shows the wait instead of the skeleton.
   const failed = wrongSquadron || ((!loading || shownFailure.retrying) && readFailed && !(squadron.data && proposals));
   const refetchFailed = !loading && !failed && readFailed;
   const retry = () => {
     void squadron.refetch({ cancelRefetch: false });
-    if (!showingLedger) void history.refetch({ cancelRefetch: false });
+    if (!showingLedger || proposalsFailure.failed) void history.refetch({ cancelRefetch: false });
     if (needAll) void full.refetch({ cancelRefetch: false });
   };
   const ready = !loading && !failed && squadron.data !== undefined && proposals !== undefined;
   const showFilters = ready && (rows.length > 0 || browsing || filtered || batches.length > 0);
   const batchScope = ready && (pendingBatches.length > 0 || shown.some(row => row.kind === "batch"));
-  const proposalAt = showingLedger ? full.dataUpdatedAt : history.firstPageAt;
+  const proposalAt = showingLedger ? full.requestedAt : history.firstPageAt;
   const updatedAt = Math.min(squadron.dataUpdatedAt, proposalAt);
   const old = ready && !freshLedger(now, squadron.dataUpdatedAt, proposalAt);
-  const verified = complete && !refetchFailed && !old;
-  const canUseLedger = ready && verified &&
-    full.fetchStatus === "idle" && squadron.fetchStatus === "idle";
+  const verified = complete && !readFailed && !old;
+  const canUseLedger = ready && verified && !checking && full.fetchStatus === "idle";
+  // The age chip ticks less often than a click. Recheck at the actual action.
+  function readyForAction() {
+    if (!canUseLedger) return false;
+    if (freshLedger(Date.now(), squadron.dataUpdatedAt, proposalAt)) return true;
+    retry();
+    return false;
+  }
   // A sheet already underway checks the exact proposal separately. Keep it
   // mounted when its successful close invalidates the list queries.
   const rentTarget = reclaiming ? (ledger?.find((p) => p.index === reclaiming) ?? null) : null;
@@ -340,10 +354,11 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
           </>
         ) : null}
       </div>
-      {old ? (
-        <div className="s15-age" data-testid="s15-stale">
-          <SourceChip reading={{ source: "chain", observedAt: updatedAt, stale: false }} now={now} freshMs={FRESH_MS} testId="s15-age" />
-          <Button small onClick={retry} testId="s15-refresh">
+      {old || (showingLedger && head?.before) ? (
+        <div className="s15-age" data-testid={old ? "s15-stale" : "s15-observed"}>
+          <SourceChip reading={{ source: "chain", observedAt: updatedAt, stale: false }} now={now} freshMs={FRESH_MS}
+            testId={old ? "s15-age" : "s15-observed-age"} />
+          <Button small disabled={checking || full.isFetching} onClick={retry} testId="s15-refresh">
             {W.refresh}
           </Button>
         </div>
@@ -433,7 +448,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
                         status={statusWord(p)}
                         reclaimed={reclaimed.has(p.index)}
                         canSign={canSign}
-                        onReclaim={() => setReclaiming(p.index)}
+                        onReclaim={() => { if (readyForAction()) setReclaiming(p.index); }}
                       />
                     ))}
                   </ul>
