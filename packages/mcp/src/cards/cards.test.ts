@@ -7,7 +7,7 @@ import { CARD_IDS, CARD_MAX_BYTES, CARD_TEMPLATES, CARD_TEMPLATE_MIME, CardDataS
 import type { CardData, DraftCard, ProposalCard, RiskCard, TreasuryCard } from "@opensquadron/contracts/agentic";
 import { RISK_CODES } from "@opensquadron/contracts";
 import type { DecodedAction } from "@opensquadron/contracts";
-import { WORDING, describe } from "@opensquadron/decode";
+import { WORDING, decodeInstruction, describe } from "@opensquadron/decode";
 import * as kit from "@opensquadron/ui-web";
 import { buildClientSource, GENERATED_PATH } from "./build.ts";
 import { age, clock, countdown, shortKey } from "./client/time.ts";
@@ -657,6 +657,88 @@ test("a wallet request without compiled instructions explains the actual propose
   assert.equal(byTestId(card, "c4-hold"), undefined);
 });
 
+test("C4 distinguishes an intended wallet recipient from an SPL token account and uncertain historical keys", () => {
+  const wallet = state<DraftCard>("c4-wallet");
+  const first = wallet.actions[0];
+  assert.ok(first?.kind === "transfer" && wallet.request.tool === "draft_transfer");
+  const args = { ...wallet.request.args, amount: first.amount };
+  const inputs = { mint: args.mint, to: args.to, amount: args.amount };
+  const findings = [
+    { check: "wallet.review", inputs: {}, sources: [], title: "Review in OpenSquadron", verdict: "review" as const },
+    { check: "transfer.recipient", inputs, sources: [], title: "Verify the recipient", verdict: "review" as const },
+  ];
+  const draft: DraftCard = { ...wallet, request: { tool: "draft_transfer", args }, simulation: undefined, findings };
+  for (const memo of [undefined, "Invoice 701"]) {
+    const actions = memo ? [first, { kind: "memo" as const, detail: memo }] : [first];
+    const card = cardView({ ...draft, request: { tool: "draft_transfer", args: { ...args, memo } }, actions }, env);
+    const body = text(card, "c4-actions");
+    assert.ok(body.includes("From vault " + first.from) && body.includes("Requested recipient " + first.to));
+    assert.ok(body.includes("Mint " + first.asset.mint) && body.includes("Use a wallet or vault address"));
+    assert.doesNotMatch(body, /token account/);
+    assert.equal(byTestId(card, "c4-hold"), undefined);
+  }
+
+  // Decode a real TransferChecked instruction. It carries the token addresses, distinct from the intended owner.
+  const from = "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg";
+  const to = "C4PRXFV6Gf5mytVZb6RoeLsG8CjcFWzR2EJ3dvwPTUJH";
+  const data = Buffer.alloc(10);
+  data[0] = 12;
+  data.writeBigUInt64LE(5_000_000n, 1);
+  data[9] = 6;
+  const { actions } = decodeInstruction({
+    programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    keys: [from, args.mint, to, first.from].map((pubkey, i) => ({ pubkey, isSigner: i === 3, isWritable: i === 0 || i === 2 })),
+    dataB64: data.toString("base64"),
+  });
+  const decoded = actions[0];
+  assert.ok(decoded?.kind === "transfer" && decoded.from === from && decoded.to === to && decoded.to !== first.to);
+  const withMemo = [...actions, { kind: "memo" as const, detail: "Invoice 701" }];
+  const simulation = { scope: "innerAsVault" as const, verdict: "confirmed" as const, diffs: [
+    { account: from, asset: first.asset, before: "5000000", after: "0" },
+    { account: to, asset: first.asset, before: "0", after: "5000000" },
+  ] };
+  for (const body of [
+    text(cardView({ ...state<ProposalCard>("c2-review"), actions: withMemo }, env), "c2-actions"),
+    text(cardView({ ...draft, actions: withMemo, simulation }, env), "c4-actions"),
+  ]) {
+    assert.ok(body.includes("From token account " + from) && body.includes("To token account " + to));
+    assert.doesNotMatch(body, /Requested recipient/);
+  }
+
+  for (const card of [
+    wallet, { ...draft, findings: [] }, { ...draft, vaultIndex: 1 },
+    { ...draft, actions: [{ ...first, to }] }, { ...draft, actions: [{ ...first, amount: "5.01" }] },
+    { ...draft, actions: withMemo }, { ...draft, actions: withMemo, simulation: { ...simulation, diffs: simulation.diffs.slice(1) } },
+    { ...draft, actions: withMemo, simulation: { ...simulation, verdict: "unconfirmed" as const } },
+    { ...draft, actions: withMemo, simulation: { ...simulation, error: "Missing data" } },
+    { ...draft, actions: [first, decoded] },
+  ]) {
+    const view = cardView(card, env);
+    assert.doesNotMatch(text(view, "c4-title") + text(view, "c4-actions"), /token account|Requested recipient|From vault/);
+    assert.match(text(view, "c4-actions"), /To address/);
+  }
+});
+
+test("C4 retains exact explicit swap limits, including zero, and only reports a recorded default", () => {
+  const draft = state<DraftCard>("c4-stop");
+  assert.ok(draft.request.tool === "draft_swap");
+  const { args } = draft.request;
+  const quote = { check: "swap.quote", inputs: { maxSlippageBps: "50" }, title: "Check the minimum", sources: [], verdict: "review" as const };
+  for (const actions of [[], draft.actions]) {
+    for (const [maxSlippageBps, label] of [[0, "0.00%"], [1, "0.01%"], [40, "0.40%"], [45, "0.45%"], [50, "0.50%"],
+      [150, "1.50%"], [199, "1.99%"], [200, "2.00%"], [undefined, "0.50% (default)"]] as const) {
+      const request = { tool: "draft_swap" as const, args: { ...args, maxSlippageBps } };
+      const findings = [{ ...quote, inputs: { maxSlippageBps: String(maxSlippageBps ?? 50) } }];
+      assert.equal(text(cardView({ ...draft, request, actions, findings }, env), "c4-slippage"), "Max slippage " + label);
+    }
+    for (const findings of [[], [quote, quote], [{ ...quote, inputs: { maxSlippageBps: "5.5" } }]]) {
+      assert.equal(text(cardView({ ...draft, actions, findings }, env), "c4-slippage"), "Slippage not recorded");
+    }
+  }
+  assert.equal(byTestId(view("c4-wallet"), "c4-slippage"), undefined);
+  assert.equal(byTestId(view("c4-pass"), "c4-slippage"), undefined);
+});
+
 test("C2 and C4 show all amounts, token destinations, rent and exact totals beyond six decoded lines", () => {
   const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
   const from = "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg";
@@ -668,7 +750,14 @@ test("C2 and C4 show all amounts, token destinations, rent and exact totals beyo
   const setup = { kind: "token.account.create" as const, detail: "Owner unknown" };
   const payments = destinations.map((to, i) => ({ kind: "transfer" as const, to, from, amount: amounts[i]!, asset: { mint, symbol: "False", decimals: 6 } }));
   const actions: DecodedAction[] = [{ kind: "memo", detail: "Just one payment" }, ...payments.flatMap(p => [setup, p])];
-  for (const card of [state<ProposalCard>("c2-review"), state<DraftCard>("c4-review")]) {
+  const draft = state<DraftCard>("c4-review");
+  const uncertain = cardView({ ...draft, actions }, env);
+  assert.equal(text(uncertain, "c4-title"), "4 transfers to 4 addresses");
+  assert.equal(text(uncertain, "c4-actions-total"), "Transfer total10.500001" + NBSP + "USDC");
+  for (const to of destinations) assert.ok(text(uncertain, "c4-actions").includes("To address " + to));
+  const diffs = [from, ...destinations].map((account, i) => ({ account, asset: payments[0]!.asset,
+    before: i ? "0" : "10500001", after: i ? ["1000000", "2500000", "3000000", "4000001"][i - 1]! : "0" }));
+  for (const card of [state<ProposalCard>("c2-review"), { ...draft, simulation: { ...draft.simulation!, diffs } }]) {
     const prefix = card.kind === "proposal" ? "c2" : "c4";
     const view = cardView({ ...card, actions }, env);
     assert.equal(text(view, prefix + "-title"), "4 transfers to 4 token accounts");

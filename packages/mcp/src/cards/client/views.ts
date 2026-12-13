@@ -166,15 +166,19 @@ export function actionTitle(actions: readonly DecodedAction[], wording: WordingT
   return main.length > 1 ? title + " and " + (main.length - 1) + (main.length === 2 ? " other action" : " other actions") : title;
 }
 
+type PaymentRole = "decodedAccounts" | "addresses" | "requested";
+
 /** Keep each transfer visible, with complete account and mint keys one disclosure away. */
-function paymentBlock(actions: readonly DecodedAction[], summary: PaymentSummary, wording: WordingTable, testid: string): VNode {
+function paymentBlock(actions: readonly DecodedAction[], summary: PaymentSummary, wording: WordingTable, testid: string,
+  role: PaymentRole = "decodedAccounts"): VNode {
   const { total, transfers, notes } = summary;
-  if (!summary.heading && actions.length === 1 && total && !total.unit.startsWith("mint ")) {
+  if (role === "decodedAccounts" && !summary.heading && actions.length === 1 && total && !total.unit.startsWith("mint ")) {
     return linesBlock(actionLines(actions, wording), testid);
   }
   const rows = transfers.map(a => {
     const token = a.asset.mint !== "SOL";
-    const name = token ? "token account " : "";
+    const requested = token && role === "requested";
+    const name = !token || requested ? "" : role === "decodedAccounts" ? "token account " : "address ";
     const unit = paymentUnit(a.asset);
     const amount = keepUnits(a.amount + " " + shortenKeys(unit));
     return h("li", null, h("details", { class: "payment" },
@@ -182,10 +186,11 @@ function paymentBlock(actions: readonly DecodedAction[], summary: PaymentSummary
         h("span", { class: "type-label" }, amount),
         h("span", { class: "payment-to type-caption" }, " to " + name + shortKey(a.to))),
       h("div", { class: "payment-keys type-mono-small" },
-        h("div", null, "From " + name + a.from),
-        h("div", null, "To " + name + a.to),
+        h("div", null, (requested ? "From vault " : "From " + name) + a.from),
+        h("div", null, (requested ? "Requested recipient " : "To " + name) + a.to),
         token ? h("div", null, "Mint " + a.asset.mint) : null,
-        h("div", null, "Decimals " + a.asset.decimals))));
+        h("div", null, "Decimals " + a.asset.decimals)),
+      requested ? h("div", { class: "type-caption" }, "Use a wallet or vault address. OpenSquadron checks it before signing.") : null));
   });
   const supporting = actions.filter(isSupportingAction);
   const other = actions.filter(a => a.kind !== "transfer" && !isSupportingAction(a));
@@ -762,9 +767,46 @@ function requested(d: DraftCard): string[] {
   }
 }
 
+/** A hosted handoff describes the intended recipient. No recipient account has been resolved yet. */
+function draftPaymentRole(d: DraftCard): PaymentRole {
+  const first = d.actions[0];
+  if (d.submitWith === "wallet" && !d.simulation && d.request.tool === "draft_transfer" && first?.kind === "transfer") {
+    const a = d.request.args;
+    const memo = d.actions[1];
+    const notesMatch = a.memo === undefined ? d.actions.length === 1 :
+      d.actions.length === 2 && memo?.kind === "memo" && memo.detail === a.memo;
+    if (notesMatch && d.multisig === a.multisig && d.vaultIndex === (a.vaultIndex ?? 0) &&
+        first.to === a.to && first.amount === a.amount && first.asset.mint === a.mint &&
+        d.findings.some(f => f.check === "wallet.review") &&
+        d.findings.some(f => f.check === "transfer.recipient" && f.inputs.to === a.to &&
+          f.inputs.mint === a.mint && f.inputs.amount === a.amount)) return "requested";
+  }
+  // Historical drafts can also contain decoded token accounts. Keep uncertain keys neutral.
+  const sim = d.simulation;
+  if (sim && simulationTag(d).id === "simulated" && d.actions.every(a => a.kind !== "transfer" || a.asset.mint === "SOL" ||
+    [a.from, a.to].every(key => sim.diffs.some(diff => diff.account === key &&
+      diff.asset.mint === a.asset.mint && diff.asset.decimals === a.asset.decimals)))) return "decodedAccounts";
+  return "addresses";
+}
+
+function draftSwapLimit(d: DraftCard): VNode | null {
+  if (d.request.tool !== "draft_swap") return null;
+  const explicit = d.request.args.maxSlippageBps;
+  // Only a matching quote check records which default the producer used.
+  const quotes = d.findings.filter(f => f.check === "swap.quote");
+  const recorded = quotes.length === 1 ? quotes[0]!.inputs.maxSlippageBps : undefined;
+  const bps = explicit ?? (recorded && /^(0|[1-9][0-9]{0,4})$/.test(recorded) ? Number(recorded) : NaN);
+  const label = Number.isSafeInteger(bps) && bps >= 0 && bps <= 10_000
+    ? "Max slippage " + Math.floor(bps / 100) + "." + String(bps % 100).padStart(2, "0") + "%" +
+      (explicit === undefined ? " (default)" : "")
+    : "Slippage not recorded";
+  return h("span", { class: "type-caption", "data-testid": "c4-slippage" }, label);
+}
+
 export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE): VNode {
-  const payments = paymentSummary(d.actions);
-  const body = payments ? paymentBlock(d.actions, payments, env.wording, "c4-actions")
+  const role = draftPaymentRole(d);
+  const payments = paymentSummary(d.actions, role === "decodedAccounts" ? role : "addresses");
+  const body = payments ? paymentBlock(d.actions, payments, env.wording, "c4-actions", role)
     : linesBlock(d.actions.length ? actionLines(d.actions, env.wording) : requested(d).slice(1), "c4-actions");
   const sim = simulationTag(d);
   const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
@@ -787,7 +829,10 @@ export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE):
       "div",
       { class: "cols" },
       h("div", { class: "col col-a" }, findingsBlock(d.findings, "c4-findings", (f) => `c4-finding-${f.check}`)),
-      h("div", { class: "col col-b" }, body, h("span", { class: `tag tag-${sim.tone} type-tag`, "data-testid": "c4-sim-tag" }, verdictGlyph(sim.tone), h("span", null, sim.text))),
+      h("div", { class: "col col-b" }, body,
+        h("div", { class: "vrow" },
+          h("span", { class: `tag tag-${sim.tone} type-tag`, "data-testid": "c4-sim-tag" }, verdictGlyph(sim.tone), h("span", null, sim.text)),
+          draftSwapLimit(d))),
     ),
     submitBlock(d, env, ui, title),
     foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c4-attribution") : null),

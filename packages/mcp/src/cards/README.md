@@ -35,6 +35,10 @@ node --disable-warning=ExperimentalWarning packages/mcp/src/cards/render.ts [--o
 
 ## What a card relies on from the host
 
+A hosted transfer draft names a vault and a requested recipient. The member checks the full keys in the card and opens Send to verify the recipient and associated token account. Decoded proposal actions keep the source and destination token accounts. Historical drafts use address labels unless the action matches the hosted request and checks or a confirmed vault simulation identifies both token accounts.
+
+A swap draft shows the requested maximum slippage, including an explicit zero. If the request omitted it, a unique quote check supplies the marked default. The card leaves an unknown limit unspecified. The app requests a new quote only after the member accepts the details.
+
 A sandboxed MCP App starts with `ui/initialize` through its parent window. After the handshake the bridge pins the parent's origin, accepts complete tool results, follows theme changes and reports its size. Tool calls and opening links rely on the corresponding host capabilities. Teardown clears the results and rejects outstanding requests. Hosts that inject `window.openai` use that bridge directly. Only the host can supply the tool output. An empty frame stays blank until a result arrives.
 
 Drafts show a deadline even when the next step is a wallet. The hold checks the active draft ID and expiry against the private response metadata. An interruption, expired draft or changed result cancels the hold. A new draft never inherits a prior submission. Tests exercise the protocol locally. Real ChatGPT host behavior remains an integration check.
