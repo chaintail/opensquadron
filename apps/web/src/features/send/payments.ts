@@ -12,8 +12,8 @@ export type Entry = Readonly<{
   fromLink?: boolean;
   picked?: { address: string; label: string; scope: string };
   contactNotice?: boolean;
-  pasteError?: boolean;
-  reading?: symbol;
+  /** Never retain requester-supplied names, messages or the payment URL. */
+  fromPayment?: { recipient: string; amount: string; mint: string };
 }>;
 
 export function blank(id: number): Entry {
@@ -21,7 +21,8 @@ export function blank(id: number): Entry {
 }
 
 export function chosen(entry: Entry, recipient: string, picked?: Entry["picked"]): Entry {
-  return { id: entry.id, amount: entry.amount, recipient, ...(picked ? { picked } : {}) };
+  return { id: entry.id, amount: entry.amount, recipient, ...(picked ? { picked } : {}),
+    ...(entry.fromPayment ? { fromPayment: entry.fromPayment } : {}) };
 }
 
 type Options = {
@@ -64,8 +65,7 @@ export function evaluate(entries: readonly Entry[], options: Options) {
       : amount.kind === "precision" ? asset?.decimals ? `Use at most ${asset.decimals} decimal places.` : "This token only allows whole amounts."
       : amount.kind === "reserve" ? max === "0" ? "Add SOL to cover rent before sending." : "Leave 0.00089088 SOL for rent. Choose Max to keep the reserve."
       : undefined;
-    const recipientMessage = entry.pasteError ? "Clipboard unavailable. Paste the address into this field."
-      : changed || entry.contactNotice ? "The saved contact changed. Choose the address again."
+    const recipientMessage = changed || entry.contactNotice ? "The saved contact changed. Choose the address again."
       : address && (address === vaultAddress || address === multisig || address === asset?.mint) ? "Choose a different wallet or vault."
       : address && address === payer && asset?.mint === "SOL" ? "SOL to the wallet paying the fee can’t be simulated. Connect another member wallet."
       : duplicate ? "This recipient appears more than once. Combine the amounts or use another address."
@@ -89,7 +89,7 @@ export function evaluate(entries: readonly Entry[], options: Options) {
     : asset && total && compare(total, max) > 0
       ? `Together these payments exceed the available ${shownAmount(max, symbol, asset.decimals)}${asset.mint === "SOL" ? " after the rent reserve" : ""}.`
       : null;
-  const payments: Payment[] = rows.flatMap(row => !row.entry.reading && row.amount.kind === "ok" && row.recipient.kind === "ok" && !row.recipientMessage
+  const payments: Payment[] = rows.flatMap(row => row.amount.kind === "ok" && row.recipient.kind === "ok" && !row.recipientMessage
     ? [{ recipient: row.recipient.address, amount: row.amount.value }] : []);
   const ready = payments.length === rows.length && !combinedError && !!payments[0];
   const metadata = rows.map(({ label, isNew }) => ({ label, isNew }));

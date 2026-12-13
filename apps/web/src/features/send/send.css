@@ -122,6 +122,33 @@
 .s07-draft-copied p {
   flex: 1 1 var(--layout-narrow-max);
 }
+.s07-request {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-3);
+  overflow-wrap: anywhere;
+}
+.s07-request :is(p, dl, dd, .s07-note),
+.s07-capture p {
+  margin: 0;
+}
+.s07-request bdi {
+  max-width: 100%;
+  white-space: pre-wrap;
+}
+.s07-request .os-t-caption {
+  color: var(--color-text-secondary);
+}
+.s07-capture {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+  margin-top: var(--spacing-1);
+}
+.s07-capture [role="alert"] {
+  color: var(--color-verdict-stop);
+}
 @media (min-width: 900px) {
   .s07 {
     padding-bottom: 0;
