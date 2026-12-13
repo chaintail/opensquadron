@@ -40,7 +40,10 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -52,7 +55,20 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-xhdpi")
 class PaymentLinkScreensTest {
-    @get:Rule val compose = createComposeRule()
+    private annotation class LargeSystemText
+
+    // A modal sheet is a separate window. Set the system size before the activity exists.
+    private val systemText = TestRule { next, test ->
+        if (test.getAnnotation(LargeSystemText::class.java) == null) next else object : Statement() {
+            override fun evaluate() {
+                val previous = RuntimeEnvironment.getFontScale()
+                RuntimeEnvironment.setFontScale(1.2f)
+                try { next.evaluate() } finally { RuntimeEnvironment.setFontScale(previous) }
+            }
+        }
+    }
+    private val compose = createComposeRule()
+    @get:Rule val ui: TestRule = RuleChain.outerRule(systemText).around(compose)
     private val app get() = RuntimeEnvironment.getApplication()
     private val clipboard get() = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     private val nav = object : ShellNavigator {
@@ -91,6 +107,7 @@ class PaymentLinkScreensTest {
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         val text = node.fetchSemanticsNode()
+        if (report && tag == "s07-request-note") assertTrue(text.layoutInfo.density.fontScale >= 1.2f)
         val start = text.positionInRoot
         // boundsInRoot includes the clips imposed by the sheet, page and scrolling ancestors.
         val clip = text.boundsInRoot
@@ -213,6 +230,7 @@ class PaymentLinkScreensTest {
 
     @Test
     @Config(qualifiers = "w320dp-h780dp-xhdpi")
+    @LargeSystemText
     fun pasteShowsAllTrustedFieldsSeparatelyThenNeedsExplicitCopyAndReview() {
         val rig = PaymentLinkRig()
         val f = rig.f
