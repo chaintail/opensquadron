@@ -279,6 +279,11 @@ test("all rules hold, no policy, loading, error with retry", async ({ page }) =>
 
   await page.goto(`${HARNESS}?state=loading`);
   await expect(page.getByTestId("s23")).toHaveAttribute("aria-busy", "true");
+  const screen = page.getByRole("region", { name: "Policy", exact: true });
+  await expect(screen.getByRole("heading", { name: "Policy", level: 1 })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Loading policy rules" })).toHaveCount(1);
+  expect(await screen.ariaSnapshot()).not.toMatch(/All rules hold|Checked|v0|\$|Vault|Coingecko|version|button|link/i);
+  await expect(screen.locator(".pl-grid")).toHaveAttribute("inert", "");
   // the skeleton is the final layout: the same rows exist before the data
   await expect(page.locator('[data-testid^="s23-rule-"]').first()).toBeVisible();
   const heightLoading = (await box(page.getByTestId("s23-group-policy"))).height;
@@ -290,10 +295,48 @@ test("all rules hold, no policy, loading, error with retry", async ({ page }) =>
 
   await page.goto(`${HARNESS}?state=error`);
   await expect(page.getByTestId("s23-error")).toContainText("Could not read the policy.");
+  await expect(screen).not.toHaveAttribute("aria-busy", "true");
+  await expect(screen.getByRole("alert")).toBeVisible();
+  await expect(page.getByTestId("s23-summary")).toHaveCount(0);
   await page.evaluate(() => window.__s23.recover());
-  await page.getByTestId("s23-retry").click();
+  await page.getByTestId("s23-retry").focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("s23-summary")).toContainText("2 breaches");
   await expect(page.getByTestId("s23-error")).toHaveCount(0);
+  await expect(screen.getByRole("heading", { name: "Policy", level: 1 })).toBeFocused();
+});
+
+test("prices wait separately without announcing fabricated values or hiding ready rules", async ({ page }) => {
+  await open(page, "prices-pending");
+  const prices = page.getByTestId("s23-prices");
+  await expect(prices.getByRole("status")).toHaveText("Loading prices…");
+  await expect(prices.getByRole("list")).toHaveAttribute("aria-busy", "true");
+  expect(await prices.ariaSnapshot()).not.toMatch(/SOL|\$|Pool|Coingecko/);
+  await expect(prices).not.toContainText(/SOL|\$|Pool|Coingecko/);
+  await expect(page.getByTestId("s23-summary")).toContainText("2 breaches");
+  const edit = page.getByRole("button", { name: "Edit policy" });
+  await edit.focus();
+  await page.evaluate(() => window.__s23.release());
+  await expect(prices.getByRole("status")).toHaveCount(0);
+  await expect(prices.getByRole("list")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("s23-price-SOL")).toContainText("Coingecko");
+  await expect(edit).toBeFocused();
+});
+
+test("a paused refresh labels the previous rules without a current verdict", async ({ page, context }) => {
+  await open(page, "allhold");
+  await expect(page.getByTestId("s23-summary")).toContainText("All rules hold");
+  await context.setOffline(true);
+  await page.waitForFunction(() => !navigator.onLine);
+  await page.evaluate(() => window.__s23.client.refetchQueries());
+  await expect(page.getByTestId("s23-error")).toContainText("Offline");
+  await expect(page.getByTestId("s23")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("s23-previous")).toContainText("Last verified rules");
+  await expect(page.getByTestId("s23-summary")).toHaveCount(0);
+  await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(page.getByTestId("s23-error")).toHaveCount(0);
+  await expect(page.getByTestId("s23-summary")).toContainText("All rules hold");
 });
 
 test("stale: the last read stays with the error line; watch only and non-members cannot edit", async ({ page }) => {

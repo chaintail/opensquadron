@@ -123,13 +123,13 @@ interface Control {
   fail: boolean;
   held: (() => void)[];
 }
-const control: Control = { hold: state === "loading", fail: state === "error", held: [] };
+const control: Control = { hold: state === "loading" || state === "prices-pending", fail: state === "error", held: [] };
 
 function controlled(base: DataProvider): DataProvider {
   return {
     read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
       if (control.fail) return Promise.reject(new Error("Both endpoints failed"));
-      if (!control.hold) return base.read(name, params, context);
+      if (!control.hold || (state === "prices-pending" && name !== "usePrices")) return base.read(name, params, context);
       return new Promise((resolve, reject) => {
         control.held.push(() => base.read(name, params, context).then(resolve, reject));
       });

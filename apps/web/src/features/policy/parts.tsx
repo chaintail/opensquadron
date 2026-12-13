@@ -43,7 +43,7 @@ export function StateMark({ state, word }: { state: "pass" | "breach"; word?: bo
 
 export function Summary({ breaches, checkedAt, loading, onJump }: { breaches: number; checkedAt: string | null; loading?: boolean; onJump?: () => void }) {
   const hold = breaches === 0;
-  const text = hold ? W.allHold : W.breaches(breaches);
+  const text = loading ? W.loading : hold ? W.allHold : W.breaches(breaches);
   const cls = loading ? "pl-summary" : hold ? "pl-summary pl-summary--pass" : "pl-summary pl-summary--stop";
   const body = (
     <>
@@ -51,7 +51,7 @@ export function Summary({ breaches, checkedAt, loading, onJump }: { breaches: nu
         <Glyph name={hold ? "check" : "x"} />
       </span>
       <span className="pl-summary__text os-t-label">{text}</span>
-      {checkedAt ? <span className="pl-summary__at os-t-caption">{W.checked(checkedAt)}</span> : <span className="pl-summary__at os-t-caption pl-sk">{W.checked("00:00")}</span>}
+      {checkedAt ? <span className="pl-summary__at os-t-caption">{W.checked(checkedAt)}</span> : <span className="pl-summary__at os-t-caption pl-sk">&nbsp;</span>}
     </>
   );
   // A tap on a breach summary scrolls to the first breach: a rule never changes place between visits.
@@ -60,7 +60,7 @@ export function Summary({ breaches, checkedAt, loading, onJump }: { breaches: nu
       {body}
     </button>
   ) : (
-    <div className={cls} role="status" data-testid="s23-summary" data-breaches={breaches}>
+    <div className={cls} role={loading ? undefined : "status"} aria-hidden={loading || undefined} data-testid="s23-summary" data-breaches={loading ? undefined : breaches}>
       {body}
     </div>
   );
