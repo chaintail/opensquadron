@@ -14,7 +14,8 @@ import {
 } from "@opensquadron/ui-web";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { IdentityControl, Link, ReadErrorText, explorerUrl, isRpcFailure, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
-import { usePositions, useDecisionProposals, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
+import { useVenueAccounts, useDecisionProposals, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
+import { IdleMargin, PhoenixUnavailable, usePhoenixAccounts } from "./PhoenixAccounts.tsx";
 import { compare, divide } from "@opensquadron/risk";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { ProposalNotice, useReceipt } from "../hedge/Outcome.tsx";
@@ -151,6 +152,7 @@ function CloseControl({ row, api, wide }: { row: RowView; api: CloseApi; wide: b
   }
   return (
     <Button tone="line" small={wide} wide={!wide}
+      aria-label={`Close ${row.market} ${row.side.toLowerCase()} for ${row.ownerLabel ?? row.owner}`}
       onClick={api.state?.phase === "building" ? undefined : () => start(row)}
       aria-disabled={s?.phase === "building" || undefined}
       disabled={(api.state?.phase === "building" && s?.phase !== "building") || api.pending}
@@ -181,6 +183,7 @@ function CloseSheet({
         <div className="s19-sheet" data-kind={s.draft.close.kind} data-account={s.draft.close.account}>
           <dl className="s19-detail os-t-body">
             <dt>Venue</dt><dd>{VENUE_NAMES[p.venue]}</dd>
+            <dt>Market</dt><dd>{p.symbol}-PERP · {p.side}</dd>
             <dt>Vault {s.draft.env.vaultIndex}</dt><dd>{s.draft.env.vault}</dd>
             <dt>Position</dt><dd>{p.account}</dd>
             <dt>Size to close</dt><dd>{p.sizeBase} {p.symbol} · 100%</dd>
@@ -481,16 +484,15 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const { pair, settings } = useSettings();
   const wallet = useWallet();
   const squadron = useSquadron({ multisig });
-  const positions = usePositions({ multisig });
+  const positions = useVenueAccounts({ multisig });
   // An unsettled request also needs the executed instruction that opened or closed it.
-  const needsHistory = !!positions.data?.some(p => p.pending && p.pending.state !== "filled");
-  const decisions = useDecisionProposals({ multisig }, { enabled: !!positions.data?.length && !needsHistory });
+  const needsHistory = !!positions.data?.positions.some(p => p.pending && p.pending.state !== "filled");
+  const decisions = useDecisionProposals({ multisig }, { enabled: !!positions.data?.positions.length && !needsHistory });
   const archive = useProposals({ multisig }, { enabled: needsHistory });
   const proposals = needsHistory ? archive : decisions;
   const markets = useVenueMarkets({});
   const jupiter = useVenueStatus({ venue: "jupiter" });
   const percolator = useVenueStatus({ venue: "percolator" });
-  const phoenix = useVenueStatus({ venue: "phoenix" });
 
   const [portModule, setPortModule] = useState<Awaited<ReturnType<LoadPort>> | null>(null);
   useEffect(() => {
@@ -507,20 +509,25 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   );
 
   const now = useNow();
-  const status = { jupiter: jupiter.data, percolator: percolator.data, phoenix: phoenix.data };
+  const phoenix = usePhoenixAccounts(positions.data?.positions ?? [], now);
+  const currentRead = [positions, markets, squadron, proposals].every(q => q.data !== undefined && !q.isError && !q.failureReason);
+  const status = { jupiter: jupiter.isError || jupiter.failureReason ? undefined : jupiter.data,
+    percolator: percolator.isError || percolator.failureReason ? undefined : percolator.data };
   const venues = useMemo(
     () =>
       positions.data
         ? buildVenues({
-            now, positionsAt: positions.dataUpdatedAt, positions: positions.data,
+            now, positionsAt: positions.dataUpdatedAt, positions: positions.data.positions,
             markets: markets.data ?? [],
             snapshot: squadron.data ?? null,
             proposals: proposals.data ?? [],
-            closable: (v) => (port?.venues.includes(v) ?? false) && closePathOpen(status[v]),
+            closable: (v, owner) => currentRead && (port?.venues.includes(v) ?? false) &&
+              (v === "phoenix" ? phoenix.allowed(owner) : closePathOpen(status[v], v)),
           })
         : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [now, positions.data, positions.dataUpdatedAt, markets.data, squadron.data, proposals.data, port, jupiter.data, percolator.data, phoenix.data],
+    [now, positions.data, positions.dataUpdatedAt, markets.data, squadron.data, proposals.data, port,
+      currentRead, status.jupiter, status.percolator, phoenix.checks],
   );
 
   const [close, setClose] = useState<CloseState | null>(null);
@@ -553,6 +560,13 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
     return invalidate;
   }, [invalidate, multisig, creator, eligible, adapter, settings.network, settings.serverUrl, settings.rpcPrimary, settings.rpcSecondary,
     location.hash, location.pathname, location.search, suggestion?.expiresAt, target?.key, vault]);
+  const reviewValid = useRef(false);
+  useLayoutEffect(() => {
+    const current = venues?.flatMap(venue => venue.rows).find(row => row.key === close?.account);
+    reviewValid.current = !!current?.canClose && (!close || !("draft" in close) ||
+      current.owner === close.draft.position.owner && compare(current.position.sizeBase, close.draft.position.sizeBase) === 0);
+    if ((close?.phase === "ready" || close?.phase === "building") && !reviewValid.current) dismiss();
+  }, [venues, close, dismiss]);
   const start = (row: RowView) => {
     if (!port || !snapshot || !row.canClose || close?.phase === "building" || !receipt.active() ||
         !currentSuggestion(location, multisig, "close") || (handoff && (!eligible || !accepts(row.position)))) return;
@@ -570,7 +584,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
     });
   };
   const confirm = async (draft: CloseDraft) => {
-    if (!port || !creator || !eligible || !receipt.active() || close?.phase !== "ready" || close.draft !== draft ||
+    if (!port || !creator || !eligible || !receipt.active() || !reviewValid.current || close?.phase !== "ready" || close.draft !== draft ||
         !currentSuggestion(location, multisig, "close") || draft.maxSlippageBps !== slippage ||
         (handoff && !accepts(draft.position))) return;
     const account = positionKey(draft.position);
@@ -580,7 +594,8 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
     setClose({ account, phase: "submitting", draft, attempt: mine });
     let signed: Receipt | undefined;
     const current = () => Boolean(currentSuggestion(location, multisig, "close") && mine === generation.current &&
-      adapter?.connected && adapter.publicKey?.toBase58() === creator && (signed ? receipt.matches(signed) : receipt.active()));
+      adapter?.connected && adapter.publicKey?.toBase58() === creator &&
+      (signed ? receipt.matches(signed) : reviewValid.current && receipt.active()));
     try {
       await receipt.lock(async () => {
         try {
@@ -618,16 +633,25 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
       });
     }
   };
+  const refresh = () => {
+    void positions.refetch();
+    void markets.refetch();
+    void squadron.refetch();
+    if (positions.data?.positions.length) void proposals.refetch();
+    if (positions.data?.positions.some(p => p.venue === "jupiter")) void jupiter.refetch();
+    phoenix.refresh();
+  };
   const api: CloseApi = {
     multisig, state: close, pending: receipt.blocked, problem: receipt.problem, canPropose: eligible,
-    refresh: () => { void positions.refetch(); void markets.refetch(); },
+    refresh,
     start: handoff || settings.network !== "mainnet-beta" || identity.mode === "watch" || !port || !snapshot || positions.isError ||
       proposals.isError || !proposals.data || squadron.isError ? null : start,
   };
 
   const draftStop = !suggestion ? INVALID_SUGGESTION :
     positions.isError || proposals.isError || squadron.isError || markets.isError ||
-      (target && (target.venue === "jupiter" ? jupiter : phoenix).isError) ? "Refresh the unavailable readings before review." :
+      (target?.venue === "jupiter" && jupiter.isError) || (target?.venue === "phoenix" && !phoenix.allowed(target.owner))
+      ? "Refresh the unavailable readings before review." :
     selected?.reason ?? (!port || !proposals.data ? "Checking pending proposals…" :
       !eligible ? "Connect a member wallet with proposal permission on mainnet." :
       receipt.problem ?? (receipt.pending ? "Check the previous submission before reviewing this draft." : null));
@@ -635,7 +659,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const failure = readFailure(positions);
   if (positions.isPending && !failure.retrying) body = <Skeleton wide={wide} />;
   else if (failure.failed && !venues) body = <ErrorNote error={failure.error} onRetry={() => void positions.refetch()} retrying={positions.isFetching} scheduled={failure.retrying} />;
-  else if (venues && venues.length === 0) body = <Empty multisig={multisig} />;
+  else if (venues && venues.length === 0 && !failure.failed) body = <Empty multisig={multisig} />;
   else
     body = (
       <>
@@ -649,17 +673,22 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   return (
     <div className="s19" data-testid="s19" aria-busy={positions.isPending || undefined}>
       <Styles />
+      {phoenix.readers}
       <header className="s19-head">
         <h1 className="os-t-title">Positions</h1>
         <p className="os-t-body os-muted">Track margin, liquidation risk and pending orders across vaults.</p>
       </header>
       <ProposalNotice multisig={multisig} receipt={receipt} source={settings.network === "mainnet-beta" ? port?.source ?? null : null}
         onConfirmed={() => void proposals.refetch()} />
-      {venues?.length && (squadron.isError || markets.isError || proposals.isError || (jupiter.isError && venues.some(v => v.venue === "jupiter")) ||
-        (phoenix.isError && venues.some(v => v.venue === "phoenix"))) ? (
+      {positions.data?.idle.map(row => <IdleMargin key={row.owner} row={row} multisig={multisig} now={now}
+        failed={failure.failed || !!positions.failureReason} refresh={refresh} />)}
+      {phoenix.blocked.map(owner => <PhoenixUnavailable key={owner} owner={owner} multisig={multisig} check={phoenix.checks.get(owner)!}
+        vault={snapshot?.vaults.find(v => v.address === owner)?.index} refresh={refresh} />)}
+      {venues?.length && (squadron.isError || markets.isError || proposals.isError ||
+        (jupiter.isError && venues.some(v => v.venue === "jupiter"))) ? (
         <div role="alert" className="os-card s19-note">
           <p>Some venue, permission or proposal details are unavailable. Refresh before closing.</p>
-          <Button onClick={() => [squadron, markets, proposals, jupiter, phoenix].forEach(q => { if (q.isError) void q.refetch(); })}>Refresh details</Button>
+          <Button onClick={refresh}>Refresh details</Button>
         </div>
       ) : null}
       {handoff && <section className="os-card s19-note" aria-label="Draft terms" data-testid="close-draft">

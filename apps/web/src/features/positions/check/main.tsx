@@ -11,7 +11,7 @@ import "../../../app/shell.css";
 import { App } from "../../../app/App.tsx";
 import { WATCH_STORAGE_KEY } from "../../../app/identity.tsx";
 import type { DataProvider } from "../../../data/api/index.ts";
-import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
+import { createFixtureData, createFixtureProvider, FIXTURE_USDC } from "../../../data/fixture/index.ts";
 import { STATES, editData } from "./states.ts";
 import type { StateName } from "./states.ts";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
@@ -53,6 +53,9 @@ if (host.__s19Bank && host.__s20Member) {
   data.positions = [position];
   data.proposals = [];
   data.venueStatus[position.venue] = { ...data.venueStatus[position.venue], tradable: true, closePath: true, onboarded: true, reasons: [] };
+  if (position.venue === "phoenix" && q.has("missingProof")) {
+    data.venueStatus.phoenix = { ...data.venueStatus.phoenix, tradable: false, reasons: ["G-X1b (proof/gates/x1b.json): gate evidence is missing"] };
+  }
   for (const market of data.markets) if (market.venue === position.venue && market.symbol === position.symbol) {
     market.mark.value = position.markPrice;
   }
@@ -70,6 +73,15 @@ const provider: DataProvider = {
     if (name === "useVenueMarkets" && q.has("partial")) return Promise.reject(new Error("Market data unavailable"));
     if (name === "usePositions" && state === "loading") return new Promise(() => {});
     if (name === "usePositions" && state === "error") return Promise.reject(new Error("Jupiter Perps did not answer"));
+    if (name === "usePositions" && state === "empty" && q.has("idle")) {
+      const debt = q.get("idle") === "debt";
+      context.idleBalances?.([{
+        holder: "phoenix", vaultIndex: 0, owner: data.snapshot.vaults[0]!.address,
+        asset: { mint: FIXTURE_USDC, symbol: "USDC", decimals: 6 },
+        amount: debt ? "0" : "50000001", valueUsd: debt ? "-0.000001" : "50.000001",
+        price: { source: "phoenix", value: "1", observedAt: Date.now(), stale: q.get("idle") === "stale" },
+      }]);
+    }
     return base.read(name, params, context);
   },
 };

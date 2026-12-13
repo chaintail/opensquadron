@@ -296,6 +296,39 @@ test("a market outage keeps the position and gives a recovery action", async ({ 
   await expect(page.getByRole("button", { name: "Refresh details" })).toBeVisible({ timeout: 15_000 });
 });
 
+test("a missing Phoenix proof disallows a close while retaining the position and its market", async ({ page }) => {
+  const { p, bank } = await host(page, "phoenix", "&missingProof");
+  await expect(page.getByTestId("s19-phoenix-blocked-" + p.owner)).toContainText("lacks verified trading support");
+  await expect(page.getByTestId("s19-venue-phoenix")).toContainText("SOL-PERP");
+  await expect(page.getByTestId("s19-close-" + p.account)).toHaveCount(0);
+  expect(bank.sent).toHaveLength(0);
+});
+
+test("Phoenix review identifies the owner and market and stops before a wallet request", async ({ page }) => {
+  const { p, bank } = await host(page, "phoenix");
+  await expect(page.getByRole("button", { name: /Close SOL-PERP short for Vault/ })).toBeVisible();
+  const sheet = await review(page, p);
+  await expect(sheet).toContainText("SOL-PERP · short");
+  await expect(sheet).toContainText("collateral remains in the shared trading account");
+  await page.keyboard.press("Escape");
+  await expect(sheet).not.toBeVisible();
+  expect(bank.sent).toHaveLength(0);
+});
+
+test("idle margin, debt and an expired balance cannot be mistaken for active or spendable money", async ({ page }) => {
+  for (const [mode, msg] of [["credit", "50.000001 USD"], ["debt", "-0.000001 USD"], ["stale", "Refresh to verify"]]) {
+    await page.goto(harness + "?state=empty&idle=" + mode);
+    const margin = page.getByTestId("s19-idle-phoenix-0");
+    await expect(margin).toContainText(msg!);
+    await expect(margin.getByRole("link", { name: "View assets" })).toHaveAttribute("href", `/s/${data.snapshot.multisig}/assets?vault=0`);
+    await expect(page.getByTestId("s19-empty")).toContainText("No open positions");
+    await expect(page.getByTestId("s19-venue-phoenix")).toHaveCount(0);
+    if (mode === "stale") await expect(margin).not.toContainText("50.000001");
+    if (mode === "debt") await expect(margin).toContainText("negative balance");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  }
+});
+
 test("missing fees and expired marks keep positions visible with explicit valuation limits", async ({ page }) => {
   await page.goto(harness);
   await expect(page.getByTestId("s19-valuation-jupiter")).toContainText("Net equity is unavailable");
