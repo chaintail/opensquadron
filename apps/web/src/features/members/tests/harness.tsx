@@ -22,6 +22,7 @@ export function membersData(name: string): FixtureData {
   if (name === "agent" || name === "agent-wallet") s.members = [...humans, agent];
   if (name === "excess") s.members = [...humans, { ...agent, execute: true }];
   if (name === "authority") s.configAuthority = DIRECTOR;
+  if (name === "single-vote") Object.assign(s, { threshold: 1, timeLockSec: 0 });
   if (name === "limits") {
     s.members = [...humans, agent];
     s.spendingLimits = [

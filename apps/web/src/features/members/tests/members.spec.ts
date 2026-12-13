@@ -9,6 +9,10 @@ const TREASURER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
 const AGENT = "33oevG4WYMgLNRwQ6HqdiNV4oztmkfXnF2hPYNqGMapw";
 const APP_BAR = tokens.layout.appBar;
 
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+});
+
 type Box = { x: number; y: number; width: number; height: number };
 const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= tokens.layout.desktopMin;
 
@@ -229,6 +233,7 @@ test("agent, watch, disconnected and authority-controlled accounts have no propo
     await expect(page.getByTestId("s12-settings")).toBeVisible();
     await expect(page.getByTestId("s12-change")).toHaveCount(0);
     await expect(page.getByTestId("s12-health")).toHaveAttribute("href", /\/health$/);
+    await expect(page.getByTestId("s12-change-wait")).toHaveCount(0);
   }
 });
 
@@ -245,7 +250,51 @@ test("a failed refresh blocks a stale change and recovery restores the action", 
   await page.evaluate(() => window.__s12.failNow());
   await expect(page.getByTestId("s12-error")).toBeVisible();
   await expect(page.getByTestId("s12-change")).toHaveCount(0);
+  await expect(page.getByTestId("s12-change-wait")).toHaveCount(0);
+  await expect(page.getByTestId("s12-cancel-rule")).toContainText("Refresh to check");
   await page.evaluate(() => window.__s12.recover());
   await page.getByTestId("s12-error-retry").click();
   await expect(page.getByTestId("s12-change")).toBeVisible();
+});
+
+test("the wait disclosure explains cancellation and leads to the correct setting by keyboard", async ({ page, isMobile }) => {
+  await page.emulateMedia({ colorScheme: isMobile ? "dark" : "light" });
+  await open(page, "default");
+  const disclosure = page.getByTestId("s12-wait");
+  const summary = disclosure.locator("summary");
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  await expect(disclosure).toHaveAttribute("open", "");
+  await expect(disclosure).toContainText("approved vault proposals");
+  await expect(disclosure).toContainText("separate transfer");
+  await expect(disclosure).toContainText("2 cancellation votes before execution");
+  const review = disclosure.getByRole("link", { name: "Review proposals" });
+  const edit = page.getByTestId("s12-change-wait");
+  await page.keyboard.press("Tab");
+  await expect(review).toBeFocused();
+  await expect(review).toHaveAttribute("href", /\/proposals\?tab=active$/);
+  await page.keyboard.press("Tab");
+  await expect(edit).toBeFocused();
+  for (const target of [summary, review, edit]) expect((await box(target)).height).toBeGreaterThanOrEqual(48);
+  expect(await noSideScroll(page)).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/members\/change\?edit=timelock$/);
+  await expect(page.getByTestId("wc-kind-timelock")).toHaveAttribute("aria-checked", "true");
+});
+
+test("one vote and zero delay still require action, including at narrow width", async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 320, height: 680 });
+  await open(page, "single-vote");
+  const disclosure = page.getByTestId("s12-wait");
+  await disclosure.locator("summary").click();
+  await expect(disclosure).toContainText("One member with Vote");
+  await expect(disclosure).toContainText("must still run");
+  await expect(page.getByTestId("s12-recovery")).toContainText("No wait after approval.");
+  expect(await noSideScroll(page)).toBe(true);
+  const review = disclosure.getByRole("link", { name: "Review proposals" });
+  const change = page.getByTestId("s12-change-wait");
+  const [a, b] = await Promise.all([box(review), box(change)]);
+  expect(a.y + a.height <= b.y || a.x + a.width <= b.x).toBe(true);
+  await review.click();
+  await expect(page).toHaveURL(/\/proposals\?tab=active$/);
 });
