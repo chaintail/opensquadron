@@ -62,7 +62,43 @@ Every stage emits one JSON result and exits nonzero on failure. The stage must h
 3. If a rollout fails, `rollback` identifies the previous pair while the service may be unhealthy or partly stopped. Unknown running images, missing fallback images or a changed database schema stop the rehearsal. It never executes the switch or certifies availability.
 4. After a separately authorized fallback, use `recovered` with fresh observations. Both old IDs and the previous assets must match. Keep the incident open until this succeeds.
 
-The existing application deploy scripts rebuild mutable local tags and can change persistent state. They are not digest-pinned rollback commands. Review the service-specific deployment procedure and preserve the old volumes. An application fallback does not authorize a database restore.
+## Select a recorded image in the deployment scripts
+
+See the [server](../../apps/server/ops/README.md#use-a-recorded-server-image)
+and [web](../../apps/web/ops/README.md#use-a-recorded-web-image) procedures.
+Without `--release` the scripts still build from the checkout. The release path
+uses Node 24 and the same assessor as this guide. Each script selects its own
+local image from the digest-verified change plan. Neither service drives the other.
+
+For a candidate, preview **both** services against the same fresh observations
+before a separately authorized switch. Keep the trusted digest, files and checkout
+fixed throughout. Run only one operator action at a time.
+
+```sh
+apps/server/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" inventory.json preflight
+apps/web/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" inventory.json preflight
+```
+
+Only `--apply` switches a service. The scripts re-evaluate the plan and inventory
+each time, check that the target still matches its observed state, and verify
+the selected and fallback images locally by full ID. Keep the release window
+short enough for both invocations to pass freshness checks. If the window ends
+with a partial rollout, stop and reassess the actual pair. Never refresh a
+timestamp by hand or repeat a checkout build as a fallback.
+
+The scripts pass a direct image ID through a Compose override, disable build
+and pull, and create a stopped replacement. They check the daemon's image
+identity before starting the exact new container and after health checks.
+A failed switch can interrupt service or leave a stopped container. The server
+also runs its normal state migration with the selected image. Preserve both
+volumes and the verified backup.
+
+For an independently approved fallback, use `rollback` with a new inventory
+describing the current partial or stopped pair. Use the original change
+digest. No step automatically rolls back a service or restores data. Always
+complete `postflight` or `recovered` with fresh observations of **both** services.
+Local tests use isolated fake commands. Real Compose support, images, state
+and external availability require separate operator verification.
 
 ## Local rehearsal
 
