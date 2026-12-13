@@ -1,5 +1,7 @@
 package com.opensquadron.app.feature.agents
 
+import com.opensquadron.app.feature.activity.HistoryVersion
+import com.opensquadron.app.feature.activity.v1Fixture
 import com.opensquadron.app.feature.proposals.ProposalFixtures
 import com.opensquadron.app.feature.settings.EndpointPair
 import com.opensquadron.app.feature.sign.VerifiedProposalSnapshot
@@ -41,7 +43,7 @@ internal object AgentFixtures {
     val policy by lazy { parsePolicy(signedPolicy, squad) }
 }
 
-internal class Receipt(buffer: Boolean = false, extra: Boolean = false) {
+internal class Receipt(buffer: Boolean = false, extra: Boolean = false, v1: Boolean = false) {
     private val f = AgentFixtures
     val selected = requireNotNull(f.run.chosen)
     val index = requireNotNull(f.run.proposal).index
@@ -79,12 +81,17 @@ internal class Receipt(buffer: Boolean = false, extra: Boolean = false) {
         }
         val steps = listOf(create, CreateBuilder.proposalCreate(squad, index.value, agent)) +
             if (extra) listOf(send) else emptyList()
-        val unsigned = SolanaWire.v0(agent, f.member.value, steps)
-        val signed = f.wallet.signTransaction(unsigned.wire)
-        val signature = Sig(Base58.encode(signed.copyOfRange(1, 65)))
+        val signed = if (v1) {
+            val ignored = TransactionInstruction("ComputeBudget111111111111111111111111111111", emptyList(),
+                byteArrayOf(2, 1, 0, 0, 0))
+            v1Fixture(f.wallet, listOf(ignored) + steps).first
+        } else {
+            f.wallet.signTransaction(SolanaWire.v0(agent, f.member.value, steps).wire)
+        }
+        val signature = Sig(Base58.encode(if (v1) signed.takeLast(64).toByteArray() else signed.copyOfRange(1, 65)))
         run = f.run.copy(options = f.run.options.map { if (it.id == selected.id) it.copy(plan = plan) else it },
             proposal = ProposalClaim(index, signature))
-        receipt = FinalizedCreation(900, encode.encodeToString(signed))
+        receipt = FinalizedCreation(900, encode.encodeToString(signed), if (v1) HistoryVersion.V1 else HistoryVersion.V0)
     }
 }
 
@@ -162,8 +169,9 @@ class AgentRecordsTest {
     @Test fun failedOrMalformedCreationResponsesAreNeverEvidence() {
         val sample = buildJsonObject {
             put("slot", 123)
+            put("version", 0)
             put("meta", buildJsonObject { put("err", JsonNull) })
-            put("transaction", buildJsonArray { add("AAAA"); add("base64") })
+            put("transaction", buildJsonArray { add(Receipt().receipt.wire); add("base64") })
         }
         assertEquals(123L, finalizedCreation(sample).slot)
         assertFails { finalizedCreation(JsonObject(sample - "meta")) }

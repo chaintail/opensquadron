@@ -132,6 +132,30 @@ class ActivityScreenTest {
         assertEquals(0, h.f.walletCalls)
     }
 
+    @Test fun phoneShowsV1SignedLimitsAndExactTotalUnitsWithoutChangingTheLedgerOrOpeningTheWallet() {
+        val scope = h.scope.copy(tab = ActivityTab.Squadron)
+        val rpc = v1HistoryRow(h.f.id)
+        val entry = rpc.v1entry(h.f.id)
+        val detail = verifiedDetail(entry, rpc, rpc)
+        val flow = feed(scope) { previous ->
+            val next = previous.append(ActivityAddress(h.f.id, null, 8999),
+                HistoryPage(listOf(entry), false, null))
+            next.update(next.rows.single().withDetail(scope, detail))
+        }
+        flow.load()
+        activity(flow, night = true)
+        val key = flow.window.rows.single().key
+        reach("s15-row-$key").performClick()
+        val list = compose.onNodeWithTag("s15-detail")
+        for (label in listOf("v1 · Signed transaction settings", "Priority fee · 9007199254740993 lamports total",
+            "Compute limit · 180000 units", "Account data limit · 64000 bytes", "Heap · 32768 bytes")) {
+            list.performScrollToNode(hasText(label))
+            compose.onNodeWithText(label).assertIsDisplayed()
+        }
+        reach("s15-back", "s15-detail").performClick()
+        assertEquals(0, h.f.walletCalls)
+    }
+
     @Test fun watchModeCanFilterAndRequestOnlyTheMatchingDocumentSnapshot() {
         val flow = feed {
             it.copy(rows = listOf(h.view("2", vault = 4).executionLine(), h.view().executionLine()),
