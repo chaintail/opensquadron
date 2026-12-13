@@ -28,7 +28,7 @@ export function Frame({ children, busy }: { children: ReactNode; busy?: boolean 
   );
 }
 
-export function ActivitySkeleton() {
+export function ActivitySkeleton({ resume }: { resume?: ReactNode }) {
   const noop = () => undefined;
   return (
     <Frame busy>
@@ -43,6 +43,7 @@ export function ActivitySkeleton() {
           </Button>
         </div>
       </header>
+      {resume}
       <div className="s15-filters">
         <div className="s15-chips">
           {KIND_FILTERS.filter((k) => k !== "all").map((k) => (

@@ -21,6 +21,7 @@ import { Button, Chip, SourceChip, shortKey } from "@opensquadron/ui-web";
 import { errorMessage, explorerUrl, IdentityControl, Link, navigate, rateLimit, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposals, useSquadron } from "../../data/api/index.ts";
 import { useAddressBook } from "../addressbook/store.ts";
+import { Resume } from "../overview/Resume.tsx";
 import { useLabels } from "./useLabels.ts";
 import { download } from "./download.ts";
 import { fileName, paymentFileName, paymentsCsv, toCsv, toJson } from "./export.ts";
@@ -215,7 +216,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   const old = ready && Number.isFinite(updatedAt) && now - updatedAt > FRESH_MS;
   const rentTarget = reclaiming ? (proposals.data?.find((p) => p.index === reclaiming) ?? null) : null;
 
-  if (loading && !failed) return <ActivitySkeleton />;
+  if (loading && !failed) return <ActivitySkeleton resume={<Resume multisig={multisig} />} />;
 
   return (
     <Frame>
@@ -231,6 +232,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
         </div>
       </header>
 
+      <Resume multisig={multisig} />
       {ready && rows.length > 0 ? (
         <div className="s15-filters">
           <div className="s15-chips" role="group" aria-label={W.filterKind} data-testid="s15-kind">

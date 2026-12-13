@@ -21,6 +21,10 @@
   padding-bottom: var(--spacing-5);
 }
 .s15-head { display: contents; }
+.s15-page:has(> .resume-local) {
+  grid-template-areas: "title" "actions" "resume" "filters" "meta";
+}
+.s15-page > .resume-local { grid-area: resume; }
 .s15-title { grid-area: title; margin: 0; color: var(--color-text-primary); }
 .s15-actions { grid-area: actions; display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-3); }
 .s15-actions .os-btn { width: 100%; }
@@ -183,6 +187,9 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
     align-items: center;
     row-gap: var(--spacing-4);
     padding-top: var(--spacing-2);
+  }
+  .s15-page:has(> .resume-local) {
+    grid-template-areas: "title actions" "resume resume" "filters filters" "meta meta";
   }
   .s15-actions { display: flex; }
   .s15-actions .os-btn { width: auto; height: var(--layout-control-height-small); padding-inline: var(--spacing-5); }

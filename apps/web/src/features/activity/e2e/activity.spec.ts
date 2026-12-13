@@ -12,6 +12,7 @@ import type { Page, TestInfo } from "@playwright/test";
 import { Keypair } from "@solana/web3.js";
 import { signTransactionBytes } from "../../../../e2e/support/wallet.ts";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
+import { expectReadable } from "../../../../e2e/support/readability.ts";
 import { installTestWallet } from "./wallet.ts";
 
 const RECORDED = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
@@ -240,6 +241,104 @@ test.describe("filters", () => {
     await page.getByTestId("s15-clear").click();
     await expect(page.getByTestId("s15-count")).toHaveText("2 executed");
     await expect(page.getByTestId("s15-clear")).toHaveCount(0);
+  });
+});
+
+test.describe("local status checks", () => {
+  const signature = "1".repeat(63) + "2";
+
+  /** The local development stack replaces the recorded address with its derived PDA. */
+  async function save(page: Page, index: string) {
+    const base = new URL(page.url()).pathname.split("/")[2]!;
+    expect(base).not.toBe(RECORDED);
+    const key = "opensquadron.send.pending.v1:Mainnet:" + base;
+    const value = JSON.stringify({ signature, index, lastValidBlockHeight: 100 });
+    await page.evaluate(({ key, value }) => {
+      localStorage.setItem(key, value);
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    }, { key, value });
+    return { key, value, base };
+  }
+
+  test("a device record stays separate from executed totals and exports, and opens Send", async ({ page }, info) => {
+    await boot(page, { wallet: "watch" });
+    await open(page);
+    await ready(page);
+    const group = page.getByTestId("resume-local");
+    await expect(group).toHaveCount(0);
+    const { base, key, value } = await save(page, "18446744073709551615");
+    const link = page.getByTestId("resume-send");
+    await expect(link).toHaveAttribute("href", "/s/" + base + "/send");
+    await expect(link).toContainText("Proposal #18446744073709551615");
+    await expect(group).toContainText("Saved here. Status unknown.");
+    await expect(group.locator("a")).toHaveCount(1);
+    await expect(page.getByTestId("s15-count")).toHaveText("2 executed");
+    const csv = await download(page, "s15-export-csv");
+    expect(parseCsv(csv.text).slice(1).map(row => row[0])).toEqual(["1", "4"]);
+    expect(csv.text).not.toContain(signature);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of phone(info) ? [390, 320] : [1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expectReadable(group);
+        const [top, row, next] = await Promise.all(["s15-export-csv", "resume-local", "s15-kind"].map(id => box(page, id)));
+        expect(top!.y + top!.height).toBeLessThanOrEqual(row!.y);
+        expect(row!.y + row!.height).toBeLessThanOrEqual(next!.y);
+      }
+    }
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("s07-recovery")).toContainText("proposal #18446744073709551615", { timeout: 20_000 });
+    await expect(group).toHaveCount(0);
+    expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(value);
+  });
+
+  test("a matching creator can reach the Swap status panel from Activity without a wallet prompt", async ({ page }) => {
+    await boot(page);
+    await open(page);
+    await ready(page);
+    const base = new URL(page.url()).pathname.split("/")[2]!;
+    await page.evaluate(({ base, signature }) => {
+      const creator = (globalThis as { __opensquadronLocalChain?: { signer?: string } }).__opensquadronLocalChain!.signer!;
+      const key = `opensquadron.swap.pending.v1.${base}.${creator}`;
+      localStorage.setItem(key, JSON.stringify({ index: "24", signature, lastValidBlockHeight: 100 }));
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    }, { base, signature });
+    const link = page.getByTestId("resume-swap");
+    await expect(link).toContainText("Proposal #24");
+    await expect(link).toHaveAttribute("href", "/s/" + base + "/swap");
+    await link.click();
+    await expect(page.getByRole("button", { name: "Check status" })).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator(".swap-notice").first()).toContainText("Proposal #24");
+    expect(await page.evaluate(() => (window as unknown as { __testWallet: { signed: number } }).__testWallet.signed)).toBe(0);
+  });
+
+  test("a local check remains available while history is unavailable", async ({ page }) => {
+    await boot(page, { steer: { down: true }, wallet: "none" });
+    await open(page);
+    await expect(page.getByTestId("s15-error")).toBeVisible({ timeout: 30_000 });
+    const { key } = await save(page, "21");
+    await expect(page.getByTestId("resume-send")).toContainText("Proposal #21");
+    await expect(page.getByTestId("s15-export-csv")).toBeDisabled();
+    await page.evaluate(key => {
+      localStorage.removeItem(key);
+      window.dispatchEvent(new Event("pageshow"));
+    }, key);
+    await expect(page.getByTestId("resume-local")).toHaveCount(0);
+    await expect(page.getByTestId("s15-error")).toBeVisible();
+  });
+
+  test("a delayed history read hides neither the local check nor the change to an empty history", async ({ page }) => {
+    await boot(page, { steer: { delayMs: 60_000, empty: true }, wallet: "watch" });
+    await open(page);
+    await expect(page).not.toHaveURL(new RegExp(RECORDED));
+    await expect(page.getByTestId("s15-loading")).toBeVisible();
+    await save(page, "25");
+    await expect(page.getByTestId("resume-send")).toContainText("Proposal #25");
+    await page.evaluate(() => void ((globalThis as { __opensquadronActivity?: Steer }).__opensquadronActivity!.delayMs = 0));
+    await page.clock.fastForward(60_000);
+    await expect(page.getByTestId("s15-empty")).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId("resume-send")).toHaveCount(1);
   });
 });
 
