@@ -22,6 +22,7 @@ import type { Address, PreparedTx, PreparedTxPurpose, SignAction, SignIntent, U6
 import { PREPARED_TX_PURPOSES, SIGN_ACTIONS, SIGN_ACTION_PURPOSES } from "@opensquadron/contracts";
 import { decodeTransactionAccount, decodeTransactionBuffer } from "./accounts.ts";
 import type { TransactionAccount } from "./accounts.ts";
+import { decodeBatchStopAccount, isBatchAccount, type BatchStopAccount } from "./batch.ts";
 import { equalBytes, fromBase64, hex, tryAddressBytes } from "./bytes.ts";
 import { refusal, refuse, isTxRefusedError } from "./refusal.ts";
 import type { TxRefusal } from "./refusal.ts";
@@ -100,9 +101,10 @@ const VAULT_CREATE: SquadsInstructionName[] = ["vault_transaction_create", "vaul
 
 /** Actions that act on an existing transaction and need its account as evidence. */
 const ON_TRANSACTION: readonly SignAction[] = ["approve", "reject", "cancel", "approveAndExecute", "execute", "close"];
+type ReviewedAccount = TransactionAccount | BatchStopAccount;
 
 /** The Squads instructions of an action, one per slot, in order. */
-function actionSlots(action: SignAction, account: TransactionAccount | null): SquadsInstructionName[][] {
+function actionSlots(action: SignAction, account: ReviewedAccount | null): SquadsInstructionName[][] {
   const execute: SquadsInstructionName = account?.kind === "config" ? "config_transaction_execute" : "vault_transaction_execute";
   const close: SquadsInstructionName = account?.kind === "config" ? "config_transaction_accounts_close" : "vault_transaction_accounts_close";
   switch (action) {
@@ -220,14 +222,23 @@ function readIntent(intent: SignIntent): Want {
 }
 
 /** The transaction account the person was shown, bound to the intent. */
-function readTransactionAccount(data: Uint8Array | undefined, want: Want): TransactionAccount {
+function readTransactionAccount(data: Uint8Array | undefined, want: Want): ReviewedAccount | null {
+  const batch = data instanceof Uint8Array && isBatchAccount(data);
+  if (batch && want.action !== "reject" && want.action !== "cancel") {
+    refuse("squadsInstructionNotAllowed", "a Batch permits only rejection or cancellation");
+  }
+  if (!ON_TRANSACTION.includes(want.action)) return null;
   if (!(data instanceof Uint8Array)) return refuse("declarationMismatch", `${want.action} needs the transaction account that was shown`);
-  const a = decodeTransactionAccount(data);
+  const a = batch ? decodeBatchStopAccount(data) : decodeTransactionAccount(data);
   if (a.multisig !== want.multisig) refuse("wrongMultisig", `the transaction account belongs to ${a.multisig}`);
   if (a.index !== want.index) refuse("wrongTransactionIndex", `the transaction account is index ${a.index}, shown ${String(want.index)}`);
-  if (a.kind === "vault" && a.vaultIndex !== want.vaultIndex) refuse("wrongPda", `the transaction runs as vault ${a.vaultIndex}, shown ${String(want.vaultIndex)}`);
+  if (a.kind !== "config" && a.vaultIndex !== want.vaultIndex) refuse("wrongPda", `the transaction runs as vault ${a.vaultIndex}, shown ${String(want.vaultIndex)}`);
   if (a.kind === "config" && want.vaultIndex !== null) refuse("wrongPda", "a config transaction was shown as a vault transaction");
   payloadIs(a.payload, want, "the transaction account");
+  if (a.kind === "batch") {
+    if (a.size === 0 || a.executed >= a.size) refuse("declarationMismatch", "the Batch has no remaining items");
+    if (want.action === "reject" && a.executed !== 0) refuse("declarationMismatch", "a Batch already executing cannot be rejected");
+  }
   return a;
 }
 
@@ -296,7 +307,7 @@ function check(prepared: PreparedTx, connectedKey: Address, intent: SignIntent, 
   if (want.index === null ? prepared.transactionIndex !== undefined : prepared.transactionIndex !== intent.transactionIndex) {
     refuse("wrongTransactionIndex", `declared ${String(prepared.transactionIndex)}, shown ${String(intent.transactionIndex)}`);
   }
-  const account = ON_TRANSACTION.includes(action) ? readTransactionAccount(options.transactionAccount, want) : null;
+  const account = readTransactionAccount(options.transactionAccount, want);
 
   // 1. bytes
   const parsed = decodePrepared(prepared);
@@ -333,6 +344,14 @@ function check(prepared: PreparedTx, connectedKey: Address, intent: SignIntent, 
     }
   });
   checkSequence(action, actionSlots(action, account), found);
+  if (account?.kind === "batch" && budget.length) {
+    // SQ-02 emits only the limit and price, in that order, before the one vote. Step 5
+    // below still checks exact lengths, declared units, arithmetic and the fee ceiling.
+    if (budget.length !== 2 || budget.some((position, i) => {
+      const ix = m.instructions[position]!;
+      return position !== i || ix.data[0] !== i + 2 || isWritableIndex(m, ix.programIdIndex);
+    })) refuse("computeBudgetMismatch", "unexpected compute instructions for a Batch vote");
+  }
   const names = found.map((f) => f.name);
   const declared = prepared.squadsInstructions;
   if (!isStringArray(declared) || declared.length !== names.length || declared.some((n, i) => n !== names[i])) {
@@ -476,6 +495,14 @@ function check(prepared: PreparedTx, connectedKey: Address, intent: SignIntent, 
         member("member");
         is("proposal", proposalPda(M, idx()), "wrongPda");
         if (decoded.name === "proposal_cancel_v2") system();
+        if (account?.kind === "batch") {
+          if (decoded.args.memo !== null) refuse("instructionDataMalformed", "a Batch vote cannot include a memo", i);
+          if (new Set(ix.accountIndexes).size !== n || ix.accountIndexes.includes(ix.programIdIndex) ||
+              isWritableIndex(m, ix.programIdIndex) || isWritableIndex(m, at["multisig"]!) ||
+              (decoded.name === "proposal_cancel_v2" && isWritableIndex(m, at["systemProgram"]!))) {
+            refuse("wrongAccount", "a Batch vote needs distinct roles and only the member and proposal writable", i);
+          }
+        }
         break;
       case "vault_transaction_execute":
         is("proposal", proposalPda(M, idx()), "wrongPda");

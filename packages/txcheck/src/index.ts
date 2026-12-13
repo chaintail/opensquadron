@@ -9,6 +9,8 @@ export { assertProposalOnly, checkProposalOnly, resolveVaultMessageKeys, AGENT_P
 export { SIGN_ACTIONS, SIGN_ACTION_PURPOSES } from "@opensquadron/contracts";
 export { decodeTransactionAccount, decodeTransactionBuffer, ACCOUNT_DISCRIMINATORS } from "./accounts.ts";
 export type { TransactionAccount, TransactionBufferAccount } from "./accounts.ts";
+export { decodeBatchStopAccount, isBatchAccount } from "./batch.ts";
+export type { BatchStopAccount } from "./batch.ts";
 export { sha256Hex } from "./sha256.ts";
 export { TX_REFUSAL_CODES, TX_REFUSAL_MESSAGES, TxRefusedError, isTxRefusedError } from "./refusal.ts";
 export type { TxRefusal, TxRefusalCode } from "./refusal.ts";

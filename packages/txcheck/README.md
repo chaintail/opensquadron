@@ -24,6 +24,7 @@ The intent (`SignIntent`, contracts v1.2) is required. It names the action the p
 | Action | Evidence |
 |---|---|
 | `approve`, `reject`, `cancel`, `approveAndExecute`, `execute`, `close` | `transactionAccount`: the VaultTransaction or ConfigTransaction account at the index |
+| `reject` or `cancel` on a Batch | `transactionAccount`: the complete 91-byte Batch at that index, read independently from both endpoints |
 | `vault.create`, `vault.createAndApprove` from a buffer, `buffer.close` | `transactionBuffer`: the TransactionBuffer account |
 | `buffer.write` | `vaultMessage`: the complete compact message the buffer will hold |
 | agent guard, when a vault message loads from tables | `lookupTables`: the table contents by address |
@@ -55,6 +56,26 @@ The intent (`SignIntent`, contracts v1.2) is required. It names the action the p
 `assertProposalOnly` classifies every instruction from the bytes first. Any vote (approve, reject, cancel) gets `agentVoteForbidden`, any execute or spending-limit use gets `agentExecuteForbidden`, and any config or creation instruction gets `agentConfigForbidden`. Any other program gets `agentInstructionForbidden`. This happens even when the transaction declares those instructions honestly. Only `proposal.create` and `buffer.step` are agent purposes, and `vault.create` and `buffer.write` agent actions. Then the full rule runs with the agent key as the connected key and the agent's intent. Last, the complete vault message (inline, from the buffer account, or the complete message a buffer step writes) is resolved through `lookupTables`, and no key in it may be the Squads program; a table the agent did not read refuses.
 
 Every refusal code is listed in `TX_REFUSAL_CODES`, with its sentence in `TX_REFUSAL_MESSAGES`. The response to the review `review-txcheck-gemini.md` is in `REVIEW-RESPONSE.md`.
+
+## Batch rejection and cancellation
+
+Use `isBatchAccount` only for discriminator dispatch. `decodeBatchStopAccount` checks the
+fixed layout from Squads v4 `3a39735`, including the transaction and vault bumps and an
+execution count no larger than the item count. Empty or completed headers can be
+displayed. The ordinary transaction decoder remains limited to vault and config accounts.
+
+For a vote, show the reviewed member, multisig, exact index, vault and progress. The
+intent hashes every byte of the reviewed header, including the creator, size and executed
+count. This binds the local review to its evidence. The on-chain vote itself carries no
+Batch hash. The caller checks current membership, status, account addresses, owners,
+proposal allocation and freshness independently before asking for a signature.
+
+Only a pending Batch with remaining items admits a protective vote. Rejection requires
+zero executed items. Cancellation uses `proposal_cancel_v2` and can stop the remainder
+after partial execution. Earlier items stay executed. The envelope holds one memo-free
+vote with the connected member as payer and sole signer. It may carry the standard
+compute limit and price before the vote, subject to the same fee ceiling. The gate
+refuses approval, execution, closing and all agent votes.
 
 ## What this package does not see
 

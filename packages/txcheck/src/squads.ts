@@ -119,11 +119,17 @@ export function programConfigPda(): Address {
 export function multisigPda(createKey: Address): Address {
   return pda([SEED_PREFIX, enc.encode("multisig"), addressBytes(createKey)]);
 }
+export function findVaultPda(multisig: Address, index: number): [PublicKey, number] {
+  return PublicKey.findProgramAddressSync([SEED_PREFIX, addressBytes(multisig), enc.encode("vault"), Uint8Array.of(index)], PROGRAM);
+}
 export function vaultPda(multisig: Address, index: number): Address {
-  return pda([SEED_PREFIX, addressBytes(multisig), enc.encode("vault"), Uint8Array.of(index)]);
+  return findVaultPda(multisig, index)[0].toBase58();
+}
+export function findTransactionPda(multisig: Address, index: bigint): [PublicKey, number] {
+  return PublicKey.findProgramAddressSync([SEED_PREFIX, addressBytes(multisig), enc.encode("transaction"), u64Le(index)], PROGRAM);
 }
 export function transactionPda(multisig: Address, index: bigint): Address {
-  return pda([SEED_PREFIX, addressBytes(multisig), enc.encode("transaction"), u64Le(index)]);
+  return findTransactionPda(multisig, index)[0].toBase58();
 }
 export function proposalPda(multisig: Address, index: bigint): Address {
   return pda([SEED_PREFIX, addressBytes(multisig), enc.encode("transaction"), u64Le(index), enc.encode("proposal")]);
