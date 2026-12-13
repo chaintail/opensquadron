@@ -2,7 +2,10 @@ import { memo, useCallback, useMemo, useSyncExternalStore } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { Glyph } from "@opensquadron/ui-web";
 import { Link, useIdentity, useSettings } from "../../app/index.ts";
+import { useProposalHistory } from "../../data/api/index.ts";
 import { onWalletChange, walletCurrent } from "../connect/walletCurrent.ts";
+import { EXECUTION_HINTS } from "../sign/recovery.ts";
+import { SavedChecks } from "./SavedChecks.tsx";
 import type { Viewer } from "./model.ts";
 import { creationMatches, returnIndex, returnKeys, type ReturnKey } from "./returns.ts";
 import "./resume.css";
@@ -65,7 +68,7 @@ function CheckLink(props: CheckProps) {
     <Link className="resume-check os-press" to={path} data-testid={`resume-${kind}`}>
       <span className="resume-label">
         <span className="os-t-label">{kind === "create" ? "Squadron creation" : <>Proposal <bdi>#{props.index}</bdi></>}</span>
-        <span className="os-t-caption">Saved here. Status unknown.</span>
+        <span className="os-t-caption">{kind === "send" ? "Shared on this device" : "This wallet"} · Saved here. Status unknown.</span>
       </span>
       <span className="resume-action os-t-label">{action}<Glyph name="right" /></span>
     </Link>
@@ -75,10 +78,19 @@ function CheckLink(props: CheckProps) {
 /** Same return path whether visiting the balance or looking for a past payment. */
 export const Resume = memo(function Resume({ multisig }: { multisig: string }) {
   const viewer = useCurrentViewer();
-  return <ResumeLinks multisig={multisig} creator={viewer.canSign ? viewer.key : null} />;
+  // Observe the page Activity already loaded. Never request or advance its history.
+  const history = useProposalHistory({ multisig }, { enabled: false });
+  return <ResumeLinks multisig={multisig} creator={viewer.canSign ? viewer.key : null} recent={history.firstPage?.rows} activity />;
 });
 
-export const ResumeLinks = memo(function ResumeLinks({ multisig, creator }: { multisig: string; creator: string | null }) {
+interface Props {
+  multisig: string;
+  creator: string | null;
+  recent?: readonly { index: string }[];
+  activity?: boolean;
+}
+
+export const ResumeLinks = memo(function ResumeLinks({ multisig, creator, recent, activity }: Props) {
   const { settings, pair } = useSettings();
   const keys = returnKeys(settings.network, multisig, creator, pair.ok);
   const send = useIndex("send", keys.send);
@@ -86,13 +98,17 @@ export const ResumeLinks = memo(function ResumeLinks({ multisig, creator }: { mu
   const readCreation = useCallback(() => keys.create && creator && creationMatches(settings.network, creator, multisig)
     ? multisig : null, [keys.create, settings.network, creator, multisig]);
   const creation = useReceipt(keys.create, readCreation);
-  if (!send && !swap && !creation) return null;
+  const scope = useMemo(() => ({ multisig, creator, network: settings.network }), [multisig, creator, settings.network]);
+  // Reserve one lookup for the number entered on this device.
+  const hints = useMemo(() => recent?.slice(0, EXECUTION_HINTS - 1).map(row => row.index) ?? [], [recent]);
+  if (!keys.send) return null;
   const path = `/s/${encodeURIComponent(multisig)}`;
   return (
-    <div className="resume-local" role="group" aria-label="Saved on this device" data-testid="resume-local">
+    <SavedChecks key={JSON.stringify(scope)} scope={scope} hints={hints} activity={activity}
+      linked={!!(send || swap || creation)}>
       {send && <CheckLink path={path} kind="send" index={send} />}
       {swap && <CheckLink path={path} kind="swap" index={swap} />}
       {creation && <CheckLink kind="create" />}
-    </div>
+    </SavedChecks>
   );
 });

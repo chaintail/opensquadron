@@ -229,7 +229,7 @@ function Home({ multisig, queries, viewer }: { multisig: string; queries: Return
               fetching={overview.isFetching}
             />
           ) : null}
-          <ResumeLinks multisig={multisig} creator={canSign ? viewerKey : null} />
+          <ResumeLinks multisig={multisig} creator={canSign ? viewerKey : null} recent={proposals.data} />
           {metricModel && ov && summary ? (
             <Metrics
               model={metricModel}
