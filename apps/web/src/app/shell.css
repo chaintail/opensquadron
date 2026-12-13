@@ -120,6 +120,38 @@
   }
 }
 
+/* The static advice remains usable if boot.js itself is missing. Delay only
+ * its visibility in that case, with no motion or new network dependency. */
+#os-startup:not([data-ready]) {
+  animation: os-startup-wait 0s 6s backwards;
+}
+@keyframes os-startup-wait {
+  from { visibility: hidden; }
+}
+@media (scripting: none) {
+  #os-startup:not([data-ready]) { animation: none; }
+}
+#os-startup {
+  max-width: 32rem;
+  margin: 15vh auto 0;
+  padding: var(--spacing-4);
+}
+#os-startup h1 {
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-semibold);
+}
+#os-startup p {
+  margin-block: var(--spacing-3);
+}
+#os-startup button {
+  min-height: 44px;
+  padding: var(--spacing-3) var(--spacing-4);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
 /* ---------- Topaz's splash (index.html, public/boot.js) ---------- */
 .os-splash {
   display: none;
