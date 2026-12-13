@@ -17,6 +17,7 @@ public struct SignSheetView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var copiedSignature = false
     @State private var priceExpired = false
+    @State private var positionExpired = false
 
     public init(
         controller: SignSessionController,
@@ -76,6 +77,14 @@ public struct SignSheetView: View {
                 do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
             }
             if !Task.isCancelled { priceExpired = true }
+        }
+        .task(id: controller.jupiterReview?.desk.observedAt) {
+            positionExpired = false
+            guard let review = controller.jupiterReview else { return }
+            while review.isCurrent(now: controller.nowProvider()) {
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+            if !Task.isCancelled { positionExpired = true }
         }
         .onOpenURL { url in
             _ = DeeplinkWalletManager.shared.handleRedirect(url)
@@ -175,6 +184,25 @@ public struct SignSheetView: View {
                 )
             }
 
+            if let review = controller.jupiterReview {
+                VStack(alignment: .leading, spacing: TreasuryStyle.inset) {
+                    JupiterTermsSummary(desk: review.desk, economics: review.economics,
+                                        maximumPrice: review.maximumPrice, limit: review.limitPrice)
+                    JupiterSourceAge(desk: review.desk)
+                    JupiterFigure("Your network fee", SendAmount.sol(review.feeLamports))
+                    JupiterSimulationDetails(desk: review.desk, rent: review.rent,
+                                             request: review.requestAddress, escrow: review.escrow)
+                    Text(review.desk.target.opening
+                         ? "The vault can lose its USDC collateral if the short is liquidated."
+                         : "The close applies to the full position at the time of the keeper fill.")
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(TreasuryStyle.inset)
+                .background(TreasuryStyle.raised, in: RoundedRectangle(cornerRadius: TreasuryStyle.radius))
+                .kitTestId("s11-jupiter-review")
+            }
+
             if !combinedFlags.isEmpty || (needsAck && isConfig) {
                 warningsCard(
                     flags: combinedFlags,
@@ -253,7 +281,7 @@ public struct SignSheetView: View {
             let needsAck = SignRules.needsAcknowledgement(action: controller.action, read: read, projection: controller.projection)
             let walletName = controller.wallet?.identity?.walletName ?? "wallet"
             let doneLabel = "Opening \(walletName)"
-            let longHold = controller.swapReview != nil || SignRules.usesLongHold(action: controller.action, needsAck: needsAck)
+            let longHold = controller.hasMarketReview || SignRules.usesLongHold(action: controller.action, needsAck: needsAck)
             let isDanger = controller.action == .reject || (needsAck && controller.action.holdVerb == .approve)
 
             footerChrome {
@@ -265,6 +293,11 @@ public struct SignSheetView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                } else if controller.jupiterReview != nil && positionExpired {
+                    Button("Refresh expired position check") { Task { await controller.load() } }
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                        .kitTestId("s11-jupiter-refresh")
                 } else if controller.swapReview != nil && priceExpired {
                     Button("Refresh expired price") { Task { await controller.load() } }
                         .buttonStyle(.borderedProminent)
@@ -306,7 +339,7 @@ public struct SignSheetView: View {
                         ) {
                             Task { await controller.confirmHold() }
                         }
-                        .disabled(!controller.canConfirmHold || (controller.swapReview != nil && !handoffAllowed))
+                        .disabled(!controller.canConfirmHold || (controller.hasMarketReview && !handoffAllowed))
                     }
                 }
 
@@ -546,7 +579,7 @@ public struct SignSheetView: View {
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(controller.action.resultWord)
+                    Text(isKeeperExecute ? "Request submitted" : controller.action.resultWord)
                         .kitText(OSType.title)
                         .foregroundStyle(.primary)
                     if let formationRead {
@@ -586,9 +619,19 @@ public struct SignSheetView: View {
                     executeSig: signature,
                     sentAtMs: completedAtMs
                 )
+                if let jupiter = controller.jupiterReview {
+                    ReviewKey("Jupiter request", jupiter.requestAddress)
+                    Link("View request on Solana Explorer",
+                         destination: ProposalModel.explorerAddressURL(jupiter.requestAddress))
+                        .frame(minHeight: TreasuryStyle.target)
+                    Text("Refresh Positions to check the keeper outcome. Verify a fill or a refund before proposing again.")
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
-            if case .failed(let failedSettlement) = controller.settlement, failedSettlement.retryable {
+            if case .failed(let failedSettlement) = controller.settlement, failedSettlement.retryable,
+               !initialRead.requiresJupiterProof {
                 KitButton("Try execute again", tone: .primary, wide: true, testId: "s11-retry") {
                     Task { await controller.retry() }
                 }
@@ -928,14 +971,22 @@ public struct SignSheetView: View {
             Divider()
             settlementStepRow(
                 state: keeperStepState,
-                title: "Waiting for keeper",
+                title: settlement == nil ? "Keeper status unverified" : "Waiting for keeper",
                 trailing: pending.map { "expires in\(KitNumber.nbsp)\(KitTime.countdown(ms: max(0, $0.expiresAt - nowMs)))" },
                 detail: requestAddress.map { "request \(KitTime.shortKey($0))" },
                 testId: "s11-step-keeper"
             )
             Divider()
             switch settlement {
-            case nil, .pending:
+            case nil:
+                settlementStepRow(
+                    state: .todo,
+                    title: "Check settlement",
+                    trailing: nil,
+                    detail: "Execution alone cannot confirm a fill or a refund.",
+                    testId: "s11-step-fill"
+                )
+            case .pending:
                 settlementStepRow(
                     state: .todo,
                     title: "Filled",

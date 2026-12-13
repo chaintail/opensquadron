@@ -32,6 +32,7 @@ public struct PreparedSigningTransaction: Equatable, Sendable {
     public let vaultChecked: Bool
     public let lastValidBlockHeight: UInt64
     public let swapReview: StoredSwapReview?
+    public let jupiterReview: StoredJupiterReview?
 
     public init(
         transaction: UnsignedTransaction,
@@ -39,7 +40,8 @@ public struct PreparedSigningTransaction: Equatable, Sendable {
         voteChecked: Bool = false,
         vaultChecked: Bool = false,
         lastValidBlockHeight: UInt64,
-        swapReview: StoredSwapReview? = nil
+        swapReview: StoredSwapReview? = nil,
+        jupiterReview: StoredJupiterReview? = nil
     ) {
         self.transaction = transaction
         self.executeChecked = executeChecked
@@ -47,6 +49,7 @@ public struct PreparedSigningTransaction: Equatable, Sendable {
         self.vaultChecked = vaultChecked
         self.lastValidBlockHeight = lastValidBlockHeight
         self.swapReview = swapReview
+        self.jupiterReview = jupiterReview
     }
 }
 
@@ -69,6 +72,7 @@ public enum SignatureCheckOutcome: Equatable, Sendable {
 public protocol SignChainBackend: Sendable {
     func verifyMainnet() async throws
     func revalidateSwap(_ review: StoredSwapReview, state: VerifiedProposalState) async throws
+    func revalidateJupiter(_ review: StoredJupiterReview, state: VerifiedProposalState) async throws
     func readProposal(multisig: String, index: String) async throws -> SignReadOutcome
     func prepareTransaction(
         action: SignSheetAction,
@@ -104,6 +108,9 @@ public extension SignChainBackend {
     func verifyMainnet() async throws { throw MainnetVerificationError.unavailable }
     func revalidateSwap(_ review: StoredSwapReview, state: VerifiedProposalState) async throws {
         throw SwapError.unsafe
+    }
+    func revalidateJupiter(_ review: StoredJupiterReview, state: VerifiedProposalState) async throws {
+        throw JupiterPositionError.changed
     }
 
     func prepareTransactionWithExpiry(
@@ -537,6 +544,10 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         try await SwapProposalComposer(rpc: rpc, client: swapClient).revalidateStored(review, state: state)
     }
 
+    public func revalidateJupiter(_ review: StoredJupiterReview, state: VerifiedProposalState) async throws {
+        try await JupiterProposalComposer(rpc: rpc).revalidateStored(review, state: state)
+    }
+
     /// Confirms the recent blockhash and its `lastValidBlockHeight` across both independent RPC
     /// endpoints before constructing the transaction (AND-07).
     public func prepareTransactionWithExpiry(
@@ -557,6 +568,22 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         do {
             if (action == .approve || action == .execute), !read.paymentsVerified {
                 throw SignPrepareError.refused(SignRules.unverifiedPayments)
+            }
+            if (action == .approve || action == .execute), read.requiresJupiterProof {
+                if let reason = read.jupiterRestriction { throw reason }
+                guard let state = read.verifiedState, state.multisigAddress == read.multisig,
+                      state.transactionIndex == read.index, programId == SquadsPda.programId
+                else { throw JupiterPositionError.changed }
+                let review = try await JupiterProposalComposer(rpc: rpc).prepareStored(
+                    state, member: member, action: action == .approve ? .approve : .execute, hash: verifiedBlock
+                )
+                guard review.actions == read.actions, review.slot >= read.slot
+                else { throw JupiterPositionError.changed }
+                return PreparedSigningTransaction(
+                    transaction: review.transaction, executeChecked: action == .execute,
+                    voteChecked: action == .approve, vaultChecked: true,
+                    lastValidBlockHeight: verifiedBlock.lastValidBlockHeight, jupiterReview: review
+                )
             }
             if (action == .approve || action == .execute), read.requiresSwapProof {
                 guard let state = read.verifiedState, state.multisigAddress == read.multisig,
@@ -640,6 +667,10 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         } catch let mismatch as VerificationMismatchError {
             throw SignPrepareError.endpointMismatch(endpoints: mismatch.read.endpoints)
         } catch let refusal as SwapError {
+            throw SignPrepareError.refused(refusal.localizedDescription)
+        } catch let refusal as JupiterPositionError {
+            throw SignPrepareError.refused(refusal.localizedDescription)
+        } catch let refusal as VaultProposalError {
             throw SignPrepareError.refused(refusal.localizedDescription)
         } catch let txErr as TransactionBuildError {
             switch txErr {
@@ -875,12 +906,14 @@ public final class SignSessionController: ObservableObject {
     @Published private(set) var voteChecked = false
     @Published private(set) var vaultChecked = false
     @Published private(set) var swapReview: StoredSwapReview?
+    @Published private(set) var jupiterReview: StoredJupiterReview?
+    var hasMarketReview: Bool { swapReview != nil || jupiterReview != nil }
     let swapForeground = CreationForeground()
     var isCurrentScope: @MainActor () -> Bool = { true }
     var onSubmissionChange: (@MainActor () -> Void)?
 
     func updateForeground(_ allowed: Bool) {
-        if swapReview != nil, allowed != swapForeground.allowed { objectWillChange.send() }
+        if hasMarketReview, allowed != swapForeground.allowed { objectWillChange.send() }
         swapForeground.update(allowed)
     }
 
@@ -1009,6 +1042,9 @@ public final class SignSessionController: ObservableObject {
         if blocksUnknownInstructions && read.requiresSwapProof {
             guard let swapReview, swapReview.marketQuote.isFresh(), swapForeground.allowed else { return false }
         }
+        if blocksUnknownInstructions && read.requiresJupiterProof {
+            guard let jupiterReview, jupiterReview.isCurrent(now: nowProvider()), swapForeground.allowed else { return false }
+        }
         if SignRules.needsAcknowledgement(action: action, read: read, projection: projection) {
             return acknowledged
         }
@@ -1023,6 +1059,7 @@ public final class SignSessionController: ObservableObject {
         voteChecked = false
         vaultChecked = false
         swapReview = nil
+        jupiterReview = nil
         acknowledged = false
         phase = .checking
         // AND-08: disconnected sessions never reconcile another member's pending record.
@@ -1152,6 +1189,10 @@ public final class SignSessionController: ObservableObject {
                 guard self.operationID == ticket, self.stillCurrent(identity) else { throw CancellationError() }
                 if let swap = self.swapReview {
                     guard self.swapForeground.allowed, swap.marketQuote.isFresh() else { throw SwapError.expired }
+                }
+                if let jupiter = self.jupiterReview {
+                    guard self.swapForeground.allowed, jupiter.isCurrent(now: self.nowProvider())
+                    else { throw JupiterPositionError.stale }
                 }
                 return try await wallet.signTransaction(prepared)
             }
@@ -1286,8 +1327,22 @@ public final class SignSessionController: ObservableObject {
                     } while !swapForeground.allowed
                     guard proof.marketQuote.isFresh() else { throw SwapError.expired }
                 }
+                if blocksUnknownInstructions && (shown.requiresJupiterProof || read.requiresJupiterProof) {
+                    guard let proof = jupiterReview, let state = read.verifiedState,
+                          proof.member == identity.publicKey, SignRules.sameShown(shown, read)
+                    else { throw JupiterPositionError.changed }
+                    repeat {
+                        try await swapForeground.wait()
+                        try await backend.revalidateJupiter(proof, state: state)
+                        guard operationID == ticket, stillCurrent(identity) else { return nil }
+                    } while !swapForeground.allowed
+                    guard proof.isCurrent(now: nowProvider()) else { throw JupiterPositionError.stale }
+                }
                 return read
             }
+        } catch let reason as JupiterPositionError {
+            guard operationID == ticket, stillCurrent(identity) else { return nil }
+            phase = .blocked(read: nil, reason: .refused(reason.localizedDescription))
         } catch let swap as SwapError {
             guard operationID == ticket, stillCurrent(identity) else { return nil }
             phase = .blocked(read: nil, reason: .refused(swap.localizedDescription))
@@ -1851,6 +1906,21 @@ public final class SignSessionController: ObservableObject {
                 }
                 swapReview = review
             } else { swapReview = nil }
+            if blocksUnknownInstructions && read.requiresJupiterProof {
+                guard let review = prepared.jupiterReview, review.transaction == prepared.transaction,
+                      review.action == (action == .approve ? .approve : .execute),
+                      review.member == identity.publicKey, review.isCurrent(now: nowProvider()),
+                      review.index == read.index, review.desk.target.multisig == read.multisig,
+                      review.desk.target.vault == read.vaultAddress, review.desk.endpoints == read.endpoints,
+                      review.blockhash.lastValidBlockHeight == prepared.lastValidBlockHeight,
+                      review.actions == read.actions, review.slot >= read.slot, prepared.vaultChecked,
+                      action != .approve || prepared.voteChecked
+                else {
+                    phase = .blocked(read: read, reason: .refused(JupiterPositionError.changed.localizedDescription))
+                    return
+                }
+                jupiterReview = review
+            } else { jupiterReview = nil }
             voteChecked = prepared.voteChecked
             vaultChecked = prepared.vaultChecked
             preparedLastValidBlockHeight = prepared.lastValidBlockHeight
