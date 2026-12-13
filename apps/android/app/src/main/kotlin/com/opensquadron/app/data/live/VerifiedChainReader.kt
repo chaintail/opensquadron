@@ -239,6 +239,76 @@ internal class VerifiedChainReader(
         RepositoryResult.Success(view)
     }
 
+    internal fun loadBatchPage(binding: BatchBinding, first: Long): BatchRead {
+        try {
+            require(rpc.hasIndependentEndpoints())
+            rpc.verifyMainnet()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return BatchRead.Problem(BatchProblem.Network)
+        }
+        val view = binding.proposal
+        val reader = BatchPageReader(
+            binding, read = { keys, floor -> readVerifiedBatch(keys, floor) },
+            verifyParent = { rows -> checkedBatchParent(binding, rows) },
+            decode = { items, vault, floor, receipts ->
+                val all = items.flatten()
+                val metadataPrograms = setOf(Programs.TOKEN, Programs.TOKEN_2022, Programs.ATA,
+                    JupiterSwap.PROGRAM, PercolatorDecoder.PROGRAM)
+                val candidates = all.filter { it.programId.value in metadataPrograms }.flatMap { ix ->
+                    if (ix.programId.value == JupiterSwap.PROGRAM) ix.keys.take(13) else ix.keys
+                }.map { it.pubkey }.distinct()
+                if (candidates.size > 50) throw BatchReadFailure(BatchRead.Problem(BatchProblem.TooLarge))
+                val tokens = resolveVerifiedTokenMetadata(all, floor, view.read.endpoints, receipts)
+                items.map { instructions ->
+                    // An initialization in one child cannot establish an owner in any other.
+                    val portfolios = resolveVerifiedPercolatorPortfolios(instructions, floor, view.read.endpoints, receipts)
+                    decoderRegistry.decodeAllWithPhoenix(instructions, tokens.copy(vault = vault,
+                        percolatorPortfolioOwners = portfolios, requireVerifiedPortfolioOwners = true))
+                }
+            },
+        )
+        return try {
+            when (val result = executeChain { RepositoryResult.Success(reader.load(first)) }) {
+                is RepositoryResult.Success -> result.value
+                is RepositoryResult.EndpointMismatch -> BatchRead.Problem(BatchProblem.Disagreement)
+                is RepositoryResult.Failure -> when (result.code) {
+                    "INVALID_ACCOUNT", "PDA_MISMATCH", "DECODE_ERROR", "INVALID_DATA", "STALE_CONTEXT" ->
+                        BatchRead.Problem(BatchProblem.Changed)
+                    else -> BatchRead.Problem(BatchProblem.Unavailable)
+                }
+                else -> BatchRead.Problem(BatchProblem.Unavailable)
+            }
+        } catch (invalid: BatchReadFailure) {
+            invalid.problem
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            BatchRead.Problem(BatchProblem.Unavailable)
+        }
+    }
+
+    private fun checkedBatchParent(binding: BatchBinding, rows: ReadVerifiedResult): BatchAccount {
+        val view = binding.proposal
+        val ms = requireNotNull(rows.accounts[0])
+        val proposal = requireNotNull(rows.accounts[1])
+        val tx = requireNotNull(rows.accounts[2])
+        val roster = executionRoster(ms, view.multisig)
+        val fresh = assembleProposal(
+            view.multisig, ms, roster, view.index, BigInteger(view.index.value),
+            view.pdas.proposal.value, view.pdas.transaction.value, proposal, tx,
+            rows.read.copy(accounts = rows.read.accounts.take(3)), strictDescriptors = true,
+        )
+        fun permitted(mask: Int) = roster.members.filter { (it.permissions.mask and mask) != 0 }.map { Address(it.key) }
+        // BatchPageReader checked the new hashes, endpoint order and slot floor. Compare
+        // every displayed field too, including vote arrays and current role assignments.
+        val actual = BatchBinding(fresh.copy(read = view.read), roster.members.map { Address(it.key) }.toSet(),
+            permitted(2), permitted(4), roster.timeLock)
+        if (actual != binding) throw BatchReadFailure(BatchRead.Problem(BatchProblem.Changed))
+        return SquadsAccounts.decode(tx.owner.value, decodeBase64Exact(tx.dataB64), "Batch") as BatchAccount
+    }
+
     fun loadProposals(multisig: Address): RepositoryResult<List<ProposalView>> = executeChain {
         val initial = readVerifiedBatch(listOf(multisig.value))
         val multisigInfo = initial.accounts.single() ?: return@executeChain RepositoryResult.NotFound("squadron")
@@ -578,7 +648,14 @@ internal class VerifiedChainReader(
 
         val txBytes = decodeBase64Exact(txInfo.dataB64)
         val storedTx = SquadsAccounts.decode(txInfo.owner.value, txBytes)
-        if (strictDescriptors) {
+        if (storedTx is BatchAccount) {
+            if (GovernancePda.multisig(multisigAccount.createKey).bump != multisigAccount.bump ||
+                SquadsPda.proposal(multisig.value, index.value).bump != proposal.bump ||
+                listOf(proposal.approved, proposal.rejected, proposal.cancelled).any { it.toSet().size != it.size } ||
+                proposal.approved.intersect(proposal.rejected.toSet()).isNotEmpty()
+            ) throw ChainDataException("INVALID_ACCOUNT", "Batch proposal or voter record is invalid.")
+        }
+        if (strictDescriptors || storedTx is BatchAccount) {
             val bump = SquadsPda.transaction(multisig.value, index.value).bump
             val valid = when (storedTx) {
                 is ConfigTransactionAccount -> storedTx.bump == bump
