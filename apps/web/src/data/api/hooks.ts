@@ -6,7 +6,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
 import type { DataProvider } from "./provider.ts";
 import type { ProposalHistoryProgress } from "@opensquadron/squads";
-import { historyPage, combineHistory, ledgerLifetime, readRoster, readDecisions, readVenueAccounts } from "./windows.ts";
+import { historyPage, combineHistory, ledgerLifetime, readRoster, readDecisions, readAccountBalances, readVenueAccounts } from "./windows.ts";
 import { dataQueryOptions } from "./query.ts";
 
 const ProviderContext = createContext<DataProvider | null>(null);
@@ -153,6 +153,18 @@ export function useAvailableSquadrons(options: DataHookOptions = {}) {
 export const useSquadrons = (params: DataHookParams<"useSquadrons"> = {}, options?: DataHookOptions) => useData("useSquadrons", params, options);
 export const useSquadron = (params: DataHookParams<"useSquadron">, options?: DataHookOptions) => useData("useSquadron", params, options);
 export const useOverview = (params: DataHookParams<"useOverview">, options?: DataHookOptions) => useData("useOverview", params, options);
+/** Same invalidation family as balances, isolated from source-free caches. */
+export function useAccountBalances(params: DataHookParams<"useBalances">, options: DataHookOptions = {}) {
+  const provider = useContext(ProviderContext);
+  if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const base = dataQueryOptions(provider, "useBalances", params);
+  return useQuery({
+    queryKey: [...base.queryKey, "token-accounts"] as const,
+    queryFn: ({ signal }) => readAccountBalances(provider, base.queryKey[4], signal),
+    enabled: options.enabled,
+  });
+}
+
 export const useBalances = (params: DataHookParams<"useBalances">, options?: DataHookOptions) => useData("useBalances", params, options);
 export const useProposals = (params: DataHookParams<"useProposals">, options?: DataHookOptions) => useData("useProposals", params, options);
 export const useProposal = (params: DataHookParams<"useProposal">, options?: DataHookOptions) => useData("useProposal", params, options);
