@@ -138,6 +138,7 @@ jobs:
           fi
           OSQ_ANDROID_LITESVM_JSON="$(head -n 1 "$bridge_json")"
           export OSQ_ANDROID_LITESVM_JSON
+          curl -sf "$(node -e 'console.log(JSON.parse(process.env.OSQ_ANDROID_LITESVM_JSON).controlUrl)')/health"
           gradle $GRADLE_ARGS :app:testDebugUnitTest --rerun --tests "com.opensquadron.app.feature.sign.SignLiteSvmBridgeTest"
 
       - name: Check the debug APK

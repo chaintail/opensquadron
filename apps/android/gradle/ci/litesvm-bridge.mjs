@@ -5,9 +5,8 @@
  * Starts the shared Squads v4 LiteSVM rehearsal chain (`127.0.0.1` + `localhost`), exposes a
  * loopback HTTP control server (`/tamper`, `/clear`, `/health`) so tests can toggle secondary
  * endpoint byte tampering dynamically, prints one JSON configuration line to stdout, and stays
- * alive until stdin closes (when piped) or SIGTERM/SIGINT arrives.
+ * alive until SIGTERM/SIGINT arrives (or stdin closes when `--exit-on-stdin-eof` is passed).
  */
-import { fstatSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { startRehearsalChain } from '../../../web/e2e/rehearsal/litesvm-rpc.ts';
 
@@ -60,15 +59,6 @@ function closeServer(server) {
     server.closeAllConnections?.();
     server.close(() => resolveClose());
   });
-}
-
-function isPipedStdin() {
-  try {
-    const stat = fstatSync(0);
-    return stat.isFIFO() || stat.isSocket();
-  } catch {
-    return false;
-  }
 }
 
 async function main() {
@@ -127,7 +117,7 @@ async function main() {
   process.once('SIGTERM', () => { void shutdown(); });
   process.once('SIGINT', () => { void shutdown(); });
 
-  if (isPipedStdin()) {
+  if (process.argv.includes('--exit-on-stdin-eof')) {
     process.stdin.resume();
     process.stdin.once('end', () => { void shutdown(); });
     process.stdin.once('close', () => { void shutdown(); });
