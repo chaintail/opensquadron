@@ -118,7 +118,8 @@ export function ProposalNotice({ multisig, receipt, source, onConfirmed }: {
     if (settled?.confirmed && receipt.active()) navigate(`/s/${multisig}/proposals/${entry.index}`);
   };
   const name = entry.venue === "jupiter" ? "Jupiter" : "Phoenix";
-  const topic = entry.step === "deposit" ? "collateral deposit" : entry.step === "close" ? "position close" : "short";
+  const topic = entry.step === "return" ? "margin return proposal" :
+    entry.step === "deposit" ? "collateral deposit" : entry.step === "close" ? "position close" : "short";
   return (
     <section role="status" className="os-card" data-testid="perps-result"
       style={{ padding: "var(--spacing-4)", display: "grid", gap: "var(--spacing-3)", minWidth: 0, overflowWrap: "anywhere" }}>
@@ -127,6 +128,9 @@ export function ProposalNotice({ multisig, receipt, source, onConfirmed }: {
       <span className="os-t-body">{name} {topic}. {pending ?
         (receipt.message ?? "Check the existing signature without signing again.") :
         settled?.confirmed ? "Approval and execution are separate steps." : "Review the latest state before trying again."}</span>
+      {entry.step === "return" && <span className="os-t-caption">
+        This signature only covers proposal creation. After execution, check the vault’s USDC balance and Phoenix margin before trying again.
+      </span>}
       <details className="os-t-caption"><summary>Transaction signature</summary><span>{entry.signature}</span></details>
       <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--spacing-2)" }}>
         {pending && <Button disabled={!source || checking} loading={checking} onClick={() => void check()}>Check status</Button>}

@@ -7,7 +7,7 @@ import type { Settings } from "../../../app/settings.ts";
 import type { BroadcastPairClients, BroadcastResult } from "../../../data/live/broadcast.ts";
 import { ReceiptError, terminalFor } from "../../send/settlement.ts";
 
-export type Step = "open" | "close" | "deposit" | "register";
+export type Step = "open" | "close" | "deposit" | "return" | "register";
 export interface Receipt {
   readonly step: Step;
   readonly venue: "jupiter" | "phoenix";
@@ -50,7 +50,7 @@ export function parseReceipt(raw: string | null, key?: string): Receipt | null {
     if (Object.keys(value).length !== 5 || !SigSchema.safeParse(signature).success) return null;
     const bytes = decodeBase58(signature);
     if ((venue === "jupiter" || venue === "phoenix") &&
-        (step === "open" || step === "close" || (venue === "phoenix" && (step === "deposit" || step === "register"))) &&
+        (step === "open" || step === "close" || (venue === "phoenix" && (step === "deposit" || step === "return" || step === "register"))) &&
         (!key || key.endsWith(".setup") === (step === "register")) &&
         bytes?.length === 64 && bytes.some(b => b !== 0) &&
         U64Schema.safeParse(index).success && (step === "register") === (index === "0") &&
