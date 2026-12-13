@@ -639,15 +639,16 @@ test('closed PDAs require explicit verified absence and cannot hide an older dec
   assert.ok(f.calls.every(c => c.method === 'readVerified'));
 });
 
+function atIndex(item: AccountInfo, offset: number, address: Address, index: string): AccountInfo {
+  const bytes = Buffer.from(item.dataB64, 'base64');
+  bytes.writeBigUInt64LE(BigInt(index), offset);
+  return { ...item, address, dataB64: bytes.toString('base64') };
+}
+
 test('exact historical detail never rounds a sparse index beyond safe integer range', async () => {
   const index = '9007199254740993';
-  const at = (item: AccountInfo, offset: number, address: Address) => {
-    const bytes = Buffer.from(item.dataB64, 'base64');
-    bytes.writeBigUInt64LE(BigInt(index), offset);
-    return { ...item, address, dataB64: bytes.toString('base64') };
-  };
-  const f = fixtureRpc([at(multisigInfo(), 78, multisig), at(proposalInfo(1), 40, read.proposalPda(multisig, index)),
-    at(transactionInfo(1), 72, read.transactionPda(multisig, index))]);
+  const f = fixtureRpc([atIndex(multisigInfo(), 78, multisig, index), atIndex(proposalInfo(1), 40, read.proposalPda(multisig, index), index),
+    atIndex(transactionInfo(1), 72, read.transactionPda(multisig, index), index)]);
   await assert.rejects(read.loadProposalHistory(f.rpc, multisig), read.ProposalHistoryLimitError);
   const result = await read.loadProposalHistory(f.rpc, multisig, { mode: { index } });
   assert.deepEqual(result.map(r => r.index), [index]);
@@ -765,5 +766,106 @@ test('stopping at a progress boundary schedules no next page and never returns a
       },
     }), /Stopped by user/);
     assert.equal(f.calls.length, expectedCalls, phase);
+  }
+});
+
+test('an inclusive range at the u64 ceiling checks exactly 500 indexes, including every gap', async () => {
+  const max = 0xffff_ffff_ffff_ffffn;
+  const to = String(max), from = String(max - 499n);
+  const rows = [atIndex(multisigInfo(), 78, multisig, to)];
+  for (const index of [to, String(max - 2n), from, String(max - 500n)]) {
+    rows.push(atIndex(proposalInfo(1, index === from ? 'executed' : 'approved'), 40, read.proposalPda(multisig, index), index),
+      atIndex(transactionInfo(1), 72, read.transactionPda(multisig, index), index));
+  }
+  const f = fixtureRpc(rows);
+  f.denyQueries();
+  const reports: read.ProposalRangeEvidence[] = [];
+  const work: read.ProposalHistoryProgress[] = [];
+  const result = await read.loadProposalHistory(f.rpc, multisig, {
+    mode: { from, to }, expectedTransactionIndex: to, maxScan: 500, maxViews: 3,
+    onRangeVerified: report => reports.push(report), onProgress: step => work.push(step),
+  });
+  const retained = [to, String(max - 2n), from];
+  assert.deepEqual(result.map(p => p.index), retained);
+  assert.deepEqual(reports, [{ multisig, from, to, highest: to, checked: 500, retained,
+    endpoints: ['https://rpc-a.test', 'https://rpc-b.test'] }]);
+  assert.deepEqual(work.filter(s => s.phase === 'indexes').map(s => s.checked), [0, 100, 200, 300, 400, 500]);
+  assert.equal(work.at(-1)!.phase, 'final');
+  assert.ok(f.calls.every(c => c.method === 'readVerified'));
+  assert.deepEqual(f.calls.map(c => c.addresses.length), [1, 100, 100, 100, 100, 100, 7, 1]);
+  assert.deepEqual(f.calls.slice(1, 6).flatMap(c => c.addresses),
+    Array.from({ length: 500 }, (_, i) => read.proposalPda(multisig, String(max - BigInt(i)))));
+});
+
+test('range bounds are canonical, inclusive, within the exact ceiling and never truncated', async () => {
+  const f = historyBank(5, () => 'executed');
+  const pair = { from: '2', to: '3' };
+  const options = { mode: pair, expectedTransactionIndex: '5' };
+  for (const invalid of [
+    { mode: pair }, { ...options, mode: { from: '2' } }, { ...options, mode: { to: '2' } },
+    { ...options, mode: { ...pair, index: '3' } }, { ...options, mode: { ...pair, recent: 1 } },
+    { ...options, mode: { from: '4', to: '3' } }, { ...options, mode: { from: '2', to: '6' } },
+    { mode: { from: '1', to: '501' }, expectedTransactionIndex: '501' },
+    ...['0', '-1', '03', '1e1', '+1', ' 2', '18446744073709551616', 3, ['3']].flatMap(value => [
+      { ...options, mode: { ...pair, from: value } }, { ...options, mode: { ...pair, to: value } },
+      { ...options, expectedTransactionIndex: value },
+    ]),
+  ]) await assert.rejects(read.loadProposalHistory(f.rpc, multisig, invalid as read.ProposalHistoryOptions), /range|u64/);
+  assert.equal(f.calls.length, 0);
+  await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { ...options, expectedTransactionIndex: '4' }), /index changed/);
+  for (const cap of [{ maxViews: 1 }, { maxScan: 1 }]) {
+    await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { ...options, ...cap }), read.ProposalHistoryLimitError);
+  }
+  const only = await read.loadProposalHistory(f.rpc, multisig, { ...options, mode: { from: '1', to: '1' }, maxScan: 1 });
+  assert.deepEqual(only.map(p => p.index), ['1']);
+});
+
+test('bounded reads advance the slot floor after each wave and preserve newest-first order', async () => {
+  const f = historyBank(20, () => 'approved');
+  let slot = 100;
+  const rpc: Rpc = { ...f.rpc, async readVerified(addresses, options) {
+    const current = ++slot;
+    const result = await f.rpc.readVerified(addresses, options);
+    result.accounts = result.accounts.map(a => a && { ...a, slot: current });
+    for (const receipt of result.read.accounts) receipt.slot = current;
+    return result;
+  } };
+  const result = await read.loadProposalHistory(rpc, multisig, { mode: { from: '3', to: '17' },
+    expectedTransactionIndex: '20', maxAccountsPerRead: 5, concurrency: 2, minContextSlot: 90 });
+  assert.deepEqual(result.map(row => row.index), Array.from({ length: 15 }, (_, i) => String(17 - i)));
+  assert.ok(f.calls.every(c => c.addresses.length <= 5));
+  assert.deepEqual(f.calls.map(c => c.options?.minContextSlot), [90, 101, 101, 103, 104, 104, 106, 106, 108, 108, 110, 110, 112]);
+});
+
+test('an absent range is confirmed only after exact gaps and final governance on the same pair', async () => {
+  const mode = { from: '2', to: '4' };
+  for (const change of ['none', 'no receipt', 'new group', 'new endpoint', 'different header', 'different payload', 'abort']) {
+    const f = historyBank(5, i => change.startsWith('different') && i === 2 ? 'executed' : null);
+    const signal = new AbortController();
+    const reports: read.ProposalRangeEvidence[] = [];
+    const rpc: Rpc = { ...f.rpc, async readVerified(addresses, options) {
+      if (addresses[0] === multisig && f.calls.length) {
+        if (change === 'new group') f.store.set(multisig, multisigInfo(5, 1));
+        if (change === 'different header') f.store.set(read.proposalPda(multisig, '2'), proposalInfo(2));
+        const body = read.transactionPda(multisig, '2');
+        if (change === 'different payload') f.store.set(body, { ...transactionInfo(3), address: body });
+        if (change === 'abort') signal.abort(new Error('Stop reading'));
+      }
+      const result = await f.rpc.readVerified(addresses, options);
+      if (change === 'no receipt' && addresses[0] !== multisig) result.read.accounts.pop();
+      if (change === 'new endpoint' && f.calls.length === 3) result.read.endpoints[1] = 'https://rpc-c.test';
+      return result;
+    } };
+    const scan = read.loadProposalHistory(rpc, multisig, { mode, expectedTransactionIndex: '5', signal: signal.signal,
+      onRangeVerified: report => reports.push(report) });
+    if (change === 'none') {
+      assert.deepEqual(await scan, []);
+      assert.deepEqual(reports, [{ multisig, ...mode, highest: '5', checked: 3, retained: [],
+        endpoints: ['https://rpc-a.test', 'https://rpc-b.test'] }]);
+      assert.deepEqual(f.calls.map(c => c.addresses.length), [1, 3, 1]);
+    } else {
+      await assert.rejects(scan, /changed|receipt|index mismatch|Stop/, change);
+      assert.deepEqual(reports, []);
+    }
   }
 });
