@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { Button, EmptyState, KitStyles, MoneyDisplay, SectionHead, shortKey } from "@opensquadron/ui-web";
 import { navigate, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { useBalances, usePositions, useSquadron } from "../../data/api/index.ts";
+import { FindVault } from "./FindVault.tsx";
 import { Qr } from "./Qr.tsx";
 import { AssetRowView, STAND_IN_ASSET, STAND_IN_VENUE, TotalRow, VenueRowView } from "./Rows.tsx";
 import { HoldingSheet, TransferLinks } from "./Holding.tsx";
@@ -131,7 +132,16 @@ export function Assets() {
   const positions = usePositions({ multisig });
 
   const vaults = useMemo(() => (squadron.data ? vaultOptions(squadron.data) : []), [squadron.data]);
-  const requested = new URLSearchParams(search).getAll("vault");
+  const searchParams = new URLSearchParams(search);
+  const requested = searchParams.getAll("vault");
+  const find = searchParams.getAll("findVault");
+  const closeFinder = (value?: string) => {
+    if (value === undefined && !find.length) return;
+    const params = new URLSearchParams(search);
+    params.delete("findVault");
+    if (value !== undefined) params.set("vault", value);
+    navigate(params.size ? pathname + "?" + params.toString() : pathname, { replace: true });
+  };
   const selection = requested.length > 1 ? null : resolveSelection(requested[0] ?? null, vaults);
   const select = (value: string) => {
     const params = new URLSearchParams(search);
@@ -163,7 +173,9 @@ export function Assets() {
     void positions.refetch();
   };
 
-  const segments = [{ value: "all", label: "All vaults" }, ...vaults.map((v) => ({ value: String(v.index), label: v.label }))];
+  const canFind = !squadronFailure.failed && squadron.data?.multisig === multisig &&
+    vaults.some(v => v.index === 0) && validVaults(vaults);
+  const segments = [{ value: "all", label: `All known (${vaults.length})` }, ...vaults.map((v) => ({ value: String(v.index), label: v.label }))];
   const activeVault = vaults.find((v) => v.index === selection);
   const ready = !loading && !failed && consistent && vaults.length > 0;
   const canReceive = ready && !refetchFailed && selection !== null;
@@ -182,7 +194,7 @@ export function Assets() {
 
   const receive = () => setReceiving(true);
   const network = settings.network === "devnet" ? "Solana Devnet" : "Solana Mainnet";
-  const contextLabel = selection === "all" ? "In all vaults" : `In ${activeVault?.label ?? "vault"}`;
+  const contextLabel = selection === "all" ? `Across ${vaults.length} known vault${vaults.length === 1 ? "" : "s"}` : `In ${activeVault?.label ?? "vault"}`;
   const totalValue = held?.total ?? "0";
   const stale = held?.rows.some((row) => row.reading && isOld(row.reading, now));
   const unavailable = held?.totalText === "—";
@@ -198,13 +210,18 @@ export function Assets() {
         <div className="s06-page">
         <h1 className="s06-title">Assets</h1>
 
-        {loading || ready ? (
-          <Segmented
-            label="Vault" testId="s06-vault-select"
-            segments={ready ? segments : STAND_IN_VAULTS.map((v) => ({ value: String(v.index), label: v.label }))}
-            value={ready ? String(selection ?? "") : "0"} onChange={select} disabled={!ready}
-          />
-        ) : null}
+        <div className="s06-vault-tools">
+          {loading || ready ? (
+            <Segmented
+              label="Vault" testId="s06-vault-select"
+              segments={ready ? segments : STAND_IN_VAULTS.map((v) => ({ value: String(v.index), label: v.label }))}
+              value={ready ? String(selection ?? "") : "0"} onChange={select} disabled={!ready}
+            />
+          ) : null}
+          <FindVault key={settings.network + "/" + multisig} network={settings.network} multisig={multisig}
+            vaults={vaults} verified={canFind} selected={requested.length === 1 ? requested[0]! : null}
+            autoOpen={find.length === 1 && find[0] === "1"} close={closeFinder} />
+        </div>
 
         {loading || (ready && held) ? (
           <div className={activeVault && canReceive ? "s06-hero has-address" : "s06-hero"}>
@@ -271,7 +288,7 @@ export function Assets() {
             <Button small onClick={retry}>Try again</Button>
           </div>
         ) : !held ? (
-          <p className="s06-state os-t-body" role="alert" data-testid="s06-unavailable">This vault is unavailable. Choose another vault above.</p>
+          <p className="s06-state os-t-body" role="alert" data-testid="s06-unavailable">This vault is unavailable. Choose a known vault or find one by index.</p>
         ) : (
           <>
             {refetchFailed ? <ErrorLine onRetry={retry} error={shownFailure.error} retrying={shownFailure.retrying} /> : null}

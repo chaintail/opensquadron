@@ -41,7 +41,7 @@ test("default: the vault, its holdings sorted by value, each price with source a
   await expect(page.getByTestId("s06")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Assets", level: 1 })).toBeVisible();
   await expect(page.getByTestId("s06-vault-select-0")).toHaveAttribute("aria-checked", "true");
-  await expect(page.getByTestId("s06-vault-select")).toContainText("All vaults");
+  await expect(page.getByTestId("s06-vault-select")).toContainText("All known (2)");
 
   const usdc = `s06-row-${USDC}`;
   await expect(page.getByTestId(`${usdc}-amount`)).toHaveText("12,230.00 USDC");
@@ -530,4 +530,61 @@ test("Solana and Octokn keep the same quantity, mint and identity from Assets to
   await expect(page.getByTestId("s07-asset")).toContainText("OTK");
   await expect(page.getByTestId("s07-identity")).toContainText(mint);
   await expect(page.getByTestId("s07-identity")).toContainText("Octokn · Built-in token list · 9 decimals");
+});
+
+test("find vault validates the complete index and never saves a preview or URL", async ({ page }) => {
+  await open(page, "default", "vault=7");
+  await expect(page.getByTestId("s06-unavailable")).toBeVisible();
+  await page.getByTestId("find-vault").click();
+  const input = page.getByTestId("find-vault-index");
+  const save = page.getByTestId("find-vault-save");
+  const address = page.getByTestId("find-vault-address");
+  await expect(input).toHaveValue("7");
+  await expect(address).toBeVisible();
+  const seventh = await address.innerText();
+  expect(seventh).toMatch(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+  for (const invalid of ["1e2", "07", "-1", "", "256", "7.2", " 7"]) {
+    await input.fill(invalid);
+    await expect(address).toHaveCount(0);
+    await expect(save).toBeDisabled();
+  }
+  await input.fill("255");
+  await expect(save).toBeEnabled();
+  await expect(address).not.toHaveText(seventh);
+  const dialog = page.getByRole("dialog");
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByTestId("find-vault")).toBeFocused();
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith("opensquadron.vaults.")))).toEqual([]);
+});
+
+test("a link may open the vault finder but cannot choose or save an extra vault", async ({ page }) => {
+  await open(page, "default", "findVault=1&vault=8");
+  const input = page.getByTestId("find-vault-index");
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue("");
+  await expect(page.getByTestId("find-vault-save")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/assets\?vault=8$/);
+  await expect(page.getByTestId("s06-unavailable")).toBeVisible();
+});
+
+test("an unreadable local vault list is visible and reset only by explicit confirmation", async ({ page }) => {
+  await open(page);
+  const key = await page.evaluate(() => {
+    const storageKey = "opensquadron.vaults.v1.mainnet-beta." + location.pathname.split("/")[2];
+    localStorage.setItem(storageKey, "invalid");
+    window.dispatchEvent(new StorageEvent("storage", { storageArea: localStorage, key: storageKey }));
+    return storageKey;
+  });
+  await expect(page.getByText("Your saved vault list couldn’t be read.", { exact: false })).toBeVisible();
+  await page.getByTestId("find-vault").click();
+  await page.getByTestId("find-vault-index").fill("7");
+  await expect(page.getByTestId("find-vault-save")).toBeDisabled();
+  await page.getByRole("button", { name: "Reset saved list" }).click();
+  expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe("invalid");
+  await page.getByRole("button", { name: "Confirm reset" }).click();
+  await expect(page.getByTestId("find-vault-save")).toBeEnabled();
+  expect(await page.evaluate(k => localStorage.getItem(k), key)).toBeNull();
 });

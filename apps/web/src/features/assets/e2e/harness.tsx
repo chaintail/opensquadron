@@ -34,7 +34,7 @@ const params = new URLSearchParams(window.location.search);
 const scenario = params.get("case") ?? "default";
 window.__hasSwap = routes.some((r) => r.path === "/s/:multisig/swap");
 const vaults = new URLSearchParams();
-for (const index of params.getAll("vault")) vaults.append("vault", index);
+for (const name of ["vault", "findVault"]) for (const value of params.getAll(name)) vaults.append(name, value);
 const route = `/s/${FIXTURE_MULTISIG}/assets${vaults.size ? `?${vaults.toString()}` : ""}`;
 window.history.replaceState(null, "", route);
 
