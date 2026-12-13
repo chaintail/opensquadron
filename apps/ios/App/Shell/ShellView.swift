@@ -13,6 +13,7 @@ struct ShellView: View {
     let layout: ShellLayout
     @StateObject private var nav: ShellNavigator
     @StateObject private var badges = ShellBadges()
+    @Environment(\.proposalHandoffAllowed) private var foreground
     private let walletRedirectHandler: (URL) -> WalletRedirectDisposition
 
     init(
@@ -36,6 +37,7 @@ struct ShellView: View {
     static func routeIncomingURL(
         _ url: URL,
         navigator: ShellNavigator,
+        foreground: Bool = true,
         walletRedirectHandler: (URL) -> WalletRedirectDisposition = {
             DeeplinkWalletManager.shared.handleRedirect($0)
         }
@@ -43,7 +45,18 @@ struct ShellView: View {
         if WalletDeeplinkProtocol.isWalletRedirectURL(url) {
             return .wallet(walletRedirectHandler(url))
         }
-        return .navigation(handled: navigator.openLink(url))
+        return .navigation(handled: navigator.openLink(url, foreground: foreground))
+    }
+
+    /// SwiftUI delivers Universal Links via onOpenURL. A continued web
+    /// activity can also open a review, through the same URL checks.
+    @MainActor
+    @discardableResult
+    static func continueReview(_ activity: NSUserActivity, navigator: ShellNavigator, foreground: Bool) -> Bool {
+        guard activity.activityType == NSUserActivityTypeBrowsingWeb,
+              let url = activity.webpageURL, url.scheme == "https",
+              PublicProposalLink(url.absoluteString) != nil else { return false }
+        return navigator.openLink(url, foreground: foreground)
     }
 
     var body: some View {
@@ -54,15 +67,22 @@ struct ShellView: View {
         .modifier(MemberAlertLifecycle(navigator: nav))
         .environmentObject(badges)
         .environmentObject(nav)
+        .onChange(of: foreground) { nav.resumeLink(foreground: $0) }
+        .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+            Self.continueReview(activity, navigator: nav, foreground: foreground)
+        }
         .onOpenURL { url in
-            _ = Self.routeIncomingURL(url, navigator: nav, walletRedirectHandler: walletRedirectHandler)
+            _ = Self.routeIncomingURL(url, navigator: nav, foreground: foreground, walletRedirectHandler: walletRedirectHandler)
         }
         .kitSheet(item: $nav.sheet) { route in
             ShellScreen(route: route, layout: layout, nav: nav, inSheet: true)
                 .environmentObject(badges)
                 .environmentObject(nav)
+                .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
+                    Self.continueReview(activity, navigator: nav, foreground: foreground)
+                }
                 .onOpenURL { url in
-                    _ = Self.routeIncomingURL(url, navigator: nav, walletRedirectHandler: walletRedirectHandler)
+                    _ = Self.routeIncomingURL(url, navigator: nav, foreground: foreground, walletRedirectHandler: walletRedirectHandler)
                 }
         }
     }

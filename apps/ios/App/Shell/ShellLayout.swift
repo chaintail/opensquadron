@@ -105,8 +105,9 @@ public struct ShellLayout {
         guard let path = ShellRoutes.linkPath(url, webHost: webHost) else { return nil }
         for entry in entries {
             for link in entry.feature.links {
-                if let values = ShellRoutes.match(link, path) {
-                    return ShellRoute(pattern: entry.id, args: RouteArgs(values))
+                if let values = ShellRoutes.match(link, path),
+                   let args = entry.feature.linkArguments(url, matching: values) {
+                    return ShellRoute(pattern: entry.id, args: args)
                 }
             }
         }
