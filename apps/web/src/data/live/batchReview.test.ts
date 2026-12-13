@@ -1,0 +1,125 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as sdk from "@sqds/multisig";
+import { PublicKey } from "@solana/web3.js";
+import { decodeSquadsAccount, proposalPda, transactionPda } from "@opensquadron/squads";
+import { batchPage } from "../api/batch.ts";
+import { context, LIVE_INDEX as index, LIVE_MULTISIG as multisig, testSource } from "./testsupport/source.ts";
+
+function setup(size = 7, executed = 3) {
+  const data = testSource();
+  const multisigPda = new PublicKey(multisig);
+  const address = transactionPda(multisig, index);
+  const tx = data.store.get(address)!;
+  const vault = decodeSquadsAccount(tx, "VaultTransaction");
+  const vaultIndex = vault.vaultIndex;
+  const batchIndex = BigInt(index);
+  const [parent, bump] = sdk.getTransactionPda({ multisigPda, index: batchIndex });
+  const [, vaultBump] = sdk.getVaultPda({ multisigPda, index: vaultIndex });
+  const args = { multisig: multisigPda, creator: vault.creator, index: vault.index, vaultIndex, vaultBump, bump,
+    size, executedTransactionIndex: executed };
+  const update = (patch: Partial<typeof args>) => data.store.set(address, { ...tx,
+    dataB64: sdk.accounts.Batch.fromArgs({ ...args, ...patch }).serialize()[0].toString("base64") });
+  update({});
+  const item = (transactionIndex: number) => sdk.getBatchTransactionPda({ multisigPda, batchIndex, transactionIndex })[0].toBase58();
+  for (let i = 1; i <= size; i++) {
+    const [, childBump] = sdk.getBatchTransactionPda({ multisigPda, batchIndex, transactionIndex: i });
+    const [, signer] = sdk.getEphemeralSignerPda({ transactionPda: parent, ephemeralSignerIndex: 0 });
+    data.store.set(item(i), { ...tx, address: item(i), dataB64: sdk.accounts.VaultBatchTransaction.fromArgs({
+      bump: childBump, ephemeralSignerBumps: Uint8Array.of(signer), message: vault.message,
+    }).serialize()[0].toString("base64") });
+  }
+  return { ...data, update, item, load: () => data.provider.read("useProposal", { multisig, index }, context()) };
+}
+
+test("batch detail decodes ordered transfer pages with paired parent, item and vault evidence", async () => {
+  const data = setup();
+  const p = await data.load();
+  assert.equal(p.kind, "batch");
+  assert.equal(p.actions.length, 0);
+  assert.equal(data.verifiedCalls.flat().includes(data.item(1)), false);
+  const first = await batchPage(data.provider, p, 1, context().signal);
+  assert.equal(first.size, 7);
+  assert.equal(first.executed, 3);
+  assert.equal(first.vaultIndex, p.vaultIndex);
+  assert.deepEqual(first.items.map(r => r.ordinal), [1, 2, 3, 4, 5]);
+  assert.equal(first.items[0]?.address, data.item(1));
+  assert.ok(first.items.every(row => row.actions[0]?.kind === "transfer" && row.innerMessageB64));
+  assert.equal(data.verifiedCalls.flat().includes(data.item(6)), false);
+  const second = await batchPage(data.provider, p, 6, context().signal);
+  assert.deepEqual(second.items.map(r => r.ordinal), [6, 7]);
+  assert.ok(data.verifiedCalls.every(keys => keys.length <= 10));
+  data.update({ executedTransactionIndex: 4 });
+  await assert.rejects(batchPage(data.provider, p, 6, context().signal), /changed/);
+});
+
+test("missing, invalid or conflicting item evidence cannot become an empty or partially trusted page", async () => {
+  const data = setup();
+  const p = await data.load();
+  const row = data.store.get(data.item(4))!;
+  const page = () => batchPage(data.provider, p, 1, context().signal);
+  data.store.delete(row.address);
+  await assert.rejects(page(), { code: "NOT_FOUND" });
+  data.store.set(row.address, { ...row, owner: multisig });
+  await assert.rejects(page());
+  data.store.set(row.address, { ...row, dataB64: "AAAA" });
+  await assert.rejects(page());
+  const bytes = Buffer.from(row.dataB64, "base64");
+  bytes[8] = bytes[8]! ^ 1;
+  data.store.set(row.address, { ...row, dataB64: bytes.toString("base64") });
+  await assert.rejects(page());
+  data.store.set(row.address, row);
+  await assert.rejects(batchPage(data.provider, p, 11, context().signal));
+  data.mismatch();
+  await assert.rejects(page());
+});
+
+test("impossible progress, vault or batch bumps and a changed header are refused", async () => {
+  for (const patch of [{ executedTransactionIndex: 10 }, { vaultBump: 0 }, { bump: 0 }]) {
+    const data = setup();
+    data.update(patch);
+    const p = await data.load();
+    await assert.rejects(batchPage(data.provider, p, 1, context().signal), { code: "INVALID_DATA" });
+  }
+  const data = setup();
+  const p = await data.load();
+  const verified = data.rpc.readVerified.bind(data.rpc);
+  data.rpc.readVerified = async (...args) => {
+    if (args[0].includes(data.item(1))) data.update({ executedTransactionIndex: 4 });
+    return verified(...args);
+  };
+  await assert.rejects(batchPage(data.provider, p, 1, context().signal), /changed/);
+});
+
+test("empty drafts and fully executed batches retain the exact member count and final ordinal", async () => {
+  for (const size of [0, 5, 6]) {
+    const data = setup(size, size);
+    const address = proposalPda(multisig, index);
+    const info = data.store.get(address)!;
+    const raw = decodeSquadsAccount(info, "Proposal");
+    const record = sdk.accounts.Proposal.fromArgs({ ...raw, status: size === 0
+      ? { __kind: "Draft", timestamp: 1796385590 } : { __kind: "Executed", timestamp: 1796385590 } });
+    data.store.set(address, { ...info, dataB64: record.serialize()[0].toString("base64") });
+    const parent = await data.load();
+    const first = size > 5 ? 6 : 1;
+    const page = await batchPage(data.provider, parent, first, context().signal);
+    assert.equal(page.size, size);
+    assert.equal(page.executed, size);
+    assert.equal(page.items.length, size > 5 ? 1 : size);
+    assert.equal(page.items.at(-1)?.ordinal ?? 0, size);
+  }
+});
+
+test("a rejected receipt and a wrong ephemeral signer bump cannot be presented as decoded transfers", async () => {
+  const data = setup();
+  const p = await data.load();
+  const row = data.store.get(data.item(1))!;
+  const decoded = decodeSquadsAccount(row, "VaultBatchTransaction");
+  const altered = sdk.accounts.VaultBatchTransaction.fromArgs({ ...decoded,
+    ephemeralSignerBumps: Uint8Array.of(decoded.ephemeralSignerBumps[0]! ^ 1) });
+  data.store.set(row.address, { ...row, dataB64: altered.serialize()[0].toString("base64") });
+  await assert.rejects(batchPage(data.provider, p, 1, context().signal), { code: "INVALID_DATA" });
+  data.store.set(row.address, row);
+  data.wrongHash();
+  await assert.rejects(batchPage(data.provider, p, 1, context().signal));
+});

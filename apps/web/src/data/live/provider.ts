@@ -1,6 +1,7 @@
 // Initialize the browser globals before any module that imports Squads decoders.
 import "./runtime.ts";
 import { isPending, readHistory } from "./proposalHistory.ts";
+import { readBatchReview } from "./batchReview.ts";
 import { readVaults } from "./vaultReads.ts";
 import { projectionRequest } from "./projection.ts";
 import {
@@ -204,14 +205,26 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         return { ...proposal, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
       }
       if (!proposal.innerMessageB64) {
-        // The batch decoder is a separate task. Preserve evidence and visibly flag the gap.
+        // Batch members retain their own boundaries, evidence and risk flags in the detail page.
+        // The parent has no single instruction message. Never flatten it into a signable transfer.
+        if (proposal.kind === "batch") {
+          if (context.batchReview) {
+            const page = await readBatchReview(proposal, context.batchReview.first, rpc, signal, decodeMessage);
+            context.batchReview.report(page);
+          }
+          return proposal;
+        }
         return { ...proposal, flags: [...proposal.flags, { code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory",
           evidence: { kind: proposal.kind, reason: "Transaction actions have not been decoded" } }] };
       }
+      const slot = Math.max(0, ...proposal.read.accounts.map(a => a.slot));
+      const decoded = await decodeMessage(proposal.innerMessageB64, slot);
+      return { ...proposal, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
+    }
+    async function decodeMessage(encoded: string, minContextSlot: number) {
       // SQ-01 serializes ProposalView.innerMessageB64 with transactionMessageBeet (SmallVec).
-      const message = parseStoredMessage(bytes(proposal.innerMessageB64), "compact");
+      const message = parseStoredMessage(bytes(encoded), "compact");
       const addresses = message.addressTableLookups.map(t => t.accountKey.toBase58());
-      const minContextSlot = Math.max(0, ...proposal.read.accounts.map(a => a.slot));
       const tables = await once(`tables:${minContextSlot}:${addresses.join(",")}`, () => rpc.getAccounts(addresses, { minContextSlot }));
       const lookupTables = tables.map((info, i) => {
         if (!info) throw new LiveDataError("NOT_FOUND", `Lookup table not found: ${addresses[i]}`);
@@ -221,13 +234,13 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       const metadata = await once(`metadata:${minContextSlot}:${JSON.stringify(instructions.map(ix => [ix.programId, ...ix.keys.map(k => k.pubkey)]))}`,
         () => tokenMetadata(rpc, instructions, minContextSlot));
       const actions: ProposalView["actions"] = [];
-      const flags: ProposalView["flags"] = [...proposal.flags];
+      const flags: ProposalView["flags"] = [];
       const venues = options.venues.list().map(venue => (ix: Ix) => venue.decode(ix));
       for (const ix of instructions) {
         const result = decodeWithVenues(ix, venues, metadata);
         actions.push(...result.actions); flags.push(...result.flags);
       }
-      return { ...proposal, actions, flags };
+      return { actions, flags };
     }
     function decisions(multisig: Address) {
       return once("decisions:" + multisig, () => readHistory({ multisig, rpc: proposalRpc, context, maxPages }, "decisions"));
