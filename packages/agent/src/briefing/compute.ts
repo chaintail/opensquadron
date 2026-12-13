@@ -378,6 +378,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const snapshot = input.snapshot !== undefined ? input.snapshot : (input.treasury?.snapshot ?? null);
   const rawBalances = input.balances !== undefined ? input.balances : (input.treasury?.balances ?? null);
   const rawPositions = input.positions !== undefined ? input.positions : (input.treasury?.positions ?? null);
+  const idleEquity = input.idleEquity ?? input.treasury?.idleEquity ?? [];
   const proposals = input.proposals == null ? null : proposalsWithEvidence(multisig, input.proposals);
   const proposalsIncomplete = proposals?.length !== input.proposals?.length;
   const proposalsOld = input.proposalsObservedAt !== undefined && provenanceFromReading(
@@ -473,14 +474,23 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const posProvenances = (rawPositions ?? []).map(p => provenanceFromReading({
     source: p.venue, observedAt: treasuryObservedAt, ...(slot !== undefined ? { slot } : {}), stale: chainProvenance.stale,
   }, at, maxAgeMs));
-  const navSources = dedupeProvenance([...priceProvenances, ...posProvenances, chainProvenance]);
+  const idleSources = idleEquity.map(row => provenanceFromReading({
+    source: row.venue, observedAt: row.observedAt, slot: row.slot, stale: false,
+  }, at, maxAgeMs));
+  if (idleSources.some(source => source.stale)) {
+    const reason = "The Phoenix margin reading is out of date.";
+    navMissingReasons.push(reason);
+    gaps.push({ section: "nav", source: "positions", reason });
+  }
+  const navSources = dedupeProvenance([...priceProvenances, ...posProvenances, ...idleSources, chainProvenance]);
   const priceSources = dedupeProvenance([...priceProvenances, chainProvenance]).map(p => p.source);
 
   let exactNavUsd: Exact | null = null;
   let exposure: ExposureLine[] = [];
   if (navMissingReasons.length === 0 && snapshot && rawPositions) {
     try {
-      const valuation = calculateTreasuryValuation(snapshot, valuedBalances, rawPositions, at, exposureBetaMap(valuedBalances), WORK_PRECISION);
+      const valuation = calculateTreasuryValuation(snapshot, valuedBalances, rawPositions, at,
+        exposureBetaMap(valuedBalances), WORK_PRECISION, idleEquity);
       exactNavUsd = valuation.navUsd;
       exposure = valuation.exposure;
     } catch {
@@ -517,6 +527,10 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const navRows: RenderedBriefingRow[] = [];
   if (navUsd !== null) {
     navRows.push({ label: "NAV", value: formatUsd(navUsd), sources: navSources });
+    if (idleEquity.length > 0) {
+      navRows.push({ label: "Included Phoenix margin", value: formatUsd(sum(idleEquity.map(row => row.valueUsd))),
+        sources: dedupeProvenance(idleSources) });
+    }
   }
   if (previous !== null) {
     if (navUsd !== null && previous.navUsd !== undefined && previous.navUsd !== null) {

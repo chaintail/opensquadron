@@ -49,9 +49,11 @@ export function createReadRouter(source: ReadSource, now: () => number = Date.no
           const finished = now();
           checkedTime({ observedAt: started }, finished);
           checkedTime(read, finished);
+          for (const idle of read.idleEquity ?? []) checkedTime(idle, finished);
           if (balanceAt !== undefined) checkedTime({ observedAt: balanceAt }, finished);
           res.set('Cache-Control', 'private, no-store');
-          res.append('Access-Control-Expose-Headers', 'X-OpenSquadron-Read-At, X-OpenSquadron-Mark-At, X-OpenSquadron-Balance-At');
+          res.append('Access-Control-Expose-Headers', 'X-OpenSquadron-Read-At, X-OpenSquadron-Mark-At, X-OpenSquadron-Balance-At, X-OpenSquadron-Venues');
+          if (read.coverage) res.set('X-OpenSquadron-Venues', read.coverage);
           res.set('X-OpenSquadron-Read-At', String(started));
           if (positions.length && read.sourceAt !== undefined) res.set('X-OpenSquadron-Mark-At', String(read.sourceAt));
           if (balanceAt !== undefined) res.set('X-OpenSquadron-Balance-At', String(balanceAt));
@@ -65,7 +67,7 @@ export function createReadRouter(source: ReadSource, now: () => number = Date.no
           source.proposals(snapshot),
         ]);
         const pendingCount = proposals.filter(p => !p.stale && (p.status === 'draft' || p.status === 'active') || p.status === 'approved' && (p.kind !== 'config' || !p.stale)).length;
-        const projection = projectTreasury(snapshot, holdings.balances, positions, pendingCount, now(), monthlySpendUsd);
+        const projection = projectTreasury(snapshot, holdings.balances, positions, pendingCount, now(), monthlySpendUsd, read.idleEquity);
         send(resource === 'overview' ? SquadronOverviewSchema.parse(projection.overview) : RiskReportSchema.parse(projection.risk), holdings.observedAt);
       } catch (error) {
         if (error instanceof HttpError) throw error;

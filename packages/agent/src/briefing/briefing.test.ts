@@ -1313,6 +1313,40 @@ test("incomplete settlement or fees leave venue-only treasury value unknown", as
   }
 });
 
+test("a briefing counts idle margin once with source age and no synthetic position or runway cash", async () => {
+  const { snapshot } = loadContractFixtures();
+  const { multisig } = snapshot;
+  const at = 1796385600000;
+  const idle = { venue: "phoenix" as const, owner: snapshot.vaults[0]!.address, account: snapshot.createKey,
+    slot: snapshot.slot, observedAt: at - 3_000, amount: "50000000", valueUsd: "50" };
+  const treasury = { snapshot, balances: [], positions: [], idleEquity: [idle], observedAt: at };
+  const current = await buildBriefing({ multisig, at, treasury, proposals: [], runs: [], monthlySpendUsd: "10" });
+  assert.equal(current.briefing?.nav.navUsd, "50.00");
+  assert.equal(current.briefing?.nav.runwayMonths, "0.0");
+  assert.match(current.text, /Included Phoenix margin/);
+  assert.equal(current.figures.find(figure => figure.key === "nav.total")?.sources
+    .find(row => row.source === "phoenix")?.ageMs, 3_000);
+  const stale = await buildBriefing({ multisig, at, treasury, proposals: [], runs: [], maxAgeMs: 2_999 });
+  assert.equal(stale.briefing, null);
+  assert.match(stale.text, /Phoenix margin reading is out of date/);
+  for (const rows of [[idle], [idle, idle], [{ ...idle, observedAt: at - 60_001 }]]) {
+    const briefingStore = new MemoryBriefingStore();
+    const result = await runBriefingDuty({
+      multisig, now: () => at, briefingStore, proposals: async () => [],
+      source: { snapshot: async () => snapshot, balances: async () => [], positions: async () => [],
+        positionsWithEvidence: async () => ({ positions: [], idleEquity: rows, observedAt: at }) },
+    });
+    if (rows.length === 1 && rows[0] === idle) {
+      assert.equal(result.briefing?.nav.navUsd, "50.00");
+      assert.deepEqual(briefingStore.latest(multisig)?.baseline.positions, []);
+      assert.deepEqual(briefingStore.latest(multisig)?.baseline.balances, []);
+    } else {
+      assert.equal(result.briefing, null);
+      assert.equal(briefingStore.latest(multisig), null);
+    }
+  }
+});
+
 test("duty uses the completed read clock and refuses expired or interrupted baselines", async () => {
   const f = loadContractFixtures();
   const multisig = f.snapshot.multisig;

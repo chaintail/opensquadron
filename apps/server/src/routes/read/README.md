@@ -1,4 +1,4 @@
-# Phone treasury projections
+# Hosted treasury projections
 
 The core folder loader mounts four public GET routes at `/v1/squadrons/:multisig/`:
 `overview`, `positions`, `risk`, and `health`. Core applies its public rate limit.
@@ -6,13 +6,13 @@ Successful bodies are parsed with the frozen contracts schemas before being sent
 Invalid addresses or spending inputs return 400, an absent multisig returns 404,
 and an incomplete upstream read returns a bounded 503 `ApiError`.
 
-`createRouter(core)` composes the shared Squads reader, Jupiter position reader,
-keyless market reader and exact risk helpers. `createReadRouter(source, now)`
+`createRouter(core)` composes the shared Squads reader, Jupiter and Phoenix
+position readers, keyless market reader and exact risk helpers. `createReadRouter(source, now)`
 accepts an injected read source for offline HTTP verification. These responses
 are projections for display; devices still obtain and compare their own signing
 accounts from two independent RPC endpoints.
 
-`READ_RPC_SECONDARY` supplies the second endpoint used by verified proposal reads.
+`READ_RPC_SECONDARY` supplies the second endpoint for proposal and Phoenix reads.
 The default pairs the configured RPC with a different public Solana provider.
 `READ_VAULT_INDEXES` is a comma-separated list of additional indexes from 0 through
 255. The snapshot always includes vault 0 and every spending-limit vault.
@@ -20,8 +20,9 @@ Vault PDA seeds cannot be enumerated from the multisig account alone; operators
 must supply other vault indexes. No chain write, signer or user key is involved.
 
 NAV sums native SOL and initialized Token/Token-2022 holdings at current positive
-prices, plus open Jupiter positions' collateral and unrealized PnL. It does not
-add position notional to NAV. Unpriced nonzero holdings and stale prices stop the
+prices, plus signed venue equity after unrealized PnL and accrued charges.
+Each shared margin account contributes once. Potential close fees and open
+notional stay out of NAV. Unpriced nonzero holdings and stale prices stop the
 valuation. Unknown mints retain their mint address as the exposure identity.
 Known keyless assets map by verified mint. USDC vault balances form liquid
 reserves; venue collateral does not. Optional `monthlySpendUsd` on overview and risk
@@ -44,13 +45,22 @@ count, while already approved vault and batch proposals survive staleness. Healt
 runs the shared H1–H7 checks and attempts member nonce-account discovery. Signature
 history is not scanned; H6 explicitly reports unread evidence as review.
 
-Current scope and contract change request: position reads cover Jupiter, the venue
-dependency of SRV-03. The frozen `PerpPosition` does not carry collateral mint,
-accrued charges, or net account equity. NAV here is therefore before those charges;
-directional exposure covers vault holdings and position notional, excluding venue
-collateral delta. Add these fields through the contracts owner before consumers
-claim NAV after fees or complete collateral exposure. Other venue account-equity
-readers and staked-token beta mappings remain integration work.
+`X-OpenSquadron-Venues` reports `jupiter,phoenix` for the production reader.
+The Jupiter markets are SOL, ETH and BTC, including supported stablecoin
+collateral. The Phoenix reader verifies the vault's primary trader at PDA
+index 0, subaccount 0. Both RPCs must agree on existence and bytes at or
+above the squadron slot. Missing evidence or negative total NAV prevents a
+valuation. A historical recording can request `coverage: 'jupiter'` explicitly.
+There is no automatic switch to this narrower scope on errors.
+
+`positions` returns open legs. Empty positions can coexist with signed Phoenix
+margin. That margin contributes to NAV and `risk.heldAtVenuesUsd`, separate
+from spendable tokens in `overview.balances`. Directional exposure includes
+vault holdings and position notional. It excludes collateral delta. Other
+venues, extra Phoenix subaccounts and undeclared vaults are outside this view.
+`X-OpenSquadron-Mark-At` requires a publication time for every contributing
+market. Slot evidence alone does not supply a wall-clock mark time. Checks
+run in groups of up to four venue reads. Health does not read venues.
 
 Run jobs through `python3 apps/server/src/routes/read/verify.py NAME COMMAND...`.
 It writes one summary and a receipt under `evidence/`; logs remain in `/tmp`.

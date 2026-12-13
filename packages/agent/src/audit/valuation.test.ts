@@ -21,6 +21,20 @@ test("payment share reprices raw amounts and counts net venue equity once", () =
   assert.equal(computeTreasuryShare(actions, [balance], snapshot, F.NOW)?.value, "10");
 });
 
+test("payment share uses settled idle equity and debt only with current, unambiguous evidence", () => {
+  const idle = { venue: "phoenix" as const, owner: F.VAULT0, account: F.AGENT, slot: snapshot.slot,
+    observedAt: F.NOW - 500, amount: "50000000", valueUsd: "50" };
+  const share = (rows = [idle], maxAgeMs = 60_000) => computeTreasuryShare(actions, [balance], snapshot, F.NOW,
+    { positions: [], observedAt: F.NOW, idleEquity: rows }, maxAgeMs);
+  assert.equal(share()?.value, "6.6667");
+  assert.equal(share()?.observedAt, idle.observedAt);
+  assert.equal(share([{ ...idle, amount: "0", valueUsd: "-20" }])?.value, "12.5");
+  assert.equal(share([idle, idle]), undefined);
+  assert.equal(share([{ ...idle, slot: snapshot.slot - 1 }]), undefined);
+  assert.equal(share([idle], 499), undefined);
+  assert.equal(share([])?.value, "10");
+});
+
 test("unknown fees, inconsistent equity, incomplete account reads and unrelated stale prices cannot understate payment share", () => {
   const { accruedFeesUsd: _fees, equityUsd: _equity, ...unknown } = position;
   for (const read of [

@@ -58,7 +58,7 @@ export function computeTreasuryShare(
   balances: readonly ValuedBalance[] | undefined,
   snapshot: SquadronSnapshot,
   now: UnixMs,
-  accountRead?: Pick<AuditTreasury, "positions" | "observedAt">,
+  accountRead?: Pick<AuditTreasury, "positions" | "idleEquity" | "observedAt">,
   maxAgeMs = DEFAULT_MAX_AGE_MS,
 ): Reading<Exact> | undefined {
   const payments = actions.filter((a): a is TransferAction => a.kind === "transfer");
@@ -68,10 +68,14 @@ export function computeTreasuryShare(
   if (!balances || balances.length === 0) return undefined;
 
   try {
-    const { navUsd } = calculateTreasuryValuation(snapshot, balances, accountRead?.positions ?? [], now);
+    const { navUsd } = calculateTreasuryValuation(snapshot, balances, accountRead?.positions ?? [],
+      now, {}, undefined, accountRead?.idleEquity);
     if (compare(navUsd, "0") <= 0) return undefined;
     const prices = new Map<string, Exact>();
     let oldest = accountRead ? checkedTreasuryTime(accountRead, now, maxAgeMs) : now;
+    for (const idle of accountRead?.idleEquity ?? []) {
+      oldest = Math.min(oldest, checkedTreasuryTime(idle, now, maxAgeMs));
+    }
     // Every price contributes to the denominator, including unrelated holdings.
     for (const b of balances) {
       if (!b.price) return undefined;

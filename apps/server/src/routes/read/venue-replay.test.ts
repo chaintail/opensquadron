@@ -32,7 +32,7 @@ function offlineSource(at: number) {
     getAccount: async (key: string) => accounts[key] ?? null,
     getAccounts: async (keys: string[]) => { batches++; return keys.map(k => accounts[k] ?? null); },
   });
-  const source = createChainReadSource(rpc, { now: () => at });
+  const source = createChainReadSource(rpc, { now: () => at, coverage: 'jupiter' });
   return {
     ...source, snapshot: async () => snapshot, proposals: async () => [],
     balancesWithEvidence: async () => ({ balances: [], observedAt: at - 20 }),

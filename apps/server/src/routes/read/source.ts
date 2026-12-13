@@ -1,5 +1,5 @@
 import { TOKEN_PROGRAM_IDS, ValuedBalanceSchema } from '@opensquadron/contracts';
-import type { Address, Ctx, ProposalView, RpcClient, SquadronSnapshot, ValuedBalance } from '@opensquadron/contracts';
+import type { Address, ProposalView, RpcClient, SquadronSnapshot, ValuedBalance } from '@opensquadron/contracts';
 import { createKeylessMarket, keylessAsset } from '@opensquadron/market';
 import type { KeylessMarket } from '@opensquadron/market';
 import { findMemberNonceAccounts, healthFindings, loadProposalHistory, loadSquadron } from '@opensquadron/squads';
@@ -9,6 +9,7 @@ import { HttpError } from '../../core/errors.ts';
 import { checkedTime } from './evidence.ts';
 import type { BalanceRead, PositionRead } from './evidence.ts';
 import type { ReadSource } from './router.ts';
+import { readPortfolioPositions } from './portfolio.ts';
 
 /** Receipts expose a provider origin; credentials in paths and query strings stay on the server. */
 function publicEndpoint(endpoint: string): string { return new URL(endpoint).origin; }
@@ -18,6 +19,8 @@ export function createChainReadSource(rpc: RpcClient, options: {
   venue?: Pick<ReturnType<typeof createJupiterReader>, 'positions'> &
     Partial<Pick<ReturnType<typeof createJupiterReader>, 'positionsWithEvidence'>>;
   now?: () => number;
+  /** Explicit scope for historical recordings without paired Phoenix reads. */
+  coverage?: 'jupiter' | 'jupiter,phoenix';
   vaultIndexes?: number[];
 } = {}): ReadSource {
   const now = options.now ?? Date.now;
@@ -60,23 +63,8 @@ export function createChainReadSource(rpc: RpcClient, options: {
     },
   };
 
-  async function positionsWithEvidence(snapshot: SquadronSnapshot): Promise<PositionRead> {
-    const context: Ctx = { rpc, now: now() };
-    const reads = await Promise.all(snapshot.vaults.map(async vault => {
-      const row: PositionRead = venue.positionsWithEvidence
-        ? await venue.positionsWithEvidence(context, vault.address)
-        : { positions: await venue.positions(context, vault.address), observedAt: context.now };
-      if (row.positions.some(p => p.owner !== vault.address)) throw new Error('Position owner mismatch');
-      checkedTime(row, now());
-      return row;
-    }));
-    const contributing = reads.filter(r => r.positions.length);
-    const complete = contributing.length && contributing.every(r => r.sourceAt !== undefined);
-    return {
-      positions: reads.flatMap(r => r.positions),
-      observedAt: Math.min(context.now, ...reads.map(r => r.observedAt)),
-      ...(complete ? { sourceAt: Math.min(...contributing.map(r => r.sourceAt!)) } : {}),
-    };
+  function positionsWithEvidence(snapshot: SquadronSnapshot): Promise<PositionRead> {
+    return readPortfolioPositions(rpc, snapshot, [venue], now, options.coverage);
   }
 
   async function balancesWithEvidence(snapshot: SquadronSnapshot): Promise<BalanceRead> {

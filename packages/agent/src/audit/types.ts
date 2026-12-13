@@ -13,6 +13,7 @@ import type {
   CmcTokenClient, CoinGeckoTokenSource, PriceReading, TokenCheckInputs, TokenCheckOptions,
 } from "@opensquadron/intel";
 import type { LoadProposalsOptions } from "@opensquadron/squads";
+import type { IdleVenueEquity } from "@opensquadron/risk";
 import type { AgentAuditStore } from "../runner/index.ts";
 
 /** Capitalized product-voice verdict word included in every `audit.verdict` notification. */
@@ -87,6 +88,7 @@ export interface AuditScanResult {
 export interface AuditTreasury {
   balances: readonly ValuedBalance[];
   positions: readonly PerpPosition[];
+  idleEquity?: readonly IdleVenueEquity[];
   observedAt: UnixMs;
 }
 

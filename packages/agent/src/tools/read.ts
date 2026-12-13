@@ -6,7 +6,7 @@
 import type { Address, Exact, MarketData, PoolLiquidity, Reading } from "@opensquadron/contracts";
 import type { NamedReading } from "@opensquadron/contracts/agentic";
 import { checkedTreasuryTime, compare } from "@opensquadron/risk";
-import type { MarketRead, TreasuryRead, TreasurySource } from "./types.ts";
+import type { MarketRead, TreasuryRead, TreasurySource, VenueRead } from "./types.ts";
 
 /** The wrapped SOL mint: pools of native SOL are listed under it. */
 export const WRAPPED_SOL_MINT: Address = "So11111111111111111111111111111111111111112";
@@ -29,12 +29,14 @@ export async function readTreasury(source: TreasurySource, multisig: Address, no
     source.balancesWithEvidence ? source.balancesWithEvidence(snapshot)
       : source.balances(snapshot).then(balances => ({ balances, observedAt: started })),
     source.positionsWithEvidence ? source.positionsWithEvidence(snapshot)
-      : source.positions(snapshot).then(positions => ({ positions, observedAt: started })),
+      : source.positions(snapshot).then((positions): VenueRead => ({ positions, observedAt: started })),
   ]);
   const at = now();
   const observedAt = Math.min(checkedTreasuryTime({ observedAt: started }, at),
-    checkedTreasuryTime(holdings, at), checkedTreasuryTime(venue, at));
-  return { snapshot, balances: holdings.balances, positions: venue.positions, observedAt };
+    checkedTreasuryTime(holdings, at), checkedTreasuryTime(venue, at),
+    ...(venue.idleEquity ?? []).map(row => checkedTreasuryTime(row, at)));
+  return { snapshot, balances: holdings.balances, positions: venue.positions, observedAt,
+    ...(venue.idleEquity !== undefined ? { idleEquity: venue.idleEquity } : {}) };
 }
 
 function message(error: unknown): string {
@@ -114,6 +116,10 @@ export function namedInputs(treasury: TreasuryRead, market: MarketRead, now: num
       name: `vault.${b.vaultIndex}.${b.asset.mint}.amount`, value: b.amount, source: "chain",
       observedAt: treasury.observedAt, slot: treasury.snapshot.slot, stale,
     });
+  }
+  for (const row of treasury.idleEquity ?? []) {
+    out.push({ name: `${row.venue}.${row.account}.idleEquityUsd`, value: row.valueUsd, source: row.venue,
+      observedAt: row.observedAt, slot: row.slot, stale: stale || !current(row, now, maxAgeMs) });
   }
   for (const p of treasury.positions) {
     const values = { collateralUsd: p.collateralUsd, notionalUsd: p.notionalUsd, markPrice: p.markPrice,
