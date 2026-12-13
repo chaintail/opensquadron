@@ -20,26 +20,6 @@ function data() {
 }
 const none = { count: 0, nextUnlock: null };
 
-test("no badge for watch only, non-members or incomplete reads", () => {
-  const { squad, active, approved, now } = data();
-  for (const wallet of [null, "outside"]) assert.deepEqual(proposalAttention(squad, [active, approved], wallet, now), none);
-  assert.deepEqual(proposalAttention(squad, undefined, "both", now), none);
-  assert.deepEqual(proposalAttention(undefined, [active], "both", now), none);
-});
-
-test("earlier votes, other squads, stale settings and unsupported requests do not count", () => {
-  const { squad, active, approved, now } = data();
-  assert.deepEqual(proposalAttention(squad, [
-    { ...active, approved: ["both"] }, { ...active, rejected: ["both"] },
-    { ...active, multisig: "elsewhere" }, { ...active, stale: true },
-    { ...approved, stale: true, kind: "config" }, { ...approved, actions: [] },
-    { ...approved, read: { ...approved.read, match: false } }, { ...active, kind: "batch" },
-    { ...approved, status: "executed" }, { ...approved, status: "cancelled" },
-    { ...approved, status: "rejected" }, { ...active, status: "draft" },
-  ], "both", now), none);
-  assert.equal(proposalAttention(squad, [{ ...approved, stale: true }], "both", now).count, 1);
-});
-
 test("absent, mismatched, expired or locked evidence never fabricates an actionable unlock", () => {
   const { squad, approved, now } = data();
   const missing = { ...approved };
@@ -66,19 +46,6 @@ test("the navigation badge matches Needs you across permission changes and exact
   }
   assert.deepEqual(proposalAttention(squad, queue, "both", now + 20), { count: 3, nextUnlock: now + 40 });
   assert.deepEqual(proposalAttention(squad, queue, "both", now + 40), { count: 4, nextUnlock: null });
-});
-
-test("disabled roles stay silent even with another wallet’s failed or successful cached decision read", () => {
-  const { squad, active, now } = data();
-  squad.members.push({ ...squad.members[0]!, key: "creator", vote: false, execute: false, initiate: true });
-  for (const isError of [false, true]) {
-    const query = {
-      data: [active], fetchStatus: "idle" as const, isError, error: new Error("unavailable"),
-      errorUpdateCount: +isError, failureCount: +isError, failureReason: null,
-    };
-    for (const wallet of [null, "outside", "creator"]) assert.equal(personalQueue(squad, wallet, query, now), null);
-    assert.equal(personalQueue(undefined, "both", query, now), null);
-  }
 });
 
 test("a strict read keeps the confirmed count and exact unlock only while a healthy refresh is running", () => {

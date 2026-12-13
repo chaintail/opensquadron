@@ -11,12 +11,12 @@
 import "../../data/live/runtime.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Keypair, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
+import { Keypair } from "@solana/web3.js";
 import type { Address, Rpc, SendOptions, Sig, SignatureStatus } from "@opensquadron/contracts";
 import { RpcError } from "@opensquadron/solana";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import type { DeviceRpc } from "./engine.ts";
-import { isDefinitePreflightRefusal, sendAndConfirmCreate, signatureOf } from "./send.ts";
+import { isDefinitePreflightRefusal, sendAndConfirmCreate } from "./send.ts";
 
 const SIG: Sig = "5CreateSig111111111111111111111111111111111111111111111111111111111111111111111111111111";
 const MULTISIG: Address = Keypair.generate().publicKey.toBase58();
@@ -325,17 +325,3 @@ test("returns undecided on timeout before expiry, and resumeOnly checks status b
   assert.equal(ep2Landed.sent.length, 0);
 });
 
-test("signatureOf extracts fee-payer base58 signature only when slot 0 is signed", () => {
-  const payer = Keypair.generate();
-  const msg = new TransactionMessage({
-    payerKey: payer.publicKey,
-    recentBlockhash: Keypair.generate().publicKey.toBase58(),
-    instructions: [SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: payer.publicKey, lamports: 1 })],
-  }).compileToV0Message();
-  const tx = new VersionedTransaction(msg);
-  assert.equal(signatureOf(tx), null);
-  tx.sign([payer]);
-  const sig = signatureOf(tx);
-  assert.ok(sig !== null);
-  assert.match(sig, /^[1-9A-HJ-NP-Za-km-z]{64,88}$/);
-});

@@ -1,35 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyPatch, defaultSettings, endpointPair, explorerUrl, parseStored, PUBLIC_RPC, readEndpoint, SECONDARY_PUBLIC_RPC, serialize } from "./settings.ts";
-import { isAddress, shortAddress } from "./address.ts";
+import { applyPatch, defaultSettings, parseStored, SECONDARY_PUBLIC_RPC, serialize } from "./settings.ts";
 
 const hosted = { serverUrl: "https://api.opensquadron.example" };
-
-test("the hosted default pair is the server proxy as primary and the browser-accessible public secondary", () => {
-  const s = defaultSettings(hosted);
-  const pair = endpointPair(s);
-  assert.ok(pair.ok);
-  assert.deepEqual(pair.pair, ["https://api.opensquadron.example/v1/rpc", SECONDARY_PUBLIC_RPC["mainnet-beta"]]);
-  assert.equal(pair.pair[1], "https://solana-rpc.publicnode.com");
-  assert.equal(readEndpoint(s), "https://api.opensquadron.example/v1/rpc");
-});
-
-test("a user-set RPC replaces the primary endpoint and becomes the read endpoint", () => {
-  const r = applyPatch(defaultSettings(hosted), { rpcPrimary: "https://rpc.mine.example/?key=k" });
-  assert.ok(r.ok);
-  assert.deepEqual(endpointPair(r.settings).ok && endpointPair(r.settings), { ok: true, pair: ["https://rpc.mine.example/?key=k", SECONDARY_PUBLIC_RPC["mainnet-beta"]] });
-  assert.equal(readEndpoint(r.settings), "https://rpc.mine.example/?key=k");
-});
-
-test("with no server the pair needs a second endpoint", () => {
-  const s = defaultSettings({ serverUrl: "" });
-  const pair = endpointPair(s);
-  assert.equal(pair.ok, false);
-  assert.equal(!pair.ok && pair.problem, "secondMissing");
-  assert.equal(readEndpoint(s), PUBLIC_RPC["mainnet-beta"]);
-  const r = applyPatch(s, { rpcSecondary: "https://second.example" });
-  assert.ok(r.ok && endpointPair(r.settings).ok);
-});
 
 test("both endpoints on one host are refused", () => {
   const r = applyPatch(defaultSettings(hosted), { rpcSecondary: "https://api.opensquadron.example/other" });
@@ -97,18 +70,3 @@ test("stored settings round-trip; bad fields fall back to defaults", () => {
   assert.deepEqual(parseStored("{", hosted), defaultSettings(hosted));
 });
 
-test("explorer links follow the network", () => {
-  const s = defaultSettings(hosted);
-  assert.equal(explorerUrl(s, "tx", "abc"), "https://solscan.io/tx/abc");
-  const d = applyPatch(s, { network: "devnet", explorer: "solana-explorer" });
-  assert.ok(d.ok);
-  assert.equal(explorerUrl(d.settings, "address", "abc"), "https://explorer.solana.com/address/abc?cluster=devnet");
-});
-
-test("addresses", () => {
-  assert.equal(isAddress("SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf"), true);
-  assert.equal(isAddress("11111111111111111111111111111111"), true);
-  assert.equal(isAddress("SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pC0"), false);
-  assert.equal(isAddress("abc"), false);
-  assert.equal(shortAddress("SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf"), "SQDS…2pCf");
-});

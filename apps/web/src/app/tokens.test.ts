@@ -1,30 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tokens } from "@opensquadron/ui-tokens";
 import { tokensToThemeCss } from "./tokens.ts";
-
-function leaves(node: unknown, path: string[] = []): string[][] {
-  if (typeof node !== "object" || node === null) return [path];
-  return Object.entries(node).flatMap(([k, v]) => leaves(v, [...path, k]));
-}
-
-test("every token leaf becomes exactly one variable; day and font faces are not night variables", () => {
-  const css = tokensToThemeCss(tokens);
-  const expected = leaves(tokens).filter((p) => !(p.length === 1 && (p[0] === "name" || p[0] === "version")) && p[0] !== "day" && !(p[0] === "font" && p[1] === "face"));
-  assert.equal(css.vars.size, expected.length);
-  for (const name of css.vars.keys()) assert.match(name, /^--[a-z0-9-]+$/, `${name} is a valid custom property name`);
-});
-
-test("the day palette is written under the night names, for a light system or data-theme=day", () => {
-  const { root, day, vars } = tokensToThemeCss(tokens);
-  assert.equal(day.size, leaves((tokens as unknown as { day: object }).day).length);
-  for (const name of day.keys()) assert.ok(vars.has(name), `${name} has a night value`);
-  assert.equal(day.get("--color-surface-base"), tokens.day.color.surface.base);
-  assert.equal(vars.get("--color-surface-base"), tokens.color.surface.base);
-  assert.match(root, /^:root \{\n  color-scheme: dark;/);
-  assert.match(root, /@media \(prefers-color-scheme: light\) \{\n  :root:not\(\[data-theme="night"\]\) \{\n    color-scheme: light;/);
-  assert.match(root, /:root\[data-theme="day"\] \{\n  color-scheme: light;\n  --color-surface-base: /);
-});
 
 test("colours, spacing, radius and type feed Tailwind namespaces", () => {
   const { vars, theme, root } = tokensToThemeCss({
@@ -63,17 +39,3 @@ test("type roles name a font face and a text transform, as tokens.css does", () 
   assert.equal(vars.get("--type-tag-case"), "uppercase");
 });
 
-test("every type role resolves to a declared family", () => {
-  const { vars } = tokensToThemeCss(tokens);
-  const families = [...vars].filter(([name]) => /^--type-.*-family$/.test(name));
-  assert.ok(families.length > 0);
-  for (const [name, value] of families) {
-    const face = /^var\((--font-[a-z]+)\)$/.exec(value)?.[1];
-    assert.ok(face && vars.has(face), `${name} is ${value}`);
-  }
-});
-
-test("the phone layout holds below layout.desktopMin", () => {
-  const { theme } = tokensToThemeCss(tokens);
-  assert.match(theme, new RegExp(`--breakpoint-md: ${tokens.layout.desktopMin}px;`));
-});

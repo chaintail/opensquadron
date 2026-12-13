@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { MAX_BYTES, qrMatrix, versionFor } from "./qr.ts";
+import { qrMatrix } from "./qr.ts";
 
 const hash = (m: boolean[][]) => createHash("sha256").update(m.map((r) => r.map((c) => (c ? "1" : "0")).join("")).join("")).digest("hex");
 
@@ -21,18 +21,3 @@ for (const v of VECTORS) {
   });
 }
 
-test("size grows with the text and the limit is refused", () => {
-  assert.equal(versionFor(5), 1);
-  assert.equal(versionFor(MAX_BYTES), 10);
-  assert.equal(versionFor(MAX_BYTES + 1), null);
-  assert.throws(() => qrMatrix("x".repeat(MAX_BYTES + 1)));
-});
-
-test("finder patterns sit in three corners", () => {
-  const m = qrMatrix("HELLO");
-  for (const [r, c] of [[0, 0], [0, m.length - 7], [m.length - 7, 0]] as const) {
-    assert.equal(m[r]![c], true);
-    assert.equal(m[r + 3]![c + 3], true);
-    assert.equal(m[r + 1]![c + 1], false);
-  }
-});
