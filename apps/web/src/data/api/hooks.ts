@@ -1,3 +1,4 @@
+import { batchPage, batchVersion } from "./batch.ts";
 import { createContext, createElement, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
@@ -23,6 +24,18 @@ function useData<N extends DataHookName>(name: N, params: DataHookParams<N>, opt
   const provider = useContext(ProviderContext);
   if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
   return useQuery({ ...dataQueryOptions(provider, name, params), enabled: options.enabled });
+}
+
+/** Never put draft instructions into the voting or execution cache. */
+export function useBatchReview(p: DataHookResult<"useProposal">, first: number, options: DataHookOptions = {}) {
+  const provider = useContext(ProviderContext);
+  if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const base = dataQueryOptions(provider, "useProposal", { multisig: p.multisig, index: p.index });
+  return useQuery({
+    queryKey: [...base.queryKey, "batch-review", batchVersion(p), first] as const,
+    queryFn: ({ signal }) => batchPage(provider, p, first, signal),
+    enabled: p.kind === "batch" && options.enabled !== false,
+  });
 }
 
 /** Read only the first page even if Activity has many cached pages to revalidate. */
