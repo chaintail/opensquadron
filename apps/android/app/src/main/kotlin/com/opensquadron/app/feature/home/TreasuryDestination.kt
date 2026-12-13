@@ -122,9 +122,10 @@ private fun ScopedTreasury(session: SquadronSession, address: Address, assets: B
                             LaunchedEffect(Unit) {
                                 // Keep automatic scans bounded. Larger groups can always select an individual vault.
                                 if (indexes.size <= MAX_AUTO_VAULTS) {
-                                    balances = VaultReader(session.endpoints).read(address, indexes, identity.slot) {
-                                        balances = it
-                                    }
+                                    val reader = VaultReader(session.endpoints)
+                                    val native: (BalanceRead.Verified) -> Unit = { balances = it }
+                                    balances = if (assets) reader.readAssets(address, indexes, identity.slot, native)
+                                    else reader.read(address, indexes, identity.slot, native)
                                 }
                                 loading = false
                             }

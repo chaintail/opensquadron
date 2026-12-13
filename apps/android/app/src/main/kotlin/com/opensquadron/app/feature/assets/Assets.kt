@@ -102,7 +102,14 @@ internal fun Assets(
     choose: @Composable () -> Unit,
     receive: () -> Unit,
 ) {
-    val items = verified?.items.orEmpty().filter { it.raw != "0" }
+    if (verified?.checkedMainnetSquadron != null && (verified.checkedMainnetSquadron != identity.address ||
+            verified.earliestSlot < identity.slot || verified.items.any { selected != null && selected != it.vault })) {
+        Message("The vault selection changed. Refresh balances.")
+        return
+    }
+    val items = verified?.items.orEmpty().filter { it.raw != "0" && (selected == null || selected == it.vault) }
+    val mayPropose = !loading && member != null && member in identity.members && member in identity.initiators &&
+        verified != null && verified.checkedMainnetSquadron == identity.address && verified.earliestSlot >= identity.slot
     val model = reads.projection
     val values = items.mapNotNull { it.usd(model, now) }
     val total = if (items.isNotEmpty() && values.size == items.size && verified?.incompleteVaults?.isEmpty() == true) {
@@ -115,9 +122,12 @@ internal fun Assets(
     }
     val send = features.singleOrNull { it.route == "send/{multisig}/{vault}" }
     val index = selected ?: known.singleOrNull()
+    val canSend = remember(verified, identity, member, index, loading) {
+        mayPropose && index != null && verified?.canOpenSend(identity, member, index) == true
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)) {
         OsButton("Receive", receive, Modifier.weight(1f).testTag("s06-receive"), tone = ButtonTone.Pass)
-        if (send != null && index != null && member != null && member in identity.initiators) {
+        if (send != null && index != null && canSend) {
             OsButton("Send", {
                 nav.open(send.routeTo("multisig" to identity.address.value, "vault" to index.toString()))
             }, Modifier.weight(1f).testTag("s06-send"))
@@ -136,7 +146,13 @@ internal fun Assets(
             val sorted = items.sortedWith { a, b ->
                 Fmt.compareExact(b.usd(model, now) ?: "0", a.usd(model, now) ?: "0")
             }
-            for (item in sorted.take(limit)) HoldingRow(item, model, total, now)
+            for (item in sorted.take(limit)) {
+                val checked = remember(verified, identity.address, item) {
+                    if (item.mint == "SOL") null else verified.sourceFor(item, vaultAddress(identity.address, item.vault))
+                }
+                val eligible = mayPropose && item.vault !in verified.restrictedNative
+                HoldingRow(item, model, total, now, checked, eligible, item.vault in verified.restrictedNative)
+            }
             if (items.size > limit) OsButton("Show more assets", { limit += PAGE_SIZE }, wide = true)
             if (total != null) {
                 Text("Vault total · ${Fmt.usd(total, Rounding.HalfEven)}", style = MaterialTheme.typography.titleLarge)
@@ -180,11 +196,14 @@ internal fun Assets(
 }
 
 @Composable
-private fun HoldingRow(item: Holding, model: SquadronOverview?, total: String?, now: Long) {
+private fun HoldingRow(
+    item: Holding, model: SquadronOverview?, total: String?, now: Long, source: TokenSources?,
+    mayPropose: Boolean, restrictedNative: Boolean,
+) {
     val tag = "s06-row-${item.mint}"
     val usd = item.usd(model, now)
     val price = item.projection(model)?.price
-    var detail by remember(item.mint, item.vault) { mutableStateOf(false) }
+    var detail by remember(item, source, mayPropose) { mutableStateOf(false) }
     Panel(Modifier.testTag(tag)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(item.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
@@ -194,7 +213,9 @@ private fun HoldingRow(item: Holding, model: SquadronOverview?, total: String?, 
             style = MaterialTheme.typography.bodyLarge.copy(fontFeatureSettings = "tnum"))
         val share = if (usd != null && total != null) " · " + Fmt.percent(Fmt.shareOf(usd, total), 1, Rounding.HalfEven) else ""
         Note("Vault ${item.vault}$share")
-        if (item.frozen) Message("Includes frozen tokens")
+        if (item.mint == "SOL" && restrictedNative) Note("Send can’t use this vault’s system account.")
+        if (source != null) SourceSummary(source, item.name, tag, mayPropose)
+        else if (item.frozen) Message("Includes frozen tokens")
         if (item.token2022) Note("Token-2022 · Base amount")
         if (price == null) {
             Note("No price", Modifier.testTag("$tag-price"))
@@ -212,8 +233,14 @@ private fun HoldingRow(item: Holding, model: SquadronOverview?, total: String?, 
             )
         }
         if (item.mint != "SOL") {
-            TextButton(onClick = { detail = !detail }) { Text(if (detail) "Hide mint" else "Show mint") }
-            if (detail) KeyText(item.mint, full = true)
+            TextButton(onClick = { detail = !detail }, modifier = Modifier.testTag("$tag-details")) {
+                Text(if (detail) "Hide details" else "Mint and accounts")
+            }
+            if (detail) {
+                Note(if (item.token2022) "Token-2022 mint" else "Token mint")
+                KeyText(item.mint, Modifier.testTag("$tag-mint"), full = true)
+                if (source != null) TokenAccountDetails(source, item.name, tag)
+            }
         }
     }
 }

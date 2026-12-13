@@ -128,7 +128,7 @@ internal fun ReadingExact.isOld(now: Long): Boolean {
 }
 
 internal fun Holding.projection(model: SquadronOverview?): ValuedBalance? =
-    model?.balances?.singleOrNull {
+    if (!canonicalUnit) null else model?.balances?.singleOrNull {
         it.holder.value == "vault" && it.vaultIndex == vault.toLong() && it.asset.mint.value == mint &&
             it.amount.value == raw && it.asset.decimals == decimals.toLong() &&
             it.price?.let { price -> Fmt.compareExact(price.value.value, "0") > 0 } == true
