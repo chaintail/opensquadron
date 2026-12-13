@@ -167,8 +167,14 @@ export function SignSheet(props: {
         rpc, endpoints, checkBlockhashExpiry: broadcast?.checkBlockhashExpiry, signal: abort.signal,
       }, toBase64(signed));
       if (!current(mine) || abort.signal.aborted) return;
+      if (result.kind === "undecided") { close(); return; }
+      // Losing either provider after broadcast leaves the saved receipt pending.
+      try { await verifySigningNetwork(frozen.settings); }
+      catch { if (current(mine)) close(); return; }
+      if (!current(mine) || abort.signal.aborted) return;
+      if (!sameReceipt(loadReceipt(owner), receipt)) { close(); return; }
       if (result.kind === "confirmed") { frozen.onCreated(receipt); return; }
-      if (result.kind === "undecided" || !clearReceipt(receipt)) { close(); return; }
+      if (!clearReceipt(receipt)) { close(); return; }
       frozen.onRecorded(null);
       const message = result.kind === "expired" ? CREATE_EXPIRED_MESSAGE
         : result.kind === "failed" ? "Creation failed on chain. The network fee may still apply."

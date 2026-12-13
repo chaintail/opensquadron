@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { useWallet } from "@solana/wallet-adapter-react";
 import { Button, KeyText, KitStyles } from "@opensquadron/ui-web";
 import { explorerUrl, Link, navigate, useSettings } from "../../app/index.ts";
 import { sameConnection, SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import { loadSettings } from "../../app/SettingsProvider.tsx";
+import { onWalletChange, walletCurrent } from "../connect/walletCurrent.ts";
 import type { ChainState } from "./chain.ts";
 import { networkName } from "./Review.tsx";
 import { clearReceipt, loadReceipt, reconcile, sameReceipt } from "./recovery.ts";
@@ -19,6 +21,7 @@ export function Receipt({ ticket, confirmed, chain, saved, onCreated, onClosed }
   onClosed: (message: string) => void;
 }) {
   const { settings } = useSettings();
+  const adapter = useWallet().wallet?.adapter;
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
@@ -27,22 +30,37 @@ export function Receipt({ ticket, confirmed, chain, saved, onCreated, onClosed }
     setChecking(false);
     heading.current?.focus();
     return () => { active.current?.abort(); active.current = null; };
-  }, [ticket, confirmed, chain]);
+  }, [ticket, confirmed, chain, adapter]);
   async function check() {
     if (checking || active.current || chain.status !== "ready") return;
     const controller = new AbortController();
     active.current = controller;
     setChecking(true);
     setProblem("");
-    const current = () => !controller.signal.aborted && sameConnection(settings, loadSettings()) && sameReceipt(loadReceipt(ticket), ticket);
+    const changed = "Your connection or wallet changed. Reopen this screen to check status.";
+    const unsubscribe = onWalletChange(adapter, ticket.creator, () => {
+      if (active.current === controller) {
+        controller.abort();
+        setProblem(changed);
+      }
+    });
+    const current = () => !controller.signal.aborted && ticket.network === settings.network &&
+      walletCurrent(adapter, ticket.creator) && sameConnection(settings, loadSettings()) && sameReceipt(loadReceipt(ticket), ticket);
     try {
+      if (!current()) { setProblem(changed); return; }
       await verifySigningNetwork(settings);
-      if (!current()) { setProblem("Your connection or wallet changed. Reopen this screen to check status."); return; }
+      if (!current()) { setProblem(changed); return; }
       const result = await reconcile(ticket, {
         rpc: chain.rpc, endpoints: chain.endpoints, checkBlockhashExpiry: chain.broadcast?.checkBlockhashExpiry,
         signal: controller.signal, timeoutMs: 8_000,
       });
       if (!current()) return;
+      // A provider can change networks behind an unchanged URL while we wait for status.
+      // Recheck both before recording success or releasing this receipt for a retry.
+      if (result.kind !== "undecided") {
+        await verifySigningNetwork(settings);
+        if (!current()) return;
+      }
       if (result.kind === "confirmed") onCreated(ticket);
       else if (result.kind !== "undecided" && clearReceipt(ticket)) {
         onClosed(result.kind === "expired" ? CREATE_EXPIRED_MESSAGE : "The transaction failed. Review your balance before trying again.");
@@ -50,6 +68,7 @@ export function Receipt({ ticket, confirmed, chain, saved, onCreated, onClosed }
     } catch (error) {
       if (!controller.signal.aborted) setProblem(error instanceof SigningNetworkError ? error.message : CREATE_UNDECIDED_MESSAGE);
     } finally {
+      unsubscribe();
       if (active.current === controller) { active.current = null; setChecking(false); }
     }
   }

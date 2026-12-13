@@ -6,9 +6,11 @@
 import type { Address, CreateSquadronArgs, Exact, Finding, SquadronSnapshot } from "@opensquadron/contracts";
 import { checkApprovedUnexecuted, checkControlled, checkSpendingLimits, checkThreshold, checkTimeLock } from "@opensquadron/squads";
 import { multisigPda, sha256Hex, vaultPda } from "@opensquadron/txcheck";
-import { ed25519 } from "@noble/curves/ed25519.js";
-import { decodeBase58, isAddress } from "../../app/address.ts";
+import { isAddress } from "../../app/address.ts";
+import { isWalletKey } from "./walletKey.ts";
 import { ADDED, WORDS } from "./words.ts";
+
+export { isWalletKey };
 
 /** Squads stores the time lock in 4 bytes; its program refuses more than three months. */
 export const MAX_LOCK_SEC = 7_776_000;
@@ -58,23 +60,6 @@ export function defaultForm(): Form {
 // ---------- members ----------
 
 export type RowRead = { kind: "empty" | "bad" | "duplicate" | "unusable" } | { kind: "ok"; key: Address };
-
-// This flow adds human wallet signers. A program address or a small-order point cannot
-// fill that role. Cache public keys only, since the live preview reads a row several times.
-const signers = new Map<string, boolean>();
-export function isWalletKey(text: string): boolean {
-  if (!isAddress(text)) return false;
-  const known = signers.get(text);
-  if (known !== undefined) return known;
-  let valid = false;
-  try {
-    const point = ed25519.Point.fromBytes(decodeBase58(text)!);
-    valid = !point.isSmallOrder() && point.isTorsionFree();
-  } catch { /* Off-curve address. */ }
-  if (signers.size >= 64) signers.clear();
-  signers.set(text, valid);
-  return valid;
-}
 
 // Ignore surrounding ASCII whitespace only. Never join fragments of different addresses.
 const clean = (text: string) => text.replace(/^[ \r\n\t]+|[ \r\n\t]+$/g, "");
