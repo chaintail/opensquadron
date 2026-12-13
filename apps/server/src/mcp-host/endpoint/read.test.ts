@@ -102,8 +102,8 @@ test('read adapters reject foreign snapshots, foreign positions and unread polic
 
 test('in-process acceptance lists 13 tools and replays the pinned Jupiter-only mainnet treasury offline', async t => {
   const bytes = await readFile(new URL('../../routes/read/fixtures/mainnet.json', import.meta.url));
-  const expectedHash = '36d79ff3b108dfa3dd5b89e0e9af669d8e77d266339110ed04c4a604822a6669';
-  assert.equal(createHash('sha256').update(bytes).digest('hex'), expectedHash);
+  const manifest = await readFile(new URL('../../routes/read/fixtures/integrity.json', import.meta.url), 'utf8');
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), JSON.parse(manifest)['mainnet.json']);
   const recording = JSON.parse(bytes.toString('utf8'));
   // The oracle and the request must share the original observation clock, as in the read router replay.
   t.mock.timers.enable({ apis: ['Date'], now: recording.observedAt });
