@@ -10,7 +10,6 @@ export type RoleCheck = {
   keys: readonly Address[];
 };
 type Request = (url: string, init?: RequestInit) => Promise<Response>;
-type ReadRoles = (signal: AbortSignal) => Promise<RoleCheck>;
 
 export function roleScope(settings: Pick<Settings, "network" | "serverUrl">, multisig: string,
   app = globalThis.location?.origin ?? "", builtIn = import.meta.env?.VITE_SERVER_URL ?? ""): RoleScope {
@@ -35,7 +34,7 @@ export function previousAgents(scope: Pick<RoleScope, "network" | "multisig">): 
 }
 
 /** Only role-sensitive views and authority changes need this optional public check.
- * Always re-read ahead of wallet handoff and upon return. No private member session is used. */
+ * Presentation only. Signing never calls this service or relies on a reply from it. */
 export async function readRoles(scope: RoleScope, signal: AbortSignal, request: Request = globalThis.fetch): Promise<RoleCheck> {
   signal.throwIfAborted();
   const result = (state: RoleCheck["state"]): RoleCheck => ({ state, keys: previousAgents(scope) });
@@ -74,17 +73,9 @@ export function authorityKeys(actions: readonly ConfigAction[]): Address[] {
 }
 
 export const AGENT_GRANT = "An agent can propose only. Remove its voting, execution or direct spending access before continuing.";
-export const ROLE_UNAVAILABLE = "Couldn’t check the squadron’s registered agent. Retry before granting spending, voting or execution access.";
+export const ROLE_UNAVAILABLE = "Couldn’t check the squadron’s registered agent. Verify who controls each key before granting access.";
 
-/** Revocation, rejection, cancellation and proposal-only access need no remote directory. */
-export async function grantProblem(actions: readonly ConfigAction[], known: readonly Address[],
-  reader?: ReadRoles, signal = new AbortController().signal): Promise<string | null> {
-  const keys = authorityKeys(actions);
-  if (!keys.length) return null;
-  if (keys.some(key => known.includes(key))) return AGENT_GRANT;
-  if (!reader) return null;
-  const current = await reader(signal);
-  signal.throwIfAborted();
-  if (keys.some(key => current.keys.includes(key))) return AGENT_GRANT;
-  return current.state === "unavailable" ? ROLE_UNAVAILABLE : null;
+/** A local constraint on the choices shown for review. Never consult a server when signing. */
+export function grantProblem(actions: readonly ConfigAction[], known: readonly Address[]): string | null {
+  return authorityKeys(actions).some(key => known.includes(key)) ? AGENT_GRANT : null;
 }

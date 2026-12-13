@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ConfigAction, SquadronSnapshot } from "@opensquadron/contracts";
 import sample from "@opensquadron/contracts/fixtures/core/snapshot.json" with { type: "json" };
-import { AGENT_GRANT, grantProblem, readRoles, roleScope, ROLE_UNAVAILABLE, withAgentKeys } from "./agentAuthority.ts";
+import { AGENT_GRANT, grantProblem, readRoles, roleScope, withAgentKeys } from "./agentAuthority.ts";
 
 const snapshot = sample as SquadronSnapshot;
 const { multisig } = snapshot;
@@ -70,22 +70,16 @@ test("previously identified keys remain restricted during a service outage and w
 
 test("an agent may be proposed with Initiate alone, never as voter, executor or direct spender", async () => {
   const blocked = [member(key, true), member(key, false, true), spend([human, key])];
-  const current = async () => ({ state: "checked" as const, keys: [key] });
   for (const action of blocked) {
-    assert.equal(await grantProblem([member(human), action], [key]), AGENT_GRANT);
-    assert.equal(await grantProblem([action], [], current), AGENT_GRANT);
+    assert.equal(grantProblem([member(human), action], [key]), AGENT_GRANT);
   }
-  assert.equal(await grantProblem([member(key), { op: "removeMember", oldMember: key }], [key],
-    () => assert.fail("removing power cannot need remote approval")), null);
-  assert.equal(await grantProblem([member(human, true), spend([human])], [], current), null);
+  assert.equal(grantProblem([member(key), { op: "removeMember", oldMember: key }], [key]), null);
+  assert.equal(grantProblem([member(human, true), spend([human])], [key]), null);
 });
 
-test("registration changes and unavailable profiles block a grant on fresh recheck", async () => {
-  let calls = 0;
-  const reader = async () => ({ state: "checked" as const, keys: calls++ ? [key] : [] });
-  assert.equal(await grantProblem([spend([key])], [], reader), null);
-  assert.equal(await grantProblem([spend([key])], [], reader), AGENT_GRANT);
-  assert.equal(await grantProblem([spend([human])], [], async () => ({ state: "unavailable", keys: [] })), ROLE_UNAVAILABLE);
+test("local restrictions do not call a service and cancelled roster reads make no request", async () => {
+  assert.equal(grantProblem([spend([key])], []), null);
+  assert.equal(grantProblem([spend([key])], [key]), AGENT_GRANT);
   const aborted = AbortSignal.abort();
   await assert.rejects(readRoles(scope, aborted, () => assert.fail("aborted request")), { name: "AbortError" });
 });
