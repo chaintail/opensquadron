@@ -5,7 +5,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
 import type { DataProvider } from "./provider.ts";
-import { historyPage, combineHistory, readRoster, readDecisions } from "./windows.ts";
+import { historyPage, combineHistory, readRoster, readDecisions, readVenueAccounts } from "./windows.ts";
 import { dataQueryOptions } from "./query.ts";
 
 const ProviderContext = createContext<DataProvider | null>(null);
@@ -108,6 +108,17 @@ export const useBalances = (params: DataHookParams<"useBalances">, options?: Dat
 export const useProposals = (params: DataHookParams<"useProposals">, options?: DataHookOptions) => useData("useProposals", params, options);
 export const useProposal = (params: DataHookParams<"useProposal">, options?: DataHookOptions) => useData("useProposal", params, options);
 export const useSettlement = (params: DataHookParams<"useSettlement">, options?: DataHookOptions) => useData("useSettlement", params, options);
+/** One observation for the Assets venue section, without changing the ordinary positions result. */
+export function useVenueAccounts({ multisig }: DataHookParams<"usePositions">, options: DataHookOptions = {}) {
+  const provider = useContext(ProviderContext);
+  if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const base = dataQueryOptions(provider, "usePositions", { multisig });
+  return useQuery({
+    queryKey: [...base.queryKey, "venue-accounts"] as const,
+    queryFn: ({ signal }) => readVenueAccounts(provider, multisig, signal),
+    enabled: options.enabled,
+  });
+}
 export const usePositions = (params: DataHookParams<"usePositions">, options?: DataHookOptions) => useData("usePositions", params, options);
 export const useRisk = (params: DataHookParams<"useRisk">, options?: DataHookOptions) => useData("useRisk", params, options);
 export const useHealth = (params: DataHookParams<"useHealth">, options?: DataHookOptions) => useData("useHealth", params, options);

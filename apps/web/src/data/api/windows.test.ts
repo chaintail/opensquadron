@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureProvider, createFixtureData, FIXTURE_MULTISIG } from "../fixture/index.ts";
-import { combineHistory, historyPage, readRoster, readDecisions } from "./windows.ts";
+import { combineHistory, historyPage, readRoster, readDecisions, readVenueAccounts } from "./windows.ts";
 import type { DataProvider, DataReadContext } from "./provider.ts";
 
 const signal = new AbortController().signal;
@@ -68,4 +68,29 @@ test("strict pending reads have no page or partial coverage and accept older pro
   assert.deepEqual(decisions, all);
   assert.ok(decisions.some(row => row.status === "executed"));
   await assert.rejects(readDecisions(reader, FIXTURE_MULTISIG, AbortSignal.abort()), { name: "AbortError" });
+});
+
+test("an idle venue balance belongs to one position observation and never becomes a spendable holding", async () => {
+  const data = createFixtureData();
+  const token = data.overview.balances[1]!;
+  const idle = { ...token, holder: "phoenix" as const, amount: "50000000", valueUsd: "50" };
+  const reader = (active: boolean, repeat = false): DataProvider => {
+    const local = createFixtureProvider({ ...data, positions: active
+      ? [{ ...data.positions[0]!, venue: "phoenix", owner: idle.owner }] : [] });
+    return { read(name, params, context) {
+      if (name === "usePositions") {
+        context.idleBalances?.([idle]);
+        if (repeat) context.idleBalances?.([idle]);
+      }
+      return local.read(name, params, context);
+    } };
+  };
+  const accounts = await readVenueAccounts(reader(false), FIXTURE_MULTISIG, signal);
+  assert.deepEqual(accounts.positions, []);
+  assert.deepEqual(accounts.idle, [idle]);
+  const tokens = await reader(false).read("useBalances", { multisig: FIXTURE_MULTISIG }, { signal });
+  assert.ok(!tokens.some(row => row.valueUsd === "50" && row.holder === "phoenix"));
+  await assert.rejects(readVenueAccounts(reader(true), FIXTURE_MULTISIG, signal), /reconciled/);
+  await assert.rejects(readVenueAccounts(reader(false, true), FIXTURE_MULTISIG, signal), /Duplicate/);
+  assert.deepEqual((await readVenueAccounts(source, FIXTURE_MULTISIG, signal)).idle, []);
 });
