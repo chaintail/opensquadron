@@ -1,4 +1,4 @@
-import type { ProposalView } from "@opensquadron/contracts";
+import type { ProposalView, ValuedBalance } from "@opensquadron/contracts";
 import type { DataProvider } from "./provider.ts";
 
 interface Page {
@@ -59,4 +59,28 @@ export async function readDecisions(provider: DataProvider, multisig: string, si
   // Keep the evidence scope intact. A provider may use a wider set when computing its
   // independent health report, which pins both the exact input count and the approvals.
   return rows;
+}
+
+/** Keep idle balances and open legs in one query. A trader can switch between them across reads. */
+export async function readVenueAccounts(provider: DataProvider, multisig: string, signal: AbortSignal) {
+  let reported: ValuedBalance[] | undefined;
+  const positions = await provider.read("usePositions", { multisig }, {
+    signal,
+    idleBalances(rows) {
+      if (reported) throw new Error("Duplicate idle balance report");
+      reported = structuredClone([...rows]);
+    },
+  });
+  signal.throwIfAborted();
+  const idle = reported ?? [];
+  const seen = new Set<string>();
+  for (const row of idle) {
+    const key = row.holder + ":" + row.owner;
+    if (row.holder !== "phoenix" || !row.owner || row.valueUsd == null || !row.price ||
+        seen.has(key) || positions.some(p => p.venue === row.holder && p.owner === row.owner)) {
+      throw new Error("Venue account balances could not be reconciled. Refresh your holdings.");
+    }
+    seen.add(key);
+  }
+  return { positions, idle };
 }

@@ -1,8 +1,10 @@
 import type { BatchReview } from "./batch.ts";
-import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
+import type { DataHookName, DataHookParams, DataHookResult, ValuedBalance } from "@opensquadron/contracts";
 
 export interface DataReadContext {
   signal: AbortSignal;
+  /** Idle collateral from this positions read only. Never add it to the tokens a vault can send. */
+  idleBalances?: (balances: readonly ValuedBalance[]) => void;
   /** A small, independently checked instruction group for the exact batch being reviewed. */
   batchReview?: { first: number; report(page: BatchReview): void };
   /** All potentially actionable rows, including stale approvals. Never a partial browser window. */
