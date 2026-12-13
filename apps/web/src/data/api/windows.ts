@@ -1,5 +1,5 @@
-import type { ProposalView, ValuedBalance } from "@opensquadron/contracts";
-import type { DataProvider } from "./provider.ts";
+import { TOKEN_PROGRAM_IDS, type DataHookParams, type ProposalView, type ValuedBalance } from "@opensquadron/contracts";
+import type { AccountBalance, DataProvider } from "./provider.ts";
 
 interface Page {
   rows: ProposalView[];
@@ -62,6 +62,47 @@ export async function readDecisions(provider: DataProvider, multisig: string, si
 }
 
 /** Keep idle balances and open legs in one query. A trader can switch between them across reads. */
+/**
+ * Never pair an address with a balance from another request or another vault.
+ * Source-free providers (such as older fixtures) do not imply an associated account.
+ */
+export async function readAccountBalances(provider: DataProvider, params: DataHookParams<"useBalances">,
+  signal: AbortSignal): Promise<readonly AccountBalance[]> {
+  let reported: AccountBalance[] | undefined;
+  const balances = await provider.read("useBalances", params, {
+    signal,
+    tokenAccounts(rows) {
+      signal.throwIfAborted();
+      if (reported) throw new Error("Duplicate token account report");
+      reported = structuredClone([...rows]);
+    },
+  });
+  signal.throwIfAborted();
+  const accounts = reported;
+  const seen = new Set<string>();
+  const mismatch = "Token accounts could not be reconciled. Refresh your holdings.";
+  if (accounts && accounts.length !== balances.length) throw new Error(mismatch);
+  return balances.map((row, index) => {
+    const proof = accounts?.[index];
+    const evidence = proof?.tokenAccount;
+    const native = row.asset.mint === "SOL";
+    if ((params.vaultIndex !== undefined && row.vaultIndex !== params.vaultIndex) ||
+        (accounts && (row.holder !== "vault" || !proof || proof.owner !== row.owner || proof.vaultIndex !== row.vaultIndex ||
+          proof.holder !== row.holder || proof.asset.mint !== row.asset.mint ||
+          proof.asset.decimals !== row.asset.decimals || proof.amount !== row.amount || native === !!evidence))) {
+      throw new Error(mismatch);
+    }
+    // A contract row never supplies its own evidence.
+    const { tokenAccount: _, ...balance } = row as AccountBalance;
+    if (!evidence) return balance;
+    if (!evidence.address || seen.has(evidence.address) || !TOKEN_PROGRAM_IDS.includes(evidence.program) ||
+        !Number.isSafeInteger(evidence.slot) || evidence.slot < 0 || typeof evidence.associated !== "boolean" ||
+        !["initialized", "frozen", "unsupported"].includes(evidence.state)) throw new Error(mismatch);
+    seen.add(evidence.address);
+    return { ...balance, tokenAccount: evidence };
+  });
+}
+
 export async function readVenueAccounts(provider: DataProvider, multisig: string, signal: AbortSignal) {
   let reported: ValuedBalance[] | undefined;
   const positions = await provider.read("usePositions", { multisig }, {

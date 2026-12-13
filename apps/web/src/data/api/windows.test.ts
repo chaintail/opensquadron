@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureProvider, createFixtureData, FIXTURE_MULTISIG } from "../fixture/index.ts";
-import { combineHistory, historyPage, ledgerLifetime, readRoster, readDecisions, readVenueAccounts } from "./windows.ts";
-import type { DataProvider, DataReadContext } from "./provider.ts";
+import { combineHistory, historyPage, ledgerLifetime, readRoster, readDecisions, readAccountBalances, readVenueAccounts } from "./windows.ts";
+import { TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
+import type { AccountBalance, DataProvider, DataReadContext } from "./provider.ts";
 
 const signal = new AbortController().signal;
 const source = createFixtureProvider();
@@ -106,4 +107,42 @@ test("only matching Activity observations share a display window and slow reads 
   for (const dataUpdatedAt of [999, 61_000, 92_000, NaN]) {
     assert.equal(ledgerLifetime({ ...state, dataUpdatedAt }, "same", 60_000, 100_000), 0);
   }
+});
+
+test("source accounts are bound to the exact vault and token in one read", async () => {
+  const data = createFixtureData();
+  const params = { multisig: FIXTURE_MULTISIG };
+  const read = (p: DataProvider) => readAccountBalances(p, params, signal);
+  const rows = data.overview.balances.filter(b => b.holder === "vault");
+  const local = createFixtureProvider({ ...data, overview: { ...data.overview, balances: rows } });
+  const proof: AccountBalance[] = rows.map(b => b.asset.mint === "SOL" ? b : { ...b,
+    tokenAccount: { address: b.owner, program: TOKEN_PROGRAM_ID, associated: true, state: "initialized", slot: 721 } });
+  let calls = 0;
+  const report = (accounts: AccountBalance[], repeat = false): DataProvider => ({
+    read(name, query, ctx) {
+      calls++;
+      assert.equal(name, "useBalances");
+      ctx.tokenAccounts?.(accounts);
+      if (repeat) ctx.tokenAccounts?.(accounts);
+      return local.read(name, query, ctx);
+    },
+  });
+  assert.deepEqual(await read(report(proof)), proof);
+  assert.equal(calls, 1);
+  assert.deepEqual(await read(local), rows);
+  assert.deepEqual(await read(source), data.overview.balances);
+  await assert.rejects(read(report(proof, true)), /Duplicate/);
+  await assert.rejects(read(report([...proof].reverse())), /reconciled/);
+  await assert.rejects(read(report(proof.slice(1))), /reconciled/);
+  const first = proof.find(b => b.tokenAccount)!;
+  for (const other of [
+    { amount: "13" }, { owner: FIXTURE_MULTISIG }, { holder: "phoenix" as const }, { vaultIndex: 3 },
+    { asset: { ...first.asset, decimals: 2 } }, { asset: { ...first.asset, mint: FIXTURE_MULTISIG } },
+    { tokenAccount: { ...first.tokenAccount!, slot: -1 } },
+    { tokenAccount: { ...first.tokenAccount!, program: FIXTURE_MULTISIG } },
+  ]) {
+    await assert.rejects(read(report(proof.map(b => b === first ? { ...b, ...other } : b))), /reconciled/);
+  }
+  await assert.rejects(read(report(proof.map(b => b.tokenAccount ? { ...b, tokenAccount: first.tokenAccount! } : b))), /reconciled/);
+  await assert.rejects(readAccountBalances(report(proof), params, AbortSignal.abort()), { name: "AbortError" });
 });

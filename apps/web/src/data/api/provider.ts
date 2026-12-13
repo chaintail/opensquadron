@@ -1,8 +1,20 @@
 import type { ProposalHistoryProgress } from "@opensquadron/squads";
 import type { BatchReview } from "./batch.ts";
-import type { DataHookName, DataHookParams, DataHookResult, ValuedBalance } from "@opensquadron/contracts";
+import type { Address, DataHookName, DataHookParams, DataHookResult, ValuedBalance } from "@opensquadron/contracts";
+
+/** A projection of the paired token-account read, never a source instruction or signing approval. */
+export interface TokenAccountEvidence {
+  address: Address;
+  program: Address;
+  associated: boolean;
+  state: "initialized" | "frozen" | "unsupported";
+  slot: number;
+}
+export type AccountBalance = ValuedBalance & { tokenAccount?: TokenAccountEvidence };
 
 export interface DataReadContext {
+  /** Source account for each token in this same balances read, in the same order. */
+  tokenAccounts?: (balances: readonly AccountBalance[]) => void;
   signal: AbortSignal;
   /** Counts for a strict historical read only. Never delivers partial records. */
   archiveProgress?: (step: ProposalHistoryProgress) => void;
