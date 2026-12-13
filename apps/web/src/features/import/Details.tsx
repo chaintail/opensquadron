@@ -45,13 +45,36 @@ function PaymentDetails({ payment, check }: { payment: Payment; check?: Simulati
   );
 }
 
-export function Actions({ analysis, planned, signatures, check, tooLarge }: {
-  analysis: Analysis; planned?: PlannedImport; signatures: number; check?: SimulationCheck; tooLarge?: boolean;
+function LookupDetails({ analysis, compressed }: { analysis: Analysis; compressed?: boolean | undefined }) {
+  const proof = analysis.lookups;
+  if (!proof) return null;
+  const count = proof.entries.length;
+  return <details className="im-lookup os-t-caption" data-testid="s14-lookups">
+    <summary className="os-t-label">
+      {count} lookup {count === 1 ? "table" : "tables"} verified
+    </summary>
+    <p>Two RPC providers matched the addresses used by this request. Checked at slot {proof.slot}.</p>
+    {compressed !== undefined && <p>{compressed
+      ? "The proposal keeps these table references. The tables must still be active at execution."
+      : "The proposal stores the resolved addresses directly."}</p>}
+    <FullKey label="Original message SHA-256" address={analysis.sourceHash} />
+    {proof.entries.map(entry => <section key={entry.address} data-testid="s14-lookup">
+      <FullKey label="Lookup table" address={entry.address} />
+      <FullKey label="Verified account hash" address={entry.dataHash} />
+      {entry.writable.map(item => <FullKey key={item.index} label={`Writable · index ${item.index}`} address={item.address} />)}
+      {entry.readonly.map(item => <FullKey key={item.index} label={`Read only · index ${item.index}`} address={item.address} />)}
+    </section>)}
+  </details>;
+}
+
+export function Actions({ analysis, planned, signatures, check, tooLarge, compressed }: {
+  analysis: Analysis; planned?: PlannedImport; signatures: number; check?: SimulationCheck; tooLarge?: boolean; compressed?: boolean | undefined;
 }) {
   const { byAction, totals, ownerCount, duplicates } = paymentSummary(analysis, planned?.recipients);
   const complete = !!planned && check?.scope === "innerAsVault" && check.verdict === "confirmed";
   return (
     <>
+      <LookupDetails analysis={analysis} compressed={tooLarge ? undefined : compressed} />
       {byAction.size > 1 && !analysis.restriction && (
         <section className="im-totals" aria-label="Payment totals" data-testid="s14-totals">
           <h3 className="os-t-label">{byAction.size} payments · {ownerCount === null ? "Owners unverified"

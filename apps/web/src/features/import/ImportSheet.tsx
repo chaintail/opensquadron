@@ -243,7 +243,7 @@ export function ImportSheet(props: {
         <p className="os-t-body">{alsoApprove ? "Create this proposal and cast your approval." : "Create this proposal for member review."} Execution is a separate step.</p>
         <FullKey label="Squadron" address={input.multisig} />
         <FullKey label={`Vault ${input.vaultIndex}`} address={planned.analysis.vault} />
-        <Actions analysis={planned.analysis} planned={planned} check={check} signatures={signatures} />
+        <Actions analysis={planned.analysis} planned={planned} check={check} signatures={signatures} compressed={value.intent.payloadHash === planned.analysis.lookupPayloadHash} />
         <VaultChanges planned={planned} check={check} />
         <dl className="im-kv os-t-caption">
           <dt>{WORDS.fee}</dt><dd>{networkFee(value.checked.computeBudget.priorityFeeLamports)}{NBSP}SOL</dd>

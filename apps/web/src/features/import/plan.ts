@@ -1,7 +1,6 @@
 /** Only independently decoded, simulated transfers can be proposed. No imported signature is used. */
 import { TransactionMessage } from "@solana/web3.js";
 import type { VersionedMessage } from "@solana/web3.js";
-import { verifiedReadPreimage } from "@opensquadron/contracts";
 import type { AccountInfo, Address, DecodedAction, InnerPlan, Ix, RiskFlag, Rpc, SignIntent, SimulationCheck, SquadronSnapshot, VerifiedRead } from "@opensquadron/contracts";
 import { decodeInstructions, decodeStoredMessage, decompileStoredMessage, EndpointMismatchError, simulateInnerAsVault } from "@opensquadron/decode";
 import { createSquadsWriteBuilders, squadronSnapshot } from "@opensquadron/squads";
@@ -13,31 +12,21 @@ import { compactMessage, proposalDeposit, SendStop } from "../send/engine.ts";
 import type { DeviceRpc, Prepared, PreparedTransfer } from "../send/engine.ts";
 
 import { compare } from "@opensquadron/risk";
-import { checkEndpointPair, forgetSharedReads } from "@opensquadron/solana";
+import { forgetSharedReads } from "@opensquadron/solana";
 import { VAULT_RESERVE_LAMPORTS } from "../send/model.ts";
 import { readWire } from "./parse.ts";
+import type { Pasted } from "./parse.ts";
+import { lookupIds, lookupPayload, LOOKUP_CHANGED, readBatch, resolveLookups, sameLookups } from "./lookups.ts";
+import type { LookupProof } from "./lookups.ts";
+import { ImportStop } from "./stops.ts";
 import { accountOwner, fromB64, inspectTransfer, restrictionFor, sameInstructions, SYSTEM, systemDestination } from "./review.ts";
 import type { Recipient } from "./review.ts";
 import { creationAccounts, nativeEffectsMatch } from "./payments.ts";
 
-export { EndpointMismatchError, PACKET_DATA_SIZE };
+export { EndpointMismatchError, PACKET_DATA_SIZE, ImportStop };
+export type { StopCode } from "./stops.ts";
 
 const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
-
-export type StopCode = "lookupTables" | "outsideSigner" | "nothingToRun" | "notMember" | "vaultMismatch" | "missing" | "tooLarge" | "changed" | "malformed" | "unsupported";
-
-/** Something a proposal cannot carry, or reads that contradict the screen. Never acknowledged. */
-export class ImportStop extends Error {
-  readonly code: StopCode;
-  /** The key that has to sign, for `outsideSigner`. */
-  readonly key: Address | null;
-  constructor(code: StopCode, message: string, key: Address | null = null) {
-    super(message);
-    this.name = "ImportStop";
-    this.code = code;
-    this.key = key;
-  }
-}
 
 function b64(bytes: Uint8Array): string {
   let s = "";
@@ -60,13 +49,52 @@ export interface Analysis {
   /** The compact vault message the proposal will store, and its hash. */
   message: Uint8Array;
   payloadHash: string;
+  lookups?: LookupProof;
+  lookupPayloadHash?: string;
+}
+
+export interface PendingLookup {
+  requiresLookup: true;
+  source: Uint8Array;
+  sourceHash: string;
+  count: number;
+}
+
+/** The unsigned website or paste is the only source of table references. */
+export function startAnalysis(pasted: Extract<Pasted, { kind: "ok" }>, multisig: Address, vaultIndex: number): Analysis | PendingLookup {
+  const { message } = pasted;
+  if (!message.addressTableLookups.length) return analyse(message, multisig, vaultIndex);
+  if (pasted.signatures) throw new ImportStop("lookupTables", "Ask for an unsigned lookup transaction.");
+  const ids = lookupIds(message, vaultPda(multisig, vaultIndex), multisig);
+  const source = Uint8Array.from(message.serialize());
+  return { requiresLookup: true, source, sourceHash: sha256Hex(source), count: ids.length };
+}
+
+function originalMessage({ source, sourceHash }: Pick<Analysis, "source" | "sourceHash">) {
+  const parsed = readWire(source);
+  if (parsed?.envelope !== "message" || sha256Hex(parsed.bytes) !== sourceHash) changed();
+  return parsed.message;
+}
+
+/** Resolve once to discover the complete account list. The planner reads the tables
+ * again together with every account before these instructions can be reviewed. */
+export async function resolveSource(rpc: Rpc, input: ImportInput, pending: PendingLookup) {
+  const message = originalMessage(pending);
+  const ids = lookupIds(message, vaultPda(input.multisig, input.vaultIndex), input.multisig);
+  if (ids.length !== pending.count || !ids.length) changed();
+  const batch = await readBatch(rpc, ids, 0, true);
+  const proof = resolveLookups(message, input.multisig, ids, batch);
+  return analyseResolved(message, input.multisig, input.vaultIndex, proof);
 }
 
 /** The instructions of the pasted message as a vault would run them. Throws `ImportStop`. */
 export function analyse(message: VersionedMessage, multisig: Address, vaultIndex: number): Analysis {
-  if (message.version !== "legacy" && message.addressTableLookups.length > 0) {
-    throw new ImportStop("lookupTables", "This transaction uses lookup tables.");
-  }
+  return analyseResolved(message, multisig, vaultIndex);
+}
+
+function analyseResolved(message: VersionedMessage, multisig: Address, vaultIndex: number, lookups?: LookupProof): Analysis {
+  if (!!message.addressTableLookups.length !== !!lookups)
+    throw new ImportStop("lookupTables", "Verify the address lookup tables with both RPC providers.");
   if (!Number.isInteger(vaultIndex) || vaultIndex < 0 || vaultIndex > 255) throw new ImportStop("vaultMismatch", "Select a valid vault.");
   const vault = vaultPda(multisig, vaultIndex);
   const source = Uint8Array.from(message.serialize());
@@ -81,7 +109,7 @@ export function analyse(message: VersionedMessage, multisig: Address, vaultIndex
   for (const key of message.staticAccountKeys.slice(1, message.header.numRequiredSignatures)) {
     if (key.toBase58() !== vault) throw new ImportStop("outsideSigner", "Only the vault may sign these instructions.", key.toBase58());
   }
-  const decompiled = TransactionMessage.decompile(message);
+  const decompiled = TransactionMessage.decompile(message, { addressLookupTableAccounts: lookups?.tables ?? [] });
   const all: Ix[] = decompiled.instructions.map((ix) => ({
     programId: ix.programId.toBase58(),
     keys: ix.keys.map((k) => ({ pubkey: k.pubkey.toBase58(), isSigner: k.isSigner, isWritable: k.isWritable })),
@@ -103,12 +131,15 @@ export function analyse(message: VersionedMessage, multisig: Address, vaultIndex
   }
   if (instructions.length === 0) throw new ImportStop("nothingToRun", "Nothing is left to run.");
   const decoded = decodeInstructions(instructions);
+  const restriction = restrictionFor(instructions, decoded.actions, vault, multisig);
+  if (lookups && restriction) throw new ImportStop("unsupported", restriction);
   const compact = compactMessage(vault, instructions);
+  const lookupPayloadHash = lookups && lookupPayload(vault, instructions, lookups);
   if (!sameInstructions(instructions, decompileStoredMessage(compact, { encoding: "compact" })))
     throw new ImportStop("malformed", "The vault cannot preserve these instruction permissions.");
   return {
     vault, source, sourceHash: sha256Hex(source), feePayer,
-    restriction: restrictionFor(instructions, decoded.actions, vault, multisig),
+    restriction, ...(lookups && { lookups }), ...(lookupPayloadHash && { lookupPayloadHash }),
     instructions,
     leftOut: all.length - instructions.length,
     actions: decoded.actions,
@@ -141,10 +172,11 @@ function changed(reason = "The transaction, vault or account details changed. Re
   throw new ImportStop("changed", reason);
 }
 
-function checkAnalysis(input: ImportInput, analysis: Analysis): Analysis {
-  const parsed = readWire(analysis.source);
-  if (parsed?.envelope !== "message" || sha256Hex(parsed.bytes) !== analysis.sourceHash) changed();
-  const current = analyse(parsed.message, input.multisig, input.vaultIndex);
+function checkAnalysis(input: ImportInput, analysis: Analysis, message: VersionedMessage, proof?: LookupProof): Analysis {
+  if (!sameLookups(analysis.lookups, proof)) changed(LOOKUP_CHANGED);
+  const current = analyseResolved(message, input.multisig, input.vaultIndex, proof);
+  if (current.sourceHash !== analysis.sourceHash || current.sourceHash !== sha256Hex(analysis.source)) changed();
+  if (current.lookupPayloadHash !== analysis.lookupPayloadHash) changed(LOOKUP_CHANGED);
   if (current.vault !== analysis.vault || (input.reviewedVault !== undefined && input.reviewedVault !== current.vault))
     throw new ImportStop("vaultMismatch", "The selected vault address differs from its derivation.");
   if (current.restriction) throw new ImportStop("unsupported", current.restriction);
@@ -157,21 +189,18 @@ function checkAnalysis(input: ImportInput, analysis: Analysis): Analysis {
 
 /** Confirm the configuration and every touched account together, including absent destinations. */
 export async function planImport(rpc: Rpc, input: ImportInput, original: Analysis, minContextSlot = 0): Promise<PlannedImport> {
-  const analysis = checkAnalysis(input, original);
-  const { vault, instructions, actions } = analysis;
-  const addresses = [...new Set([input.multisig, vault, ...instructions.flatMap((ix) => ix.keys.map((k) => k.pubkey))])];
-  forgetSharedReads();
-  const { accounts, read } = await rpc.readVerified(addresses, { commitment: "confirmed", minContextSlot });
-  const [a, b] = read.endpoints;
-  if (!read.match || !a || !b || !checkEndpointPair(a, b).ok) throw new EndpointMismatchError();
-  if (accounts.length !== addresses.length || read.accounts.length !== addresses.length ||
-      addresses.some((address, i) => {
-        const info = accounts[i];
-        const proof = read.accounts[i];
-        return proof?.address !== address || !Number.isSafeInteger(proof.slot) || proof.slot < minContextSlot ||
-          (info !== null && (info?.address !== address || info.slot !== proof.slot)) ||
-          proof.dataHash !== sha256Hex(verifiedReadPreimage(info ? fromB64(info.dataB64) : null));
-      })) throw new ImportStop("missing", "Account data is incomplete or out of date. Refresh and try again.");
+  const message = originalMessage(original);
+  const vault = vaultPda(input.multisig, input.vaultIndex);
+  const ids = lookupIds(message, vault, input.multisig);
+  if (!!ids.length !== !!original.lookups) changed(LOOKUP_CHANGED);
+  const candidate = ids.length ? original : checkAnalysis(input, original, message);
+  const addresses = [...new Set([input.multisig, vault, ...candidate.instructions.flatMap((ix) => ix.keys.map((k) => k.pubkey))])];
+  if (ids.some(id => addresses.includes(id))) changed(LOOKUP_CHANGED);
+  const batch = await readBatch(rpc, [...addresses, ...ids], Math.max(minContextSlot, original.lookups?.slot ?? 0), !!ids.length);
+  const proof = ids.length ? resolveLookups(message, input.multisig, ids, batch, addresses.length) : undefined;
+  const analysis = proof ? checkAnalysis(input, original, message, proof) : candidate;
+  const { instructions, actions } = analysis;
+  const { accounts, read } = batch;
   if (!accounts[0]) throw new ImportStop("missing", "This squadron could not be found.");
   const squadron = squadronSnapshot(accounts[0], [], [input.vaultIndex]);
   if (!squadron.vaults.some((v) => v.index === input.vaultIndex && v.address === vault))
@@ -197,8 +226,9 @@ export async function planImport(rpc: Rpc, input: ImportInput, original: Analysi
     const data = mints.has(info.address) ? b64(fromB64(info.dataB64).fill(0, 36, 44)) : info.dataB64;
     return [info.address, info.owner, info.lamports, data, info.executable];
   });
-  const stateHash = sha256Hex(new TextEncoder().encode(JSON.stringify([read.endpoints, state])));
-  const plan: InnerPlan = { vaultIndex: input.vaultIndex, instructions, lookupTables: [], ephemeralSigners: 0, actions };
+  const stateHash = sha256Hex(new TextEncoder().encode(JSON.stringify([read.endpoints, analysis.sourceHash, state])));
+  const plan: InnerPlan = { vaultIndex: input.vaultIndex, instructions,
+    lookupTables: analysis.lookupPayloadHash ? ids : [], ephemeralSigners: 0, actions };
   return { input: { ...input }, analysis, plan, recipients, stateHash, read, squadron };
 }
 
@@ -239,6 +269,7 @@ export async function simulateImport(rpc: Rpc, planned: PlannedImport, feePayer:
   };
   const check = await simulateInnerAsVault(measured, {
     vault, feePayer, message, encoding: "compact",
+    lookupTables: planned.analysis.lookupPayloadHash ? planned.analysis.lookups!.tables : [],
     // A native transfer and ATA rent share the same SOL source. Measure all native
     // balances together and require the exact per-address equation below.
     actions: created.length ? payments.filter(p => p.asset.mint !== "SOL") : payments,
@@ -278,6 +309,15 @@ function intentFor(input: ImportInput, planned: PlannedImport, alsoApprove: bool
   };
 }
 
+/** Only the two locally derived encodings can match the wallet transaction. */
+function verifyPlan(input: ImportInput, planned: PlannedImport, alsoApprove: boolean, prepared: Prepared["prepared"]) {
+  const intent = intentFor(input, planned, alsoApprove);
+  const result = verifyPrepared(prepared, input.creator, intent);
+  if (result.ok || !planned.analysis.lookupPayloadHash) return { intent, result };
+  const compressed = { ...intent, payloadHash: planned.analysis.lookupPayloadHash };
+  return { intent: compressed, result: verifyPrepared(prepared, input.creator, compressed) };
+}
+
 export type PrepareResult = { ok: true; value: PreparedTransfer } | { ok: false; refusal: TxRefusal } | { ok: false; stop: ImportStop };
 
 /**
@@ -297,8 +337,7 @@ export async function prepareImport(rpc: Rpc, input: ImportInput, planned: Plann
   }
   const prepared = built[0];
   if (built.length !== 1 || !prepared) return { ok: false, stop: new ImportStop("tooLarge", "This does not fit one transaction.") };
-  const intent = intentFor(input, current, alsoApprove);
-  const result = verifyPrepared(prepared, input.creator, intent);
+  const { intent, result } = verifyPlan(input, current, alsoApprove, prepared);
   if (!result.ok) return { ok: false, refusal: result.refusal };
   const value = { prepared, checked: result.tx, intent };
   if (wireSize(value) > PACKET_DATA_SIZE) return { ok: false, stop: new ImportStop("tooLarge", "This does not fit one transaction.") };
@@ -321,16 +360,18 @@ export async function recheckImport(
       sha256Hex(value.checked.bytes) !== value.wireHash || b64(value.checked.bytes) !== value.prepared.txB64)
     changed("Simulate as the vault again.");
   forgetSharedReads();
-  const latest = await simulateImport(rpc, planned, input.creator);
+  // Resolve before using a possibly old lookup in simulation and once more as the
+  // final read before wallet handoff or broadcast. Both must still match the review.
+  const bound = planned.analysis.lookups ? await requireCurrent(rpc, input, planned, alsoApprove) : planned;
+  const latest = await simulateImport(rpc, bound, input.creator);
   if (latest.scope !== "innerAsVault" || latest.verdict !== "confirmed" || JSON.stringify(latest.diffs) !== JSON.stringify(reviewed.diffs))
     changed("The simulation changed or could not be verified. Review again.");
-  if (await proposalDeposit(rpc, input, planned, value.prepared).catch(rentError) !== value.proposalRent)
+  if (await proposalDeposit(rpc, input, bound, value.prepared).catch(rentError) !== value.proposalRent)
     changed("The proposal rent changed. Review the payments again.");
   if (broadcast && (await broadcast.checkBlockhashExpiry(value.prepared.lastValidBlockHeight)).state !== "valid")
     changed("The proposal may have expired. Review again for a new blockhash.");
-  const current = await requireCurrent(rpc, input, planned, alsoApprove);
-  const intent = intentFor(input, current, alsoApprove);
-  const verified = verifyPrepared(value.prepared, input.creator, intent);
+  const current = await requireCurrent(rpc, input, bound, alsoApprove);
+  const { intent, result: verified } = verifyPlan(input, current, alsoApprove, value.prepared);
   if (!verified.ok || JSON.stringify(value.intent) !== JSON.stringify(intent) ||
       sha256Hex(verified.tx.bytes) !== value.wireHash ||
       !carriedActions({ ...value, checked: verified.tx }, current)) changed();
@@ -344,9 +385,12 @@ export function carriedActions(prepared: Prepared, planned: PlannedImport): { ac
   const inner = prepared.checked.squads.find((s) => s.name === "vault_transaction_create")?.innerMessage;
   if (!inner) return null;
   const bytes = encodeVaultMessage(inner);
-  if (sha256Hex(bytes) !== planned.analysis.payloadHash) return null;
-  if (!sameInstructions(decompileStoredMessage(bytes, { encoding: "compact" }), planned.analysis.instructions)) return null;
-  const decoded = decodeStoredMessage(bytes, { encoding: "compact" });
+  const hash = sha256Hex(bytes);
+  if (hash !== prepared.intent.payloadHash ||
+      (hash !== planned.analysis.payloadHash && hash !== planned.analysis.lookupPayloadHash)) return null;
+  const options = { encoding: "compact" as const, lookupTables: planned.analysis.lookups?.tables ?? [] };
+  if (!sameInstructions(decompileStoredMessage(bytes, options), planned.analysis.instructions)) return null;
+  const decoded = decodeStoredMessage(bytes, options);
   return JSON.stringify(decoded.actions) === JSON.stringify(planned.analysis.actions) ? decoded : null;
 }
 

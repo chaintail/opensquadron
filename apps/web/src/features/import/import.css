@@ -604,3 +604,29 @@
 .im-app-site > bdi {
   user-select: all;
 }
+
+.im-lookup {
+  display: block;
+  padding: var(--spacing-3);
+  overflow-wrap: anywhere;
+  border: 1px solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+}
+.im-lookup > summary {
+  min-height: 44px;
+  line-height: 1.4;
+  cursor: pointer;
+  align-content: center;
+}
+.im-lookup > summary:focus-visible {
+  outline: 2px solid var(--color-you-base);
+  outline-offset: 2px;
+}
+.im-lookup > p,
+.im-lookup > section {
+  margin-top: var(--spacing-2);
+}
+.im-lookup > section {
+  border-top: 1px solid var(--color-line-subtle);
+  padding-block: var(--spacing-2);
+}
