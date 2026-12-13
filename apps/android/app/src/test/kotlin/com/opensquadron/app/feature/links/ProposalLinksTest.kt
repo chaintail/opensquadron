@@ -87,6 +87,19 @@ class ProposalLinksTest {
             .addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
     }
 
+    @Test fun launcherPreservesItsAndroidLifecycleFilterButDropsGrantsAndRouteExtras() {
+        val raw = Intent.makeMainActivity(android.content.ComponentName(app, ShellActivity::class.java))
+            .putExtra("android-support-nav:controller:deepLinkIds", intArrayOf(1, 2))
+            .putExtra("index", "7").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        raw.clipData = android.content.ClipData.newPlainText("untrusted", "data")
+        val safe = navigationIntent(app, raw)
+        assertTrue(raw.filterEquals(safe))
+        assertNull(safe.extras)
+        assertNull(safe.clipData)
+        assertEquals(0, safe.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        assertNull(AppLinks.parse(safe))
+    }
+
     @Test fun sanitizedIntentsCannotInjectGraphDestinationsOrArguments() {
         val raw = Intent(Intent.ACTION_VIEW, Uri.parse(link.httpsUri()))
             .putExtra("android-support-nav:controller:deepLinkIds", intArrayOf(1, 2))

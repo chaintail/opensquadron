@@ -98,17 +98,24 @@ class IncomingProposalTest {
 
     private fun view(text: String) = Intent(Intent.ACTION_VIEW, Uri.parse(text))
     private fun cold(raw: Intent) {
-        compose.activity.intent = navigationIntent(compose.activity, raw)
-        val registry = listOf(home, detail)
-        compose.setContent { OsTheme { Shell(registry, BuildConfig.WEB_HOST) } }
-        compose.waitForIdle()
+        val activity = compose.activity
+        val launcher = activity.intent
+        try {
+            activity.intent = navigationIntent(activity, raw)
+            val registry = listOf(home, detail)
+            compose.setContent { OsTheme { Shell(registry, BuildConfig.WEB_HOST) } }
+            compose.waitForIdle()
+        } finally {
+            // The test harness matches lifecycle events by the original launch filter.
+            activity.intent = launcher
+        }
     }
 
     private fun warm(raw: Intent) {
         compose.runOnIdle {
-            val intent = navigationIntent(compose.activity, raw)
-            compose.activity.intent = intent
-            InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(compose.activity, intent)
+            val activity = compose.activity
+            val intent = navigationIntent(activity, raw)
+            InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(activity, intent)
         }
         compose.waitForIdle()
     }
