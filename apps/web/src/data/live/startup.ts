@@ -1,3 +1,5 @@
+import { trackedVaults } from "./vaults.ts";
+import type { Network } from "../../app/settings.ts";
 import { projectionRequest } from "./projection.ts";
 import type {
   Address, PerpPosition, ProposalView, Rpc, RpcCompiledInstruction, RpcTransaction, Sig,
@@ -172,6 +174,7 @@ export type { StartupPair } from "./pair.ts";
 
 export interface StartupProviderConfig {
   pair: StartupPair;
+  network?: Network;
   serverUrl: string;
   watching: string | null;
   /** The connected wallet's key, or a function returning it when a list is read: its squadrons are found by member key. */
@@ -210,6 +213,7 @@ export function createConfiguredLiveProvider(config: StartupProviderConfig): Dat
     ...(serverUrl ? { serverUrl } : {}),
     ...(config.fetch ? { fetch: config.fetch } : {}),
     squadrons,
+    vaultIndexesBySquadron: multisig => config.network ? trackedVaults({ network: config.network, multisig }).indexes : [],
     venues,
     async venueBalances(snapshot, context, verified) {
       if (verified) return liveVenueBalances(snapshot, verified.positions, verified.now, verified.rpc.endpoint, verified.times);
