@@ -122,6 +122,23 @@ internal fun ImportedTransferReview(
             }
         }
         val workflow = remember { TransferWorkflow.live(app, scope, active) }
+        val rpc = remember { DualTransferRpc(scope.endpoints) }
+        ImportedTransferPanel(request, scope, rpc, workflow, active, onClose, onSubmitted)
+    }
+}
+
+/** Native review owns verification, hold and the exact pending/confirmed callback for one request. */
+@Composable
+internal fun ImportedTransferPanel(
+    request: ImportedTransfer,
+    scope: SendScope,
+    rpc: TransferRpc,
+    workflow: TransferWorkflow,
+    active: (SendScope) -> Boolean,
+    onClose: () -> Unit,
+    onSubmitted: (index: String, proposalPda: String, confirmed: Boolean) -> Unit,
+) {
+    key(request) {
         val work = rememberCoroutineScope()
         var review by remember { mutableStateOf<TransferReview?>(null) }
         var busy by remember { mutableStateOf<String?>("Verifying the site request…") }
@@ -129,7 +146,7 @@ internal fun ImportedTransferReview(
         LaunchedEffect(request) {
             try {
                 ensureTransfer(active(scope), CHANGED)
-                review = request.preview(scope, DualTransferRpc(scope.endpoints), workflow)
+                review = request.preview(scope, rpc, workflow)
             } catch (failure: Exception) {
                 status = transferProblem(failure)
             } finally {
