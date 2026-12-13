@@ -63,6 +63,49 @@
   color: var(--color-you-base);
   background: var(--color-you-wash);
 }
+.lp-example-entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: var(--spacing-3);
+}
+.lp-example-entry button { max-width: 100%; white-space: normal; text-wrap: pretty; }
+.lp-payment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-4);
+  overflow-wrap: anywhere;
+}
+.lp-payment :is(h3, ul, dl, dd) { margin: 0; }
+.lp-payment p { text-wrap: pretty; }
+.lp-payment :is(h3, p, dl) + p { margin-top: var(--spacing-1); }
+.lp-maths {
+  padding: var(--spacing-3) var(--spacing-4);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-sunken);
+}
+.lp-maths > div { display: flex; justify-content: space-between; gap: var(--spacing-2); }
+.lp-maths > div + div { margin-top: var(--spacing-2); }
+.lp-maths > div:last-child {
+  padding-top: var(--spacing-2);
+  border-top: 1px solid var(--color-line-subtle);
+  font-weight: var(--font-weight-semibold);
+}
+.lp-maths dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lp-voters, .lp-example-actions { display: flex; gap: var(--spacing-2); flex-wrap: wrap; }
+.lp-voters { list-style: none; padding: var(--spacing-3) 0 0; }
+.lp-voters li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1) var(--spacing-2);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  background: var(--color-surface-sunken);
+}
+.lp-voters [data-approved="true"] { color: var(--color-you-base); background: var(--color-you-wash); }
+.lp-example-actions .os-btn { flex: 1 0 auto; }
 .lp-links {
   display: flex;
   justify-content: center;

@@ -10,6 +10,7 @@ import { useBook } from "../squadrons/useBook.ts";
 import { readLinks } from "./links.ts";
 import { featuredAddress, homeTarget, treasuryFacts } from "./model.ts";
 import type { HomeTarget } from "./model.ts";
+import { PaymentExample } from "./PaymentExample.tsx";
 import "./landing.css";
 
 const links = readLinks({
@@ -206,6 +207,7 @@ export function Landing() {
     <div className="lp-home" data-testid="landing">
       {returning ? treasury : <Welcome />}
       <Alternatives returning={returning} connected={identity.mode === "wallet"} />
+      {!returning && identity.mode === "none" && !book.current && !book.added.length ? <PaymentExample /> : null}
       {discover && failure.failed ? (
         <Problem failure={failure} text="Couldn’t refresh your squadron list." retry={() => void list.refetch()} />
       ) : discover && list.isPending && !returning ? (
