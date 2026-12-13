@@ -3,6 +3,7 @@ import Foundation
 public enum JupiterPositionError: Error, LocalizedError, Equatable, Sendable {
     case unsupported, market, account, oracle, liquidity, exposure, collateral, terms
     case occupied, waiting, pending, discovery, changed, band, simulation, stale
+    case direction, partial, batch, imported, size
 
     public var errorDescription: String? {
         switch self {
@@ -22,6 +23,11 @@ public enum JupiterPositionError: Error, LocalizedError, Equatable, Sendable {
         case .band: return "The current price moved outside your chosen range. Refresh to set a new limit."
         case .simulation: return "The simulated request, escrow or rent did not match the expected changes."
         case .stale: return "The review expired. Refresh the market and check a new proposal."
+        case .direction: return "This phone can verify a new SOL short backed by USDC. Other openings are view-only."
+        case .partial: return "This phone can verify a full Jupiter close. A partial close is view-only."
+        case .batch: return "A Jupiter request must be the only vault instruction and use its own accounts. Review this bundle on the web."
+        case .imported: return "Open Positions to check the current vault, fees and price limit before proposing a Jupiter request."
+        case .size: return "The requested hedge exceeds the vault’s SOL exposure or uses unsupported collateral or leverage."
         }
     }
 }

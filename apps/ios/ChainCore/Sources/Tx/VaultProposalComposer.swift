@@ -67,6 +67,8 @@ public struct VaultProposalComposer: Sendable {
     /// Reconstruct simple imported transfers from verified accounts. Refuse any difference
     /// in the stored vault message, and never turn mixed actions into a Send.
     public func prepare(_ request: VaultProposalRequest) async throws -> ReviewedVaultProposal {
+        guard !request.instructions.contains(where: { $0.programId == JupiterPerpsDecoder.programId })
+        else { throw JupiterPositionError.imported }
         let vault = try SquadsPda.vault(multisig: request.multisig, index: request.vaultIndex).address
         guard (1...32).contains(request.instructions.count),
               request.instructions.allSatisfy({ $0.dataHex.utf8.count <= 2_464 && $0.accounts.count <= 64 })
@@ -113,6 +115,8 @@ public struct VaultProposalComposer: Sendable {
     /// No blockhash replacement, automatic rebuild, retry or approval is allowed.
     public func revalidate(_ review: ReviewedVaultProposal) async throws {
         try Task.checkCancellation()
+        guard !review.built.request.instructions.contains(where: { $0.programId == JupiterPerpsDecoder.programId })
+        else { throw JupiterPositionError.imported }
         let hash = review.blockhash
         guard let second = rpc.verificationEndpoint, [rpc.endpoint, second] == hash.endpoints else {
             throw VaultProposalError.changed

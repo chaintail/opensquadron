@@ -15,12 +15,9 @@ public struct JupiterTarget: Sendable, Equatable {
     }
 
     public init(multisig: String, vaultIndex: UInt8, closing: PerpPosition? = nil) throws {
-        self.multisig = multisig
-        self.vaultIndex = vaultIndex
-        vault = try SquadsPda.vault(multisig: multisig, index: vaultIndex).address
-        opening = closing == nil
-        market = try JupiterMarket(symbol: closing?.symbol ?? "SOL", side: closing?.side ?? .short)
-        account = try market.position(vault).address
+        try self.init(multisig: multisig, vaultIndex: vaultIndex,
+                      market: JupiterMarket(symbol: closing?.symbol ?? "SOL", side: closing?.side ?? .short),
+                      opening: closing == nil)
         if let row = closing {
             guard row.venue == .jupiter, row.owner.value == vault, row.account.value == account,
                   row.collateralMint == nil || row.collateralMint?.value == market.mint else {
@@ -33,6 +30,15 @@ public struct JupiterTarget: Sendable, Equatable {
                 }
             }
         }
+    }
+
+    init(multisig: String, vaultIndex: UInt8, market: JupiterMarket, opening: Bool) throws {
+        self.multisig = multisig
+        self.vaultIndex = vaultIndex
+        self.market = market
+        self.opening = opening
+        vault = try SquadsPda.vault(multisig: multisig, index: vaultIndex).address
+        account = try market.position(vault).address
     }
 }
 

@@ -103,4 +103,86 @@ final class JupiterProposalTests: XCTestCase {
         let (_, _, unknown) = await bank.counts()
         XCTAssertEqual(unknown, 0)
     }
+
+    func testStoredApprovalAndExecutionValidateVotesPositionFeeAndEscrow() async throws {
+        for opening in [true, false] {
+            for action in [StoredJupiterAction.approve, .execute] {
+                let bank = try JupiterBank(opening: opening)
+                await bank.useStored(action)
+                let composer = try bank.composer()
+                let state = try await ApproverFlow.loadVerifiedProposal(
+                    rpc: composer.rpc, multisig: E.squad, transactionIndex: E.index
+                )
+                let hash = try await composer.rpc.readVerifiedLatestBlockhash(commitment: .confirmed)
+                let reviewed = try await composer.prepareStored(state, member: E.creator, action: action, hash: hash)
+                XCTAssertEqual(reviewed.action, action)
+                XCTAssertEqual(reviewed.actions, bank.built.decoded.actions)
+                XCTAssertEqual(reviewed.transaction.requiredSigners, [E.creator])
+                XCTAssertNotEqual(reviewed.transaction, bank.built.transaction)
+                XCTAssertEqual(reviewed.order, bank.order)
+                XCTAssertEqual(reviewed.maximumPrice, !opening)
+                XCTAssertEqual(reviewed.feeLamports, 5_000)
+                try await composer.revalidateStored(reviewed, state: state)
+                await bank.useStored(action, badReceipt: true)
+                do { try await composer.revalidateStored(reviewed, state: state); XCTFail("Invalid vote or execution receipt") }
+                catch { XCTAssertEqual(error as? JupiterPositionError, .simulation) }
+                await bank.useStored(action)
+                for fault in [JupiterBank.Fault.wrongEscrow, .waiting, .fork, .changedBalance, .upgrade] {
+                    await bank.change(fault)
+                    do { try await composer.revalidateStored(reviewed, state: state); XCTFail("Reused after \(fault)") }
+                    catch {}
+                }
+                let (_, _, unknown) = await bank.counts()
+                XCTAssertEqual(unknown, 0)
+            }
+        }
+    }
+
+    func testImportedJupiterCannotBypassTheMarketReviewAndSigningRefusalsAreSpecific() async throws {
+        let bank = try JupiterBank(opening: true)
+        let composer = try bank.composer()
+        let reviewed = try await composer.prepare(plan(bank).request(creator: E.creator))
+        do { _ = try await composer.vaultComposer.prepare(bank.built.request); XCTFail("Imported trade") }
+        catch { XCTAssertEqual(error as? JupiterPositionError, .imported) }
+        do { try await composer.vaultComposer.revalidate(reviewed.proposal); XCTFail("Generic continuation") }
+        catch { XCTAssertEqual(error as? JupiterPositionError, .imported) }
+        await bank.useStored(.approve)
+        let state = try await ApproverFlow.loadVerifiedProposal(rpc: composer.rpc, multisig: E.squad, transactionIndex: E.index)
+        let original = try XCTUnwrap(state.resolvedInstructions.first)
+        func variant(_ instructions: [ResolvedInstruction]) -> VerifiedProposalState {
+            VerifiedProposalState(
+                multisigAddress: E.squad, transactionIndex: E.index, transactionPda: E.tx, proposalPda: E.proposal,
+                multisig: state.multisig, proposal: state.proposal, vaultTransaction: state.vaultTransaction,
+                vaultTransactionData: state.vaultTransactionData, lookupTables: [], resolvedInstructions: instructions,
+                accountRead: state.accountRead, lookupTableRead: nil
+            )
+        }
+        var long = original.accounts
+        long[8] = long[7]
+        let direction = ResolvedInstruction(programId: original.programId, accounts: long, dataHex: original.dataHex)
+        var close = try ByteCodec.hexDecode(original.dataHex)
+        close.replaceSubrange(0..<8, with: [74,198,195,86,193,99,1,79])
+        let partial = ResolvedInstruction(programId: original.programId, accounts: original.accounts, dataHex: ByteCodec.hexEncode(close))
+        let otherBytes = ResolvedInstruction(programId: original.programId, accounts: original.accounts,
+                                             dataHex: original.dataHex, dataB64: "AQ==")
+        var keys = original.accounts
+        keys[3] = ResolvedAccountMeta(pubkey: keys[3].pubkey, isSigner: false, isWritable: true)
+        let writablePool = ResolvedInstruction(programId: original.programId, accounts: keys,
+                                               dataHex: original.dataHex, dataB64: original.dataB64)
+        for (instructions, reason) in [([original, original], JupiterPositionError.batch), ([direction], .direction),
+                                       ([partial], .partial), ([otherBytes], .changed), ([writablePool], .changed)] {
+            XCTAssertThrowsError(try JupiterRequest.stored(variant(instructions))) { error in
+                XCTAssertEqual(error as? JupiterPositionError, reason)
+            }
+        }
+        let desk = reviewed.checked
+        for (quantity, collateral, refusal) in [(UInt64(200_000_000), UInt64(1_000_000), JupiterPositionError.size),
+                                                 (UInt64(2_000_000_000), UInt64(1_000_000_000), .size)] {
+            let unsafe = try JupiterRequest(
+                market: desk.target.market, vault: E.vault, index: bank.order.index, entering: true,
+                size: JupiterUnits(quantity), margin: JupiterUnits(collateral), limit: JupiterUnits(bank.order.limit)
+            )
+            XCTAssertThrowsError(try unsafe.assess(desk)) { XCTAssertEqual($0 as? JupiterPositionError, refusal) }
+        }
+    }
 }

@@ -20,6 +20,8 @@ actor JupiterBank: RpcTransport {
     let programs: [String: String]
     let newDestination: Bool
     private var fault = Fault.none
+    private var action: StoredJupiterAction?
+    private var invalidVote = false
     private var simulations: [String] = []
     private var unknown = 0
 
@@ -79,6 +81,10 @@ actor JupiterBank: RpcTransport {
     }
 
     func change(_ value: Fault) { fault = value }
+    func useStored(_ value: StoredJupiterAction, badReceipt: Bool = false) {
+        action = value
+        invalidVote = badReceipt
+    }
     func counts() -> (Int, Int, Int) { (simulations.count, Set(simulations).count, unknown) }
 
     private func rent(_ size: Int) -> UInt64 { UInt64(size + 128) * 6_960 }
@@ -103,11 +109,15 @@ actor JupiterBank: RpcTransport {
         switch key {
         case E.squad:
             var bytes = squad
-            if fault != .pending { bytes[78] = 0 }
+            if fault != .pending && action == nil { bytes[78] = 0 }
             return info(9_000_000, bytes, SquadsPda.programId)
         case E.creator: return info(50_000_000)
         case E.vault: return info(fault == .changedBalance ? 20_000_000_001 : 20_000_000_000)
-        case E.tx where fault == .pending: return info(rent(transaction.count), transaction, SquadsPda.programId)
+        case E.tx where fault == .pending || action != nil:
+            return info(rent(transaction.count), transaction, SquadsPda.programId)
+        case E.proposal where action != nil:
+            let data = action == .approve ? active : approved
+            return info(rent(data.count), data, SquadsPda.programId)
         case order.position:
             if order.entering && fault != .occupied { return .null }
             return info(rent(216), position, JupiterPerpsDecoder.programId)
@@ -167,6 +177,17 @@ actor JupiterBank: RpcTransport {
 
     private func after(_ key: String, secondary: Bool) throws -> JSONValue {
         switch key {
+        case E.creator where action != nil: return info(50_000_000 - 5_000)
+        case E.proposal where action != nil:
+            var record = action == .approve ? active : approved
+            let balance = rent(record.count)
+            if !invalidVote || !secondary {
+                if action == .approve {
+                    record[58] = 1
+                    record.insert(contentsOf: try Base58.decodePublicKey(E.creator), at: 62)
+                } else { record[48] = 5 }
+            }
+            return info(balance, record, SquadsPda.programId)
         case E.creator: return info(50_000_000 - rent(transaction.count) - rent(active.count) - 5_000)
         case E.squad: return info(9_000_000, squad, SquadsPda.programId)
         case E.proposal: return info(rent(active.count), active, SquadsPda.programId)
@@ -221,9 +242,10 @@ actor JupiterBank: RpcTransport {
             guard params.last?["withContext"] == .bool(true), let count = params.last?["filters"]?.arrayValue?.count,
                   fault != .scanUnavailable || !secondary else { throw JupiterPositionError.discovery }
             if params.first?.stringValue == SquadsPda.programId && count == 2 {
-                guard fault == .pending else { return context(.array([])) }
+                guard fault == .pending || action != nil else { return context(.array([])) }
+                let proposal = action == .approve ? active : approved
                 return context(.array([.object([
-                    "pubkey": .string(E.proposal), "account": info(rent(approved.count), approved, SquadsPda.programId)
+                    "pubkey": .string(E.proposal), "account": info(rent(proposal.count), proposal, SquadsPda.programId)
                 ])]))
             }
             guard params.first?.stringValue == JupiterPerpsDecoder.programId, count == 3 else {
@@ -243,13 +265,20 @@ actor JupiterBank: RpcTransport {
             return try context(.array(keys.map { try account($0, secondary: secondary) }))
         case "simulateTransaction":
             guard let wire = params.first?.stringValue, let config = params.last,
-                  config["sigVerify"] == .bool(false), config["replaceRecentBlockhash"] == .bool(false),
-                  let keys = config["accounts"]?["addresses"]?.arrayValue?.compactMap(\.stringValue) else {
+                  config["sigVerify"] == .bool(false), config["replaceRecentBlockhash"] == .bool(false) else {
                 throw JupiterPositionError.simulation
             }
+            let keys = config["accounts"]?["addresses"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            if action == .execute && !secondary && keys.isEmpty {
+                return context(.object(["err": .null, "logs": .array([]), "accounts": .null]))
+            }
             let outer = wire == built.transaction.wireB64
-            guard outer ? keys == [E.creator, E.tx, E.proposal, E.squad]
-                        : (wire == built.simulation.wireB64 && keys == order.effectKeys) else {
+            if action != nil {
+                guard !outer, keys == order.effectKeys || keys == [E.creator, E.proposal] else {
+                    throw JupiterPositionError.simulation
+                }
+            } else if outer ? keys != [E.creator, E.tx, E.proposal, E.squad]
+                            : (wire != built.simulation.wireB64 || keys != order.effectKeys) {
                 throw JupiterPositionError.simulation
             }
             simulations.append("\(secondary) \(outer)")

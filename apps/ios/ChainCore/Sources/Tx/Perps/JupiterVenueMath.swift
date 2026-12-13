@@ -151,6 +151,13 @@ struct JupiterTerms: Sendable, Equatable {
         guard steps > 0, steps * 10_000_000 <= JupiterUnits(held) else { throw JupiterPositionError.exposure }
         let size = try (steps * mark.numerator).divided(by: mark.denominator * 100, .halfEven)
         let margin = try (size * 2).divided(by: JupiterUnits(UInt64(leverageSteps)) * 500_000, .ceil) * 500_000
+        return try opening(size: size, margin: margin)
+    }
+
+    func opening(size: JupiterUnits, margin: JupiterUnits) throws -> JupiterEconomics {
+        guard market.symbol == "SOL", market.side == .short else { throw JupiterPositionError.unsupported }
+        guard underlying.increase, backing.increase, underlying.decrease, backing.decrease
+        else { throw JupiterPositionError.market }
         guard size > 0, size <= (try capacity()) else { throw JupiterPositionError.liquidity }
         let fee = try underlying.fee(size, entering: true, time: time)
         let after = margin.less(fee)
