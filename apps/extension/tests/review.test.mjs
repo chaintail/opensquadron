@@ -6,13 +6,14 @@ import { createServer } from "vite";
 import { build } from "esbuild";
 import { expect } from "@playwright/test";
 import { ComputeBudgetProgram, Keypair, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { multisigPda, vaultPda, squadsInstructionName, SQUADS_PROGRAM_ID } from "@opensquadron/txcheck";
+import { multisigPda, vaultPda, sha256Hex, squadsInstructionName, SQUADS_PROGRAM_ID } from "@opensquadron/txcheck";
 import snapshot from "@opensquadron/contracts/fixtures/core/snapshot.json" with { type: "json" };
 import { signTransactionBytes } from "../../web/e2e/support/wallet.ts";
 import { installSigningNetwork } from "../../web/e2e/support/signingNetwork.ts";
 import { walletInit } from "../../web/src/features/send/check/fakeWallet.ts";
 import { RECIPIENT } from "../../web/src/features/send/check/constants.ts";
 import { transferBytes } from "../../web/src/features/import/check/transfer.ts";
+import payments from "../../web/src/features/import/check/site-payments.json" with { type: "json" };
 import { generated } from "@sqds/multisig";
 import { decompileStoredMessage } from "@opensquadron/decode";
 import { signingLookupTable } from "@opensquadron/solana";
@@ -32,10 +33,22 @@ async function localReview(t, swapRequest) {
   const root = fileURLToPath(new URL("../../web/", import.meta.url));
   const server = await createServer({ root, server: { host: "127.0.0.1", port: 0, hmr: false }, logLevel: "error" });
   await server.listen();
-  t.after(() => server.close());
+  // A successful handoff navigates to a lazy proposal route. Keep the intercepted
+  // localhost server alive until outstanding module requests drain and Chromium exits.
+  const pending = new Set();
+  let closing = false;
+  let browser;
+  t.after(async () => {
+    closing = true;
+    try { await Promise.all(pending); }
+    finally {
+      try { await browser?.close(); }
+      finally { await server.close(); }
+    }
+  });
   const port = server.httpServer.address().port;
   const failures = [];
-  const browser = await start(t, async (route, u) => {
+  const serve = async (route, u) => {
     if (route.request().method() !== "GET") return route.abort();
     // Never copy cookies or credentials or forward a redirect. All requests target this server.
     const swapFixture = swapRequest && u.origin + u.pathname === target;
@@ -48,8 +61,13 @@ async function localReview(t, swapRequest) {
       body: swapFixture
         ? (await res.text()).replace('src="./harness.tsx"', 'src="/src/features/swap/e2e/harness.tsx"')
         : Buffer.from(await res.arrayBuffer()) });
+  };
+  browser = await start(t, (route, u) => {
+    if (closing) return route.abort();
+    const task = serve(route, u);
+    pending.add(task);
+    return task.finally(() => pending.delete(task));
   });
-  t.after(() => browser.close());
   browser.setDefaultTimeout(25000);
   const app = await browser.newPage();
   app.on("pageerror", err => failures.push(err.message));
@@ -154,6 +172,7 @@ async function shared(browser, app, vault = address, example = false) {
   if (example) {
     const help = app.getByTestId("apps-session-help");
     await help.locator("summary").press("Enter");
+    await expect(help).toContainText("several payments or one supported Jupiter swap");
     await expect(help).toContainText("check Proposals");
     await expect(help).toContainText("Disconnect");
     await expect(app.getByTestId("apps-end")).toHaveText("Disconnect");
@@ -203,6 +222,53 @@ for (const version of ["legacy", "v0"]) test("Apps rejects another vault, declin
   await expect(app.getByTestId("s14-review-origin")).toHaveText(origin);
   await expect(app.getByRole("dialog")).toContainText(address);
   assert.equal(signed.length, 0);
+  await submitProposal({ app, site, signed, member, failures }, result);
+});
+
+test("one website transaction with four payments creates one exact proposal and three multi-transaction calls fail", { timeout: 120000 }, async t => {
+  const review = await localReview(t);
+  const { browser, app, signed } = review;
+  const site = await shared(browser, app);
+  const wire = Buffer.from(payments.v0.transaction, "base64");
+  const refused = await site.evaluate(async bytes => {
+    const { accounts, features } = window.wallet;
+    const request = { account: accounts[0], transaction: Uint8Array.from(bytes) };
+    const calls = [
+      features["opensquadron:proposeTransaction"].proposeTransaction,
+      features["solana:signTransaction"].signTransaction,
+      features["solana:signAndSendTransaction"].signAndSendTransaction,
+    ];
+    return Promise.all(calls.map(call => call(request, request).then(() => "accepted", e => e.message)));
+  }, [...wire]);
+  assert.deepEqual(refused, Array(3).fill("Review one vault request at a time."));
+  await expect(app.getByTestId("s14-app")).toHaveCount(0);
+  assert.equal(signed.length, 0);
+
+  const result = sendRequest(site, wire);
+  await expect(app.getByTestId("s14-app-origin")).toHaveText(origin);
+  await expect(app.getByTestId("s14-app")).toContainText(address);
+  await expect(app.getByTestId("s14-app")).toContainText("The site gets its status and number");
+  for (const stage of ["preview", "review"]) {
+    const view = stage === "preview" ? app : app.getByTestId("s14-sign");
+    await expect(view.getByTestId("s14-totals")).toContainText("4 payments · 3 recipients");
+    await expect(view.getByTestId("s14-total")).toContainText(payments.total + " SOL");
+    await expect(view.getByTestId("s14-repeat")).toContainText("Repeats payment 1. Both count.");
+    for (const [i, line] of payments.payments.entries()) {
+      const row = view.locator('[data-payment="' + (i + 1) + '"]');
+      await expect(row).toContainText(line.amount + " SOL");
+      await expect(row.getByTestId("s14-key")).toHaveText(line.recipient);
+    }
+    assert.equal(signed.length, 0);
+    if (stage === "preview") await app.getByTestId("s14-create").click();
+  }
+  await expect(app.getByTestId("s14-review-origin")).toHaveText(origin);
+  await expect(app.getByTestId("s14-sign")).toContainText("Mainnet");
+  const create = await submitProposal({ ...review, site }, result);
+  const [{ args }] = generated.vaultTransactionCreateStruct.deserialize(create.data);
+  assert.equal(sha256Hex(Uint8Array.from(args.transactionMessage)), payments.v0.compactSha256);
+});
+
+async function submitProposal({ app, site, signed, member, failures }, result) {
   const button = app.getByTestId("s14-hold");
   await expect(button).toHaveAccessibleName("Hold to create");
   await expect(button).toBeEnabled();
@@ -225,7 +291,8 @@ for (const version of ["legacy", "v0"]) test("Apps rejects another vault, declin
   assert.ok(await crypto.subtle.verify("Ed25519", key, tx.signatures[0], tx.message.serialize()));
   await site.waitForFunction(() => window.wallet.accounts.length === 0);
   assert.deepEqual(failures, []);
-});
+  return actions[0];
+}
 
 test("Disconnect in Apps clears the site adapter and refuses a stale account before review", { timeout: 90000 }, async t => {
   const { browser, app, signed, failures } = await localReview(t);
