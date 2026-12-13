@@ -13,6 +13,8 @@ import { Keypair } from "@solana/web3.js";
 import { signTransactionBytes } from "../../../../e2e/support/wallet.ts";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 import { expectReadable } from "../../../../e2e/support/readability.ts";
+import { KEYS } from "../../proposals/tests/support.ts";
+import type { HistorySteering } from "../../proposals/tests/historyFixture.ts";
 import { installTestWallet } from "./wallet.ts";
 
 const RECORDED = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
@@ -789,4 +791,153 @@ test("all payment lines are searchable and exported in order, with a total only 
   await input.fill("#1");
   await expect(page.getByTestId("s15-export-payments")).toHaveCount(0);
   expect(await signed(page)).toBe(0);
+});
+test.describe("paged activity", () => {
+  type Harness = { historyFixture: HistorySteering };
+  async function setup(page: Page, options: HistorySteering = {}) {
+    await boot(page);
+    await page.addInitScript(state => { Object.assign(window, { historyFixture: state }); }, options);
+    // Use the real screen and query hooks. Substitute only its development
+    // provider. Production builds cannot load this source.
+    await page.route("**/features/activity/devStack.ts*", route => route.fulfill({
+      contentType: "text/javascript",
+      body: `import { createLocalStack as local } from "/src/features/activity/fixture/local.ts";
+        import { historyProvider } from "/src/features/proposals/tests/historyFixture.ts";
+        let stack;
+        export function createLocalStack() {
+          return stack ??= { port: local().port, provider: historyProvider(window.historyFixture) };
+        }`,
+    }));
+    await open(page);
+    await expect(page.getByTestId("s15-earlier")).toBeVisible({ timeout: 30_000 });
+  }
+
+  async function change(page: Page, changes: HistorySteering) {
+    await page.evaluate(next => { Object.assign((window as unknown as Harness).historyFixture, next); }, changes);
+  }
+  async function state(page: Page) {
+    return page.evaluate(() => (window as unknown as Harness).historyFixture);
+  }
+  async function browsingOnly(page: Page) {
+    await expect(page.getByTestId("s15-export-csv")).toBeDisabled();
+    await expect(page.getByTestId("s15-export-json")).toBeDisabled();
+    for (const id of ["s15-export-payments", "s15-rent", "s15-rent-line", "s15-rent-empty", "s15-rent-none"]) {
+      await expect(page.getByTestId(id)).toHaveCount(0);
+    }
+  }
+
+  test.afterEach(async ({ page }) => {
+    expect(await signed(page)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  });
+
+  test("sparse retries keep rows, filters and private search while a full read remains independent", async ({ page }) => {
+    await setup(page, { failNext: true, completeError: true, checked: true });
+    await expect(page.getByTestId("s15-count")).toHaveText("50 executions loaded");
+    await expect(page.getByTestId("s15-earlier-scope")).toContainText("53 proposals loaded");
+    await browsingOnly(page);
+    await page.getByTestId("s15-earlier-end").click();
+    await expect(page.getByTestId("s15-earlier")).toHaveText("Retry earlier", { timeout: 20_000 });
+    await expect(page.getByTestId("s15-row-150")).toBeVisible();
+    await expect(page.getByTestId("s15-row-101")).toBeVisible();
+    await page.getByTestId("s15-find").click();
+    await page.getByTestId("s15-search").fill("#1");
+    await expect(page.getByTestId("s15-empty-filtered")).toContainText("No matching executions loaded");
+    expect(page.url()).not.toContain("#1");
+    await change(page, { failNext: false });
+    const earlier = page.getByTestId("s15-earlier");
+    await earlier.press("Enter");
+    await expect(page.getByTestId("s15-earlier-cursor")).toHaveText("Before #51");
+    expect((await state(page)).completed).toBeUndefined();
+    await earlier.click();
+    await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    await expect(page.getByTestId("s15-ledger")).toContainText("Couldn’t verify", { timeout: 20_000 });
+    await expect(page.getByTestId("s15-search")).toHaveValue("#1");
+    await browsingOnly(page);
+    await change(page, { completeError: false });
+    await page.getByTestId("s15-read-all").click();
+    await expect(page.getByTestId("s15-count")).toHaveText("1 of 51 executed");
+    await expect(page.getByTestId("s15-rent")).toBeVisible();
+    const filtered = parseCsv((await download(page, "s15-export-csv")).text);
+    expect(filtered.slice(1).map(r => r[0])).toEqual(["1"]);
+    await page.getByTestId("s15-search").press("Escape");
+    const expected = ["1", ...Array.from({ length: 50 }, (_, i) => String(i + 101))];
+    expect(parseCsv((await download(page, "s15-export-csv")).text).slice(1).map(r => r[0])).toEqual(expected);
+    const json = JSON.parse((await download(page, "s15-export-json")).text);
+    expect(json.rows.map((row: { proposal: string }) => row.proposal)).toEqual(expected);
+    expect(json.rows.map((row: { proposal: string }) => row.proposal).reverse())
+      .toEqual(await page.locator("#root .s15-list .s15-row").evaluateAll(list => list.map(row => row.getAttribute("data-testid")?.slice(8))));
+  });
+
+  test("an empty first range makes no all-done claim and a full read sees a concurrent execution", async ({ page }) => {
+    await setup(page, { emptyStart: true, completeError: true });
+    await expect(page.getByTestId("s15-empty")).toContainText("No executions in the loaded history");
+    await expect(page.getByTestId("s15-earlier-scope")).toContainText("No proposals in this range.");
+    await browsingOnly(page);
+    await page.getByTestId("s15-read-all").click();
+    await expect(page.getByTestId("s15-ledger")).toContainText("Couldn’t verify", { timeout: 20_000 });
+    await browsingOnly(page);
+    await page.getByTestId("s15-earlier").click();
+    await expect(page.getByTestId("s15-earlier-cursor")).toHaveText("Before #51");
+    await change(page, { completeError: false, closed: true });
+    await page.getByTestId("s15-read-all").click();
+    await expect(page.getByTestId("s15-count")).toHaveText("52 executed");
+    await expect(page.getByTestId("s15-row-6")).toBeVisible();
+    await expect(page.getByTestId("s15-earlier")).toHaveCount(0);
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+    expect((await state(page)).requests).not.toContain("51");
+  });
+
+  test("a stalled full refresh keeps all executed rows visible without unlocking stale exports or rent", async ({ page }) => {
+    await setup(page);
+    await page.getByTestId("s15-read-all").click();
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+    await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    await change(page, { completeError: true });
+    await page.clock.fastForward(130_000);
+    await expect(page.getByTestId("s15-refresh")).toBeVisible();
+    await page.getByTestId("s15-refresh").click();
+    await expect(page.getByTestId("s15-ledger")).toContainText("Showing the previous read", { timeout: 20_000 });
+    await expect(page.getByTestId("s15-count")).toHaveText("51 executions loaded");
+    await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    await browsingOnly(page);
+    await change(page, { completeError: false, closed: true });
+    await page.getByTestId("s15-read-all").click();
+    await expect(page.getByTestId("s15-count")).toHaveText("52 executed");
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+  });
+
+  test("disconnect resets a private filter and the full-history request", async ({ page }) => {
+    await setup(page);
+    await page.getByTestId("s15-read-all").click();
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+    await page.getByTestId("s15-find").click();
+    await page.getByTestId("s15-search").fill("#1");
+    await expect(page.getByTestId("s15-count")).toHaveText("1 of 51 executed");
+    await page.getByTestId("identity-button").first().click();
+    await page.getByRole("button", { name: "Disconnect", exact: true }).click();
+    await expect(page.getByTestId("s15-search")).toHaveCount(0);
+    await expect(page.getByTestId("s15-count")).toHaveText("50 executions loaded");
+    await expect(page.getByTestId("s15-earlier")).toBeVisible();
+    await browsingOnly(page);
+  });
+
+  test("navigation cancels delayed pages and clears private search before a new squadron", async ({ page }) => {
+    await setup(page, { holdNext: true });
+    await page.getByTestId("s15-find").click();
+    await page.getByTestId("s15-search").fill("#150");
+    await page.getByTestId("s15-earlier").click();
+    await expect.poll(async () => (await state(page)).requests).toContain("101");
+    await page.evaluate(path => {
+      history.pushState(null, "", path);
+      dispatchEvent(new PopStateEvent("popstate"));
+    }, `/s/${KEYS.director}/activity`);
+    await expect(page.getByTestId("s15-count")).toHaveText("1 executed");
+    await expect(page.getByTestId("s15-search")).toHaveCount(0);
+    await expect(page.getByTestId("s15-row-23")).toBeVisible();
+    await expect(page.getByTestId("s15-row-150")).toHaveCount(0);
+    expect((await state(page)).cancelled).toBeGreaterThan(0);
+    const file = await download(page, "s15-export-json");
+    expect(JSON.parse(file.text).rows.map((row: { proposal: string }) => row.proposal)).toEqual(["23"]);
+  });
 });
