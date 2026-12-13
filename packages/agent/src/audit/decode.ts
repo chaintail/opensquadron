@@ -175,7 +175,9 @@ export async function decodeAuditProposalInWindow(
   });
   if (view.kind === "config") {
     const { transaction, read } = await context();
-    const decoded = decodeConfigTransaction(transaction, snapshot);
+    // Non-actionable rows are still decoded for history. A later roster or
+    // removed spending limit must not rewrite their terms or creator role.
+    const decoded = decodeConfigTransaction(transaction, snapshot, { proposal: view });
     if (decoded.index !== view.index || decoded.creator !== view.creator) throw new Error("Config transaction changed");
     return {
       proposal: { ...view, read, actions: decoded.actions, flags: decoded.flags },
