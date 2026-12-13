@@ -6,10 +6,12 @@ import { useAddressBook } from "../addressbook/store.ts";
 import { filters, inspectAccess } from "./access.ts";
 import type { Filter, Viewer } from "./access.ts";
 import { LimitCard } from "./LimitCard.tsx";
+import type { PeriodSource } from "./PeriodCheck.tsx";
 
 /** Search stays in this mounted view. Only the verified limit address goes to the proposal flow. */
-export function LimitList({ snapshot, names, agents, viewer, uncertain, onRemove }: {
+export function LimitList({ snapshot, names, agents, viewer, uncertain, period, onRemove }: {
   snapshot: SquadronSnapshot;
+  period: PeriodSource;
   names: ReadonlyMap<string, string>;
   agents: readonly string[];
   viewer: Viewer | null;
@@ -98,7 +100,7 @@ export function LimitList({ snapshot, names, agents, viewer, uncertain, onRemove
         <p className="os-t-body-small">Check every character of the address, try a local label or clear the filters.</p>
       </section>
     ) : rows.map(row => (
-      <LimitCard key={row.item.address} row={row} vault={snapshot.vaults.find(v => v.index === row.item.vaultIndex)?.address}
+      <LimitCard key={row.item.address} row={row} period={period} vault={snapshot.vaults.find(v => v.index === row.item.vaultIndex)?.address}
         viewer={viewer} searching={searching} onRemove={onRemove ? () => onRemove(row.item.address) : null} />
     ))}
   </>;
