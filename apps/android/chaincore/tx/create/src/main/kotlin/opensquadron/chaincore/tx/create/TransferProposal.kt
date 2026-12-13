@@ -1,6 +1,8 @@
 package opensquadron.chaincore.tx.create
 
+import java.math.BigInteger
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.Base64
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.PreparedTx
@@ -56,9 +58,29 @@ sealed interface TransferAsset {
     }
 }
 
+/** The owner is explicit, and only the checked mint and token program can determine its ATA. */
+data class TransferLine(val recipient: String, val amountRaw: String, val createRecipientAccount: Boolean = false) {
+    init {
+        Base58.publicKey(recipient)
+        require(recipient !in reserved && amountRaw != "0")
+        u64(amountRaw)
+    }
+
+    fun destination(asset: TransferAsset): String = (asset as? TransferAsset.Token)?.associatedAddress(recipient) ?: recipient
+}
+
+/** Snapshot all extra lines so editing a caller's list cannot change a pending review. */
+class AdditionalPayments(lines: List<TransferLine>) {
+    val lines: List<TransferLine> = Collections.unmodifiableList(lines.toList())
+    init { require(this.lines.size in 1 until TransferProposal.MAX_RECIPIENTS) }
+    override fun equals(other: Any?): Boolean = other is AdditionalPayments && lines == other.lines
+    override fun hashCode(): Int = lines.hashCode()
+}
+
 /**
- * An immutable description of the one transfer a person reviewed. No supplied instructions,
- * token accounts, lookup tables, additional signers, approval or execution can enter this path.
+ * One to four transfers of one asset from one vault in one regular proposal. The original fields
+ * describe the first line. No supplied instructions, token accounts, lookup tables, additional
+ * signers, approval or execution can enter this path.
  * Callers must still check the roster, next index, chain state, fees and simulations at release.
  */
 data class TransferProposal(
@@ -70,12 +92,12 @@ data class TransferProposal(
     val asset: TransferAsset,
     val amountRaw: String,
     val memo: String? = null,
+    val additional: AdditionalPayments? = null,
 ) {
     init {
         u64(index)
-        u64(amountRaw)
-        require(index != "0" && amountRaw != "0" && vaultIndex in 0..255)
-        listOf(multisig, creator, recipient).forEach {
+        require(index != "0" && vaultIndex in 0..255)
+        listOf(multisig, creator).forEach {
             Base58.publicKey(it)
             require(it !in reserved)
         }
@@ -90,23 +112,36 @@ data class TransferProposal(
     val transactionAddress: String = SquadsPda.transaction(multisig, index).pubkey
     val proposalAddress: String = SquadsPda.proposal(multisig, index).pubkey
     val source: String = (asset as? TransferAsset.Token)?.associatedAddress(vault) ?: vault
-    val destination: String = (asset as? TransferAsset.Token)?.associatedAddress(recipient) ?: recipient
+    val payments: List<TransferLine> = Collections.unmodifiableList(
+        listOf(TransferLine(recipient, amountRaw, (asset as? TransferAsset.Token)?.createRecipientAccount == true)) +
+            additional?.lines.orEmpty(),
+    )
+    val destinations: List<String> = Collections.unmodifiableList(payments.map { it.destination(asset) })
+    val destination: String get() = destinations.first()
+    val totalRaw: String = payments.fold(BigInteger.ZERO) { sum, line -> sum + BigInteger(line.amountRaw) }.toString()
 
     init {
+        u64(totalRaw)
         val reservedAccounts = setOf(multisig, vault, transactionAddress, proposalAddress)
-        require(creator !in reservedAccounts && recipient !in reservedAccounts)
+        val owners = payments.map { it.recipient }.toSet()
+        require(creator !in reservedAccounts && owners.size == payments.size && owners.none { it in reservedAccounts })
         if (asset is TransferAsset.Token) {
-            require(setOf(source, destination, asset.mint).size == 3)
-            require(listOf(source, destination, asset.mint).none { it in reservedAccounts || it == creator || it == recipient })
-        }
+            val accounts = destinations + source + asset.mint
+            require(accounts.distinct().size == accounts.size)
+            require(accounts.none { it in reserved || it in reservedAccounts || it == creator || it in owners })
+        } else require(payments.none { it.createRecipientAccount })
     }
 
     /** This list is for local decoding and unsigned simulation only. */
-    fun innerInstructions(): List<TransactionInstruction> = when (asset) {
-        TransferAsset.Sol -> listOf(CreateBuilder.solTransfer(vault, recipient, amountRaw))
-        is TransferAsset.Token -> buildList {
-            if (asset.createRecipientAccount) add(asset.createAssociated(vault, recipient))
-            add(CreateBuilder.splTransfer(vault, source, asset.mint, destination, amountRaw, asset.decimals, asset.program))
+    fun innerInstructions(): List<TransactionInstruction> = buildList {
+        payments.forEachIndexed { i, line ->
+            when (asset) {
+                TransferAsset.Sol -> add(CreateBuilder.solTransfer(vault, line.recipient, line.amountRaw))
+                is TransferAsset.Token -> {
+                    if (line.createRecipientAccount) add(asset.createAssociated(vault, line.recipient))
+                    add(CreateBuilder.splTransfer(vault, source, asset.mint, destinations[i], line.amountRaw, asset.decimals, asset.program))
+                }
+            }
         }
     }
 
@@ -133,6 +168,7 @@ data class TransferProposal(
 
     companion object {
         const val MAX_MEMO_BYTES = 120
+        const val MAX_RECIPIENTS = 4
 
         fun sha256Hex(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
