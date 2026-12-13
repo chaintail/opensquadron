@@ -7,7 +7,7 @@
 import { PublicKey, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import type { AccountInfo, Address, SignatureStatus, SimulationResult } from "@opensquadron/contracts";
 import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
-import { multisigPda, sha256Hex, vaultPda } from "@opensquadron/txcheck";
+import { multisigPda, proposalPda, sha256Hex, SQUADS_PROGRAM_ID, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import type { DeviceRpc } from "../engine.ts";
 
 const SYSTEM = "11111111111111111111111111111111";
@@ -208,12 +208,22 @@ export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } 
       const copy = new Map([...state].map(([k, v]) => [k, { ...v, data: Uint8Array.from(v.data) }]));
       const touchesSquads = tx.message.staticAccountKeys.some((k) => k.toBase58() === multisig);
       const err = touchesSquads ? null : apply(copy, tx);
+      if (touchesSquads && o.accounts) {
+        // Deterministic post-simulation deposits for the two new accounts, never committed.
+        for (const [address, lamports] of [
+          [transactionPda(multisig, index + 1n), 2_000_000n],
+          [proposalPda(multisig, index + 1n), 1_700_000n],
+        ] as const) {
+          if (tx.message.staticAccountKeys.some(key => key.toBase58() === address))
+            copy.set(address, { owner: SQUADS_PROGRAM_ID, lamports, data: new Uint8Array() });
+        }
+      }
       return {
         err,
         logs: [],
         unitsConsumed: 30_000,
         slot,
-        ...(err === null && o.accounts ? { accounts: o.accounts.map((a) => info(a, touchesSquads ? state : copy)) } : {}),
+        ...(err === null && o.accounts ? { accounts: o.accounts.map((a) => info(a, copy)) } : {}),
       };
     },
     send: async (txB64) => {

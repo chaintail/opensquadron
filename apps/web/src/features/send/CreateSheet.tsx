@@ -14,17 +14,22 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { describe } from "@opensquadron/decode";
 import { Sheet, Tag, shortKey, NBSP } from "@opensquadron/ui-web";
 import type { SimulationCheck } from "@opensquadron/contracts";
-import { navigate, readErrorLine } from "../../app/index.ts";
+import { navigate, readErrorLine, useSettings } from "../../app/index.ts";
+import { sameConnection, verifySigningNetwork } from "../../app/cluster.ts";
+import { sum } from "@opensquadron/risk";
 import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import {
-  accountRent, broadcastPreparedTransfer, carriedTransfer, isEndpointMismatch, prepareCreate, recheckForWallet, SendStop, toTransaction, verifiedReply,
+  accountRent, broadcastPreparedTransfer, carriedTransfers, isEndpointMismatch, prepareCreate, recheckForWallet, SendStop, toTransaction, verifiedReply,
 } from "./engine.ts";
-import type { DeviceRpc, PendingSend, PlannedTransfer, Prepared, TransferInput } from "./engine.ts";
-import { assetIdentity, networkFee, PROPOSAL_RENT, sendLabel, shownAmount } from "./model.ts";
+import type { DeviceRpc, PendingSend, PlannedTransfer, PreparedTransfer as Prepared, TransferInput } from "./engine.ts";
+import { assetIdentity, networkFee, sendLabel, shownAmount } from "./model.ts";
+import type { RecipientInfo } from "./payments.ts";
 import { HoldCreate } from "./HoldCreate.tsx";
 import { showToast } from "./toast.ts";
 import { ADDED, WORDS } from "./words.ts";
+
+export type SignedTransfer = PendingSend<Prepared>;
 
 type Phase =
   | { at: "preparing" }
@@ -33,7 +38,7 @@ type Phase =
   | { at: "rechecking"; value: Prepared }
   | { at: "wallet"; value: Prepared }
   | { at: "sending"; value: Prepared }
-  | { at: "failed"; value: Prepared | null; message: string; pending: PendingSend | null };
+  | { at: "failed"; value: Prepared | null; message: string; pending: SignedTransfer | null };
 
 /** Immutable context for a review, including when resuming a pending signature. */
 export interface Review {
@@ -45,8 +50,7 @@ export interface Review {
   alsoApprove: boolean;
   network: string;
   walletName: string;
-  recipientName: string | null;
-  newRecipient: boolean;
+  metadata: readonly RecipientInfo[];
   routeMultisig: string;
 }
 
@@ -56,14 +60,18 @@ export function CreateSheet(props: {
   current: boolean;
   receiptKey: string;
   review: Review;
-  pending: PendingSend | null;
-  onPendingChange: (pending: PendingSend | null) => void;
+  pending: SignedTransfer | null;
+  onPendingChange: (pending: SignedTransfer | null) => void;
 }) {
   const { onClose, review, receiptKey } = props;
   const { rpc, broadcast, input, planned, alsoApprove, routeMultisig, check, walletName } = review;
   const callbacks = useRef(props);
   callbacks.current = props;
   const wallet = useWallet();
+  const { settings } = useSettings();
+  const connection = useRef(settings);
+  const latestSettings = useRef(settings);
+  latestSettings.current = settings;
   const queries = useQueryClient();
   const adapter = useRef(wallet.wallet?.adapter);
   const latest = useRef(wallet);
@@ -71,7 +79,8 @@ export function CreateSheet(props: {
   const walletMatches = useCallback(() => {
     const w = latest.current;
     const active = w.wallet?.adapter;
-    return callbacks.current.current && active !== undefined && active === adapter.current &&
+    return callbacks.current.current && sameConnection(connection.current, latestSettings.current) &&
+      active !== undefined && active === adapter.current &&
       active.name === walletName && active.connected && active.publicKey?.toBase58() === input.creator &&
       w.connected && !w.disconnecting && w.publicKey?.toBase58() === input.creator && Boolean(w.signTransaction);
   }, [input.creator, walletName]);
@@ -82,7 +91,7 @@ export function CreateSheet(props: {
   const sendAbort = useRef<AbortController | null>(null);
 
   const settle = useCallback(
-    async (entry: PendingSend, resumeOnly: boolean) => {
+    async (entry: SignedTransfer, resumeOnly: boolean) => {
       const mine = ++run.current;
       sendAbort.current?.abort();
       const abort = new AbortController();
@@ -139,7 +148,7 @@ export function CreateSheet(props: {
         setPhase({ at: "stopped", message: "stop" in made ? made.stop.message : made.refusal.message });
         return;
       }
-      if (carriedTransfer(made.value.checked, input, planned) === null) {
+      if (carriedTransfers(made.value.checked, input, planned) === null) {
         setPhase({ at: "stopped", message: "The proposal does not carry the transfer entered." });
         return;
       }
@@ -191,7 +200,7 @@ export function CreateSheet(props: {
       return;
     }
     setPhase({ at: "wallet", value });
-    let entry: PendingSend;
+    let entry: SignedTransfer;
     try {
       const request = latest.current.signTransaction;
       if (!request || !walletMatches()) throw new Error(ADDED.changed);
@@ -211,6 +220,9 @@ export function CreateSheet(props: {
     const current = () => mine === run.current && walletMatches();
     setPhase({ at: "rechecking", value });
     try {
+      // The wallet guard verified both providers before signing. Reconfirm their network on return.
+      await verifySigningNetwork(connection.current);
+      if (!current()) throw new SendStop("planChanged", ADDED.changed);
       await recheckForWallet(rpc, input, planned, alsoApprove, check, value, broadcast);
       if (!current()) throw new SendStop("planChanged", ADDED.changed);
       if (!await reserveSubmission(receiptKey, entry, current)) {
@@ -234,10 +246,13 @@ export function CreateSheet(props: {
 
   const busy = phase.at === "wallet" || phase.at === "sending";
   const value = "value" in phase ? phase.value : null;
-  const transfer = value ? carriedTransfer(value.checked, input, planned) : null;
+  const transfers = value ? carriedTransfers(value.checked, input, planned) : null;
+  const first = transfers?.[0];
   const symbol = sendLabel(input.asset);
-  const amount = shownAmount(input.amount, symbol, input.asset.decimals);
-  const title = transfer ? describe({ ...transfer, asset: { ...input.asset, symbol }, to: input.recipient, amount: amount.split(NBSP)[0] ?? transfer.amount }).title : "";
+  const amount = shownAmount(sum(transfers?.map(t => t.amount) ?? []), symbol, input.asset.decimals);
+  const many = planned.deliveries.length > 1;
+  const title = !first ? "" : many ? `Send ${amount} to ${planned.deliveries.length} recipients` :
+    describe({ ...first, asset: { ...input.asset, symbol }, to: input.recipient, amount: amount.split(NBSP)[0] ?? first.amount }).title;
   const index = value?.intent.transactionIndex;
   const holdLabel = alsoApprove ? ADDED.holdCreateApprove : ADDED.holdCreate;
   const rent = accountRent(planned, check);
@@ -252,31 +267,49 @@ export function CreateSheet(props: {
           <button type="button" className="os-btn os-btn--secondary os-btn--wide s07-retry" onClick={props.onRefresh}>Return to transfer</button>
         </>
       ) : null}
-      {value && transfer ? (
+      {value && transfers ? (
         <>
-          <div className="s07-payee" data-testid="s07-review-recipient">
-            <span className="os-t-caption">{review.recipientName || (review.newRecipient ? WORDS.newRecipient : WORDS.recipient)}</span>
-            <bdi className="os-t-mono-small" dir="ltr">{input.recipient}</bdi>
-          </div>
+          <ol className="s07-payees" aria-label="Payments">
+            {transfers.map((transfer, i) => {
+              const delivery = planned.deliveries[i]!;
+              const info = review.metadata[i]!;
+              const cost = delivery.createsAccount ? accountRent(planned, check, transfer.to) : null;
+              return <li className="s07-payee" key={delivery.recipient} data-testid="s07-review-recipient">
+                <div className="s07-payee-title">
+                  <bdi className="os-t-label">{info.label || (info.isNew ? WORDS.newRecipient : WORDS.recipient)}</bdi>
+                  <strong className="os-t-label" data-numeric="">{shownAmount(transfer.amount, symbol, input.asset.decimals)}</strong>
+                </div>
+                <bdi className="os-t-mono-small" dir="ltr">{delivery.recipient}</bdi>
+                {input.asset.mint !== "SOL" && <>
+                  <span className="os-t-caption">{cost ? `New token account · ${cost}${NBSP}SOL rent` : "Token account"}</span>
+                  <bdi className="os-t-mono-small" dir="ltr">{transfer.to}</bdi>
+                </>}
+              </li>;
+            })}
+          </ol>
           <dl className="s07-kv">
+            {many && <><dt>Total</dt><dd data-testid="s07-review-total">{amount}</dd></>}
             <dt>From</dt>
-            <dd>Vault {input.vaultIndex} · {review.network}</dd>
+            <dd>Vault {input.vaultIndex} · {review.network}
+              <bdi className="os-t-mono-small s07-source-key" dir="ltr">{planned.vault}</bdi>
+            </dd>
             {input.asset.mint !== "SOL" && <>
+              <dt>Source account</dt><dd className="os-t-mono-small">{planned.source}</dd>
               <dt>Token</dt><dd data-testid="s07-review-identity">{assetIdentity(input.asset)}</dd>
               <dt>Token mint</dt><dd className="os-t-mono-small" data-testid="s07-review-mint">{input.asset.mint}</dd>
             </>}
             {input.memo.trim() ? <><dt>{WORDS.memo}</dt><dd><bdi className="s07-memotext">{input.memo.trim()}</bdi></dd></> : null}
-            {rent ? <><dt>Vault pays for new token account</dt><dd>{rent}{NBSP}SOL</dd></> : null}
+            {rent ? <><dt>Token account rent paid by vault</dt><dd data-testid="s07-review-rent">{rent}{NBSP}SOL</dd></> : null}
             <dt>Wallet fee</dt>
             <dd data-testid="s07-review-fee">{networkFee(value.checked.computeBudget.priorityFeeLamports)}{NBSP}SOL</dd>
-            <dt>Proposal rent</dt>
-            <dd>≈{NBSP}{PROPOSAL_RENT}{NBSP}SOL</dd>
+            <dt>Wallet deposit for proposal</dt>
+            <dd data-testid="s07-review-deposit">≈{NBSP}{value.proposalRent}{NBSP}SOL</dd>
           </dl>
           <p className="s07-tags"><Tag id="simulatedAsVault" /></p>
-          <p className="s07-next os-t-caption">{alsoApprove ? "This also casts your approval." : "This creates a proposal for members to approve."} Funds move only after execution.</p>
+          <p className="s07-next os-t-caption">{alsoApprove ? "This also casts your approval." : "This creates a proposal for members to approve."} {many ? "All payments execute together." : "Funds move only after execution."}</p>
         </>
       ) : null}
-      {phase.at === "ready" && transfer && !outOfDate ? <HoldCreate label={holdLabel} accessible={`${holdLabel} · ${amount}`} onConfirm={() => void sign(phase.value)} waitForSheet testId="s07-hold" /> : null}
+      {phase.at === "ready" && transfers && !outOfDate ? <HoldCreate label={holdLabel} accessible={`${holdLabel} · ${amount}${many ? " to " + transfers.length + " recipients" : ""}`} onConfirm={() => void sign(phase.value)} waitForSheet testId="s07-hold" /> : null}
       {phase.at === "rechecking" ? <div className="os-block" role="status" data-testid="s07-rechecking">Rechecking accounts and simulation…</div> : null}
       {phase.at === "wallet" ? <div className="os-block" role="status" data-testid="s07-sign-wallet">{ADDED.confirmInWallet(walletName)}</div> : null}
       {phase.at === "sending" ? <div className="os-block" role="status" data-testid="s07-sign-sending">{ADDED.sending}</div> : null}

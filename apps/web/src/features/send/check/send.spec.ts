@@ -6,7 +6,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { tokens } from "@opensquadron/ui-tokens";
 import { ComputeBudgetProgram, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
-import { createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { createAssociatedTokenAccountIdempotentInstruction, createTransferCheckedInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import * as squads from "@sqds/multisig";
 import { decodeStoredMessage } from "@opensquadron/decode";
 import { encodeVaultMessage, sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
@@ -313,6 +313,305 @@ async function counts(page: Page) {
     return { requests: w.__sendWallet.calls, submitted: [...w.__opensquadronBanks.values()][0]!.sent.length };
   });
 }
+
+/** CSS and font measurements at both viewport widths, including intrinsic text and button contrast. */
+async function readablePayments(page: Page, selectors: string[]) {
+  const layout = await page.evaluate((selectors) => {
+    const c = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    c.canvas.width = c.canvas.height = 1;
+    const luminance = () => {
+      const values = c.getImageData(0, 0, 1, 1).data;
+      const channel = (i: number) => {
+        const n = values[i]! / 255;
+        return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+      };
+      return channel(0) * 0.2126 + channel(1) * 0.7152 + channel(2) * 0.0722;
+    };
+    const inspected = selectors.flatMap(selector => {
+      const elements = Array.from(document.querySelectorAll<HTMLElement>(selector));
+      if (elements.length === 0) throw new Error(`Missing payment detail ${selector}`);
+      return elements.map(el => {
+        const parents: Element[] = [];
+        for (let node: Element | null = el; node; node = node.parentElement) parents.unshift(node);
+        c.clearRect(0, 0, 1, 1);
+        for (const ancestor of parents) {
+          c.fillStyle = getComputedStyle(ancestor).backgroundColor;
+          c.fillRect(0, 0, 1, 1);
+        }
+        const bg = luminance();
+        c.fillStyle = getComputedStyle(el).color;
+        c.fillRect(0, 0, 1, 1);
+        const fg = luminance();
+        const rect = el.getBoundingClientRect();
+        return {
+          selector,
+          ratio: (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05),
+          fits: rect.width > 0 && rect.left >= -1 && rect.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1,
+          height: el.tagName === "BUTTON" ? rect.height : null,
+        };
+      });
+    });
+    return { inspected, spills: document.documentElement.scrollWidth > innerWidth };
+  }, selectors);
+  expect(layout.spills).toBe(false);
+  expect(layout.inspected.filter(r => !r.fits || r.ratio < 4.5 || (r.height !== null && r.height < tokens.layout.touchTargetIos))).toEqual([]);
+}
+
+function expectedPayments(vault: string, lines: { recipient: string; raw: bigint }[], asset: "sol" | "usdc") {
+  const vaultKey = new PublicKey(vault);
+  const mint = new PublicKey(USDC);
+  const source = getAssociatedTokenAddressSync(mint, vaultKey, true);
+  const instructions = lines.flatMap(line => {
+    const owner = new PublicKey(line.recipient);
+    if (asset === "sol") return [SystemProgram.transfer({ fromPubkey: vaultKey, toPubkey: owner, lamports: line.raw })];
+    const dest = getAssociatedTokenAddressSync(mint, owner, true);
+    return [
+      createAssociatedTokenAccountIdempotentInstruction(vaultKey, dest, owner, mint),
+      createTransferCheckedInstruction(source, mint, dest, vaultKey, line.raw, 6),
+    ];
+  });
+  const message = new TransactionMessage({ payerKey: vaultKey, recentBlockhash: PublicKey.default.toBase58(), instructions });
+  return sha256Hex(Uint8Array.from(squads.utils.transactionMessageToMultisigTransactionMessageBytes({
+    message, addressLookupTableAccounts: [], vaultPda: vaultKey,
+  })));
+}
+
+const second = "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58";
+async function twoPayments(page: Page) {
+  await open(page);
+  await fillForm(page, "100");
+  await page.getByTestId("s07-add").click();
+  await expect(page.getByTestId("s07-recipient-2")).toBeFocused();
+  await expect(page.getByTestId("s07-create")).toBeDisabled();
+  await page.getByTestId("s07-recipient-2").fill(second);
+  await page.getByTestId("s07-amount-2").fill("0.000001");
+  await expect(page.getByTestId("s07-create")).toBeEnabled();
+}
+
+test.describe("several recipients", () => {
+  test("duplicate and invalid recipients, per-line precision, remaining balance, removal and the cap fail safely", async ({ page }) => {
+    await twoPayments(page);
+    const create = page.getByTestId("s07-create");
+    const owner = page.getByTestId("s07-recipient-2");
+    const amount = page.getByTestId("s07-amount-2");
+    await owner.fill(RECIPIENT);
+    await expect(page.getByText(/this recipient appears more than once/i)).toHaveCount(2);
+    await expect(create).toBeDisabled();
+    await owner.fill(MULTISIG);
+    await expect(page.getByTestId("s07-recipient-field-2")).toContainText("Choose a different wallet");
+    await owner.fill("not a public key");
+    await expect(page.getByTestId("s07-recipient-field-2")).toContainText("not a Solana address");
+    await owner.fill(second);
+    await amount.fill("0.0000001");
+    await expect(page.getByTestId("s07-amount-field-2")).toContainText("6 decimal places");
+    await expect(create).toBeDisabled();
+    await amount.evaluate(el => {
+      const data = new DataTransfer();
+      data.setData("text", "2\n3");
+      el.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect(amount).toHaveValue("2 3");
+    await expect(create).toBeDisabled();
+    await amount.fill("12130.000001");
+    await expect(page.getByTestId("s07-combined-error")).toContainText("12,230.00 USDC");
+    await expect(create).toBeDisabled();
+    await page.getByTestId("s07-remaining-2").click();
+    await expect(amount).toHaveValue("12130");
+    await expect(page.getByTestId("s07-preview-after")).toContainText("0.00 USDC");
+    await expect(create).toBeEnabled();
+    const memo = page.getByTestId("s07-memo");
+    await memo.fill("x".repeat(65));
+    await expect(memo).toHaveValue("x".repeat(65));
+    await expect(page.getByText("Keep the memo within 64 characters.")).toBeVisible();
+    await expect(create).toBeDisabled();
+    await memo.fill("Two\nlines");
+    await expect(create).toBeDisabled();
+    await memo.fill("Both transfers");
+    await page.getByTestId("s07-add").click();
+    await page.getByTestId("s07-add").click();
+    await expect(page.getByTestId("s07-limit")).toContainText("4 recipients");
+    await expect(page.getByTestId("s07-add")).toHaveCount(0);
+    await expect(page.getByTestId("s07-recipient-4")).toBeFocused();
+    await expect(create).toBeDisabled();
+    for (const key of ["s07-remove-4", "s07-remove-3", "s07-remove"]) await page.getByTestId(key).click();
+    await expect(page.getByTestId("s07-recipient")).toBeFocused();
+    await expect(page.getByTestId("s07-recipient")).toHaveValue(second);
+    await expect(page.getByTestId("s07-amount")).toHaveValue("12130");
+    await expect(create).toBeEnabled();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("a scoped contact in row two cannot silently redirect a review", async ({ page }) => {
+    const payer = await installTransferWallet(page);
+    const active = scopedKey("mainnet-beta", { mode: "wallet", key: payer });
+    await page.addInitScript(({ active, second }) => localStorage.setItem(active,
+      JSON.stringify([{ label: "Team partner", address: second }])), { active, second });
+    await open(page);
+    await fillForm(page, "1");
+    await page.getByTestId("s07-add").click();
+    await page.getByRole("button", { name: /Team partner/ }).click();
+    await expect(page.getByTestId("s07-recipient-2")).toHaveValue(second);
+    await page.getByTestId("s07-amount-2").fill("2");
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-review-recipient").nth(1)).toContainText("Team partner");
+    await page.evaluate(({ key, address }) => {
+      const newValue = JSON.stringify([{ label: "Team partner", address }]);
+      localStorage.setItem(key, newValue);
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    }, { key: active, address: TREASURER });
+    await expect(page.getByTestId("s07-sign-stopped")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("s07-recipient-2")).toHaveValue("");
+    await expect(page.getByTestId("s07-recipient")).toHaveValue(RECIPIENT);
+    await expect(page.getByTestId("s07-create")).toBeDisabled();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("cancelling a hold and changing a line requires a new review, including an equivalent decimal edit", async ({ page }) => {
+    await twoPayments(page);
+    await page.getByTestId("s07-create").click();
+    await hold(page, "s07-hold");
+    await page.mouse.up();
+    await expect(page.getByTestId("s07-hold")).toHaveAttribute("data-phase", "idle");
+    await page.getByTestId("s07-amount").evaluate(el => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "100.0");
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await expect(page.getByTestId("s07-sign-stopped")).toBeVisible();
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("s07-amount-2").fill("3.25");
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-review-total")).toHaveText("103.25 USDC");
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  for (const change of ["recipient", "chain", "amount"] as const) {
+    test(`a changed second ${change === "chain" ? "provider network" : change} during a wallet prompt discards even a valid signature`, async ({ page }) => {
+      await twoPayments(page);
+      await page.getByTestId("s07-create").click();
+      await page.evaluate(() => { (window as unknown as FixtureWindow).__sendWallet.next = "delay"; });
+      await hold(page, "s07-hold");
+      await expect(page.getByTestId("s07-sign-wallet")).toBeVisible();
+      await page.mouse.up();
+      if (change === "amount") {
+        await page.getByTestId("s07-amount-2").evaluate(el => {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, "30.01");
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await expect(page.getByTestId("s07-sign-stopped")).toBeVisible();
+      } else if (change === "chain") {
+        await page.evaluate(() => {
+          const prior = window.fetch;
+          window.fetch = async (input, init) => String(input) === "https://test-vault-b.invalid"
+            ? Response.json({ jsonrpc: "2.0", id: JSON.parse(String(init?.body)).id, result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" })
+            : prior(input, init);
+        });
+      }
+      if (change === "recipient") await changeBeforeRelease(page, "recipient account", second);
+      else await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.release?.());
+      await page.waitForFunction(() => (window as unknown as { __walletSigned?: number }).__walletSigned === 1);
+      await expect(page.getByTestId("s07-sign-stopped")).toBeVisible();
+      await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+      expect(await counts(page)).toEqual({ requests: 1, submitted: 0 });
+    });
+  }
+
+  test("a pending payment list can only check the same signature and blocks a second proposal", async ({ page }) => {
+    await twoPayments(page);
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-hold")).toBeEnabled();
+    await page.evaluate(() => {
+      const bank = [...(window as unknown as FixtureWindow).__opensquadronBanks.values()][0]!;
+      const confirm = bank.rpc.confirm;
+      bank.rpc.confirm = async () => {
+        bank.rpc.confirm = confirm;
+        throw new Error("Checking the same signature.");
+      };
+    });
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-sign-failed")).toContainText("Confirmation pending");
+    await page.mouse.up();
+    await page.keyboard.press("Escape");
+    for (const id of ["s07-add", "s07-remove-2", "s07-recipient-2", "s07-amount-2", "s07-create"]) {
+      await expect(page.getByTestId(id)).toBeDisabled();
+    }
+    await page.getByTestId("s07-resume").click();
+    await expect(page.getByTestId("s07-toast")).toBeVisible();
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+  });
+
+  test("one reviewed token proposal has two exact credits, two account deposits and one verified signature", async ({ page }) => {
+    await twoPayments(page);
+    const total = page.getByTestId("s07-preview-gets");
+    await expect(total).toContainText("100.000001 USDC");
+    await expect(page.getByTestId("s07-preview-after")).toContainText("12,129.999999 USDC");
+    await expect(page.getByTestId("s07-preview-account-rent")).toContainText("0.00407856 SOL");
+    await page.evaluate(() => document.fonts.ready);
+    const fields = [".s07-add", ".s07-inline", ".s07-payment textarea", ".s07-payment input", ".s07-count", ".s07-receives dd"];
+    await readablePayments(page, fields);
+    await page.emulateMedia({ colorScheme: "dark" });
+    await readablePayments(page, fields);
+    await page.getByTestId("s07-create").click();
+    const holdButton = page.getByTestId("s07-hold");
+    await expect(holdButton).toHaveAccessibleName(/100\.000001\sUSDC to 2 recipients/);
+    await expect(page.getByTestId("s07-review-total")).toHaveText("100.000001 USDC");
+    await expect(page.getByTestId("s07-review-rent")).toHaveText("0.00407856 SOL");
+    await expect(page.getByTestId("s07-review-deposit")).toContainText("0.0037 SOL");
+    const payees = page.getByTestId("s07-review-recipient");
+    await expect(payees).toHaveCount(2);
+    for (const [i, owner] of [RECIPIENT, second].entries()) {
+      await expect(payees.nth(i)).toContainText(owner);
+      await expect(payees.nth(i)).toContainText(getAssociatedTokenAddressSync(new PublicKey(USDC), new PublicKey(owner), true).toBase58());
+      await expect(payees.nth(i)).toContainText("0.00203928 SOL rent");
+    }
+    const sheet = [".s07-payee bdi", ".s07-payee-title strong", ".s07-payee span", ".s07-kv dt", ".s07-kv dd"];
+    await readablePayments(page, sheet);
+    await page.emulateMedia({ colorScheme: "light" });
+    await readablePayments(page, sheet);
+    await holdButton.click();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+    await holdButton.focus();
+    await page.keyboard.down("Space");
+    await expect(page.getByTestId("s07-toast")).toHaveText("Proposal #1 created", { timeout: 10_000 });
+    await page.keyboard.up("Space");
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+    const sent = await created(page);
+    const decoded = checkSent(sent, "vault.create", expectedPayments(sent.vault, [
+      { recipient: RECIPIENT, raw: 100_000_000n }, { recipient: second, raw: 1n },
+    ], "usdc"));
+    expect(decoded.flags).toEqual([]);
+    expect(decoded.actions.map(a => a.kind)).toEqual(["token.account.create", "transfer", "token.account.create", "transfer"]);
+    expect(decoded.actions.flatMap(a => a.kind === "transfer" ? [a.amount] : [])).toEqual(["100", "0.000001"]);
+  });
+
+  test("changing the asset clears every amount, keeps owners and creates and approves once", async ({ page }) => {
+    await twoPayments(page);
+    await page.getByTestId("s07-asset").locator("button").click();
+    await page.getByRole("option", { name: /SOL/ }).click();
+    await expect(page.getByTestId("s07-asset-sheet")).toBeHidden();
+    await expect(page.getByTestId("s07-amount")).toHaveValue("");
+    await expect(page.getByTestId("s07-amount-2")).toHaveValue("");
+    await expect(page.getByTestId("s07-recipient-2")).toHaveValue(second);
+    await expect(page.getByTestId("s07-create")).toBeDisabled();
+    await page.getByTestId("s07-amount").fill("0.100000001");
+    await page.getByTestId("s07-amount-2").fill("2.001");
+    await expect(page.getByTestId("s07-preview-gets")).toContainText("2.101000001 SOL");
+    await page.getByTestId("s07-create-menu").click();
+    await page.getByTestId("s07-create-approve").click();
+    await expect(page.getByTestId("s07-review-total")).toHaveText("2.101000001 SOL");
+    await expect(page.getByTestId("s07-sign")).toContainText("casts your approval");
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-toast")).toBeVisible({ timeout: 10_000 });
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+    const sent = await created(page);
+    const decoded = checkSent(sent, "vault.createAndApprove", expectedPayments(sent.vault, [
+      { recipient: RECIPIENT, raw: 100_000_001n }, { recipient: second, raw: 2_001_000_000n },
+    ], "sol"));
+    expect(decoded.actions.map(a => a.kind === "transfer" && [a.to, a.amount])).toEqual([[RECIPIENT, "0.100000001"], [second, "2.001"]]);
+  });
+});
 
 async function review(page: Page) {
   await fillForm(page, "25.000001");

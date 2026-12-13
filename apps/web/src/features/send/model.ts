@@ -20,6 +20,27 @@ export const FEE_LAMPORTS_PER_SIGNATURE = 5000n;
  */
 export const PROPOSAL_RENT: Exact = "0.0037";
 
+// Four new token accounts, a 192-byte memo and approval use 1,178 of 1,232 bytes.
+// A fifth would need a buffer. Keep every entry intact when switching assets.
+export const RECIPIENT_LIMIT = 4;
+export interface Payment {
+  recipient: Address;
+  amount: Exact;
+}
+
+export function paymentsOf(first: Payment & { additional?: readonly Payment[] }): Payment[] {
+  return [first, ...(first.additional ?? [])].map(({ recipient, amount }) => ({ recipient, amount }));
+}
+
+/** A memo is public. Preserve the whole paste so an overlong value can never sign as a truncated one. */
+export function memoIssue(text: string): string | null {
+  if (text.length > 64) return "Keep the memo within 64 characters.";
+  if (/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/u.test(text) ||
+      new TextDecoder().decode(new TextEncoder().encode(text)) !== text)
+    return "Use a single line of readable text for the memo.";
+  return null;
+}
+
 export type QuickKey = "25" | "50" | "max";
 
 export interface Holding {
@@ -217,7 +238,7 @@ export function valueUsd(amount: Exact, price: Exact | undefined): Exact | null 
 /** The exact amount, at least as many places as the asset shows: "25.00 USDC". */
 export function shownAmount(amount: string, symbol: string, decimals: number): string {
   const shown = tokenAmount(amount, symbol, decimals, "towardZero");
-  const places = shown.split(NBSP)[0]?.split(".")[1]?.length ?? 0;
-  const exactPlaces = amount.split(".")[1]?.length ?? 0;
-  return exactPlaces > places ? `${amount}${NBSP}${symbol}` : shown;
+  const [grouped, places = ""] = shown.split(NBSP)[0]!.split(".");
+  const exact = amount.split(".")[1] ?? "";
+  return exact.length > places.length ? `${grouped}.${exact}${NBSP}${symbol}` : shown;
 }
