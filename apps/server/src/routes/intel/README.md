@@ -19,7 +19,7 @@ The answer is validated against the frozen `FindingSchema` before it is sent. En
 
 ## Treasury share
 
-The server uses the agent auditor's exact payment-share calculation. The denominator includes vault holdings plus net equity at the venues covered by the read service (Jupiter by default). Each margin account contributes once. The calculation accounts for profit, loss and accrued fees. It uses the same prices for outgoing payments and vault holdings and rounds the percentage up to four decimal places.
+The server uses the agent auditor's exact payment-share calculation. The denominator includes vault holdings, Jupiter positions and the primary Phoenix trader for each configured vault. Shared margin counts once, including signed collateral on a trader with no open position. The calculation accounts for profit, loss and accrued fees. It uses the same prices for outgoing payments and vault holdings and rounds the percentage up to four decimal places.
 
 The account and price evidence must still be fresh when the checks finish, with a maximum age of 60 seconds. An unavailable venue read, unknown equity or an unpriced holding leaves a payment's share unavailable and the check answers Review. A proposal without outgoing transfers has a payment share of zero.
 

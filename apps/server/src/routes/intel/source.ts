@@ -39,6 +39,7 @@ export async function readIntelTreasury(
     snapshot,
     balances: ValuedBalanceSchema.array().parse(read.balances),
     positions: PerpPositionSchema.array().parse(read.positions),
+    ...(read.idleEquity !== undefined ? { idleEquity: read.idleEquity } : {}),
     observedAt: Math.min(checkedTreasuryTime({ observedAt: started }, now()), read.observedAt),
   };
 }

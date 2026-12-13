@@ -218,6 +218,35 @@ test("a payment's 25% threshold uses net venue equity, including losses and accr
   assert.equal(gain.inputs.sharePct, "24");
 });
 
+test("idle margin and signed debt affect a payment threshold without creating positions", async () => {
+  const payment = byIndex("2").actions[0]!;
+  assert.equal(payment.kind, "transfer");
+  const proposal = withActions(byIndex("2"), [{ ...payment, amount: "12.5" }]);
+  const holdings = balances();
+  holdings[0]!.amount = "49000000000";
+  const row = { venue: "phoenix" as const, account: snapshot.createKey, owner: vault, slot: snapshot.slot,
+    observedAt: instant - 35_000, amount: "1250000000", valueUsd: "1250" };
+  const share = async (idleEquity: typeof row[]) => {
+    const response = await get(router({ proposal, balances: async () => holdings,
+      positionsWithEvidence: async () => ({ positions: [], idleEquity, observedAt: instant }),
+    }), path("9"));
+    assert.equal(response.status, 200);
+    return named(FindingSchema.array().parse(response.body), "treasury.share");
+  };
+  const gain = await share([row]);
+  assert.equal(gain.inputs.sharePct, "20");
+  assert.equal(gain.verdict, "pass");
+  assert.equal(gain.sources[0]?.observedAt, row.observedAt);
+  const loss = await share([{ ...row, amount: "0", valueUsd: "-250" }]);
+  assert.equal(loss.inputs.sharePct, "26.3158");
+  assert.equal(loss.verdict, "review");
+  for (const gap of [[row, row], [{ ...row, slot: snapshot.slot - 1 }], [{ ...row, observedAt: instant - 60_001 }]]) {
+    const result = await share(gap);
+    assert.equal(result.verdict, "review");
+    assert.equal(result.inputs.sharePct, undefined);
+  }
+});
+
 test("missing venue coverage, unsupported equity, unrelated unpriced holdings and expired evidence all require review", async () => {
   const stale = instant - 60_001;
   const unknown = { ...margin, equityUsd: undefined, accruedFeesUsd: undefined };
