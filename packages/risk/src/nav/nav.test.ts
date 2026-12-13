@@ -50,6 +50,60 @@ test("shared Percolator margin needs consistent portfolio evidence", () => {
   assert.throws(() => calculateVenueEquity(reported.map(leg => ({ ...leg, venue: "jupiter" }))));
 });
 
+test("idle Phoenix equity changes only held margin and the NAV denominator, even without any open position", () => {
+  const snapshot = { vaults: [{ index: 0, address: "vault" }], slot: 123 };
+  const at = 1796385600000;
+  const idle = { venue: "phoenix" as const, owner: "vault", account: "trader", amount: "50000000", valueUsd: "50", slot: 123, observedAt: at };
+  const empty = calculateTreasuryValuation(snapshot, [], [], at, undefined, undefined, [idle]);
+  assert.deepEqual(empty, { balances: [], exposure: [], navUsd: "50", collateralUsd: "50", heldAtVenuesUsd: "50" });
+  const holdings = [balance("SOL", "2", "50")];
+  const priced = calculateTreasuryValuation(snapshot, holdings, [], at, undefined, undefined, [idle]);
+  assert.equal(priced.navUsd, "150");
+  assert.equal(priced.exposure[0]?.spotUsd, "100");
+  assert.equal(priced.exposure[0]?.navSharePct, "66.66666667");
+  const zero = calculateTreasuryValuation(snapshot, holdings, [], at, undefined, undefined, [{ ...idle, amount: "0", valueUsd: "0" }]);
+  assert.deepEqual(zero, calculateTreasuryValuation(snapshot, holdings, [], at));
+  const large = { ...idle, amount: "9007199254740993", valueUsd: "9007199254.740993" };
+  assert.equal(calculateTreasuryValuation(snapshot, holdings, [], at, undefined, undefined, [large]).navUsd, "9007199354.740993");
+});
+
+test("idle Phoenix debt is signed equity and cannot fund reserves or become unsigned collateral", () => {
+  const at = 1796385600000;
+  const snapshot = { vaults: [{ index: 0, address: "vault" }], slot: 123 };
+  const debt = { venue: "phoenix" as const, owner: "vault", account: "trader", amount: "0", valueUsd: "-0.000001", slot: 124, observedAt: at };
+  const priced = calculateTreasuryValuation(snapshot, [balance("SOL", "2", "50")], [], at, undefined, undefined, [debt]);
+  assert.equal(priced.navUsd, "99.999999");
+  assert.equal(priced.heldAtVenuesUsd, "-0.000001");
+  assert.equal(priced.collateralUsd, "0");
+  assert.throws(() => calculateTreasuryValuation(snapshot, [], [], at, undefined, undefined, [debt]), /negative/);
+});
+
+test("a shared active Phoenix trader and a different idle vault each contribute once", () => {
+  const at = 1796385600000;
+  const snapshot = { vaults: [{ index: 0, address: "vault" }, { index: 2, address: "second" }], slot: 123 };
+  const idle = { venue: "phoenix" as const, owner: "second", account: "trader", amount: "50000000", valueUsd: "50", slot: 123, observedAt: at };
+  const first = { ...position("BTC", "long", "80"), venue: "phoenix" as const, equityUsd: "30" };
+  const second = { ...first, symbol: "ETH", notionalUsd: "60" };
+  const value = calculateTreasuryValuation(snapshot, [], [first, second], at, undefined, undefined, [idle]);
+  assert.equal(value.navUsd, "80");
+  assert.equal(value.heldAtVenuesUsd, "80");
+  assert.equal(value.collateralUsd, "75");
+  for (const rows of [[idle, idle], [idle, { ...idle, account: "again" }], [{ ...idle, owner: "vault" }],
+    [{ ...idle, account: first.account }], [{ ...idle, account: "second" }], [{ ...idle, owner: "elsewhere" }]]) {
+    assert.throws(() => calculateTreasuryValuation(snapshot, [], [first, second], at, undefined, undefined, rows), /margin account/);
+  }
+});
+
+test("unsubstantiated, stale, future and inconsistent idle evidence cannot manufacture a portfolio", () => {
+  const at = 1796385600000;
+  const snapshot = { vaults: [{ index: 0, address: "vault" }], slot: 123 };
+  const idle = { venue: "phoenix" as const, owner: "vault", account: "trader", amount: "50000000", valueUsd: "50", slot: 123, observedAt: at };
+  for (const invalid of [{ slot: 122 }, { slot: Number.NaN }, { observedAt: at - 60_001 }, { observedAt: at + 1 },
+    { amount: "0" }, { valueUsd: "-50" }, { valueUsd: "50.0000001" }, { amount: "0", valueUsd: "-0.0000001" }, { amount: "-1" }]) {
+    assert.throws(() => calculateTreasuryValuation(snapshot, [], [], at, undefined, undefined, [{ ...idle, ...invalid }]));
+  }
+});
+
 test("treasury exposure uses net equity with vault holdings, venue-only collateral and underwater legs", () => {
   const snapshot = { vaults: [{ index: 0, address: "vault" }] };
   const at = 1796385600000;
