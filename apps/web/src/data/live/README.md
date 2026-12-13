@@ -84,6 +84,10 @@ derivations. A closed item, changed parent or bad receipt withholds that page. E
 its own message, decoded actions and flags. The display cannot vote on or execute a batch.
 No simulation is inferred.
 
+An exact proposal, batch detail, intelligence, settlement or decision-only query bypasses the
+two-second display cache on both the browser and its same-origin RPC relay. A refresh can show
+a vote that landed just after the previous read. Ordinary list queries still share display data.
+
 The first proposal page checks every proposal address in the latest fifty index numbers. An
 indexed listing can also point to up to fifty older open decisions. It cannot certify an empty
 window. Earlier pages move back fifty numbers at a time even across gaps left by closed accounts.
