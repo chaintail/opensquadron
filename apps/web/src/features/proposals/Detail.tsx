@@ -16,7 +16,7 @@ import { changedDecision } from "./history.ts";
 import { Dock } from "./Dock.tsx";
 import { ShareProposal } from "./Share.tsx";
 import { proposalLink } from "./share.ts";
-import { useNow } from "./hooks.ts";
+import { useNow, useReadRetry } from "./hooks.ts";
 import {
   amountLine, chainLocked, approvalRows, changeRows, classifyProposalDetailReads, createdAt, formationInput, initials, isFinished, kindWord, memberOf, needsYou,
   proposalDescription, rawInstructions, simView, statusView,
@@ -320,6 +320,8 @@ export function ProposalDetail({ multisig, index, viewer, walletName, onBack, li
     if (readState.proposalBehind) jobs.push(prop.refetch());
     return Promise.all(jobs);
   });
+  const paused = prop.isPaused || squad.isPaused;
+  const retryFocus = useReadRetry(prop.isFetching || squad.isFetching);
   const now = useNow(30_000, p?.executableAt);
   const back = onBack ? (
     <div className="pd-back">
@@ -333,22 +335,28 @@ export function ProposalDetail({ multisig, index, viewer, walletName, onBack, li
   if (!p || !squad.data) {
     if (readState.failed || mismatch) {
       return (
-        <article className="pd" data-testid="s10">
+        <article className="pd" data-testid="s10" aria-label={`Proposal ${index}`} ref={retryFocus.root} tabIndex={-1}>
           {back}
           <div className="pp-note" role="alert" data-testid="s10-error">
             <Glyph name="bang" />
             <p className="os-t-body">{mismatch ? "This read belongs to a different proposal. Check again." :
                 <ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.readError} />}</p>
-            <button type="button" className="os-btn os-btn--secondary os-btn--small" onClick={() => void Promise.all([prop.refetch(), squad.refetch()])}>{W.tryAgain}</button>
+            <button type="button" className="os-btn os-btn--secondary os-btn--small" onClick={() => {
+              retryFocus.remember();
+              void Promise.all([prop.refetch(), squad.refetch()]);
+            }}>{W.tryAgain}</button>
           </div>
         </article>
       );
     }
     return (
-      <article className="pd" data-testid="s10" aria-busy="true">
-        {back}
-        <DetailSkeleton />
-      </article>
+      <>
+        {!paused && <span className="os-sr" role="status">{`Loading proposal #${index}…`}</span>}
+        <article className="pd" data-testid="s10" aria-label={`Proposal ${index}`} aria-busy={!paused || undefined}>
+          {back}
+          {paused ? <p className="pp-note" role="status">{`Offline. Reconnect to load proposal #${index}.`}</p> : <DetailSkeleton />}
+        </article>
+      </>
     );
   }
 
@@ -363,8 +371,9 @@ export function ProposalDetail({ multisig, index, viewer, walletName, onBack, li
   const needs = needsYou(p, snapshot, viewer, now);
   const reviewed = previous || prop.isPaused || squad.isPaused || squad.isStale ? null : snapshot;
   return (
-    <article className="pd" aria-label={`Proposal ${p.index}`} data-testid="s10" data-status={p.status}>
+    <article className="pd" aria-label={`Proposal ${p.index}`} data-testid="s10" data-status={p.status} ref={retryFocus.root} tabIndex={-1}>
       {back}
+      {paused && !failed && <p className="pp-note" role="status">Offline. Showing the last read of this proposal.</p>}
       <Head link={link} p={p} snapshot={snapshot} viewer={viewer} now={now} needs={needs} />
       {failed ? (
         <div className="pp-note" role="alert" data-testid="s10-cached">

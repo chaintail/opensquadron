@@ -2,13 +2,33 @@
  * Small React hooks for S09 and S10: who is reading, the clock, the window width class, and the
  * space the shell's phone tab bar takes at the bottom edge.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Address, ProposalView, SimulationCheck, UnixMs } from "@opensquadron/contracts";
 import { useIdentity, useSettings } from "../../app/index.ts";
 import { loadSignStack } from "../sign/stack.ts";
 import { checkExecute, watchExecuteCheck } from "./executeCheck.ts";
 import type { CheckPage } from "./executeCheck.ts";
 import type { Viewer } from "./model.ts";
+
+/** A retry can temporarily unmount the focused button. Don't take focus back
+ * if the reader has already moved to search, another proposal or the shell. */
+export function useReadRetry(waiting: boolean) {
+  const origin = useRef<Element | null>(null);
+  const region = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (waiting || !origin.current) return;
+    const previous = origin.current;
+    origin.current = null;
+    const root = region.current;
+    if (!root || previous.isConnected || document.activeElement !== document.body) return;
+    const target = root.querySelector<HTMLElement>('[role="alert"] button, a.os-strip');
+    (target ?? root).focus({ preventScroll: true });
+  });
+  return {
+    root: (node: HTMLElement | null) => { region.current = node; },
+    remember: () => { origin.current = document.activeElement; },
+  };
+}
 
 export function useViewer(): Viewer & { walletName: string | null } {
   const { identity } = useIdentity();

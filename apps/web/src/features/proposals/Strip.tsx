@@ -132,7 +132,7 @@ export function ProposalStrip({ p, snapshot, needs, now, href, selected, viewer,
 /** Stand-in strips with the real strip's rows, so nothing moves when data arrives. */
 export function StripSkeleton({ n }: { n: number }) {
   return (
-    <div className="os-strips pp-skel" aria-hidden="true">
+    <div className="os-strips pp-skel" aria-hidden="true" inert>
       {Array.from({ length: n }, (_, i) => (
         <FlightStrip
           key={i}

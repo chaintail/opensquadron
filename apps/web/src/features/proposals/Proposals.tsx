@@ -14,7 +14,7 @@ import { useBehindRecheck } from "../../data/live/index.ts";
 import { firstPageFailure, HistoryControls } from "./HistoryControls.tsx";
 import { countLabel, partialTab } from "./history.ts";
 import { ProposalDetail } from "./Detail.tsx";
-import { useMedia, useNow, useViewer } from "./hooks.ts";
+import { useMedia, useNow, useReadRetry, useViewer } from "./hooks.ts";
 import { byIndexDesc, classifyProposalListReads, dayHeader, detailHref, inTab, isWatchOnly, kindWord, needsYou, proposalsHref, TABS, voters } from "./model.ts";
 import type { Tab, Viewer } from "./model.ts";
 import { CLEAR, filteredHref, matchesFilters, matchesSearch, proposalNumber, readFilters, stageOptions } from "./inbox.ts";
@@ -215,8 +215,11 @@ function Inbox({ network, multisig, index, viewer }: { network: string; multisig
   });
   const failed = readState.failed;
   const loading = readState.loading || !snapshot || !proposals;
+  const paused = squad.isPaused || list.isPaused;
+  const busy = loading && !failed && !paused;
+  const retryFocus = useReadRetry(busy || squad.isFetching || list.isFetching);
 
-  const earlier = failed || readState.autoRecheck;
+  const earlier = failed || paused || readState.autoRecheck;
   const partial = (t: Tab) => partialTab(t, list.hasNextPage, list.checkedOpen, earlier);
   const selectedRow = selected === undefined ? undefined : proposals?.find(row => row.index === selected);
   const detail = selected !== undefined ? (
@@ -350,18 +353,23 @@ function Inbox({ network, multisig, index, viewer }: { network: string; multisig
           </div>
         ) : null}
       </div>
+      {busy && index === undefined && <span className="os-sr" role="status">Loading proposals…</span>}
       <div className={`pp-board ${index === undefined ? "pp-board--list" : "pp-board--detail"}`}>
-        <div className="pp-list-col" ref={column}>
+        <div className="pp-list-col" ref={node => { column.current = node; retryFocus.root(node); }} tabIndex={-1}
+          role="region" aria-label="Proposal list" aria-busy={busy || undefined}>
+          {paused && !failed && <p className="pp-note" role="status">
+            {loading ? "Offline. Reconnect to load proposals." : "Offline. Showing the last proposal list."}
+          </p>}
           {failed ? (
             <div className="pp-note" role="alert" data-testid="s09-error">
               <Glyph name="bang" />
               <p className="os-t-body"><ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.readError} /></p>
-              <Button tone="secondary" small onClick={retry}>{W.tryAgain}</Button>
+              <Button tone="secondary" small onClick={() => { retryFocus.remember(); retry(); }}>{W.tryAgain}</Button>
             </div>
           ) : null}
           {!loading && <HistoryControls query={list} screen="s09" onRefresh={retry} />}
           {loading ? (
-            failed ? null : <StripSkeleton n={3} />
+            busy ? <StripSkeleton n={3} /> : null
           ) : shown.length === 0 && (term || activeFilters) ? (
             <div className="os-card">
               <EmptyState title={partial(tab) ? "No matches in the loaded proposals" : `No matches in ${TAB_WORD[tab]}`} action={
