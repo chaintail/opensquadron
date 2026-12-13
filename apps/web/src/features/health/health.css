@@ -108,6 +108,39 @@
   font-variant-numeric: var(--font-numeric);
   overflow-wrap: anywhere;
 }
+.s13-nonce {
+  grid-column: 2 / -1;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+  min-width: 0;
+  display: grid;
+  gap: var(--spacing-1);
+}
+.s13-nonce summary {
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--layout-touch-target);
+  cursor: pointer;
+  padding-block: var(--spacing-2);
+  color: var(--color-text-primary);
+}
+.s13-nonce dl {
+  margin: var(--spacing-1) 0;
+  padding: var(--spacing-2);
+  border-inline-start: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s13-nonce dd { margin: 0; color: var(--color-text-primary); }
+.s13-nonce dd + dt { margin-top: var(--spacing-2); }
+.s13-nonce__links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  column-gap: var(--spacing-3);
+}
+.s13-nonce__links .sx-link {
+  max-width: 100%;
+  white-space: normal;
+}
 .s13-check .s13-mark { margin-top: var(--spacing-1); }
 .s13-check__body .sx-link { align-self: start; margin-bottom: calc(-1 * var(--spacing-2)); }
 .s13-lingering h2 + p { color: var(--color-text-secondary); }

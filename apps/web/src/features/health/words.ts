@@ -38,15 +38,13 @@ export const W = {
   h4One: (amount: string, per: string) => `A key can spend up to ${amount} ${per} without a vote.`,
   h5Pass: "No overdue or stale approvals can execute.",
   h5Fail: (n: number) => (n === 1 ? "1 approved proposal can still be executed." : `${n} approved proposals can still be executed.`),
-  h6Pass: "No durable nonce use found.",
-  h6Fail: "A durable nonce can keep a signed transaction valid until the nonce changes.",
+  h6Pass: "No nonce markers in the records checked.",
   h7Pass: (where: string) => `Rent returns to ${where}.`,
   h7Fail: "Rent stays locked until a collector is set.",
 
   // BRIDGE: the S13 table has no line for these cases.
   h4Many: (n: number) => `${n} limits let keys spend without a vote.`,
   notRun: "This check did not run.",
-  notRunParts: (parts: string[]) => `The scan did not cover ${parts.join(" or ")}.`,
   per: { day: "every 24 hours", week: "every 7 days", month: "every 30 days", oneTime: "in total" },
   // BRIDGE: S05's wording for a failed refresh over values already read.
   showingFrom: (at: string) => `Showing values from ${at}.`,
