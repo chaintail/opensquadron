@@ -13,6 +13,17 @@ const pay = (amount: string, to = first, asset: AssetRef = sol) => ({ kind: "tra
 const memo = { kind: "memo" as const, detail: "Only one recipient" };
 const setup = { kind: "token.account.create" as const, detail: "Alice owns this account" };
 
+test("unresolved address summaries preserve exact totals and warnings without inferring a token account", () => {
+  const actions = [memo, pay("1", first, usdc), pay("0.000001", second, usdc), pay("1", first, usdc)];
+  const decoded = paymentSummary(actions, "decodedAccounts")!;
+  assert.equal(decoded.heading, "3 transfers to 2 token accounts");
+  assert.deepEqual(paymentSummary(actions, "addresses"), { ...decoded, heading: "3 transfers to 2 addresses" });
+  assert.equal(paymentSummary([actions[1]!, actions[1]!], "addresses")!.heading, "2 transfers to 1 address");
+  const uncertain = paymentSummary([pay("1", first, usdc), { ...pay("1", second, usdc), from: second }], "addresses")!;
+  assert.equal(uncertain.total, undefined);
+  assert.deepEqual(uncertain.notes, ["Transfers use different source addresses.", "A transfer returns to its source address."]);
+});
+
 test("exact principal and destination counts come from the whole decoded payment", () => {
   const actions = [memo, pay("0.000000001"), pay("2.001", second)];
   assert.equal(proposalTitle(actions, "vault"), "2 transfers to 2 addresses · 2.001000001 SOL total");

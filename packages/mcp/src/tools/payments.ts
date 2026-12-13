@@ -69,7 +69,9 @@ export interface PaymentSummary {
   notes: string[];
 }
 
-export function paymentSummary(actions: readonly DecodedAction[]): PaymentSummary | undefined {
+/** A draft may list the requested wallet addresses before token accounts have been resolved. */
+export function paymentSummary(actions: readonly DecodedAction[],
+  role: "decodedAccounts" | "addresses" = "decodedAccounts"): PaymentSummary | undefined {
   const transfers = actions.filter((a): a is Payment => a.kind === "transfer");
   const first = transfers[0];
   if (!first) return undefined;
@@ -85,14 +87,14 @@ export function paymentSummary(actions: readonly DecodedAction[]): PaymentSummar
   if (repeated) notes.push("A destination appears more than once.");
   if (additional) notes.push("Other actions can change the balance.");
   if (!sameAsset) notes.push("Different tokens or precisions. Check each amount separately.");
-  if (!sameSource) notes.push("Transfers use different source accounts.");
-  if (self) notes.push("A transfer returns to its source account.");
+  if (!sameSource) notes.push(role === "addresses" ? "Transfers use different source addresses." : "Transfers use different source accounts.");
+  if (self) notes.push(role === "addresses" ? "A transfer returns to its source address." : "A transfer returns to its source account.");
   if (!valid) notes.push("Check token precision before relying on these amounts.");
   if (actions.some(a => a.kind === "token.account.create")) notes.push("Token account setup may also require SOL for rent.");
   const result: PaymentSummary = { transfers, destinations, additional, repeated, notes };
   if (comparable) result.total = { amount: sum(transfers.map(a => a.amount)), unit: paymentUnit(first.asset) };
   if (transfers.length > 1 || !comparable) {
-    const unit = transfers.every(a => a.asset.mint === "SOL") ? (destinations === 1 ? "address" : "addresses")
+    const unit = role === "addresses" || transfers.every(a => a.asset.mint === "SOL") ? (destinations === 1 ? "address" : "addresses")
       : (transfers.every(a => a.asset.mint !== "SOL") ? "token " : "") + (destinations === 1 ? "account" : "accounts");
     result.heading = transfers.length + (transfers.length === 1 ? " transfer" : " transfers") + " to " + destinations + " " + unit;
     if (additional) result.heading += " and " + additional + (additional === 1 ? " other action" : " other actions");
