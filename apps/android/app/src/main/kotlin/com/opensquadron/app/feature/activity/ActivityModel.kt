@@ -99,6 +99,7 @@ internal data class ActivityLine(
     val detail: HistoryDetail? = null,
     val detailUnavailable: Boolean = false,
     val payments: PaymentReview? = null,
+    val ordered: OrderedActions? = null,
 ) {
     init {
         require((proposal != null) xor (entry != null))
@@ -124,6 +125,15 @@ internal fun ProposalView.executionLine(): ActivityLine {
     require(units(index.value).signum() > 0)
     vaultIndex?.let { require(it in 0L..255L) }
     val payments = if (kind == ProposalViewKind.V_vault) paymentReview(actions) else null
+    val ordered = orderedActions(payments)
+    if (ordered != null && !ordered.transfersOnly) {
+        return ActivityLine(
+            multisig, ordered.title, ordered.category, EntryStatus.Executed, statusAt, vaultIndex?.toInt(),
+            ordered.linkedDeposit, ProposalTarget(multisig, index), creator,
+            keeper = SignRules.settlesByKeeper(actions), actionCount = actions.size,
+            incomplete = SignRules.hasIncompleteDecode(this), payments = payments, ordered = ordered,
+        )
+    }
     if (payments != null && (payments.heading != null || payments.totalRaw == null)) {
         val total = payments.totalRaw?.let {
             val asset = payments.lines.first().asset
@@ -135,7 +145,7 @@ internal fun ProposalView.executionLine(): ActivityLine {
             EntryStatus.Executed, statusAt, vaultIndex?.toInt(), total,
             ProposalTarget(multisig, index), creator, payments.lines.map { it.from }.distinct().singleOrNull(),
             recipient = null, keeper = SignRules.settlesByKeeper(actions), actionCount = actions.size,
-            incomplete = SignRules.hasIncompleteDecode(this), payments = payments,
+            incomplete = SignRules.hasIncompleteDecode(this), payments = payments, ordered = ordered,
         )
     }
     val main = if (kind == ProposalViewKind.V_vault) SignRules.mainAction(actions.filterNot { it.kind == "account.create" }) else null
@@ -201,13 +211,18 @@ internal data class ActivityFilters(
         val names = contacts.associate { it.address to it.name }
         val term = search.trim()
         return rows.mapNotNull { line ->
-            if ((vault != null && line.vault != vault) || (kind != null && line.kind != kind) ||
+            if ((vault != null && line.vault != vault) ||
+                (kind != null && line.kind != kind && line.ordered?.kinds?.contains(kind) != true) ||
                 (status != null && line.status != status)) return@mapNotNull null
             val item = DisplayLine(line, labels[line.key], names[line.source], names[line.recipient], names[line.creator])
             if (term.isEmpty()) return@mapNotNull item
             if (line.proposal != null && term.removePrefix("#").let { it.isNotEmpty() && it.all(Char::isDigit) }) {
-                return@mapNotNull item.takeIf { line.proposal.index.value == term.removePrefix("#") }
+                return@mapNotNull item.takeIf {
+                    line.proposal.index.value == term.removePrefix("#") ||
+                        (!term.startsWith("#") && line.ordered?.matches(term) == true)
+                }
             }
+            if (line.ordered?.matches(term) == true) return@mapNotNull item
             val payments = line.payments?.lines.orEmpty()
             val keys = listOfNotNull(line.source?.value, line.recipient?.value, line.creator?.value, line.entry?.address,
                 line.entry?.signature, line.amount?.mint) + payments.flatMap { listOf(it.from.value, it.to.value, it.asset.mint.value) }

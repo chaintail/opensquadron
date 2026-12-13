@@ -44,8 +44,11 @@ internal fun ActivityDetailScreen(
                             KeyText(it.mint, full = true)
                         }
                     }
-                    if (row.payments != null) {
-                        row.payments.notes.forEach { Note(it) }
+                    val sequence = row.ordered
+                    row.payments?.notes?.forEach { Note(it) }
+                    if (sequence != null) {
+                        Note("Read each amount separately. Execution confirms the proposal. Fills, fees and balance changes are unverified here.")
+                    } else if (row.payments != null) {
                         row.payments.lines.forEachIndexed { i, line ->
                             val token = line.asset.mint.value != "SOL"
                             Text("${i + 1}. ${line.amount.value} ${line.asset.symbol}",
@@ -62,14 +65,17 @@ internal fun ActivityDetailScreen(
                             }
                         }
                     } else if (row.actionCount > 1) Note("Showing the lead action of ${row.actionCount} decoded instructions.")
-                    if (row.kind == EntryKind.Swap) Note("The input is recorded in the instruction. The fill price is unknown.")
-                    if (row.keeper) Note("This action needs a keeper. Execution doesn’t confirm a fill.")
+                    if (sequence == null && row.kind == EntryKind.Swap) Note("The input is recorded in the instruction. The fill price is unknown.")
+                    if (row.keeper && sequence == null) Note("This action needs a keeper. Execution doesn’t confirm a fill.")
                     if (row.incomplete) Message("Some instructions couldn’t be decoded.")
                     row.proposal?.let {
                         OsButton("Open proposal", { proposal(it) }, Modifier.testTag("s15-proposal"),
                             tone = ButtonTone.Primary, wide = true)
                     }
                 }
+            }
+            row.ordered?.let { sequence ->
+                items(sequence.entries, key = { "action-${it.field("position")}" }) { OrderedActionCard(it) }
             }
             item { EditLabel(feed, display, store) }
             if (row.creator != null || row.recipient != null || row.source != null) item {

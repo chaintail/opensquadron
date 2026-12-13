@@ -85,7 +85,8 @@ internal class LedgerExport(
     /** Newest first on the phone. Oldest first in the ledger, without re-sorting missing times. */
     fun write(out: Writer, current: () -> Boolean = { true }) {
         check(current() && this.current())
-        val columns = rows.first().record(scope).keys
+        val detailed = rows.any { it.row.ordered != null }
+        val columns = rows.first().record(scope, detailed).keys
         if (format == LedgerFormat.CSV) {
             out.write(columns.joinToString(",") + "\r\n")
         } else {
@@ -100,7 +101,7 @@ internal class LedgerExport(
         }
         rows.asReversed().forEachIndexed { index, row ->
             check(current() && sameReport())
-            val record = row.record(scope)
+            val record = row.record(scope, detailed)
             if (format == LedgerFormat.CSV) {
                 out.write(record.entries.joinToString(",") { (column, value) ->
                     if (column == "amount" || column == "raw_amount") value.orEmpty() else csvCell(value)
@@ -108,7 +109,7 @@ internal class LedgerExport(
             } else {
                 if (index > 0) out.write(",")
                 out.write(JsonObject(record.mapValues { (column, value) ->
-                    if (column == "payment_lines" && value != null) Json.parseToJsonElement(value)
+                    if (value != null && (column == "payment_lines" || column == "action_details")) Json.parseToJsonElement(value)
                     else JsonPrimitive(value)
                 }).toString())
             }
@@ -118,7 +119,7 @@ internal class LedgerExport(
     }
 }
 
-private fun DisplayLine.record(scope: ActivityScope): Map<String, String?> = with(row) {
+private fun DisplayLine.record(scope: ActivityScope, detailed: Boolean): Map<String, String?> = with(row) {
     val time = at?.let { Instant.ofEpochMilli(it).toString() }
     linkedMapOf(
         "proposal" to proposal?.index?.value,
@@ -166,7 +167,9 @@ private fun DisplayLine.record(scope: ActivityScope): Map<String, String?> = wit
         "slot" to entry?.slot?.toString(),
         "fee_lamports" to detail?.fee?.toString(),
         "details_checked" to (detail != null).toString().takeIf { entry != null },
-    )
+    ).apply {
+        if (detailed) put("action_details", ordered?.let { JsonArray(it.entries).toString() })
+    }
 }
 
 internal fun csvCell(value: String?): String {
