@@ -37,3 +37,10 @@ jobs:
         run: node --test apps/web/e2e/suite.test.ts
       - name: Exercise the app with isolated fixture accounts
         run: npm -w @opensquadron/web run e2e
+      - name: Check wallet sessions in the app shell
+        working-directory: apps/web
+        env:
+          PORT: "5503"
+        run: |
+          export CHROME_PATH="$(node -p 'require("playwright").chromium.executablePath()')"
+          npx --no-install playwright test -c src/app/e2e/playwright.config.ts signing.spec.ts --workers=1 --forbid-only

@@ -30,6 +30,13 @@ npm -w @opensquadron/web test
 # Fixture browser suite (CI / run-box)
 npm -w @opensquadron/web run e2e
 
+# Shell signing checks in the same Chromium installation
+(
+  cd apps/web
+  export CHROME_PATH="$(node -p 'require("playwright").chromium.executablePath()')"
+  PORT=5503 npx --no-install playwright test -c src/app/e2e/playwright.config.ts signing.spec.ts --workers=1 --forbid-only
+)
+
 # Production-build approval and payment on a local testkit chain (CI / run-box)
 npm -w @opensquadron/web run build
 OSQ_REHEARSAL_MODE=testkit npx --workspace @opensquadron/web playwright test -c e2e/playwright.rehearsal.config.ts
@@ -44,5 +51,5 @@ Both RPCs use the same local ledger. This check cannot attest to independent pro
 ## Wiring outside `apps/web/e2e`
 
 - `apps/web/package.json`: `e2e` runs `playwright test -c e2e/playwright.config.ts`; `@opensquadron/testkit` is a devDependency.
-- The public workflow in `.github/workflows/web-e2e.yml` runs the fixture suite for web and package pull requests. It uses an injected local wallet and blocks non-loopback browser requests. Funded rehearsals stay outside this workflow.
+- The public workflow in `.github/workflows/web-e2e.yml` runs the fixture suite for web and package pull requests. It then runs the shell’s `signing.spec.ts` on desktop and phone with one worker. The shell checks cover a wallet disconnect, account switch and late response during a signing review. The fixture wallet and RPC responses are local. Funded rehearsals stay outside this workflow.
 - `ops/run-box/web-gate-remote.sh` runs `e2e/playwright.config.ts` as suite `e2e`.
