@@ -95,6 +95,22 @@ class TreasuryScreensTest {
         assertTrue(selection.isEmpty())
     }
 
+    @Test fun sparsePreviewNeverClaimsAnEmptyQueue() {
+        val sample = f.reads.copy(proposals = com.opensquadron.app.data.api.RepositoryResult.Success(emptyList()),
+            queueComplete = false)
+        render(reads = sample)
+        compose.onNodeWithTag("s05-partial").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("s05-empty").assertDoesNotExist()
+    }
+
+    @Test fun aCompleteEmptyPreviewMaySayThereAreNoPendingProposals() {
+        val sample = f.reads.copy(proposals = com.opensquadron.app.data.api.RepositoryResult.Success(emptyList()),
+            queueComplete = true)
+        render(reads = sample)
+        compose.onNodeWithTag("s05-empty").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("s05-partial").assertDoesNotExist()
+    }
+
     @Test fun homeQueueIncludesBothPaymentsAndTheLastLamport() {
         val web = com.opensquadron.app.feature.sign.WebPayments("sol")
         val row = f.proposals[5].copy(actions = web.actions)

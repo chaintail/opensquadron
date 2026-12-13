@@ -1,6 +1,7 @@
 package com.opensquadron.app.feature.proposals
 
 import com.opensquadron.app.data.api.DataRepositories
+import com.opensquadron.app.data.api.PagedProposalRepository
 import com.opensquadron.app.data.api.RepositoryResult
 import com.opensquadron.app.feature.links.AppLinks
 import com.opensquadron.app.feature.sign.SignFlowAction
@@ -40,14 +41,15 @@ internal fun ProposalView.isOpen(): Boolean = when (status) {
 }
 
 internal fun ProposalView.requestLabel(member: Member?, now: Long, roster: List<Member>? = null): String? {
-    if (member == null || !isOpen() || kind == ProposalViewKind.V_batch || !hasPair()) return null
+    if (member == null || kind == ProposalViewKind.V_batch || !hasPair()) return null
+    if (!isOpen() && status != ProposalStatus.V_approved) return null
     return when {
         status == ProposalStatus.V_active && member.vote && member.key !in approved &&
             member.key !in rejected -> "Your vote"
         status != ProposalStatus.V_approved -> null
         member.vote && member.key !in cancelled &&
             cancelled.any { key -> roster == null || roster.any { it.key == key } } -> "Review cancellation"
-        member.execute && !SignRules.hasIncompleteDecode(this) &&
+        isOpen() && member.execute && !SignRules.hasIncompleteDecode(this) &&
             executableAt?.let { it <= now } == true -> "Check execution"
         else -> null
     }
@@ -60,12 +62,20 @@ internal data class ProposalQueue(
     val squad: SquadronSnapshot? = null,
     val warning: String? = null,
     val refreshing: Boolean = true,
+    val expectedEndpoints: List<String>? = null,
+    val range: CheckedRange? = null,
+    val failedEarlier: Boolean = false,
+    val legacyPartial: Boolean = false,
 ) {
-    val member get() = squad?.members?.firstOrNull { it.key == owner }
+    val roster get() = range?.header?.members ?: squad?.members
+    val member get() = roster?.firstOrNull { it.key == owner }
+    val partial get() = legacyPartial || range?.partial == true
+    val canLoadEarlier get() = range?.next != null && warning != CHANGED_HEADER && warning != WRONG_PROPOSAL &&
+        (warning == null || failedEarlier)
     val showMine get() = member?.run { vote || execute } == true
     fun rows(tab: QueueTab, now: Long) = proposals.filter {
         when (tab) {
-            QueueTab.Mine -> it.requestLabel(member, now, squad?.members) != null
+            QueueTab.Mine -> it.requestLabel(member, now, roster) != null
             QueueTab.Active -> it.isOpen()
             QueueTab.History -> !it.isOpen()
         }
@@ -73,8 +83,8 @@ internal data class ProposalQueue(
 
     fun failure(message: String): ProposalQueue =
         if (message == DISAGREEMENT || message == WRONG_PROPOSAL) {
-            ProposalQueue(multisig, owner, warning = message, refreshing = false)
-        } else copy(warning = message, refreshing = false)
+            ProposalQueue(multisig, owner, warning = message, refreshing = false, expectedEndpoints = expectedEndpoints)
+        } else copy(warning = message, refreshing = false, failedEarlier = false)
 }
 
 internal fun readError(code: String, detail: String = ""): String = when {
@@ -96,11 +106,15 @@ internal fun ProposalView.hasPair() = read.match && read.endpoints.size == 2 &&
     read.endpoints.distinct().size == 2 && flags.none { it.code == RiskCode.V_ENDPOINT_MISMATCH }
 
 /** The list is for discovery. Detail and the signer each use a new on-device verification. */
-internal suspend fun loadQueue(previous: ProposalQueue, repositories: DataRepositories): ProposalQueue = try {
-    coroutineScope {
+internal suspend fun loadQueue(
+    previous: ProposalQueue, repositories: DataRepositories, earlier: Boolean = false,
+): ProposalQueue = try {
+    val repository = repositories.proposals
+    if (repository is PagedProposalRepository) previous.readPage(repository, earlier)
+    else coroutineScope {
         val permissions = async { repositories.squadrons.snapshot(previous.multisig) }
         val result = repositories.proposals.list(previous.multisig)
-        previous.resolve(permissions.await(), result)
+        previous.resolve(permissions.await(), result).copy(legacyPartial = true)
     }
 } catch (e: CancellationException) {
     throw e
@@ -131,6 +145,8 @@ internal fun ProposalQueue.resolve(
         else -> copy(
             proposals = rows.sortedWith(compareByDescending<ProposalView> { it.statusAt }.thenByDescending { it.index.value.toULong() }),
             squad = squad,
+            range = null,
+            failedEarlier = false,
             warning = snapshot.problem(),
             refreshing = false,
         )

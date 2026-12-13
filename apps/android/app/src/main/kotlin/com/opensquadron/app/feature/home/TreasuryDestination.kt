@@ -162,15 +162,16 @@ private fun rememberReads(identity: SquadronIdentity, session: SquadronSession, 
         val repositories = session.repositories
         val address = identity.address
         launch {
-            val result = validateQueue(repositories.proposals.list(address), identity, session.endpoints)
-            reads = reads.copy(proposals = result)
+            val preview = readProposalPreview(repositories.proposals, identity, session.endpoints)
+            val result = preview.result
+            reads = reads.copy(proposals = result, queueComplete = preview.complete)
             if (result is RepositoryResult.Success && !assets && session.member?.let { it in identity.executors } == true &&
                 result.value.any { it.status == ProposalStatus.V_approved }
             ) {
                 val read = try {
                     runInterruptible(Dispatchers.IO) {
                         val pair = session.endpoints
-                        SolanaRpc(pair.primary, pair.secondary).readClock(minContextSlot = identity.slot)
+                        SolanaRpc(pair.primary, pair.secondary).readClock(minContextSlot = preview.throughSlot)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled

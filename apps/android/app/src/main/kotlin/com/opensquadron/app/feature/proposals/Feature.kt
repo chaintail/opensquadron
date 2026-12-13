@@ -9,6 +9,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.LockState
+import com.opensquadron.app.data.api.DataRepositories
 import com.opensquadron.app.feature.squadrons.Heading
 import com.opensquadron.app.feature.squadrons.Note
 import com.opensquadron.app.feature.squadrons.Page
@@ -19,7 +20,10 @@ import com.opensquadron.app.shell.RouteArgs
 import com.opensquadron.app.shell.ShellNavigator
 import com.opensquadron.app.ui.kit.ButtonTone
 import com.opensquadron.app.ui.kit.OsButton
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
+import opensquadron.chaincore.model.Address
 
 object ProposalsFeature : Feature {
     override val route = "proposals"
@@ -45,26 +49,50 @@ object ProposalsFeature : Feature {
         }
         // Never retain a previous squadron’s rows, filters or permissions across a scope change.
         key(session) {
-            val visible = foreground()
-            var state by remember { mutableStateOf(ProposalQueue(address, session.member)) }
-            var refresh by remember { mutableIntStateOf(0) }
-            LaunchedEffect(visible, refresh) {
-                if (!visible) return@LaunchedEffect
-                while (true) {
-                    state = state.copy(refreshing = true)
-                    state = loadQueue(state, session.repositories)
-                    if (state.warning != null) break
-                    delay(45_000)
-                }
-            }
-            ProposalList(
-                queue = state,
-                now = displayClock(visible),
-                refresh = { refresh++ },
-                settings = { nav.open("settings") },
-                open = { nav.open(it.route) },
+            ProposalInbox(
+                address, session.member, listOf(session.endpoints.primary, session.endpoints.secondary),
+                session.repositories, foreground(), settings = { nav.open("settings") }, open = { nav.open(it.route) },
             )
         }
+    }
+}
+
+@Composable
+internal fun ProposalInbox(
+    address: Address,
+    member: Address?,
+    endpoints: List<String>,
+    repositories: DataRepositories,
+    visible: Boolean,
+    settings: () -> Unit,
+    open: (ProposalTarget) -> Unit,
+) {
+    key(address, member, endpoints, repositories) {
+        var state by remember { mutableStateOf(ProposalQueue(address, member, expectedEndpoints = endpoints)) }
+        var refresh by remember { mutableIntStateOf(0) }
+        var earlier by remember { mutableStateOf(false) }
+        LaunchedEffect(visible, refresh) {
+            if (!visible) return@LaunchedEffect
+            while (true) {
+                val append = earlier
+                earlier = false
+                state = state.copy(refreshing = true)
+                val checked = loadQueue(state, repositories, append)
+                currentCoroutineContext().ensureActive()
+                state = checked
+                // Don't discard earlier pages underneath the reader. Refresh explicitly starts at the head.
+                if (append || checked.warning != null) break
+                delay(45_000)
+            }
+        }
+        ProposalList(
+            queue = state,
+            now = displayClock(visible),
+            refresh = { earlier = false; refresh++ },
+            settings = settings,
+            open = open,
+            earlier = { earlier = true; refresh++ },
+        )
     }
 }
 

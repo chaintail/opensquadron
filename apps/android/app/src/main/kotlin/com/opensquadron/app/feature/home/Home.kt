@@ -186,7 +186,7 @@ private fun Queue(
     features: List<Feature>,
 ) {
     val rows = actionable(reads, identity, member, selected)
-    val needs = rows.takeWhile { it.second == Attention.Vote || it.second == Attention.Execute }
+    val needs = rows.takeWhile { it.second in setOf(Attention.Vote, Attention.Cancel, Attention.Execute) }
     val list = features.singleOrNull { it.route == "proposals" }
     var expanded by remember(selected) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("s05-needs"), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
@@ -194,7 +194,10 @@ private fun Queue(
         when {
             reads.proposals == null -> Note("Checking proposals…")
             reads.queue == null -> Message("Couldn’t verify the proposal list. Refresh to try again.")
-            rows.isEmpty() -> Note("No pending proposals found.", Modifier.testTag("s05-empty"))
+            rows.isEmpty() && reads.queueComplete -> Note(
+                if (selected == null) "No pending proposals found." else "No pending proposals for this vault.",
+                Modifier.testTag("s05-empty"),
+            )
             else -> {
                 val visible = if (expanded) rows else rows.take(3)
                 visible.forEachIndexed { index, (proposal, priority) ->
@@ -203,9 +206,13 @@ private fun Queue(
                     ProposalSummary(proposal, priority, route, nav)
                 }
                 if (list == null && rows.size > 3) {
-                    OsButton(if (expanded) "Show fewer" else "Show all ${rows.size}", { expanded = !expanded }, wide = true)
+                    OsButton(if (expanded) "Show fewer" else "Show ${rows.size} loaded proposals", { expanded = !expanded }, wide = true)
                 }
             }
+        }
+        if (reads.queue != null && !reads.queueComplete) {
+            Note("Partial results. Other proposals may need your vote. Check earlier proposals or refresh.",
+                Modifier.testTag("s05-partial"))
         }
         if (list != null) {
             NavRow("All proposals", null, "s05-all-proposals") { nav.open(list.route) }
@@ -219,17 +226,19 @@ private fun ProposalSummary(proposal: ProposalView, priority: Attention, route: 
     var details by remember(index) { mutableStateOf(false) }
     val status = proposal.status.name.removePrefix("V_").replaceFirstChar { it.uppercase() }
     val payments = remember(proposal) { paymentReview(proposal.actions) }
-    val liveApproval = proposal.status == ProposalStatus.V_approved && proposal.kind != ProposalViewKind.V_config
+    val liveApproval = proposal.status == ProposalStatus.V_approved && (!proposal.stale || proposal.kind != ProposalViewKind.V_config)
     val label = when (priority) {
         Attention.Vote -> "Review vote"
+        Attention.Cancel -> "Review cancellation"
         Attention.Execute -> "Review execution"
-        Attention.Waiting -> "Waiting for unlock"
+        Attention.Waiting -> "Check time lock"
         Attention.Voted -> "Vote recorded"
         Attention.Watch -> if (proposal.stale && !liveApproval) "Stale" else status
     }
     val tone = when {
-        proposal.stale || proposal.flags.any { it.severity == Severity.V_danger } -> TagTone.Stop
-        priority == Attention.Vote || priority == Attention.Execute -> TagTone.You
+        (proposal.stale && !liveApproval && priority != Attention.Cancel) ||
+            proposal.flags.any { it.severity == Severity.V_danger } -> TagTone.Stop
+        priority in setOf(Attention.Vote, Attention.Cancel, Attention.Execute) -> TagTone.You
         else -> TagTone.Muted
     }
     val target = proposal.vaultIndex?.let { "Vault $it" } ?: "Squadron"
@@ -248,7 +257,11 @@ private fun ProposalSummary(proposal: ProposalView, priority: Attention, route: 
             if (payments.needsCare) Note(payments.notes.first())
         }
         Note("$target · ${proposal.approved.size} of ${proposal.threshold} approvals")
-        if (liveApproval && proposal.stale) Note("Approved under earlier settings. This can still execute.")
+        if (proposal.kind == ProposalViewKind.V_batch) Note("Batch · Read only on Android")
+        if (proposal.status == ProposalStatus.V_approved && !liveApproval) {
+            Note("These settings can no longer run. Voters can still cancel.")
+        }
+        if (liveApproval && proposal.stale) Note("Approved under earlier settings. This can still execute under the current time lock.")
         if (liveApproval && proposal.cancelled.isNotEmpty()) Note("A vote to cancel does not pause execution.")
         if (proposal.flags.isNotEmpty()) {
             Text("Review ${proposal.flags.size} risk " + if (proposal.flags.size == 1) "flag" else "flags")

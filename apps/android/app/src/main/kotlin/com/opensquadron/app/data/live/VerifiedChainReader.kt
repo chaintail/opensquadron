@@ -75,6 +75,9 @@ import opensquadron.chaincore.tx.create.GovernancePda
 import opensquadron.chaincore.tx.create.MessageCodec
 import opensquadron.chaincore.tx.wire.AddressLookupTable
 import opensquadron.chaincore.tx.wire.SquadsPda
+import com.opensquadron.app.data.api.ProposalCursor
+import com.opensquadron.app.data.api.ProposalHeader
+import com.opensquadron.app.data.api.ProposalPage
 import com.opensquadron.app.data.api.RepositoryResult
 
 /** Default decoder registry for the phone: core + Jupiter Perps + Jupiter Swap (A-05b) + Percolator (A-05p) + Phoenix (A-20). */
@@ -310,14 +313,90 @@ internal class VerifiedChainReader(
         require(rpc.hasIndependentEndpoints())
         require(cursor == null || (cursor.multisig == multisig && cursor.commitment == commitment))
         rpc.verifyMainnet()
+        when (val chunk = readPairChunk(multisig, cursor, pageSize, executionsOnly = true)) {
+            is RepositoryResult.Success -> RepositoryResult.Success(chunk.value.page)
+            is RepositoryResult.EndpointMismatch -> chunk
+            is RepositoryResult.Failure -> chunk
+            is RepositoryResult.NotFound -> chunk
+            is RepositoryResult.Unavailable -> chunk
+        }
+    }
+
+    /**
+     * Scan a bounded range, not a bounded count of surviving accounts. This does not depend on
+     * getProgramAccounts, the legacy 1,000-index scan, or the optional server. A cursor is only
+     * reusable with the same roster bytes. New settings or a new head require a fresh walk.
+     */
+    fun loadProposalPage(
+        multisig: Address,
+        cursor: ProposalCursor? = null,
+        agentKeys: Set<Address> = emptySet(),
+        memberLabels: Map<Address, String> = emptyMap(),
+    ): RepositoryResult<ProposalPage> = executeChain {
+        require(rpc.hasIndependentEndpoints())
+        require(cursor == null || (cursor.multisig == multisig && cursor.commitment == commitment))
+        rpc.verifyMainnet()
+        var position = cursor?.let {
+            ExecutionCursor(it.multisig, it.highest, it.next, it.minSlot, it.providers, it.commitment)
+        }
+        var headerHash = cursor?.headerHash
+        val rows = mutableListOf<ProposalView>()
+        val incomplete = mutableListOf<U64>()
+        var scanned = 0
+        var absent = 0
+        var chunk: PairChunk
+        do {
+            if (Thread.currentThread().isInterrupted) throw CancellationException("RPC read cancelled")
+            chunk = when (val result = readPairChunk(
+                multisig, position, maxProposals - scanned, executionsOnly = false, expectedHash = headerHash,
+            )) {
+                is RepositoryResult.Success -> result.value
+                is RepositoryResult.EndpointMismatch -> return@executeChain result
+                is RepositoryResult.Failure -> return@executeChain result
+                is RepositoryResult.NotFound -> return@executeChain result
+                is RepositoryResult.Unavailable -> return@executeChain result
+            }
+            val page = chunk.page
+            rows.addAll(page.entries)
+            incomplete.addAll(page.incomplete)
+            scanned += page.scanned
+            absent += page.absent
+            headerHash = page.read.accounts.first().dataHash
+            position = page.next
+        } while (position != null && scanned < maxProposals)
+
+        val latest = chunk.roster
+        val last = chunk.page
+        val header = ProposalHeader(
+            multisig, last.highest, U64(latest.staleTransactionIndex), latest.threshold.toLong(),
+            latest.timeLock, rosterMembers(latest, agentKeys, memberLabels),
+            last.read.copy(accounts = listOf(last.read.accounts.first())),
+        )
+        val next = position?.let {
+            ProposalCursor(it.multisig, it.highest, it.next, it.minSlot, it.providers, it.commitment, header.receipt.dataHash)
+        }
+        RepositoryResult.Success(ProposalPage(
+            header, cursor?.next ?: last.highest, rows, scanned, absent, incomplete, next,
+        ))
+    }
+
+    private data class PairChunk(val page: ExecutionPage, val roster: MultisigAccount)
+
+    // Every RPC batch has its own confirmed roster and at most 49 proposal/transaction pairs.
+    private fun readPairChunk(
+        multisig: Address, cursor: ExecutionCursor?, pageSize: Int,
+        executionsOnly: Boolean, expectedHash: String? = null,
+    ): RepositoryResult<PairChunk> = executeChain {
+        var pinned = expectedHash
         val start = cursor ?: run {
             val initial = readVerifiedBatch(listOf(multisig.value))
             val info = initial.accounts.single() ?: return@executeChain RepositoryResult.NotFound("squadron")
             val roster = executionRoster(info, multisig)
             val highest = U64(roster.transactionIndex)
-            if (highest.value == "0") return@executeChain RepositoryResult.Success(ExecutionPage(
+            if (highest.value == "0") return@executeChain RepositoryResult.Success(PairChunk(ExecutionPage(
                 multisig, highest, emptyList(), 0, 0, emptyList(), 0, null, initial.read,
-            ))
+            ), roster))
+            if (!executionsOnly) pinned = initial.read.accounts.first().dataHash
             ExecutionCursor(multisig, highest, highest, info.slot, initial.read.endpoints, commitment)
         }
         val high = requireNotNull(parsePositiveU64(start.highest))
@@ -340,11 +419,15 @@ internal class VerifiedChainReader(
             throw ChainDataException("STALE_CONTEXT", "The provider pair or squadron history changed.")
         }
 
+        if (!executionsOnly && (batch.read.accounts.first().dataHash != pinned || latest.transactionIndex != start.highest.value)) {
+            throw ChainDataException("CHANGED_HEADER", "Refresh to read the updated squadron.")
+        }
         val views = mutableListOf<ProposalView>()
         val incomplete = mutableListOf<U64>()
         var absent = 0
         var other = 0
         for ((i, index) in ids.withIndex()) {
+            if (Thread.currentThread().isInterrupted) throw CancellationException("RPC read cancelled")
             val offset = 1 + i * 2
             val proposal = batch.accounts[offset]
             val tx = batch.accounts[offset + 1]
@@ -361,7 +444,7 @@ internal class VerifiedChainReader(
                 record.bump != SquadsPda.proposal(multisig.value, index.value).bump) {
                 throw ChainDataException("PDA_MISMATCH", "Proposal number or bump differs from its address.")
             }
-            if (record.status !is StoredProposalStatus.Executed) {
+            if (executionsOnly && record.status !is StoredProposalStatus.Executed) {
                 other++
                 continue
             }
@@ -376,18 +459,28 @@ internal class VerifiedChainReader(
                 is RepositoryResult.Success -> views.add(decoded.value)
                 is RepositoryResult.EndpointMismatch -> return@executeChain decoded
                 is RepositoryResult.Failure -> {
-                    if (decoded.code in setOf("PDA_MISMATCH", "INVALID_ACCOUNT", "STALE_CONTEXT", "RPC_PROTOCOL")) {
+                    if (decoded.code in setOf("PDA_MISMATCH", "INVALID_ACCOUNT", "STALE_CONTEXT", "RPC_PROTOCOL") ||
+                        (!executionsOnly && decoded.code.startsWith("RPC_"))) {
                         return@executeChain decoded
                     }
                     incomplete.add(index)
                 }
-                else -> incomplete.add(index)
+                is RepositoryResult.Unavailable -> {
+                    if (!executionsOnly) return@executeChain decoded
+                    incomplete.add(index)
+                }
+                is RepositoryResult.NotFound -> incomplete.add(index)
             }
         }
         val following = numbers.last() - BigInteger.ONE
         val next = if (following.signum() == 0) null else start.copy(next = U64(following.toString()), minSlot = ms.slot)
-        val ordered = views.sortedWith(compareByDescending<ProposalView> { it.statusAt }.thenByDescending { it.index.value.toBigInteger() })
-        RepositoryResult.Success(ExecutionPage(multisig, start.highest, ordered, ids.size, absent, incomplete, other, next, batch.read))
+        val ordered = if (executionsOnly) {
+            views.sortedWith(compareByDescending<ProposalView> { it.statusAt }.thenByDescending { it.index.value.toBigInteger() })
+        } else views
+        RepositoryResult.Success(PairChunk(
+            ExecutionPage(multisig, start.highest, ordered, ids.size, absent, incomplete, other, next, batch.read),
+            latest,
+        ))
     }
 
     private fun executionRoster(info: AccountInfo, id: Address): MultisigAccount {
@@ -1134,6 +1227,20 @@ internal class VerifiedChainReader(
         )
     }
 
+    private fun rosterMembers(
+        account: MultisigAccount, agentKeys: Set<Address>, memberLabels: Map<Address, String>,
+    ) = account.members.map { member ->
+        val key = Address(member.key)
+        Member(
+            key = key,
+            initiate = (member.permissions.mask and 1) != 0,
+            vote = (member.permissions.mask and 2) != 0,
+            execute = (member.permissions.mask and 4) != 0,
+            label = memberLabels[key],
+            kind = if (key in agentKeys) MemberKind.V_agent else MemberKind.V_human,
+        )
+    }
+
     private fun buildSnapshot(
         info: AccountInfo,
         account: MultisigAccount,
@@ -1154,17 +1261,7 @@ internal class VerifiedChainReader(
             transactionIndex = U64(account.transactionIndex),
             staleTransactionIndex = U64(account.staleTransactionIndex),
             rentCollector = account.rentCollector?.let(::Address),
-            members = account.members.map { member ->
-                val key = Address(member.key)
-                Member(
-                    key = key,
-                    initiate = (member.permissions.mask and 1) != 0,
-                    vote = (member.permissions.mask and 2) != 0,
-                    execute = (member.permissions.mask and 4) != 0,
-                    label = memberLabels[key],
-                    kind = if (key in agentKeys) MemberKind.V_agent else MemberKind.V_human,
-                )
-            },
+            members = rosterMembers(account, agentKeys, memberLabels),
             vaults = allVaultIndexes.map { idx ->
                 SquadronSnapshotVaultsItem(
                     index = idx.toLong(),
