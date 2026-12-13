@@ -2,6 +2,7 @@ import type { BuildEnv, InnerPlan, PriorityFeeOptions, Rpc, SquadsBuilders, Writ
 import { WriteBuilders } from './builders.ts';
 
 export { PlanChanged, TimeLockNotReleased } from './safety.ts';
+export { prepareBatchStopVote, batchCancellationNeedsResize, BatchCancellationResizeRequired } from './batchStop.ts';
 export {
   DEFAULT_PRIORITY_FEE_FLOOR_MICRO_LAMPORTS,
   DEFAULT_PRIORITY_FEE_CEILING_MICRO_LAMPORTS,
