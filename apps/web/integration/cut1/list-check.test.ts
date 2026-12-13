@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BOOK_KEY, parseBook, pendingSquadronOf, roster } from "../../src/features/squadrons/book.ts";
+import { bookKey, LEGACY_BOOK_KEY, parseBook, pendingSquadronOf, roster } from "../../src/features/squadrons/book.ts";
 import { parseArgs } from "./config.ts";
 import { createdSquadronBook, LIST_CHECK_BOOK_KEY, summarizeRpcExchange } from "./list-check.ts";
 
@@ -8,14 +8,22 @@ const MULTISIG = "Bg2DdGDoQKbWwguu9qLs8qPDhm7mvgoM9Wn68noBWgim";
 const MEMBER = "Bde9T1VuhUYqrXzqrtJem9fmmvAdDTehqpbGfTsqjSn1";
 const SIG = "3dX4VsDo3Eke4aRamp6XKwaF224WjM7snQYkaDfozDiuMv63v9fNDnqzpKcXDPBzhpLrzBjJm2iFVWmu4MJwrSQe";
 
-test("list-check seeds the book S04 leaves after a create, under the key S03 reads", () => {
-  assert.equal(LIST_CHECK_BOOK_KEY, BOOK_KEY);
+test("list-check seeds only the Mainnet roster and preserves discovery after creation", () => {
+  assert.equal(LIST_CHECK_BOOK_KEY, bookKey("mainnet-beta"));
+  assert.notEqual(LIST_CHECK_BOOK_KEY, bookKey("devnet"));
+  assert.notEqual(LIST_CHECK_BOOK_KEY, LEGACY_BOOK_KEY);
+  const book = parseBook(createdSquadronBook(MULTISIG, null, 1_800_000_000_000));
+  assert.deepEqual(roster(book, [MEMBER]), { active: [MULTISIG, MEMBER], archived: [] });
+  assert.equal(book.current, MULTISIG);
+  assert.equal(book.pending, undefined);
+});
+
+test("list-check can also reproduce a pending creation with its signature", () => {
   const now = 1_800_000_000_000;
   const book = parseBook(createdSquadronBook(MULTISIG, SIG, now));
   assert.deepEqual(roster(book, []), { active: [MULTISIG], archived: [] });
   assert.equal(book.current, MULTISIG);
   assert.deepEqual(pendingSquadronOf(book, MULTISIG, now), { signature: SIG, createdAt: now });
-  assert.equal(parseBook(createdSquadronBook(MULTISIG, null, now)).pending, undefined);
 });
 
 test("list-check records each read's method, error, slot and whether the squadron account was there", () => {
