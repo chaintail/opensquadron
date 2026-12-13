@@ -511,6 +511,7 @@ test.describe("associated account", () => {
   const vault = (index: number) => getVaultPda({ multisigPda, index })[0];
   const address = (index: number) => getAssociatedTokenAddressSync(new PublicKey(USDC), vault(index), true).toBase58();
   const link = (index: number) => `/s/${multisigPda.toBase58()}/send?vault=${index}&mint=${USDC}&source=${address(index)}&network=mainnet-beta`;
+  const swapLink = (index: number) => `/s/${multisigPda.toBase58()}/swap?vault=${index}&from=${USDC}&source=${address(index)}&network=mainnet-beta`;
 
   test("an explicit source links to exactly its spendable amount, with other accounts kept separate", async ({ page }) => {
     await open(page, "account-split", "vault=all");
@@ -519,12 +520,12 @@ test.describe("associated account", () => {
     for (const index of [0, 1]) {
       await expect(page.getByTestId(`s06-associated-${index}`)).toHaveText(address(index));
       await expect(page.getByTestId(`s06-detail-send-${index}`)).toHaveAttribute("href", link(index));
+      await expect(page.getByTestId(`s06-detail-swap-${index}`)).toHaveAttribute("href", swapLink(index));
       await expect(page.getByTestId(`s06-source-${index}`)).toContainText(vault(index).toBase58());
     }
     await expect(page.getByTestId("s06-account-note-0")).toHaveCount(0);
     await expect(page.getByTestId("s06-account-note-1")).toContainText(
       "12 USDC total in these accounts. 4 USDC in the associated account. 8 USDC held separately.");
-    await expect(page.getByTestId("s06-detail-swap-1")).toHaveCount(0);
     const widths = await page.getByTestId("s06-source-1").evaluate(el => Array.from(el.querySelectorAll("span,p,a"))
       .every(child => child.getBoundingClientRect().right <= innerWidth + 1 && child.scrollWidth <= child.clientWidth + 1));
     expect(widths).toBe(true);
@@ -540,11 +541,62 @@ test.describe("associated account", () => {
   test("the general Send entry asks which source to use for a split token", async ({ page }) => {
     await open(page, "account-split", "vault=1");
     await expect(page.getByTestId("s06-send")).toHaveAttribute("href", `/s/${multisigPda.toBase58()}/send?vault=1&mint=${USDC}`);
-    await expect(page.getByTestId("s06-swap")).toHaveCount(0);
+    await expect(page.getByTestId("s06-swap")).toHaveAttribute("href", swapLink(1));
     await page.getByTestId("s06-send").click();
     await expect(page.getByTestId("s07-missing")).toContainText("Choose a source in Vault 1.");
     await expect(page.getByTestId("s07-amount")).toHaveCount(0);
   });
+
+  for (const entry of ["holding", "vault"] as const) {
+    test(`the ${entry} opens Swap with the associated balance, even when the larger account comes first`, async ({ page }, info) => {
+      if (phone(info)) await page.addInitScript(() => localStorage.setItem("opensquadron.settings.v1",
+        JSON.stringify({ version: 1, network: "mainnet-beta", theme: "night" })));
+      await open(page, "account-split", entry === "holding" ? "vault=all" : "vault=1");
+      if (entry === "holding") await page.getByTestId("s06-open-" + USDC).click();
+      const action = page.getByTestId(entry === "holding" ? "s06-detail-swap-1" : "s06-swap");
+      await expect(action).toHaveAttribute("href", swapLink(1));
+      await expect(action).toHaveAccessibleName(/Swap up to 4 USDC from the associated account/);
+      await action.press("Enter");
+      await expect(page).toHaveURL(swapLink(1));
+      await expect(page.getByLabel("From vault")).toHaveValue("1");
+      await expect(page.getByLabel("Sell asset")).toHaveValue(USDC);
+      await expect(page.getByTestId("swap-source-breakdown")).toContainText(address(1));
+      await expect(page.getByTestId("swap-source-breakdown")).toContainText(
+        "12 USDC total. 4 USDC in the associated account. 8 USDC held separately.");
+      const input = page.getByRole("textbox", { name: "You sell" });
+      await expect(input).toHaveValue("");
+      await input.fill("4.000001");
+      await expect(page.getByRole("alert")).toContainText("exceeds the associated account balance");
+      await page.getByRole("button", { name: "Max", exact: true }).press("Enter");
+      await expect(input).toHaveValue("4");
+      await expect(page.getByTestId("swap-review")).toHaveCount(0);
+      await expect(page.getByTestId("swap-hold")).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    });
+  }
+
+  test("a frozen source on the next read cannot redirect a pinned Swap to the other balance", async ({ page }) => {
+    await open(page, "account-drift", "vault=1");
+    const action = page.getByTestId("s06-swap");
+    await expect(action).toHaveAttribute("href", swapLink(1));
+    await action.click();
+    await expect(page.getByTestId("swap-selection-error")).toContainText("frozen");
+    await expect(page.getByRole("textbox", { name: "You sell" })).toHaveCount(0);
+    await expect(page.getByTestId("swap-hold")).toHaveCount(0);
+  });
+
+  for (const reason of ["devnet", "Token-2022"] as const) {
+    test(reason + " leaves Send intact without offering an unsupported Swap", async ({ page }) => {
+      if (reason === "devnet") await page.addInitScript(() =>
+        localStorage.setItem("opensquadron.settings.v1", JSON.stringify({ version: 1, network: "devnet" })));
+      await open(page, reason === "devnet" ? "account-split" : "account-2022", "vault=1");
+      await page.getByTestId("s06-open-" + (reason === "devnet" ? USDC : "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin")).click();
+      await expect(page.getByTestId("s06-detail-send-1")).toBeVisible();
+      await expect(page.getByTestId("s06-swap-note-1")).toContainText(reason === "devnet" ? "mainnet only" : "Token-2022");
+      await expect(page.getByTestId("s06-detail-swap-1")).toHaveCount(0);
+      await expect(page.getByTestId("s06-swap")).toHaveCount(0);
+    });
+  }
 
   for (const [name, text] of [["separate", "No funded associated account was found"], ["empty", "associated account is empty"],
     ["frozen", "associated account is frozen"], ["unsupported", "doesn’t support"]] as const) {
@@ -571,6 +623,8 @@ test.describe("associated account", () => {
     await expect(page.getByTestId("s06-associated-1")).toHaveText(address(1));
     await expect(page.getByTestId("s06-detail-send-1")).toHaveCount(0);
     await expect(page.getByTestId("s06-send")).toHaveCount(0);
+    await expect(page.getByTestId("s06-detail-swap-1")).toHaveCount(0);
+    await expect(page.getByTestId("s06-swap")).toHaveCount(0);
   });
 });
 
