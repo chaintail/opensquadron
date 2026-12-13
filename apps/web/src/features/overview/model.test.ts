@@ -145,6 +145,23 @@ test("strip words follow the S09 kinds and the fixed chip texts", () => {
   assert.deepEqual(checksOf(byIndex("8")).map((c) => c.text), ["Not simulated"]);
 });
 
+test("overview shows the full payment, repeated accounts and no partial totals", () => {
+  const { d, now } = data();
+  const six = d.proposals.find((p) => p.index === "6")!;
+  const payment = d.proposals.find((p) => p.index === "2")!.actions.find(a => a.kind === "transfer")!;
+  const first = { ...payment, amount: "0.000000001" };
+  const row = (second: typeof payment) => needs([{ ...six, actions: [first, second] }], [],
+    d.snapshot, { key: CONTROLLER, canSign: true }, now).strips[0]!;
+  const distinct = row({ ...payment, to: DIRECTOR, amount: "2" });
+  assert.equal(distinct.title, "Send to 2 addresses");
+  assert.equal(distinct.amount, "2.000000001" + NBSP + "SOL");
+  const repeat = row(payment);
+  assert.equal(repeat.title, "2 transfers to 1 account");
+  assert.ok(repeat.checks.some(c => c.text === "Repeated destination" && c.tone === "review"));
+  const mixed = row({ ...payment, asset: { ...payment.asset, mint: DIRECTOR } });
+  assert.equal(mixed.amount, undefined);
+});
+
 test("positions: one row per open position, the settlement chip only while it is not filled", () => {
   const { d } = data();
   assert.deepEqual(positionRows(d.positions).map((r) => [r.venue, r.size, r.settlement?.state]), [
