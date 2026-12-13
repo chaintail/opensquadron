@@ -144,6 +144,7 @@ internal fun ReviewContent(
     val snapshot = review.snapshot
     val view = review.proposal
     val display = remember(review) { SignRules.toSummary(snapshot, projection = review.projection) }
+    val recorded = view.isRecordedSettings()
     val payments = remember(view) { paymentReview(view.actions) }
     val chainNow = snapshot.chainTimeAt(now)
     val unlock = view.statusAt + snapshot.timeLockSec * 1_000L
@@ -182,6 +183,14 @@ internal fun ReviewContent(
                         ToneTag(TagTone.You, view.stateLabel(chainNow, unlock))
                     }
                     Text(display.summaryTitle, style = MaterialTheme.typography.headlineSmall)
+                    if (recorded && view.status != ProposalStatus.V_approved) {
+                        Note(when (view.status) {
+                            ProposalStatus.V_executed -> "Executed. The settings may have changed since then."
+                            ProposalStatus.V_cancelled -> "Cancelled. This proposal didn’t change any settings."
+                            ProposalStatus.V_rejected -> "Rejected. This proposal didn’t change any settings."
+                            else -> "Newer settings made this request inactive. It can no longer run."
+                        }, Modifier.testTag("settings-status"))
+                    }
                     display.amountDisplay?.let {
                         if (payments?.heading != null) Note("Transfer total")
                         Text(it, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
@@ -209,8 +218,8 @@ internal fun ReviewContent(
                     }
                     Note("Status updated ${Fmt.clock(view.statusAt, chainNow)}")
                     Note(if (view.creator == member) "Proposed by you" else "Proposed by")
-                    KeyText(view.creator.value)
-                    TagRow {
+                    KeyText(view.creator.value, full = recorded)
+                    if (!recorded) TagRow {
                         if (view.creator in snapshot.voters) ToneTag(TagTone.Muted, "Vote")
                         if (view.creator in snapshot.executors) ToneTag(TagTone.Muted, "Execute")
                     }
@@ -224,7 +233,7 @@ internal fun ReviewContent(
             if (view.kind == ProposalViewKind.V_vault && (view.isOpen() || review.simulation != null)) {
                 item { SimulationPanel(review.simulation, display.settlesByKeeper) }
             }
-            if (view.flags.isNotEmpty()) item { WarningPanel(view.flags) }
+            if (view.flags.isNotEmpty()) item { WarningPanel(view.flags, recordedSettings = recorded) }
             review.simulation?.diffs?.takeIf { it.isNotEmpty() }?.let { diffs -> item { ChangesPanel(diffs) } }
             // A generated registration adds a panel without requiring an edit to this host.
             items(panels.size) { i ->
@@ -237,7 +246,12 @@ internal fun ReviewContent(
                 Panel {
                     Heading("Instructions")
                     Segments(listOf("Decoded", "Raw"), if (raw) 1 else 0) { raw = it == 1 }
-                    if (raw) RawInstructions(review) else DecodedInstructions(display.actions)
+                    when {
+                        raw -> RawInstructions(review)
+                        recorded && display.actions.isEmpty() ->
+                            Message("The original settings couldn’t be verified. Refresh or inspect the raw data.")
+                        else -> DecodedInstructions(display.actions)
+                    }
                 }
             }
             item { ApprovalPanel(review, member) }

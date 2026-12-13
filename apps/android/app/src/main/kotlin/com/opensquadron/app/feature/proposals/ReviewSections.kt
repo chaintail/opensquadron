@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import com.opensquadron.app.feature.sign.RenderedAction
+import com.opensquadron.app.feature.sign.isRecordedSettings
 import com.opensquadron.app.feature.sign.VerifiedProposalSnapshot
 import com.opensquadron.app.feature.squadrons.*
 import com.opensquadron.app.shell.theme.OsSpacing
@@ -44,9 +45,10 @@ internal fun SimulationPanel(check: SimulationCheck?, keeper: Boolean) {
 }
 
 @Composable
-internal fun WarningPanel(flags: List<RiskFlag>) {
+internal fun WarningPanel(flags: List<RiskFlag>, recordedSettings: Boolean = false) {
     Panel(Modifier.testTag("proposal-warnings")) {
         Heading("Review warnings")
+        if (recordedSettings) Note("These checks use current permissions and limits.")
         flags.forEachIndexed { i, flag ->
             if (i > 0) HorizontalDivider()
             TagRow {
@@ -55,7 +57,9 @@ internal fun WarningPanel(flags: List<RiskFlag>) {
                 if (flag.enforcement == RiskFlagEnforcement.V_onChain) Tag(TagId.OnChain)
                 else ToneTag(TagTone.Muted, "Advisory")
             }
-            Text(flag.code.explain(), style = MaterialTheme.typography.titleMedium)
+            val title = if (recordedSettings && flag.code == RiskCode.V_AGENT_CONFIG_PROPOSAL)
+                "The proposer currently has Initiate permission only" else flag.code.explain()
+            Text(title, style = MaterialTheme.typography.titleMedium)
             flag.evidence.forEach { (key, value) ->
                 Note("${readableLabel(key, 48)} · ${readableLabel(value, 256)}")
             }
@@ -101,7 +105,14 @@ internal fun DecodedInstructions(actions: List<RenderedAction>) {
         if (i > 0) HorizontalDivider()
         if (item.action !is DecodedActionTransfer) {
             Text("${i + 1}. ${item.description.title}", style = MaterialTheme.typography.titleMedium)
-            item.description.lines.forEach { Note(it) }
+            val fields = item.requested
+            if (fields == null) item.description.lines.forEach { Note(it) }
+            else fields.forEachIndexed { field, requested ->
+                Note(requested.label, Modifier.testTag("settings-field-$i-$field"))
+                requested.keys.forEachIndexed { key, address ->
+                    KeyText(address.value, Modifier.testTag("settings-key-$i-$field-$key"), full = true)
+                }
+            }
         }
         when (val action = item.action) {
             is DecodedActionTransfer -> {
@@ -184,7 +195,9 @@ internal fun RawInstructions(instructions: List<Ix>) {
 internal fun ApprovalPanel(review: ProposalReview, member: Address?) {
     val snapshot = review.snapshot
     val view = review.proposal
-    val voters = (snapshot.voters + view.approved + view.rejected + view.cancelled).distinct()
+    val recorded = view.isRecordedSettings()
+    val roster = if (recorded) emptyList() else snapshot.voters
+    val voters = (roster + view.approved + view.rejected + view.cancelled).distinct()
     Panel {
         Heading("Approvals")
         if (view.status == ProposalStatus.V_active && view.isOpen()) {
@@ -203,9 +216,11 @@ internal fun ApprovalPanel(review: ProposalReview, member: Address?) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     if (address == member) Text("You", color = MaterialTheme.colorScheme.primary)
-                    KeyText(address.value, full = view.kind == ProposalViewKind.V_batch)
-                    if (address !in snapshot.members) Note("Former member")
-                    else if (address !in snapshot.voters) Note("Former voter")
+                    KeyText(address.value, full = recorded || view.kind == ProposalViewKind.V_batch)
+                    if (!recorded) {
+                        if (address !in snapshot.members) Note("Former member")
+                        else if (address !in snapshot.voters) Note("Former voter")
+                    }
                 }
                 val state = when (address) {
                     in view.cancelled -> if (address in view.approved) "Approved, then voted to cancel" else "Voted to cancel"
