@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -55,35 +56,57 @@ private const val PAGE_SIZE = 20
 internal const val QR_SIDE = 512
 
 /** The payload is a raw Solana vault address. A squadron invitation is a different QR format. */
-internal fun receivePixels(address: Address): IntArray {
-    val matrix = QRCodeWriter().encode(address.value, BarcodeFormat.QR_CODE, QR_SIDE, QR_SIDE)
+internal fun receivePixels(address: Address): IntArray = payloadPixels(address.value)
+internal fun requestPixels(request: VaultRequest): IntArray = payloadPixels(request.uri)
+
+private fun payloadPixels(payload: String): IntArray {
+    val matrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, QR_SIDE, QR_SIDE)
     return IntArray(QR_SIDE * QR_SIDE) { i -> if (matrix[i % QR_SIDE, i / QR_SIDE]) Color.BLACK else Color.WHITE }
 }
 
 @Composable
-internal fun Receive(index: Int, address: Address, close: () -> Unit) {
+internal fun Receive(index: Int, address: Address, mainnetMultisig: Address? = null, close: () -> Unit) {
+    val verified = remember(mainnetMultisig, index, address) {
+        mainnetMultisig?.takeIf { index in 0..255 && address == vaultAddress(it, index) }
+    }
+    var requesting by remember(verified, index, address) { mutableStateOf(false) }
+    val title = if (requesting) "Request for vault $index" else "Vault $index address"
+    OsSheet(open = true, onClose = close, label = "Receive", heading = title) {
+        if (requesting && verified != null) {
+            ReceiveRequest(verified, index) { requesting = false }
+        } else {
+            ReceiveAddress(index, address)
+            if (verified != null) {
+                TextButton(onClick = { requesting = true }, modifier = Modifier.testTag("s06-request-start")) {
+                    Text("Request an amount")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.ReceiveAddress(index: Int, address: Address) {
     val context = LocalContext.current
     var failed by remember(address) { mutableStateOf(false) }
-    OsSheet(open = true, onClose = close, label = "Receive", heading = "Vault $index address") {
-        val image = remember(address) {
-            Bitmap.createBitmap(receivePixels(address), QR_SIDE, QR_SIDE, Bitmap.Config.ARGB_8888).asImageBitmap()
-        }
-        Image(
-            image, "QR code for vault $index",
-            Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(0.68f).testTag("s06-receive-qr"),
-        )
-        KeyText(address.value, Modifier.testTag("s06-receive-copy"), full = true)
-        Note("Send only Solana assets to this address.")
-        OsButton("Share address", {
-            val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address.value)
-            try {
-                context.startActivity(Intent.createChooser(intent, "Share address"))
-            } catch (_: ActivityNotFoundException) {
-                failed = true
-            }
-        }, wide = true, tone = ButtonTone.Pass)
-        if (failed) Message("No app can share this address. Copy it instead.")
+    val image = remember(address) {
+        Bitmap.createBitmap(receivePixels(address), QR_SIDE, QR_SIDE, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
+    Image(
+        image, "QR code for vault $index",
+        Modifier.align(Alignment.CenterHorizontally).fillMaxWidth(0.68f).testTag("s06-receive-qr"),
+    )
+    KeyText(address.value, Modifier.testTag("s06-receive-copy"), full = true)
+    Note("Send only Solana assets to this address.")
+    OsButton("Share address", {
+        val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address.value)
+        try {
+            context.startActivity(Intent.createChooser(intent, "Share address"))
+        } catch (_: ActivityNotFoundException) {
+            failed = true
+        }
+    }, wide = true, tone = ButtonTone.Pass)
+    if (failed) Message("No app can share this address. Copy it instead.")
 }
 
 @Composable

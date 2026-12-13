@@ -49,7 +49,7 @@ internal data class Holding(
 ) {
     val exact get() = Fmt.rawToExact(raw, decimals)
     val canonicalUnit get() = when (mint) {
-        PercolatorDecoder.USDC_MINT -> decimals == 6 && !token2022
+        PercolatorDecoder.USDC_MINT, TETHER_MINT -> decimals == 6 && !token2022
         "SOL", WRAPPED_SOL -> decimals == 9 && !token2022
         else -> true
     }
@@ -57,6 +57,7 @@ internal data class Holding(
         "SOL" -> "SOL"
         WRAPPED_SOL -> if (canonicalUnit) "wSOL" else Fmt.shortKey(mint)
         PercolatorDecoder.USDC_MINT -> if (canonicalUnit) "USDC" else Fmt.shortKey(mint)
+        TETHER_MINT -> if (canonicalUnit) "USDT" else Fmt.shortKey(mint)
         else -> Fmt.shortKey(mint)
     }
 }
