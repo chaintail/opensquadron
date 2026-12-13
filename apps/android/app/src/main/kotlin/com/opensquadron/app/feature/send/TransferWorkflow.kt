@@ -58,8 +58,10 @@ internal data class TransferReview(
 ) {
     val envelope = TransferEnvelope(state.proposal, block.hash, block.expires)
     val proposal get() = state.proposal
-    fun requestActive() = if (accepts == null) proposal.additional?.repeatedRequest == null
-        else runCatching { accepts.invoke(proposal) }.getOrDefault(false)
+    fun requestActive(): Boolean {
+        val check = accepts ?: return proposal.additional?.repeatedRequest == null
+        return runCatching { check(proposal) }.getOrDefault(false)
+    }
     fun current(elapsed: Long) = elapsed - reviewedAt in 0 until MAX_QUOTE_AGE_MS
 }
 
