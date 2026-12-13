@@ -176,6 +176,13 @@ private struct ActivityScreen: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).font(.headline.monospacedDigit())
                     .foregroundStyle(credit ? TreasuryStyle.accent : Color.primary)
+                if let detail, !entry.failed, detail.paymentGroups.count == 1, let group = detail.paymentGroups.first {
+                    let payments = ActivityPaymentList(operation: group.operation, summary: group.summary)
+                    if scope.mint != nil { Text(payments.title).font(.subheadline) }
+                    if let total = payments.total {
+                        Text("Payments · \(total)").font(.subheadline.monospacedDigit()).foregroundStyle(.primary)
+                    }
+                }
                 if let detail, let actor = detail.signers.first {
                     Text("Signed by \(KitTime.shortKey(actor))" + (detail.signers.count > 1 ? " and others" : ""))
                         .font(.subheadline)
@@ -211,6 +218,10 @@ private struct ActivityScreen: View {
                         Button { nav.open("proposal/\(target.multisig)/\(item.index.value)") } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(ProposalModel.title(item)).font(.headline).foregroundStyle(.primary)
+                                if let payments = VaultPaymentSummary(item.actions), payments.grouped,
+                                   let total = payments.total {
+                                    Text(total).font(.subheadline.monospacedDigit()).foregroundStyle(.primary)
+                                }
                                 let status = ProposalModel.statusView(item, needs: false)?.word ?? item.status.rawValue
                                 Text("#\(item.index.value) · \(status)").font(.subheadline)
                                 Text("Proposed by \(KitTime.shortKey(item.creator.value))").font(.subheadline)

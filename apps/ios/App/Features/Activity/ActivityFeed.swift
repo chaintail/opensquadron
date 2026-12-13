@@ -15,6 +15,39 @@ struct ActivityScope: Equatable {
     var mint: String? { selection?.mint }
 }
 
+struct ActivityPaymentList {
+    struct Payment {
+        let amount: String
+        let source: String
+        let destination: String
+        let mint: String
+        let decimals: Int64
+    }
+
+    let title: String
+    let explanation: String
+    let total: String?
+    let payments: [Payment]
+    let notes: [String]
+
+    init(operation: ActivityPayments.Operation, summary: VaultPaymentSummary) {
+        switch operation {
+        case .proposed:
+            title = "Proposed · " + summary.title
+            explanation = "These are payment instructions in a proposal. The proposal itself did not pay these accounts."
+        case .executed:
+            title = "Executed · " + summary.title
+            explanation = "These payment amounts exclude account rent and network fees. Net changes are shown separately."
+        }
+        total = summary.total
+        notes = summary.notes
+        payments = summary.payments.map {
+            Payment(amount: VaultPaymentSummary.amount($0), source: $0.from.value,
+                    destination: $0.to.value, mint: $0.asset.mint.value, decimals: $0.asset.decimals)
+        }
+    }
+}
+
 enum ActivitySummary {
     static func movement(_ detail: ActivityDetail, mint: String) -> ActivityBalanceChange? {
         detail.changes.first { $0.account == detail.entry.address && $0.mint == mint }
@@ -25,11 +58,17 @@ enum ActivitySummary {
         if let mint {
             if let change = movement(detail, mint: mint) {
                 if change.amount == 0 { return "Token account updated" }
-                return change.amountText + " " + SendSelection.label(mint)
+                let prefix = detail.paymentGroups.isEmpty ? "" : "Net "
+                return prefix + change.amountText + " " + SendSelection.label(mint)
             }
             if mint != "SOL" && !detail.tokenBalancesAvailable { return "Token balance unavailable" }
             return "No net balance change"
         }
+        if let group = detail.paymentGroups.first {
+            guard detail.paymentGroups.count == 1 else { return "\(detail.paymentGroups.count) payment lists" }
+            return ActivityPaymentList(operation: group.operation, summary: group.summary).title
+        }
+        if detail.operations.count > 1 { return "\(detail.operations.count) Squads instructions" }
         return detail.operations.first ?? "Squadron transaction"
     }
 

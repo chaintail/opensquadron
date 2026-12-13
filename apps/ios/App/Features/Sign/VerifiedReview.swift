@@ -31,6 +31,12 @@ struct VerifiedReview: View {
                         ForEach(Array(state.resolvedInstructions.enumerated()), id: \.offset) { index, instruction in
                             ReviewKey("Program \(index + 1)", instruction.programId)
                             ReviewKey("Instruction bytes", instruction.dataHex)
+                            if read.paymentReview != nil {
+                                ForEach(Array(instruction.accounts.enumerated()), id: \.offset) { row, key in
+                                    ReviewKey("Account \(row + 1) · \(key.isWritable ? "writable" : "read only")\(key.isSigner ? " · signer" : "")",
+                                              key.pubkey)
+                                }
+                            }
                         }
                     }
                 }
@@ -113,8 +119,8 @@ struct ExactActionReview: View {
     @ViewBuilder var body: some View {
         switch action {
         case .transfer(let item):
-            ReviewKey("To", item.to.value)
-            ReviewKey("From", item.from.value)
+            ReviewKey(item.asset.mint.value == "SOL" ? "Destination" : "Destination token account", item.to.value)
+            ReviewKey("Source account", item.from.value)
             if item.asset.mint.value != "SOL" { ReviewKey("Mint", item.asset.mint.value) }
         case .swap(let item):
             ReviewKey("Route", item.route)

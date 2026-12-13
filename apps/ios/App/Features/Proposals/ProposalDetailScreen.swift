@@ -281,12 +281,13 @@ public struct ProposalDetailScreen: View {
                     .kitTestId("s10-title")
 
                 if let amount {
-                    Text(KitNumber.keepUnits(amount))
+                    Text(KitNumber.keepUnits(VaultPaymentSummary(proposal.actions)?.grouped == true ? "Total · " + amount : amount))
                         .kitText(OSType.body, numeric: true)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .kitTestId("s10-amount")
                 }
+                PaymentNotes(actions: proposal.actions, proof: nil)
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
@@ -569,13 +570,18 @@ public struct ProposalDetailScreen: View {
                                     .foregroundStyle(.orange)
                                     .accessibilityHidden(true)
                             }
-                            Text(KitNumber.keepUnits(desc.title))
+                            Text(KitNumber.keepUnits(PaymentNotes.actionTitle(action, fallback: desc.title)))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(isUnknown ? Color.orange : Color.primary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        if case .config(let change) = action, change.op == .setRentCollector {
+                        if case .transfer = action {
+                            ExactActionReview(action: action)
+                        } else if PaymentNotes.isSetup(action, actions: proposal.actions) {
+                            Text("Verify the destination token account when signing.")
+                                .font(.footnote).foregroundStyle(TreasuryStyle.muted)
+                        } else if case .config(let change) = action, change.op == .setRentCollector {
                             RentCollectionReview(change: change)
                         } else if instructionMode == .raw {
                             if case .unknown(let unknown) = action {

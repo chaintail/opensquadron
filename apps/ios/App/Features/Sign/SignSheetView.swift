@@ -166,6 +166,7 @@ public struct SignSheetView: View {
             }
 
             kvCard(actions: read.actions, vaultIndex: read.vaultIndex)
+            PaymentNotes(actions: read.actions, proof: read.paymentReview)
 
             if let review = controller.swapReview {
                 VerifiedSwapReview(
@@ -197,6 +198,7 @@ public struct SignSheetView: View {
             if let read {
                 let combinedFlags = read.flags
                 kvCard(actions: read.actions, vaultIndex: read.vaultIndex)
+                PaymentNotes(actions: read.actions, proof: read.paymentReview)
                 if !combinedFlags.isEmpty {
                     warningsCard(
                         flags: combinedFlags,
@@ -646,12 +648,13 @@ public struct SignSheetView: View {
     @ViewBuilder
     private func kvCard(actions: [DecodedAction], vaultIndex: Int?) -> some View {
         let amount = SignRules.amount(of: actions)
+        let label = VaultPaymentSummary(actions)?.grouped == true ? "Total payments" : "Amount"
         if amount != nil || vaultIndex != nil {
             VStack(alignment: .leading, spacing: 10) {
                 if let amount {
                     if dynamicTypeSize.isAccessibilitySize {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Amount")
+                            Text(label)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             Text(amount)
@@ -660,7 +663,7 @@ public struct SignSheetView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     } else {
-                        LabeledContent("Amount") {
+                        LabeledContent(label) {
                             Text(amount)
                                 .font(.body.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(.primary)
@@ -706,14 +709,14 @@ public struct SignSheetView: View {
                 let desc = SignRules.describeAction(action)
                 VStack(alignment: .leading, spacing: 4) {
                     if actions.count > 1 {
-                        Text(KitNumber.keepUnits(desc.title))
+                        Text(KitNumber.keepUnits(PaymentNotes.actionTitle(action, fallback: desc.title)))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if case .config(let change) = action, change.op == .setRentCollector {
                         RentCollectionReview(change: change)
-                    } else {
+                    } else if !PaymentNotes.isSetup(action, actions: actions) {
                         ForEach(Array(desc.lines.enumerated()), id: \.offset) { _, line in
                             if !line.trimmingCharacters(in: .whitespaces).isEmpty {
                                 formattedActionLine(line)

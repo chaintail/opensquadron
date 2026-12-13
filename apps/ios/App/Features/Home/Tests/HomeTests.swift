@@ -4,6 +4,25 @@ import SwiftUI
 import XCTest
 
 final class HomeTests: XCTestCase {
+    func testHomeDescribesTheWholeWebPaymentList() throws {
+        for (sample, amount) in [(WebPaymentExample.sol, "2.001000001 SOL"), (.spl, "100.000001 USDC")] {
+            let proposal = try sample.proposal()
+            XCTAssertNil(HomeLogic.mainAction(of: proposal))
+            XCTAssertEqual(HomeLogic.title(of: proposal), "2 payments to 2 accounts")
+            XCTAssertEqual(HomeLogic.amountText(of: proposal), amount)
+            XCTAssertEqual(HomeLogic.kindWord(of: proposal), "Send")
+        }
+        let sol = try WebPaymentExample.sol.actions()
+        let mixed = try WebPaymentExample.spl.proposal(sol + WebPaymentExample.spl.actions())
+        XCTAssertNil(HomeLogic.amountText(of: mixed))
+        XCTAssertEqual(HomeLogic.title(of: mixed), "4 payments to 4 accounts")
+        let first = try XCTUnwrap(VaultPaymentSummary(sol)?.payments.first)
+        let extra = try WebPaymentExample.sol.proposal(sol + [.unknown(.init(programId: first.to, accounts: [], dataHex: "01"))])
+        XCTAssertEqual(HomeLogic.kindWord(of: extra), "Mixed actions")
+        XCTAssertEqual(HomeLogic.title(of: extra), "2 payments and other actions")
+        XCTAssertNil(HomeLogic.amountText(of: extra))
+    }
+
     private let treasurerKey = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL"
     private let controllerKey = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf"
 

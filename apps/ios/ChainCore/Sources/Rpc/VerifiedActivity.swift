@@ -40,6 +40,7 @@ public struct ActivityDetail: Equatable, Sendable {
     public let operations: [String]
     public let changes: [ActivityBalanceChange]
     public let tokenBalancesAvailable: Bool
+    public let paymentGroups: [ActivityPayments]
 }
 
 public enum ActivityReadError: Error, Sendable, Equatable, LocalizedError {
@@ -96,7 +97,10 @@ public struct ActivityReader: Sendable {
         try Task.checkCancellation()
         guard a != .null, b != .null else { throw ActivityReadError.unavailable }
         let left = try Self.parse(a, entry: entry)
-        guard a["transaction"] == b["transaction"], try left == Self.parse(b, entry: entry)
+        guard a["transaction"] == b["transaction"], try left == Self.parse(b, entry: entry),
+              !left.paymentGroups.contains(where: { $0.operation == .executed }) ||
+                 (a["meta"]?["innerInstructions"] == b["meta"]?["innerInstructions"] &&
+                  a["meta"]?["loadedAddresses"] == b["meta"]?["loadedAddresses"])
         else { throw ActivityReadError.disagreement }
         return left
     }
@@ -182,9 +186,10 @@ public struct ActivityReader: Sendable {
             let prefix = try Base58.decode(data).prefix(8)
             return operationsByPrefix[Data(prefix)] ?? "Other Squads instruction"
         }
+        let groups = entry.failed ? [] : ActivityPayments.groups(instructions: instructions, accounts: accounts, meta: meta)
         return ActivityDetail(
             entry: entry, signers: Array(keys.prefix(signatures.count)), feeLamports: try number(meta["fee"]),
-            operations: operations, changes: changes, tokenBalancesAvailable: tokens
+            operations: operations, changes: changes, tokenBalancesAvailable: tokens, paymentGroups: groups
         )
     }
 
