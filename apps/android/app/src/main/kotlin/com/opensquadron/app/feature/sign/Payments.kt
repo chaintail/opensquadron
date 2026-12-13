@@ -87,6 +87,9 @@ internal fun paymentReview(actions: List<DecodedAction>): PaymentReview? {
         null
     } else amounts.fold(BigInteger.ZERO) { a, b -> a + b }
     if (actions.any { it.kind == "token.account.create" }) notes.add("Account creation may require additional SOL for rent.")
+    if (lines.any { it.asset.trustedDecimals() == null }) {
+        notes.add("Unrecognized token. Compare the full mint address with a trusted record.")
+    }
     if (lines.any { it.asset.mint.value != "SOL" }) {
         notes.add("Check each destination token account. The transfer does not identify its owner.")
     }
