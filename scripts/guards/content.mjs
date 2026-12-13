@@ -13,6 +13,7 @@ const branded = /(?:tryfolio|\bfolio\b)/i;
 const forbidden = /\b(?:demo|mock(?:-?up)?|sample|placeholder)\b|\bcoming\s+soon\b/i;
 const fixture = /\bfixtures?\b|(?:fixture|mock|sample)[-_ ](?:squadron|proposal|provider|data|wallet)|(?:squadron|proposal)[-_ ]fixture/i;
 const textual = /\.(?:[cm]?[jt]sx?|json|html|css|svg|xml|kt|kts|swift|txt|md|ya?ml|map)$/i;
+const script = /\.[cm]?[jt]sx?$/i;
 
 function releaseFiles(paths) {
   const files = [];
@@ -26,16 +27,55 @@ function releaseFiles(paths) {
   return [...new Set(files)];
 }
 
-function copyStrings(text, path, originAt = () => path) {
+function textParts(text, path, originAt = () => path) {
   const exceptions = textAllowlist.filter((entry) => entry.path === path);
-  if (!/\.(?:[cm]?[jt]sx?|kt|kts|swift|json|map|html|xml|svg|css)$/.test(path)) {
+  if (!/\.(?:[cm]?[jt]sx?|kt|kts|swift|json|map|html|xml|svg|css)$/i.test(path)) {
     for (const entry of exceptions) text = text.replaceAll(entry.value, '');
-    return [text];
+    return { copy: [text], references: [] };
   }
-  const parsed = tokens(text);
-  return parsed.filter((t, i) => (t.kind === 'string' || t.kind === 'template') && parsed[i + 1]?.value !== ':')
-    .filter((t) => !textAllowlist.some((entry) => entry.path === originAt(t.start) && entry.value === t.value))
-    .map((t) => t.value).concat([...text.matchAll(/>([^<>{}]+)</g)].map((m) => m[1]));
+  const isScript = script.test(path);
+  const comments = [];
+  const parsed = tokens(text, { scriptCopy: isScript, onComment: isScript ? (start, end) => comments.push({ start, end }) : undefined });
+  let comment = 0;
+  const markup = [...text.matchAll(/>([^<>{}]+)</g)].filter(m => {
+    while (comment < comments.length && comments[comment].end <= m.index) comment++;
+    return !comments[comment] || m.index < comments[comment].start;
+  }).map(m => m[1]);
+  const copy = [...markup], references = [...markup];
+  const scopes = [new Set()];
+  for (let i = 0; i < parsed.length; i++) {
+    const t = parsed[i], prev = parsed[i - 1], next = parsed[i + 1];
+    const member = prev?.kind === 'punct' && (prev.value === '{' || prev.value === ',');
+    const key = next?.value === ':' && (!isScript || member);
+    if (t.kind !== 'string' && t.kind !== 'template') {
+      if (!isScript) continue;
+      if (t.value === '{') scopes.push(new Set());
+      if (t.value === '}' && scopes.length > 1) scopes.pop();
+      if (t.kind === 'regexp') references.push(t.value);
+      if (t.kind === 'word' && fixture.test(t.value)) {
+        const local = ['let', 'const', 'var'].includes(prev?.value) && parsed[i - 2]?.value !== 'export';
+        if (local) scopes.at(-1).add(t.value);
+        // Do not excuse a property, import/export, global or unresolved reference.
+        if (prev?.value === '.' || key || prev?.value === 'default' || (member && [',', '}', 'as'].includes(next?.value)) ||
+            !scopes.some(scope => scope.has(t.value))) references.push(t.value);
+      }
+      continue;
+    }
+    // Import paths, lookup keys and display values are references. A local variable
+    // or comment in the original TypeScript does not establish a shipped reference.
+    references.push(t.value);
+    // A template expression can separate a prohibited word from following text.
+    if (t.fragments) {
+      for (const fragment of t.fragments) {
+        references.push(fragment);
+        copy.push(fragment);
+      }
+    }
+    const excepted = t.kind === 'string' && textAllowlist.some(entry =>
+      entry.value === t.value && entry.path === originAt(t.start));
+    if (!key && !excepted) copy.push(t.value);
+  }
+  return { copy, references };
 }
 
 function withoutComments(text) {
@@ -84,12 +124,13 @@ export function textGate(ctx) {
     if (text === undefined) continue;
     if (branded.test(text)) errors.push(`TEXT_FOREIGN_BRAND ${path} contains a prohibited product name or host`);
     // Check copy, not identifiers such as an HTML input's placeholder property.
-    const literals = copyStrings(text, path);
-    if (literals.some((s) => forbidden.test(s))) errors.push(`TEXT_FORBIDDEN_COPY ${path} contains prohibited product copy`);
+    const { copy } = textParts(text, path);
+    if (copy.some((s) => forbidden.test(s))) errors.push(`TEXT_FORBIDDEN_COPY ${path} contains prohibited product copy`);
   }
   const release = releaseFiles(ctx.release.map((path) => resolve(ctx.root, path)));
   const maps = new Map(release.filter((path) => path.endsWith('.map')).map((path) => [path, sourceMap(path, ctx.root)]));
   const markers = release.length ? fixtureStrings(ctx) : [];
+  const markerSet = new Set(markers);
   if (ctx.release.length && !release.length) errors.push('TEXT_RELEASE_EMPTY no release files were inspected');
   for (const path of release) {
     // Inspect every byte (including native binary string tables), never assume an
@@ -98,14 +139,21 @@ export function textGate(ctx) {
     if (bytes.subarray(0, 2).equals(Buffer.from('PK')) || bytes.subarray(0, 2).equals(Buffer.from([0x1f, 0x8b]))) {
       errors.push(`TEXT_RELEASE_ARCHIVE ${name} must be unpacked before scanning`); continue;
     }
-    const inspect = (value, source, originAt) => {
+    const inspect = (value, source, originAt, embedded = false) => {
+      const { copy, references } = textParts(value, source, originAt);
+      // Generated bytes, filenames, all distinctive fixture identities and all
+      // non-script sources are always inspected. Only a map's original JS/TS
+      // syntax needs to distinguish local names from actual literal references.
+      const inCode = (!embedded || !script.test(source)) && fixture.test(value);
       if ([value, source].some((s) => branded.test(s))) errors.push(`TEXT_FOREIGN_BRAND ${source} contains a prohibited product name or host`);
-      if ([value, source].some((s) => fixture.test(s)) || markers.some((s) => value.includes(s))) errors.push(`TEXT_RELEASE_FIXTURE ${source} contains fixture data or references`);
-      if (copyStrings(value, source, originAt).some((s) => forbidden.test(s))) errors.push(`TEXT_FORBIDDEN_COPY ${source} contains prohibited product copy`);
+      if (inCode || fixture.test(source) || references.some((s) => fixture.test(s) || markerSet.has(s)) ||
+          markers.some((s) => value.includes(s)))
+        errors.push(`TEXT_RELEASE_FIXTURE ${source} contains fixture data or references`);
+      if (copy.some((s) => forbidden.test(s))) errors.push(`TEXT_FORBIDDEN_COPY ${source} contains prohibited product copy`);
     };
     if (maps.has(path)) {
       for (const source of maps.get(path).sources) {
-        if (!source.vendor && source.text != null) inspect(source.text, source.path);
+        if (!source.vendor && source.text != null) inspect(source.text, source.path, undefined, true);
       }
       continue;
     }
