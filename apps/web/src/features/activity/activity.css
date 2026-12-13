@@ -257,3 +257,14 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
 .s15-row__basis { display: block; color: var(--color-text-secondary); }
 .s15-row__vault { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .s15-row__title:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
+/* Keep history notices above the ledger across both grid layouts. */
+.s15-page > .proposal-history, .s15-ledger { grid-column: 1 / -1; margin-block: 0; }
+.s15-ledger {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.s15-ledger [role="alert"] { color: var(--color-text-primary); }

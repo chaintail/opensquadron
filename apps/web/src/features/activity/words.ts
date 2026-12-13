@@ -19,6 +19,8 @@ export const W = {
   filterKind: "Kind",
   filterVault: "Vault",
 
+  loaded: (shown: number, total: number) =>
+    `${shown === total ? "" : `${shown} of `}${total} ${total === 1 ? "execution" : "executions"} loaded`,
   count: (shown: number, total: number) => (shown === total ? `${total} executed` : `${shown} of ${total} executed`),
   today: "Today",
 
