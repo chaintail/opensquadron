@@ -161,7 +161,7 @@ test.describe("S01 connect", () => {
   test("squadrons for this key: loading, empty and error states", async ({ page }, info) => {
     await open(page, "/connect", { wallets: ["Phantom"], scenario: { list: "empty" } });
     await connectWallet(page);
-    await expect(page.getByTestId("s01-discovered-empty")).toHaveText("No squadrons for this key.");
+    await expect(page.getByTestId("s01-discovered-empty")).toHaveText("No matches in this search.");
     await shot(page, `S01-${frame(info)}-day-connected-empty`);
   });
 

@@ -8,6 +8,7 @@ import { FIXTURE_MULTISIG, createFixtureData, createFixtureProvider } from "../.
 import type { DataProvider, DataReadContext } from "../../../../data/api/index.ts";
 import { STORAGE_KEY } from "../../../../app/settings.ts";
 import { LiveDataError } from "../../../../data/live/index.ts";
+import { coverageRoster, type CoverageCase } from "../../../squadrons/e2e/coverageRoster.ts";
 import { setNotifyClient } from "../../../notifications/client.ts";
 import { createFixtureClient } from "../../../notifications/fixtureClient.ts";
 import type { DataHookName, DataHookParams, DataHookResult, SquadronListItem } from "@opensquadron/contracts";
@@ -22,6 +23,7 @@ export type NotifyCase = "ok" | "refusesTest" | "never" | "error" | "off" | "ref
 
 export interface Scenario {
   list: ListCase;
+  coverage?: CoverageCase;
   /** The live provider could check only the 50 newest transaction indexes. */
   recent?: boolean;
   health?: "error" | "pass" | "stop";
@@ -31,7 +33,8 @@ export interface Scenario {
 declare global {
   interface Window {
     /** Set by a spec to make the next reads fail, to show a refresh that did not work. */
-    __scenario?: { failReads: boolean; oldKey?: boolean; release?: () => void; finishChannel?: () => void; rosterRecovered?: boolean };
+    __scenario?: { failReads: boolean; oldKey?: boolean; release?: () => void; finishChannel?: () => void; rosterRecovered?: boolean;
+      pages?: string[]; stopped?: boolean };
   }
 }
 
@@ -70,6 +73,7 @@ export function createScenarioProvider(scenario: Scenario): DataProvider {
       if (window.__scenario?.failReads) throw new Error("Offline");
       if (scenario.list === "missing") throw new Error("Set a second independent RPC endpoint in Connection settings.");
       if (name === "useSquadrons") {
+        if (scenario.coverage) return await coverageRoster(scenario.coverage, context, first, second) as DataHookResult<N>;
         if (scenario.list === "partial" || scenario.list === "unavailable") {
           if (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}").network === "devnet") return [] as SquadronListItem[] as DataHookResult<N>;
           if (!window.__scenario?.rosterRecovered) {

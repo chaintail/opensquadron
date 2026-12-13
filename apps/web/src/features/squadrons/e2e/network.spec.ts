@@ -28,6 +28,20 @@ async function switchNetwork(page: Page, network: Network) {
   await expect(page.getByTestId("s03")).toBeVisible();
 }
 
+test("leaving a running member search for another network cancels it and starts at the first position", async ({ page }) => {
+  await open(page, "/squadrons", { storage: { "opensquadron.watch.v1": first }, scenario: { coverage: "hold" } });
+  const search = page.getByTestId("s03-search");
+  await search.getByRole("button", { name: "Check next 10 positions" }).click();
+  await expect(search).toContainText("2 of 20 lookups complete");
+  await switchNetwork(page, "devnet");
+  await page.waitForFunction(() => window.__scenario?.stopped);
+  await page.evaluate(() => window.__scenario!.release?.());
+  await expect(search).toContainText("first 10 member positions");
+  await expect(search.getByRole("button", { name: "Stop search" })).toHaveCount(0);
+  await expect(row(page, second)).toHaveCount(0);
+  expect(await saved(page, dev)).toBeNull();
+});
+
 test("the real network switch keeps aliases, archives and the last squadron separate", async ({ page }) => {
   await open(page, "/squadrons", { storage: { [main]: JSON.stringify({
     ...emptyBook(), added: [first, second], archived: [second], names: { [first]: "Live reserve" }, current: first,

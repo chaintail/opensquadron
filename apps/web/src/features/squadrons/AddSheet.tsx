@@ -8,7 +8,8 @@ import { Button, Glyph, Sheet, ToneTag } from "@opensquadron/ui-web";
 import type { SquadronListItem } from "@opensquadron/contracts";
 import { Link, navigate, readFailure, useSettings } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
-import { useAvailableSquadrons, useSquadron } from "../../data/api/index.ts";
+import { useSquadron } from "../../data/api/index.ts";
+import { DiscoveryCoverage, useKeySquadrons } from "./DiscoveryCoverage.tsx";
 import { UnavailableSquadrons } from "./UnavailableSquadrons.tsx";
 import { useBehindRecheck } from "../../data/live/useBehindRecheck.ts";
 import { Chevron, Field, Line, List } from "../connect/bridge/ui.tsx";
@@ -83,7 +84,7 @@ export function Preview({ multisig, name, listed, onAdd, proposal, onClose, save
 }
 
 function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd: (multisig: string) => void }) {
-  const found = useAvailableSquadrons();
+  const found = useKeySquadrons();
   const state = classifyDiscover({ isPending: found.isPending, isError: found.isError, error: found.error, count: found.data?.length ?? 0 });
   useBehindRecheck(state.autoRecheck, () => found.refetch());
   const failure = readFailure(found);
@@ -101,9 +102,9 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
     );
   }
   const items = found.data ?? [];
-  if (state.kind === "empty" && !found.unavailable.length) return <Line testId="s03-discover-empty">No squadrons for this key.</Line>;
+  if (!found.search && state.kind === "empty" && !found.unavailable.length) return <Line testId="s03-discover-empty">No matches in this search.</Line>;
   return <>
-    <List label="Find with my key" testId="s03-discover">
+    {items.length ? <List label="Find with my key" testId="s03-discover">
       {items.map((item: SquadronListItem) => {
         const added = listedKeys.includes(item.multisig);
         return (
@@ -119,8 +120,9 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
           </li>
         );
       })}
-    </List>
+    </List> : null}
     <UnavailableSquadrons query={found} testId="s03-discover-unavailable" />
+    <DiscoveryCoverage query={found} testId="s03-discover-search" emptyId="s03-discover-empty" />
   </>;
 }
 
@@ -218,7 +220,10 @@ export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd
             </>
           ) : null}
 
-          {step === "discover" && canDiscover ? <Discover listedKeys={listedKeys} onAdd={finish} /> : null}
+          {step === "discover" && canDiscover ? <>
+            <Discover listedKeys={listedKeys} onAdd={finish} />
+            <Button onClick={() => setStep("address")} testId="s03-discover-paste">Paste address</Button>
+          </> : null}
           {step !== "menu" ? <Button small tone="quiet" onClick={back} testId="s03-back"><Glyph name="back" /> Other ways to add</Button> : null}
         </div>
       </Sheet>
