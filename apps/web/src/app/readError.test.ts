@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EndpointUnavailableError, RateLimitedError } from "@opensquadron/solana";
-import { LiveDataError } from "../data/live/errors.ts";
+import { LiveDataError, MarketNotConfiguredError } from "../data/live/errors.ts";
 import { errorMessage, isRpcFailure, rateLimit, readErrorLine, readFailure, readWait, rereadDelay, retryRead, retryReadDelay, rpcMessage } from "./readError.ts";
 
 const NOW = 1_800_000_000_000;
@@ -82,4 +82,15 @@ test("rereadDelay: a failed idle read is read again a bounded number of times", 
   assert.equal(rereadDelay(q("error", "idle", 4)), false);
   assert.equal(rereadDelay(q("error", "fetching", 1)), false);
   assert.equal(rereadDelay(q("success", "idle", 1)), false);
+});
+
+test("known absent market data skips automatic retries while temporary interruptions recover", () => {
+  const absent = new MarketNotConfiguredError();
+  const transient = new LiveDataError("UNAVAILABLE", "Market read failed (503)");
+  const state = { status: "error", fetchStatus: "idle", errorUpdateCount: 1 };
+  assert.equal(retryRead(0, absent), false);
+  assert.equal(rereadDelay({ state: { ...state, error: absent } }), false);
+  assert.equal(retryRead(0, transient), true);
+  assert.equal(rereadDelay({ state: { ...state, error: transient } }), 8_000);
+  assert.equal(retryRead(0, { code: "PROVIDER_NOT_CONFIGURED" }), true);
 });
