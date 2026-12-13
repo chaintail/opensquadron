@@ -6,7 +6,8 @@
  * Captures go to SHOTS (default /tmp/claude-1000/opensquadron-shots/WEB-21), 390 and 1280 px.
  * The shell header wraps at 390 px until another task fixes it; nothing here asserts its height.
  */
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
+import { download, parseCsv } from "./download.ts";
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
 import { Keypair } from "@solana/web3.js";
@@ -81,41 +82,6 @@ const box = async (page: Page, id: string) => {
   if (!b) throw new Error(`${id} has no box`);
   return b;
 };
-
-/** An independent RFC 4180 reader: the check does not use the code it checks. */
-function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (c === '"') quoted = false;
-      else cell += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") {
-      row.push(cell);
-      cell = "";
-    } else if (c === "\r" && text[i + 1] === "\n") {
-      row.push(cell);
-      rows.push(row);
-      row = [];
-      cell = "";
-      i++;
-    } else cell += c;
-  }
-  return rows;
-}
-
-async function download(page: Page, id: string): Promise<{ name: string; text: string }> {
-  const [d] = await Promise.all([page.waitForEvent("download"), page.getByTestId(id).click()]);
-  const path = await d.path();
-  return { name: d.suggestedFilename(), text: readFileSync(path, "utf8") };
-}
 
 async function hold(page: Page, id = "s15-hold") {
   const button = page.getByTestId(id);

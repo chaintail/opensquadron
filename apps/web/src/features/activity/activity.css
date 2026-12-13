@@ -331,3 +331,16 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
 }
 .s15-transfer-earlier > * + * { margin-top: var(--spacing-2); }
 .s15-transfers :is(h3, a, summary):focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
+/* Keep all 20 digits of a proposal number readable, including on narrow sheets. */
+.s15-range { min-width: 0; overflow-wrap: anywhere; }
+.s15-range :is(h3, p) { margin: 0; }
+.s15-range .os-t-caption { color: var(--color-text-secondary); }
+.s15-range__bounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--spacing-3);
+}
+.s15-range :is(label, input) { min-width: 0; font-variant-numeric: tabular-nums; }
+.s15-range :is(input, .os-btn) { min-height: var(--layout-touch-target-ios); }
+.s15-range input[aria-invalid="true"] { border-color: var(--color-verdict-stop); }
+.s15-range h3:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }

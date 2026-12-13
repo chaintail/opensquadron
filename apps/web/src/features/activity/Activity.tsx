@@ -29,6 +29,8 @@ import { useLabels } from "./useLabels.ts";
 import { download } from "./download.ts";
 import { fileName, paymentFileName, paymentsCsv, toCsv, toJson } from "./export.ts";
 import { VaultTransfers } from "./VaultTransfers.tsx";
+import { RangeExport } from "./RangeExport.tsx";
+import { RANGE_LIMIT } from "./range.ts";
 import { BatchNotice } from "./BatchNotice.tsx";
 import { LabelSheet } from "./LabelSheet.tsx";
 import {
@@ -412,6 +414,11 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
         {squadron.data && !squadronFailure.failed && !wrongSquadron ? (
           <VaultTransfers snapshot={squadron.data} multisig={multisig} filter={vault} />
         ) : null}
+        {squadron.data && !wrongSquadron && /^[1-9]\d{0,19}$/.test(squadron.data.transactionIndex)
+          && (BigInt(squadron.data.transactionIndex) >= RANGE_LIMIT || head?.before || fullError || proposalsFailure.failed) ? (
+          <RangeExport snapshot={squadron.data} observedAt={squadron.dataUpdatedAt} failed={squadronFailure.failed}
+            checking={squadron.fetchStatus !== "idle"} head={scope} network={settings.network} labels={labels} />
+        ) : null}
       </div>
       {old || (showingLedger && head?.before) ? (
         <div className="s15-age" data-testid={old ? "s15-stale" : "s15-observed"}>
@@ -441,7 +448,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
           {(!complete || working) && <div ref={meter} className="s15-ledger os-t-body-small" data-testid="s15-ledger">
             {fullError && !(working && progress) ? <span role="alert">
               <ReadErrorText error={fullFailure.error} retrying={fullFailure.retrying} fallback="Couldn’t verify the full history." />
-              {showingLedger ? " Showing the previous read." : ""} Exports and rent checks are paused.
+              {showingLedger ? " Showing the previous read." : ""} Full exports and rent checks are paused.
             </span> : working && progress ? (
               <div className="s15-work" data-testid="s15-history-progress">
                 <span role="status">{progressLabel}</span>
@@ -451,7 +458,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
                 </>}
               </div>
             ) : <span role="status">
-              {needAll ? "Checking full history for exports and rent…" : "Exports and rent checks need the full history."}
+              {needAll ? "Checking full history for exports and rent…" : "Full exports and rent checks need the full history."}
             </span>}
             {canStop && <Button small testId="s15-stop-history" onClick={() => {
               restoreRead.current = true;
