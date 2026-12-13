@@ -20,6 +20,15 @@ object SquadsPda {
         prefix, Base58.publicKey(multisig), "transaction".toByteArray(), u64(index), "proposal".toByteArray(),
     ))
 
+    /** Batch children have one-based u32 ordinals, independent of the parent's u64 index. */
+    fun batchTransaction(multisig: String, batchIndex: String, ordinal: Long): Address {
+        require(ordinal in 1L..0xffff_ffffL) { "Invalid batch item number" }
+        return find(listOf(
+            prefix, Base58.publicKey(multisig), "transaction".toByteArray(), u64(batchIndex),
+            "batch_transaction".toByteArray(), littleEndian(ordinal, 4),
+        ))
+    }
+
     fun vault(multisig: String, index: Int): Address {
         require(index in 0..255) { "Invalid vault index" }
         return find(listOf(prefix, Base58.publicKey(multisig), "vault".toByteArray(), byteArrayOf(index.toByte())))
