@@ -24,6 +24,7 @@ import { routes } from "../../../app/discover.ts";
 import { MemberSessionProvider } from "../../connect/MemberSessionProvider.tsx";
 import { Shell } from "../../../app/Shell.tsx";
 import { WALLET_STORAGE_KEY } from "../../../app/wallet.tsx";
+import { sparse } from "./sparse.ts";
 import { decodeBase58 } from "../../../app/address.ts";
 
 export const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -75,7 +76,7 @@ function dataFor(name: string): FixtureData {
     const b = d.overview.balances[0]!;
     d.overview = {
       snapshot: d.snapshot, navUsd: "0", exposure: [], liquidReservesUsd: "0", pendingCount: 0, observedAt: now,
-      balances: name === "unfunded" ? [] : [{ ...b, asset: { ...b.asset, mint: CONTROLLER }, price: undefined, valueUsd: undefined }],
+      balances: name === "unfunded" ? [{ ...b, amount: "0", valueUsd: "0" }] : [{ ...b, asset: { ...b.asset, mint: CONTROLLER }, price: undefined, valueUsd: undefined }],
     };
     d.positions = [];
   }
@@ -101,6 +102,8 @@ function dataFor(name: string): FixtureData {
     for (const index of ["9", "10", "11"]) d.proposals.push({ ...six, index, statusAt: now - Number(index) * 60_000 });
   }
   if (name === "health") d.health = [...d.health, { check: "H4", verdict: "stop", title: "One key can approve alone", code: "HEALTH", inputs: {}, sources: [] }];
+  if (name.startsWith("sparse")) sparse(d);
+  if (name === "sparse-mismatch") d.overview.balances.find(row => row.vaultIndex === 7)!.owner = CONTROLLER;
   return d;
 }
 
@@ -110,21 +113,28 @@ interface Control {
   recovered: boolean;
   held: (() => void)[];
 }
-const control: Control = { hold: state === "loading", fail: state === "unread", recovered: false, held: [] };
+const reads: Partial<Record<DataHookName, number>> = {};
+const control: Control = { hold: ["loading", "hold-venue", "hold-price"].includes(state), fail: state === "unread", recovered: false, held: [] };
 
 function controlled(base: DataProvider): DataProvider {
   return {
-    read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
+    async read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
+      reads[name] = (reads[name] ?? 0) + 1;
       if (control.fail) return Promise.reject(new Error("Both endpoints failed"));
       if (!control.recovered) {
         if (state === "rate" || state === "retrying") return Promise.reject(new LiveDataError("RATE_LIMITED", "Server read failed (429)"));
         if (state === "behind") return Promise.reject(new LiveDataError("ENDPOINT_BEHIND", "Waiting for chain"));
-        if ((state === "balance-error" && name === "useOverview") ||
+        if ((["balance-error", "sparse-error", "sparse-no-read"].includes(state) && name === "useOverview") ||
+            (state === "sparse-no-read" && name === "useBalances") ||
             (state === "proposals-error" && name === "useProposals") ||
             (state === "health-error" && name === "useHealth") ||
             (state === "positions-error" && name === "usePositions")) return Promise.reject(new Error("Unavailable"));
       }
-      if (!control.hold) return base.read(name, params, context);
+      const treasury = name === "useOverview" || (name === "usePositions" && state !== "hold-price");
+      if (treasury && state === "slow-venue" && "multisig" in params && params.multisig === data.snapshot.multisig) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 1_200));
+      }
+      if (!control.hold || (state !== "loading" && !treasury)) return base.read(name, params, context);
       return new Promise((resolve, reject) => {
         control.held.push(() => base.read(name, params, context).then(resolve, reject));
       });
@@ -141,6 +151,7 @@ declare global {
       failNow(): Promise<void>;
       recover(): void;
       client: QueryClient;
+      reads: typeof reads;
       swapRegistered: boolean;
       changeAccount?(address: string | null, beforeAdapter?: boolean): void;
     };
@@ -148,6 +159,7 @@ declare global {
 }
 window.__s05 = {
   client,
+  reads,
   swapRegistered: routes.some((r) => r.path === "/s/:multisig/swap"),
   release() {
     control.hold = false;

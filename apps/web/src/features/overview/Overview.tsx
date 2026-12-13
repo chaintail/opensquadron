@@ -1,21 +1,22 @@
 /** The balance read is independent of membership, proposal review and the receive address. */
 import { useEffect, useMemo, useState } from "react";
 import type { ProposalView } from "@opensquadron/contracts";
-import { clock } from "@opensquadron/ui-web";
+import { Button, clock } from "@opensquadron/ui-web";
 import { routes } from "../../app/discover.ts";
-import { rateLimit, readWait, useIdentity, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
-import { useHealth, useOverview, usePositions, useProposals, useSquadron } from "../../data/api/index.ts";
+import { navigate, rateLimit, readWait, useLocation, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
+import { useBalances, useHealth, useOverview, usePositions, useProposals, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { usePriceChecks } from "../../data/market/PriceSource.tsx";
 import { PriceNotice } from "../market/PriceComparison.tsx";
 import { ReceiveSheet } from "../assets/Receive.tsx";
-import { vaultOptions } from "../assets/model.ts";
+import { attributedHoldings, coverageLabel, covers, fundedSource, holdingAmounts, selectedVault, trackedVaults } from "./scope.ts";
 import { useSpend } from "../risk/spend.ts";
 import { confirmPendingSquadron, pendingSquadronOf } from "../squadrons/book.ts";
 import { useBook } from "../squadrons/useBook.ts";
 import { classifyOverviewReads, comparisonInputs, exposurePrice, hero, links, metrics, needs, positionRows, sources, vaultRows } from "./model.ts";
 import { ErrorRow, Hero, HeroSkeleton, Metrics, NeedsYou, Positions, useNow, VaultSheet } from "./parts.tsx";
-import { Resume } from "./Resume.tsx";
+import { ResumeLinks, useCurrentViewer } from "./Resume.tsx";
+import type { Viewer } from "./model.ts";
 
 /** Update relative ages every minute and the queue exactly when an approved proposal unlocks. */
 function useQueueTime(proposals: readonly ProposalView[] | undefined) {
@@ -31,37 +32,60 @@ function useQueueTime(proposals: readonly ProposalView[] | undefined) {
   return now;
 }
 
-export function Overview() {
-  const { multisig = "" } = useParams();
-  const { settings } = useSettings();
-  // Never transfer a chosen vault or an open address sheet to another account or network.
-  return <Home key={`${settings.network}:${multisig}`} multisig={multisig} />;
-}
-
-function Home({ multisig }: { multisig: string }) {
-  const { identity, canSign } = useIdentity();
-  const viewerKey = identity.mode === "none" ? null : identity.key;
-  const openIdentity = useOpenIdentity();
-  const [selected, setSelected] = useState<number | null>(null);
-  const [sheet, setSheet] = useState<"vaults" | "receive" | null>(null);
+function useReadings(multisig: string) {
   const overview = useOverview({ multisig });
   const squadron = useSquadron({ multisig });
   const proposals = useProposals({ multisig });
   const health = useHealth({ multisig });
   const positions = usePositions({ multisig });
+  return { overview, proposals, health, positions, squadron };
+}
+
+export function Overview() {
+  const { multisig = "" } = useParams();
+  const { settings } = useSettings();
+  const viewer = useCurrentViewer();
+  // Keep shared reads in flight when a wallet connects. Reset the local selection and
+  // close the address sheet on a wallet, squadron or network change.
+  const queries = useReadings(multisig);
+  const context = `${settings.network}:${multisig}:${viewer.key}:${viewer.canSign}`;
+  return <Home key={context} multisig={multisig} queries={queries} viewer={viewer} />;
+}
+
+function Home({ multisig, queries, viewer }: { multisig: string; queries: ReturnType<typeof useReadings>; viewer: Viewer }) {
+  const { key: viewerKey, canSign } = viewer;
+  const openIdentity = useOpenIdentity();
+  const { search, pathname } = useLocation();
+  const link = new URLSearchParams(search);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [sheet, setSheet] = useState<"vaults" | { address: string } | null>(null);
+  const { overview, squadron, proposals, health, positions } = queries;
   const { book, change } = useBook();
   const pendingCreated = pendingSquadronOf(book, multisig) !== null;
-  const ov = overview.data;
-  const snapshot = ov && (!squadron.data || ov.snapshot.slot > squadron.data.slot) ? ov.snapshot : squadron.data;
+  const projection = overview.data?.snapshot.multisig === multisig ? overview.data : undefined;
+  const roster = squadron.data?.multisig === multisig ? squadron.data : undefined;
+  const snapshot = projection && (!roster || projection.snapshot.slot > roster.slot) ? projection.snapshot : roster;
+  const vaultSnapshot = roster ?? projection?.snapshot;
+  const choices = useMemo(() => vaultSnapshot ? trackedVaults(vaultSnapshot) : [], [vaultSnapshot]);
+  const request = link.has("vault") ? link.getAll("vault") : selected === null ? [] : [String(selected)];
+  const { current, invalid } = selectedVault(request, choices);
+  const vault = current?.index ?? null;
+  const matches = useMemo(() => projection && covers(projection, choices), [projection, choices]);
+  const mismatch = Boolean(snapshot && !choices.length || overview.data && !matches || squadron.data && !roster);
+  const ov = matches && !mismatch && !invalid ? projection : undefined;
+  const choose = (index: number | null) => {
+    setSelected(index);
+    if (link.has("vault")) {
+      link.set("vault", String(index ?? "all"));
+      navigate(`${pathname}?${link}`, { replace: true });
+    }
+  };
   const { spend } = useSpend(multisig, ov?.monthlySpendUsd);
   const now = useQueueTime(proposals.data);
   useEffect(() => {
     if (ov && pendingCreated) change((b) => confirmPendingSquadron(b, multisig));
   }, [ov, pendingCreated, change, multisig]);
 
-  const choices = useMemo(() => snapshot ? vaultOptions(snapshot) : [], [snapshot]);
-  const current = choices.find((v) => v.index === selected) ?? (choices.length === 1 ? choices[0] : undefined);
-  const vault = current?.index ?? null;
   const priceTime = useNow(1_000);
   const summary = useMemo(() => ov ? hero(ov, choices.length === 1 ? null : vault, priceTime) : null, [ov, choices.length, vault, priceTime]);
   const allSources = useMemo(() => ov ? sources(ov.balances, priceTime) : [], [ov, priceTime]);
@@ -75,12 +99,12 @@ function Home({ multisig }: { multisig: string }) {
   );
   const myMembership = canSign ? snapshot?.members.find((m) => m.key === viewerKey) : undefined;
   const posRows = useMemo(() => {
-    if (!positions.data) return null;
-    return positionRows(current ? positions.data.filter((p) => p.owner === current.address) : positions.data);
-  }, [positions.data, current]);
+    if (!positions.data || invalid || !choices.length) return null;
+    const owners = new Set((current ? [current] : choices).map(v => v.address));
+    return positionRows(positions.data.filter(p => owners.has(p.owner)));
+  }, [positions.data, current, invalid, choices]);
 
-  const queries = { overview, proposals, health, positions, squadron };
-  const labels = { overview: "balances", proposals: "proposals", health: "health checks", positions: "positions", squadron: "members" };
+  const labels = { overview: "treasury value", proposals: "proposals", health: "health checks", positions: "positions", squadron: "members" };
   const status = (key: keyof typeof queries) => {
     const q = queries[key];
     const failure = readWait(q);
@@ -107,15 +131,51 @@ function Home({ multisig }: { multisig: string }) {
   const unavailable = (r: typeof reads.overview) => !r.hasData && !behind[r.key] && (r.failed || r.paused);
   const queueFailed = unavailable(reads.proposals) || (!snapshot && unavailable(reads.squadron) && unavailable(reads.overview));
   const queueBusy = !queueFailed && (!snapshot || !proposals.data);
-  const loading = !ov && !unavailable(reads.overview);
+  const loading = !overview.data && !unavailable(reads.overview);
+  // The healthy projection already reads every vault. Use the independent holdings
+  // path only after the treasury read fails, without retrying a successful venue.
+  const fallback = overview.isError && !overview.data && !state.overviewBehind && !invalid && choices.length > 0;
+  const balances = useBalances({ multisig }, { enabled: fallback });
+  const spot = useMemo(() => fallback && balances.data && attributedHoldings(balances.data, choices)
+    ? balances.data : undefined, [fallback, balances.data, choices]);
+  const amounts = useMemo(() => spot ? holdingAmounts(spot, vault) : undefined, [spot, vault]);
+  const source = useMemo(() => fundedSource(ov?.balances ?? spot ?? [], vault), [ov, spot, vault]);
   const problem = failed.find(({ error }) => error && typeof error === "object" && "code" in error && error.code === "ENDPOINT_MISMATCH")
     ?? failed.find((r) => rateLimit(r.error)) ?? failed[0];
   const stale = failed.some((r) => r.hasData);
   const at = ov && reads.overview.failed ? clock(ov.observedAt, Date.now()) : null;
   const canRetry = failed.some(({ key, paused }) => !queries[key].isFetching && !paused);
   const cachedQueue = [reads.proposals, reads.squadron].some((r) => r.hasData && (r.failed || r.paused));
-  const receiving = current ?? choices[0];
-  const receiveOpen = sheet === "receive" && (selected === null || selected === receiving?.index);
+  const receiving = invalid ? undefined : current ?? choices[0];
+  const receiveOpen = sheet !== null && sheet !== "vaults" && sheet.address === receiving?.address;
+  const scope = coverageLabel(choices);
+  const picker = choices.length > 1 || (invalid && choices.length > 0);
+  const staleHoldings = balances.isError || balances.fetchStatus === "paused" || (balances.isStale && balances.isFetching);
+  const statusView = mismatch ? (
+    <div role="alert" data-testid="s05-scope-error">
+      <p>We couldn’t match balances to the tracked vaults.</p>
+      <Button small tone="line" disabled={overview.isFetching || squadron.isFetching}
+        onClick={() => { void overview.refetch(); void squadron.refetch(); }}>Refresh vaults</Button>
+    </div>
+  ) : invalid ? (
+    <p role="alert" data-testid="s05-selection-error">This vault isn’t available. Choose a tracked vault or find another one.</p>
+  ) : loading ? (
+    <p role="status" className="s05-nav os-t-heading" data-testid="s05-checking">Checking treasury value…</p>
+  ) : (
+    <div role="status" data-testid="s05-unavailable">
+      <p className="os-t-heading">Treasury value unavailable</p>
+      {spot ? (
+        <p className="s05-note" data-testid="s05-holdings">
+          {staleHoldings ? "Saved vault holdings" : "Vault holdings"} · {amounts || "No funds held here"}. Excludes venues.
+        </p>
+      ) : fallback ? (
+        <p className="s05-note">{balances.isFetching ? "Checking vault holdings…" : "Vault holdings unavailable."}</p>
+      ) : null}
+      {fallback && !balances.isFetching && (!spot || staleHoldings) ? (
+        <Button small tone="line" onClick={() => void balances.refetch()}>Refresh holdings</Button>
+      ) : null}
+    </div>
+  );
 
   return (
     <div className="s05" data-testid="s05">
@@ -139,30 +199,32 @@ function Home({ multisig }: { multisig: string }) {
       ) : null}
       <div className="s05-grid">
         <div className="s05-cover">
-          {loading ? <HeroSkeleton /> : null}
-          {snapshot && !loading ? (
+          {!snapshot && loading ? <HeroSkeleton /> : null}
+          {snapshot ? (
             <Hero
               model={summary}
               multisig={multisig}
               vault={current}
-              vaultCount={choices.length}
-              canPropose={Boolean(myMembership?.initiate)}
+              scope={scope}
+              invalid={invalid}
+              statusView={statusView}
+              source={myMembership?.initiate ? source : undefined}
+              onVault={picker ? () => setSheet("vaults") : undefined}
               swapRegistered={routes.some((r) => r.path === "/s/:multisig/swap")}
-              onVault={() => setSheet("vaults")}
-              onReceive={() => setSheet("receive")}
+              onReceive={receiving ? () => setSheet({ address: receiving.address }) : undefined}
               priceNotice={<PriceNotice assets={inputs.assets} checks={checks} now={priceTime} multisig={multisig} gapsOnly />}
               refresh={reads.overview.failed || reads.overview.paused ? undefined : () => { void overview.refetch(); void checks.refresh(); }}
               fetching={overview.isFetching}
             />
           ) : null}
-          <Resume multisig={multisig} />
+          <ResumeLinks multisig={multisig} creator={canSign ? viewerKey : null} />
           {metricModel && ov && summary ? (
             <Metrics
               model={metricModel}
               priced={summary.priced}
               readings={allSources}
               riskHref={links.risk(multisig)}
-              selected={vault !== null && choices.length > 1}
+              scope={vault !== null && choices.length > 1 ? scope : undefined}
               hasExposure={ov.exposure.some((e) => e.asset === "SOL")}
             />
           ) : null}
@@ -180,15 +242,15 @@ function Home({ multisig }: { multisig: string }) {
           />
         ) : null}
       </div>
-      {ov && choices.length > 1 ? (
+      {picker && vaultSnapshot ? (
         <VaultSheet
           open={sheet === "vaults"}
           onClose={() => setSheet(null)}
-          vaults={vaultRows(ov)}
+          vaults={vaultRows(ov, vaultSnapshot)}
           readings={allSources}
-          total={ov.navUsd}
+          total={ov?.navUsd}
           selected={vault}
-          onSelect={setSelected}
+          onSelect={choose}
         />
       ) : null}
       {receiving ? (

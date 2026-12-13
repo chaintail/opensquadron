@@ -260,17 +260,19 @@ function Valuation({ model, priceNotice, refresh, fetching }: { model: HeroModel
 }
 
 export function Hero({
-  model, multisig, vault, vaultCount, canPropose, swapRegistered, onVault, onReceive, priceNotice, refresh, fetching,
+  model, multisig, vault, scope, invalid, statusView, source, swapRegistered, onVault, onReceive, priceNotice, refresh, fetching,
 }: {
   model: HeroModel | null;
   priceNotice: ReactNode;
   multisig: string;
   vault?: VaultOption;
-  vaultCount: number;
-  canPropose: boolean;
+  scope: string;
+  invalid: boolean;
+  statusView: ReactNode;
+  source?: number;
   swapRegistered: boolean;
-  onVault: () => void;
-  onReceive: () => void;
+  onVault?: () => void;
+  onReceive?: () => void;
   refresh?: () => void;
   fetching: boolean;
 }) {
@@ -282,32 +284,35 @@ export function Hero({
         {vault.label !== `Vault${NBSP}${vault.index}` ? `Vault ${vault.index} · ` : ""}{shortKey(vault.address)}
       </span>
     </span>
-  ) : "All vaults";
-  const send = canPropose && model && !model.empty && vaultCount > 0;
+  ) : invalid ? "Choose vault" : scope;
+  const from = source === 0 && index === null ? null : source ?? null;
   return (
     <section className="s05-hero os-card" aria-label="Net asset value">
       <div className="s05-hero__head">
-        {model && vaultCount > 1 ? (
+        {onVault ? (
           <button type="button" className="s05-select" onClick={onVault} data-testid="s05-vault-select" aria-haspopup="dialog">
             {label}<Glyph name="caret" />
           </button>
         ) : <span className="s05-identity">{label}</span>}
-        <TextLink to={links.assets(multisig, index)} testId="s05-assets">Assets</TextLink>
+        <div className="s05-links">
+          <Link to={links.findVault(multisig)} data-testid="s05-find" className="os-link s05-link">Find vault</Link>
+          <TextLink to={links.assets(multisig, index)} testId="s05-assets">Assets</TextLink>
+        </div>
       </div>
-      {model ? <Valuation key={index ?? "all"} model={model} priceNotice={priceNotice} refresh={refresh} fetching={fetching} /> : <p className="os-t-heading">Balance unavailable</p>}
+      {model ? <Valuation key={index ?? "all"} model={model} priceNotice={priceNotice} refresh={refresh} fetching={fetching} /> : statusView}
       <nav className="s05-actions" aria-label="Vault actions">
-        {send ? (
-          <Link to={links.transfer(multisig, index)} data-testid="s05-send" className="s05-action os-press">
+        {source !== undefined ? (
+          <Link to={links.transfer(multisig, from)} data-testid="s05-send" className="s05-action os-press">
             <TransferIcon action="send" />Send
           </Link>
         ) : null}
-        {vaultCount > 0 ? (
+        {onReceive ? (
           <button type="button" aria-haspopup="dialog" onClick={onReceive} data-testid="s05-receive" className="s05-action os-press">
             <TransferIcon action="receive" />Receive
           </button>
         ) : null}
-        {send && swapRegistered ? (
-          <Link to={links.swap(multisig, index)} data-testid="s05-swap" className="s05-action os-press">
+        {source !== undefined && swapRegistered ? (
+          <Link to={links.swap(multisig, from)} data-testid="s05-swap" className="s05-action os-press">
             <TransferIcon action="swap" />Swap
           </Link>
         ) : null}
@@ -354,10 +359,10 @@ function MetricCell({ id, label, metric }: { id: string; label: string; metric: 
   );
 }
 
-export function Metrics({ model, riskHref, selected, hasExposure, priced, readings }: {
+export function Metrics({ model, riskHref, scope, hasExposure, priced, readings }: {
   model: MetricsModel;
   riskHref: string;
-  selected: boolean;
+  scope?: string;
   hasExposure: boolean;
   priced: boolean;
   readings: Reading<unknown>[];
@@ -373,7 +378,7 @@ export function Metrics({ model, riskHref, selected, hasExposure, priced, readin
       <SectionHead
         id="s05-metrics-title"
         variant="list"
-        title={selected ? "Across all vaults" : "Treasury"}
+        title={scope ? `Across ${scope.toLowerCase()}` : "Treasury"}
         action={<TextLink to={riskHref}>Risk</TextLink>}
       />
       <div className="s05-metrics os-card">
@@ -382,7 +387,7 @@ export function Metrics({ model, riskHref, selected, hasExposure, priced, readin
         <MetricCell id="threshold" label="Approvals required" metric={model.threshold} />
         {hasExposure ? <MetricCell id="net-sol" label="Net SOL exposure" metric={model.netSol} /> : null}
       </div>
-      {selected && readings.length ? <Sources readings={readings} /> : null}
+      {scope && readings.length ? <Sources readings={readings} /> : null}
     </section>
   );
 }
@@ -574,14 +579,14 @@ export function VaultSheet({ open, onClose, vaults, total, selected, onSelect, r
   open: boolean;
   onClose: () => void;
   vaults: VaultRow[];
-  total: Exact;
+  total?: Exact;
   selected: number | null;
   onSelect: (v: number | null) => void;
   readings: Reading<unknown>[];
 }) {
   const unpriced = vaults.reduce((n, v) => n + v.unpriced, 0);
   const rows = [
-    { key: "all", index: null, label: "All vaults", valueUsd: total, name: "", address: "", unpriced, priced: vaults.some((v) => v.priced) },
+    { key: "all", index: null, label: "Tracked vaults", valueUsd: total, name: "", address: "", unpriced, priced: vaults.some((v) => v.priced) },
     ...vaults.map((v) => ({ key: String(v.index), ...v })),
   ];
   return (
@@ -616,7 +621,7 @@ export function VaultSheet({ open, onClose, vaults, total, selected, onSelect, r
               {r.address ? <small title={r.address}>{shortKey(r.address)}</small> : null}
             </span>
             <span className="s05-vault__usd">
-              {r.unpriced && !r.priced ? "Unpriced" : usd(r.valueUsd, ROUND)}
+              {r.valueUsd === undefined ? "—" : r.unpriced && !r.priced ? "Unpriced" : usd(r.valueUsd, ROUND)}
               {r.unpriced > 0 && r.priced ? <small>Partial</small> : null}
             </span>
           </button>
