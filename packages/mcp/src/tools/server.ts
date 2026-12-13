@@ -9,6 +9,8 @@ import {
 import type { AgenticSchemaName, McpPrincipal, ToolIO, ToolName } from '@opensquadron/contracts/agentic';
 import { appDescriptor, bindAppResources } from './apps.ts';
 import { HostToolRefusal } from './index.ts';
+import { displayAction } from './payments.ts';
+import { proposalTitle } from './proposal.ts';
 import type { ToolAuthorization, ToolBinding, ToolContext, ToolHandlers } from './index.ts';
 
 export interface McpToolOptions extends ToolAuthorization {
@@ -106,17 +108,25 @@ export function createMcpToolRegistry(options: McpToolOptions, presentation: Pre
           throw new Error('Unexpected squadron');
         }
         const output = tool.output(result.structuredContent);
-        if (!output.valid || !AGENTIC_SCHEMAS[tool.entry.output as AgenticSchemaName].safeParse(result.structuredContent).success) {
+        const parsed = AGENTIC_SCHEMAS[tool.entry.output as AgenticSchemaName].safeParse(result.structuredContent);
+        if (!output.valid || !parsed.success) {
           throw new Error('Invalid tool output');
         }
         const meta = tool.meta?.(result._meta);
         if (tool.meta ? !meta?.valid : result._meta !== undefined) throw new Error('Invalid tool metadata');
+        // Preserve the validated action list in order. A proposal's memo and
+        // token aliases are neither a payment summary nor evidence of ownership.
+        const card = tool.entry.name === 'analyze_proposal' ? parsed.data as ToolIO['analyze_proposal']['output'] : undefined;
+        const content = card ? { ...card, actions: card.actions.map(displayAction) } : output.data;
+        const title = card?.actions.some(a => a.kind === 'transfer')
+          ? proposalTitle(card.actions, card.proposalKind) : undefined;
         return {
           content: [
             ...(recording ? [{ type: 'text' as const, text: recording.notice }] : []),
-            { type: 'text', text: JSON.stringify(output.data) },
+            ...(title ? [{ type: 'text' as const, text: title }] : []),
+            { type: 'text', text: JSON.stringify(content) },
           ],
-          structuredContent: output.data,
+          structuredContent: content,
           ...(meta?.valid ? { _meta: meta.data } : {}),
         };
       } catch (error) {
