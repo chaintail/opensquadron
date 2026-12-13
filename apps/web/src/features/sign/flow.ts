@@ -6,10 +6,14 @@
  * settlement tombstones, and unconditional pre-wallet two-endpoint proposal re-reads.
  */
 import type { Network } from "../../app/settings.ts";
+import { bindTransactionGuard } from "../../app/transactionGuard.ts";
+import { accessProblem, grantKeys } from "./authority.ts";
+import type { GrantReview } from "./authority.ts";
 import { VersionedTransaction } from "@solana/web3.js";
 import type { Address, PreparedTx, Sig, U64 } from "@opensquadron/contracts";
 import { forgetSharedReads, isTransactionExpiredError } from "@opensquadron/solana";
 import { TX_REFUSAL_MESSAGES } from "@opensquadron/txcheck";
+import { previousAgents } from "../../data/live/agentAuthority.ts";
 import { isDefinitePreflightRefusal } from "../../data/live/broadcast.ts";
 import { BEHIND_RECHECK_DELAYS_MS, isEndpointBehindError } from "../../data/live/index.ts";
 import { PrepareError } from "./engine.ts";
@@ -159,6 +163,8 @@ export interface FlowInput {
   signTransaction: SignTransaction | undefined;
   /** Synchronous, local check after the final signing read and immediately before the wallet handoff. */
   beforeWallet?: (read: SigningRead) => boolean;
+  /** Only a synchronous, local restriction on a typed configuration grant. */
+  grantReview?: GrantReview;
   /** Swap-only, async market, active policy and network refresh on both sides of the wallet. */
   validateSwap?: (read: SigningRead) => Promise<boolean>;
   onSettled?: () => void;
@@ -422,6 +428,10 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     const promise: Promise<SettlementOutcome> = (async () => {
       if (!store.matchesReceipt(entry)) return { kind: "undecided", message: RECEIPT_CHANGED };
       if (signedB64 !== undefined) {
+        // The lock release is asynchronous. A change while it resolves must
+        // still stop this first send. Receipt recovery never takes this path.
+        const problem = entry.read && releaseProblem(entry.read);
+        if (problem) return { kind: "preflightRefused", message: problem };
         let refused: string | undefined;
         try {
           // An RPC response cannot replace the signature the wallet actually signed.
@@ -668,6 +678,25 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     }
   }
 
+  function releaseProblem(read: SigningRead) {
+    return accessProblem(action, read, current => {
+      const review = options.grantReview?.(current);
+      if (!review || !options.recovery) return review ?? null;
+      // A registration observed elsewhere in this tab can predate the
+      // screen's next render. This check only adds to the local deny list.
+      const observed = previousAgents({ network: options.recovery.network, multisig });
+      return { ...review, known: [...review.known, ...observed] };
+    });
+  }
+
+  function accessChanged(read: SigningRead) {
+    const message = releaseProblem(read);
+    if (!message) return false;
+    ready = null;
+    setPhase({ p: "failed", read, word: "Not sent", message });
+    return true;
+  }
+
   function reviewChanged(read?: SigningRead) {
     ready = null;
     setPhase({ p: "failed", read, word: "Not sent",
@@ -701,6 +730,13 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             if (lockedLookup.status === "found" && lockedLookup.entry.signature !== entry.signature) {
               store.discardUnsent(entry);
               return { kind: "checkPending", entry: lockedLookup.entry };
+            }
+            // Never revive a previous wallet prompt's consent to grant authority.
+            if (entry.read && grantKeys(action, entry.read)?.length !== 0) {
+              store.discardUnsent(entry);
+              entry.unsentSignedB64 = undefined;
+              reviewChanged(entry.read);
+              return { kind: "none" };
             }
             const stable = await proposalCurrent(entry.read, stillOwned);
             if (!await verifyRecovery(gen)) return { kind: "none" };
@@ -927,6 +963,9 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               }
             }
 
+            const grantsAccess = grantKeys(action, read)?.length !== 0;
+            if (grantsAccess && accessChanged(read)) return { kind: "none" };
+
             // A changed price warning must be reviewed again. This check never supplies transaction bytes.
             if (options.beforeWallet && !options.beforeWallet(read)) {
               ready = r;
@@ -938,7 +977,12 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             setPhase({ p: "wallet", read });
             let signed: Uint8Array;
             try {
-              const out = await signTransaction(VersionedTransaction.deserialize(bytes));
+              const transaction = VersionedTransaction.deserialize(bytes);
+              // The wallet boundary verifies both networks asynchronously. A newly
+              // identified agent must also stop that exact packet at handoff.
+              if (grantsAccess) bindTransactionGuard(transaction, () => alive && generation === gen &&
+                stillOwned() && !releaseProblem(read) && (options.beforeWallet?.(read) ?? true));
+              const out = await signTransaction(transaction);
               signed = out.serialize();
             } catch (e) {
               if (!alive || gen !== generation) return { kind: "none" };
@@ -975,6 +1019,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
                 }
               }
               if (!alive || gen !== generation) return { kind: "none" };
+              if (grantsAccess && accessChanged(read)) return { kind: "none" };
               if (!stable || !stillOwned() || options.beforeWallet && !options.beforeWallet(read)) {
                 reviewChanged(read);
                 return { kind: "none" };
@@ -997,12 +1042,14 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               unsentSignedB64: signedB64,
             };
             const writeRes = store.set(entry, { allowMemoryOnly });
-            if (writeRes.status === "failed" && trading) {
-              // A delayed storage retry must not release a signature after its market or policy check.
+            if (writeRes.status === "failed" && (trading || grantsAccess)) {
+              // A delayed storage retry must not release a signature after its market, policy or grant check.
               store.discardUnsent(entry);
               entry.unsentSignedB64 = undefined;
               setPhase({ p: "blocked", read, block: pendingPersistBlock({
-                hasSignedTx: false, detail: "Storage could not save the swap. Nothing was sent. Review it again to retry.",
+                hasSignedTx: false, detail: grantsAccess
+                  ? "Storage could not save this permission change. Nothing was sent. Review the proposal again."
+                  : "Storage could not save the swap. Nothing was sent. Review it again to retry.",
               }) });
               return { kind: "none" };
             }

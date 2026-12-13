@@ -539,6 +539,15 @@ for (const mode of ["existing", "create", "changed", "fee"] as const) test("stor
 
 for (const mode of ["pair", "repeat", "changed", "provider switch"] as const) test("stored two-payment review " + mode, async ({ page }) => {
   await boot(page);
+  let directoryReads = 0;
+  if (mode === "pair") {
+    await page.addInitScript(() => localStorage.setItem("opensquadron.settings.v1",
+      JSON.stringify({ version: 1, network: "mainnet-beta", serverUrl: location.origin })));
+    await page.route("**/v1/squadrons/*/agent", route => {
+      directoryReads++;
+      return route.fulfill({ status: 503, json: { error: { code: "SQUADRON_UNAVAILABLE" } } });
+    });
+  }
   await page.addInitScript(value => { Object.assign(window, { storedPayment: value }); }, mode === "repeat" ? "repeat" : "pair");
   await page.route("**/features/sign/devStack.ts*", route => route.fulfill({
     contentType: "application/javascript",
@@ -596,6 +605,7 @@ for (const mode of ["pair", "repeat", "changed", "provider switch"] as const) te
   await expect(page.getByTestId("s11-result")).toContainText(mode === "changed" ? "Not sent" : "Voted to approve", { timeout: 15_000 });
   expect(await signed(page)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as Browser).storedCheck.sent.length)).toBe(mode === "changed" ? 0 : 1);
+  expect(directoryReads).toBe(0);
 });
 
 test("phone review expands every action above a stable hold and preserves the reviewed state", async ({ page }, info) => {
@@ -711,3 +721,158 @@ for (const binding of ["devnet", "old"] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
   });
 }
+
+type AccessBrowser = { accessFixture: { sends: number; register(): void } };
+type Directory = "known" | "absent" | "offline" | "standalone";
+async function externalChange(page: Page, verb: "approve" | "approve-and-execute" | "execute" | "reject" | "cancel",
+  change: "member" | "spend" | "revoke", directory: Directory, delayMs = 200) {
+  await boot(page, {}, "wallet", undefined, delayMs);
+  await page.emulateMedia({ colorScheme: directory === "offline" ? "light" : "dark", reducedMotion: "reduce" });
+  await page.addInitScript(({ change, approved, configured }) => {
+    Object.assign(window, { accessChange: change, accessApproved: approved });
+    localStorage.setItem("opensquadron.settings.v1", JSON.stringify({
+      version: 1, network: "mainnet-beta", serverUrl: configured ? location.origin : "",
+    }));
+  }, { change, approved: verb === "execute" || verb === "cancel", configured: directory !== "standalone" });
+  await page.route("**/features/sign/devStack.ts*", route => route.fulfill({
+    contentType: "application/javascript", body: 'export { createLocalStack } from "/src/features/sign/e2e/accessStack.ts";',
+  }));
+  const service = { reads: 0, mode: directory };
+  const multisig = multisigPda(RECIPIENT);
+  await page.route("**/v1/squadrons/*/agent", async route => {
+    const request = route.request();
+    expect(request.url()).toMatch(new RegExp("/v1/squadrons/" + multisig + "/agent$"));
+    expect(request.method()).toBe("GET");
+    expect(request.headers().authorization).toBeUndefined();
+    service.reads++;
+    if (service.mode === "known") return route.fulfill({ json: {
+      multisig, key: TREASURER, label: "Test assistant", state: "paused", mode: "rule", provider: "none",
+      duties: ["watch"], createdAt: 123, rentLamports: "3000000", proposalsCreated: 3,
+    } });
+    if (service.mode === "absent") return route.fulfill({ status: 404, json: { error: { code: "AGENT_NOT_FOUND" } } });
+    return route.fulfill({ status: 503, json: { error: { code: "SQUADRON_UNAVAILABLE" } } });
+  });
+  await visit(page, `/s/${RECORDED}/proposals/1/sign/${verb}`);
+  return service;
+}
+
+async function checkGrant(page: Page, label: string) {
+  const list = page.getByTestId("s11-access");
+  await expect(list).toContainText(label, { timeout: 18_000 });
+  await expect(list).toContainText(TREASURER);
+  expect(await list.evaluate(el => [el, ...el.querySelectorAll("li")].every(node =>
+    node.scrollWidth <= node.clientWidth + 1))).toBe(true);
+  expect(await list.locator("li button").evaluateAll(rows => rows.map(row => {
+    const box = row.getBoundingClientRect();
+    return box.width >= 44 && box.height >= 44 && box.left >= 0 && box.right <= innerWidth;
+  }))).toEqual([true]);
+}
+async function checkAgentBlocked(page: Page) {
+  await expect(page.getByTestId("s11-access-block")).toContainText("OpenSquadron limits agents to proposing.");
+  await expect(page.getByTestId("s11-access")).toContainText("Agent · proposal access only");
+  await expect(page.getByTestId("s11-access-check")).toHaveCount(0);
+  await expect(page.getByTestId("s11-ack")).toHaveCount(0);
+  await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+  expect(await signed(page)).toBe(0);
+  expect(await page.evaluate(() => (window as unknown as AccessBrowser).accessFixture.sends)).toBe(0);
+}
+
+for (const verb of ["approve", "approve-and-execute", "execute"] as const) {
+  test("external grants block known nonmember " + verb, async ({ page }) => {
+    const service = await externalChange(page, verb, "member", "known");
+    await checkGrant(page, "Vote · Execute");
+    await checkAgentBlocked(page);
+    expect(service.reads).toBe(1);
+  });
+}
+
+test("external grants block standalone spending by an agent already in the roster", async ({ page }) => {
+  const service = await externalChange(page, "approve", "spend", "standalone");
+  await checkGrant(page, "Spend directly");
+  await checkAgentBlocked(page);
+  expect(service.reads).toBe(0);
+});
+
+test("external grants retry identifies a registered nonmember and removes manual fallback", async ({ page }) => {
+  const service = await externalChange(page, "approve", "member", "offline");
+  await checkGrant(page, "Vote · Execute");
+  await expect(page.getByTestId("s11-access-block")).toContainText("Verify who controls each key");
+  service.mode = "known";
+  await page.getByTestId("s11-access-check").getByRole("button", { name: "Retry" }).click();
+  await checkAgentBlocked(page);
+  expect(service.reads).toBe(2);
+});
+
+for (const directory of ["standalone", "offline"] as const) {
+  test("external grants require a separate warning and deliberate hold for " + directory, async ({ page }) => {
+    const service = await externalChange(page, "approve", "member", directory);
+    await checkGrant(page, "Vote · Execute");
+    if (directory === "offline") {
+      await expect(page.getByTestId("s11-access-block")).toContainText("Verify who controls each key");
+      await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+      await expect(page.getByTestId("s11-ack")).toHaveCount(0);
+      const verify = page.getByRole("button", { name: "I verified who controls this key" });
+      await verify.focus();
+      await verify.press("Enter");
+    }
+    await expect(page.getByTestId("s11-hold")).toBeDisabled();
+    await page.getByTestId("s11-ack").check();
+    await hold(page);
+    await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
+    expect(await signed(page)).toBe(1);
+    expect(await page.evaluate(() => (window as unknown as AccessBrowser).accessFixture.sends)).toBe(1);
+    expect(service.reads).toBe(directory === "offline" ? 1 : 0);
+  });
+}
+
+test("external grants catch a registration even while the wallet is open", async ({ page }) => {
+  const service = await externalChange(page, "approve", "member", "absent", 1500);
+  await checkGrant(page, "Vote · Execute");
+  await page.getByTestId("s11-ack").check();
+  await hold(page);
+  await expect(page.getByTestId("s11-wallet")).toBeVisible();
+  await page.evaluate(() => (window as unknown as AccessBrowser).accessFixture.register());
+  await expect(page.getByTestId("s11-result")).toContainText("Not sent", { timeout: 15_000 });
+  await expect(page.getByTestId("s11-error-line")).toContainText("OpenSquadron limits agents to proposing");
+  expect(await signed(page)).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as AccessBrowser).accessFixture.sends)).toBe(0);
+  expect(service.reads).toBe(1);
+});
+
+for (const verb of ["reject", "cancel", "revoke"] as const) {
+  test("external grants keep " + verb + " usable without a directory lookup", async ({ page }) => {
+    const service = await externalChange(page, verb === "revoke" ? "approve" : verb, verb === "revoke" ? "revoke" : "spend", "offline");
+    if (verb === "revoke") await page.getByTestId("s11-ack").check();
+    await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 18_000 });
+    await expect(page.getByTestId("s11-access")).toHaveCount(0);
+    await hold(page);
+    await expect(page.getByTestId("s11-result")).toContainText(
+      verb === "reject" ? "Rejected" : verb === "cancel" ? "Cancelled" : "Approved", { timeout: 15_000 });
+    expect(service.reads).toBe(0);
+    expect(await signed(page)).toBe(1);
+  });
+}
+
+test("external grants stop a held approval if an agent appears after manual verification", async ({ page }) => {
+  const service = await externalChange(page, "approve", "member", "offline");
+  await checkGrant(page, "Vote · Execute");
+  await page.getByRole("button", { name: "I verified who controls this key" }).click();
+  await page.getByTestId("s11-ack").check();
+  const button = page.getByTestId("s11-hold");
+  await expect(button).toBeEnabled();
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  try {
+    await page.evaluate(() => (window as unknown as AccessBrowser).accessFixture.register());
+    await expect(page.getByTestId("s11-access-block").or(page.getByTestId("s11-error-line")))
+      .toContainText("OpenSquadron limits agents to proposing");
+  } finally {
+    await page.mouse.up();
+  }
+  await expect(button).toHaveCount(0);
+  expect(await signed(page)).toBe(0);
+  expect(await page.evaluate(() => (window as unknown as AccessBrowser).accessFixture.sends)).toBe(0);
+  expect(service.reads).toBe(1);
+});

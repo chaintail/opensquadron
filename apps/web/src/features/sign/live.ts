@@ -108,8 +108,8 @@ export const livePayloadDecoder: PayloadDecoder = async (tx, tables, context) =>
   if (tx.kind === "config") {
     // The same account bytes the payload hash covers, decoded by the config decoder.
     const r = decodeConfigTransaction(context.transaction, context.snapshot);
-    if (context.spendingLimitsVerified === true) return { actions: r.actions, flags: r.flags };
-    return withUnverifiedSpendingLimits(r);
+    const { actions, flags } = context.spendingLimitsVerified === true ? r : withUnverifiedSpendingLimits(r);
+    return { actions, flags, configActions: r.configActions };
   }
   const instructions = decompileStoredMessage(tx.payload, { encoding: "compact", lookupTables: tables });
   if (instructions.some(isJupiterSwap)) return decodeStoredSwap(tx, tables, context, instructions);

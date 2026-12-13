@@ -100,6 +100,8 @@ interface Pending {
 export interface LocalChainOptions {
   snapshot: SquadronSnapshot;
   proposals: readonly ProposalView[];
+  /** Optional stored account bytes for the real configuration decoder. */
+  storedConfigs?: ReadonlyMap<string, Uint8Array>;
   /** Chain time at start, in ms. */
   startAt: number;
   now?: () => number;
@@ -132,7 +134,8 @@ export class LocalChain implements Rpc {
     this.#t0 = this.#now();
     this.#startAt = o.startAt;
     this.#scenario = o.scenario ?? (() => ({}));
-    this.#base = new Map(o.proposals.filter((p) => p.kind === "vault").map((p) => [p.index, p]));
+    this.#base = new Map(o.proposals.filter(p => p.kind === "vault" ||
+      (p.kind === "config" && o.storedConfigs?.has(p.index))).map(p => [p.index, p]));
     for (const p of this.#base.values()) {
       this.#state.set(p.index, {
         index: BigInt(p.index),
@@ -142,6 +145,10 @@ export class LocalChain implements Rpc {
         rejected: [...p.rejected],
         cancelled: [...p.cancelled],
       });
+      if (p.kind === "config") {
+        this.#messages.set(p.index, o.storedConfigs!.get(p.index)!.slice());
+        continue;
+      }
       const payload = this.#vaultTransaction(p);
       const tx = payload.tx;
       this.#messages.set(p.index, tx);
@@ -314,7 +321,7 @@ export class LocalChain implements Rpc {
     const at = BigInt(Math.floor(this.chainNow() / 1000));
     const voters = this.snapshot.members.filter((m) => m.vote).length;
     for (const call of calls) {
-      if (call.name === "vault_transaction_execute") {
+      if (call.name === "vault_transaction_execute" || call.name === "config_transaction_execute") {
         const st = this.#target(call.keys, "transaction");
         if (st) Object.assign(st, { status: "executed", timestamp: at, executedAt: this.chainNow(), executeSig: sig });
         continue;

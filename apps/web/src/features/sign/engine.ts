@@ -14,7 +14,7 @@
  */
 import type { AddressLookupTableAccount } from "@solana/web3.js";
 import type {
-  AccountInfo, Address, DecodedAction, OuterPrelude, PreparedTx, ProposalStatus, ReadOptions, Rpc, RiskFlag, Sig, SignatureStatus,
+  AccountInfo, Address, ConfigAction, DecodedAction, OuterPrelude, PreparedTx, ProposalStatus, ReadOptions, Rpc, RiskFlag, Sig, SignatureStatus,
   SpendingLimitView, SquadronSnapshot, U64,
 } from "@opensquadron/contracts";
 import { signingLookupTable } from "@opensquadron/solana";
@@ -56,7 +56,13 @@ export const SHEET_ACTIONS: readonly SheetAction[] = ["approve", "reject", "canc
  * The decoder the sheet renders with. It receives exactly the bytes the intent hashes. `rpc` and
  * `minContextSlot` let it read token mints and accounts from both endpoints for exact amounts.
  */
-interface DecodedPayload { actions: DecodedAction[]; flags: RiskFlag[]; swap?: StoredSwap; tokenPayments?: TokenPayments }
+interface DecodedPayload {
+  actions: DecodedAction[];
+  flags: RiskFlag[];
+  configActions?: readonly ConfigAction[];
+  swap?: StoredSwap;
+  tokenPayments?: TokenPayments;
+}
 export type PayloadDecoder = (
   tx: TransactionAccount,
   tables: readonly AddressLookupTableAccount[],
@@ -94,6 +100,8 @@ export interface SigningRead {
   rejectCutoff: number;
   /** All current members. Squads retains earlier cancellation votes by membership. */
   members: Address[];
+  /** Configuration review also covers a change in who can initiate proposals. */
+  initiators?: Address[];
   voters: Address[];
   executors: Address[];
   approved: Address[];
@@ -102,6 +110,8 @@ export interface SigningRead {
   /** Vault the payload runs as; null for a config transaction. */
   vaultIndex: number | null;
   vault: Address | null;
+  /** Typed settings from the exact stored account. Display strings never determine permissions. */
+  configActions?: readonly ConfigAction[];
   actions: DecodedAction[];
   flags: RiskFlag[];
   swap?: StoredSwap;
@@ -374,6 +384,7 @@ export function createSignEngine({
       txKind: tx.kind,
       ...status,
       members: snapshot.members.map(m => m.key),
+      ...(tx.kind === "config" ? { initiators: snapshot.members.filter(m => m.initiate).map(m => m.key) } : {}),
       voters: snapshot.members.filter((m) => m.vote).map((m) => m.key),
       executors: snapshot.members.filter((m) => m.execute).map((m) => m.key),
       timeLockSec: snapshot.timeLockSec,
@@ -382,6 +393,7 @@ export function createSignEngine({
       cancelled: p.cancelled.map((k) => k.toBase58()),
       vaultIndex,
       vault: vaultIndex === null ? null : vaultPda(multisig, vaultIndex),
+      ...(tx.kind === "config" && shown.configActions ? { configActions: shown.configActions } : {}),
       actions: shown.actions,
       flags: shown.flags,
       ...(shown.swap ? { swap: shown.swap } : {}),

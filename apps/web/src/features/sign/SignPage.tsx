@@ -17,6 +17,8 @@ import { DataProviderRoot, useProposal, useSettlement, useSquadron } from "../..
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { verifySigningNetwork } from "../../app/cluster.ts";
 import { needsPriceAck } from "../intel/priceGate.ts";
+import type { GrantReview } from "./authority.ts";
+import { useAuthorityReview } from "./useAuthorityReview.tsx";
 import { useSigningPrice } from "./useSigningPrice.ts";
 import { sameSigningRisk } from "./swapMarket.ts";
 import type { SigningGate } from "./swapMarket.ts";
@@ -325,13 +327,13 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
       ) : null}
       <Strip p={view} squadron={squadron.data} keyAddr={keyAddr} now={now} settlement={s} />
       <Dock p={view} squadron={squadron.data} keyAddr={keyAddr} open={open} now={now} />
-      <SheetHost stack={stack} multisig={multisig} index={index} action={action} projection={view} earlier={old || proposal.isStale} settlement={s} onClose={close} />
+      <SheetHost stack={stack} multisig={multisig} index={index} action={action} projection={view} snapshot={squadron.data} earlier={old || proposal.isStale} settlement={s} onClose={close} />
     </div>
   );
 }
 
-function SheetHost({ stack, multisig, index, action, projection, earlier, settlement, onClose }: {
-  stack: SignStack; multisig: string; index: string; action: SheetAction | null; projection: ProposalView; earlier: boolean;
+function SheetHost({ stack, multisig, index, action, projection, snapshot, earlier, settlement, onClose }: {
+  stack: SignStack; multisig: string; index: string; action: SheetAction | null; projection: ProposalView; snapshot: SquadronSnapshot | undefined; earlier: boolean;
   settlement: ReturnType<typeof useSettlement>["data"]; onClose: () => void;
 }) {
   // Keep the last action while the sheet animates out.
@@ -341,11 +343,11 @@ function SheetHost({ stack, multisig, index, action, projection, earlier, settle
   }, [action]);
   const shown = action ?? last;
   if (!shown) return null;
-  return <SheetFlow key={`${shown}:${action ? "open" : "closed"}`} stack={stack} multisig={multisig} index={index} action={shown} open={!!action} projection={projection} earlier={earlier} settlement={settlement} onClose={onClose} />;
+  return <SheetFlow key={`${shown}:${action ? "open" : "closed"}`} stack={stack} multisig={multisig} index={index} action={shown} open={!!action} projection={projection} snapshot={snapshot} earlier={earlier} settlement={settlement} onClose={onClose} />;
 }
 
-function SheetFlow({ stack, multisig, index, action, open, projection, earlier, settlement, onClose }: {
-  stack: SignStack; multisig: string; index: string; action: SheetAction; open: boolean; projection: ProposalView; earlier: boolean;
+function SheetFlow({ stack, multisig, index, action, open, projection, snapshot, earlier, settlement, onClose }: {
+  stack: SignStack; multisig: string; index: string; action: SheetAction; open: boolean; projection: ProposalView; snapshot: SquadronSnapshot | undefined; earlier: boolean;
   settlement: ReturnType<typeof useSettlement>["data"]; onClose: () => void;
 }) {
   const { identity } = useIdentity();
@@ -370,6 +372,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, earlier, 
     [hasSignOnly, signTransaction, adapter],
   );
   const guard = useRef<((read: SigningRead) => boolean) | null>(null);
+  const grantGuard = useRef<GrantReview | null>(null);
   const swapGuard = useRef<((read: SigningRead) => Promise<boolean>) | null>(null);
   const recovery = useMemo(() => ({
     network: settings.network,
@@ -384,22 +387,34 @@ function SheetFlow({ stack, multisig, index, action, open, projection, earlier, 
     signer: signer?.key ?? null,
     signTransaction: sign,
     beforeWallet: read => guard.current?.(read) ?? false,
+    grantReview: read => grantGuard.current?.(read) ?? null,
     validateSwap: read => swapGuard.current?.(read) ?? Promise.resolve(false),
     onSettled: () => { forgetSharedReads(); void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] }); },
   });
   // Only a signing read may supply the trade being reviewed. Reject and cancel stay available.
   const positiveAction = action !== "reject" && action !== "cancel";
   const reviewRead = open && (phase.p === "ready" || phase.p === "wallet") ? phase.read : null;
+  const authority = useAuthorityReview(multisig, action, reviewRead, snapshot, signer?.key ?? null, phase.p === "ready");
   const prices = useSigningPrice(multisig, positiveAction && reviewRead ? reviewRead.actions : [], positiveAction ? reviewRead?.swap : undefined);
   const [checkingPrice, setCheckingPrice] = useState(false);
   const [priceIssue, setPriceIssue] = useState<"expired" | "changed" | null>(null);
   const inProgress = useRef(false);
   const accepted = useRef<{ read: SigningRead; gate: SigningGate; acknowledged: boolean; scope: object; until: number } | null>(null);
   const warnings = JSON.stringify([projection.flags, projection.simulation?.verdict]);
-  const scope = useMemo(() => ({}), [stack.engine, multisig, index, action, signer?.key, settings, sign, open, warnings]);
+  const scope = useMemo(() => ({}), [stack.engine, multisig, index, action, signer?.key, settings, sign, open, warnings, authority?.stamp]);
   const active = useRef<{ scope: object; read: SigningRead | null } | null>(null);
   useLayoutEffect(() => {
     active.current = { scope, read: reviewRead };
+    grantGuard.current = (read) => {
+      if (!authority) return null;
+      const permit = accepted.current;
+      return {
+        known: authority.known,
+        reviewed: !authority.problem && !!permit && permit.scope === scope && !!reviewRead &&
+          sameShown(action, permit.read, read) && sameShown(action, permit.read, reviewRead) &&
+          !!signer && adapter?.publicKey?.toBase58() === signer.key,
+      };
+    };
     swapGuard.current = async (read) => {
       const permit = accepted.current;
       if (!permit || !reviewRead?.swap || !read.swap || permit.scope !== scope ||
@@ -418,12 +433,12 @@ function SheetFlow({ stack, multisig, index, action, open, projection, earlier, 
       if (!sameSigningRisk(permit.gate, latest)) return false;
       return permit.acknowledged || (!needsPriceAck(latest) && !needsAck(action, read, projection));
     };
-    return () => { active.current = null; guard.current = null; swapGuard.current = null; };
+    return () => { active.current = null; guard.current = null; grantGuard.current = null; swapGuard.current = null; };
   });
   useEffect(() => { setPriceIssue(null); }, [reviewRead, scope]);
 
   async function confirmReviewed(acknowledged: boolean) {
-    if (!reviewRead || phase.p !== "ready" || inProgress.current || prices.gate.state === "pending" || prices.gate.blocked) return;
+    if (!reviewRead || phase.p !== "ready" || inProgress.current || authority?.problem || prices.gate.state === "pending" || prices.gate.blocked) return;
     if ((needsPriceAck(prices.gate) || needsAck(action, reviewRead, projection)) && !acknowledged) return;
     inProgress.current = true;
     const until = prices.gate.state === "none" ? Infinity : Date.now() + PRICE_REVIEW_MS;
@@ -469,6 +484,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, earlier, 
       signer={signer}
       settlement={settlement}
       explorer={(kind, value) => explorerUrl(settings, kind, value)}
+      authority={authority}
       price={prices.gate}
       onRecheckPrice={() => { void prices.refresh().catch(() => undefined); }}
       checkingPrice={checkingPrice}
