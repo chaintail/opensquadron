@@ -1,5 +1,5 @@
 /** Device preferences and the connection used for verified reads. */
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, Glyph, Segmented, Sheet } from "@opensquadron/ui-web";
 import { EXPLORERS, Link, navigate, useOpenConnection, useSettings } from "../../app/index.ts";
 import { applyPatch, endpointPair, normalizeOrigin } from "../../app/settings.ts";
@@ -64,11 +64,12 @@ function ServerForm({ onClose }: { onClose: () => void }) {
 /** Remount the test and any open editor when the network or provider pair changes. */
 function Setup({ onServer, onNetwork }: { onServer(): void; onNetwork(): void }) {
   const check = useEndpointCheck();
+  const helpButton = useId();
   return <>
-    <Head title="Settings" action={<Button tone="quiet" glyph="doc" aria-haspopup="dialog"
+    <Head title="Settings" action={<Button id={helpButton} tone="quiet" glyph="doc" aria-haspopup="dialog"
       onClick={() => navigate("/settings?help=setup", { replace: true })} testId="s02-help">Help and setup</Button>} />
     <Endpoints check={check} />
-    <SetupHelp check={check} onServer={onServer} onNetwork={onNetwork} />
+    <SetupHelp triggerId={helpButton} check={check} onServer={onServer} onNetwork={onNetwork} />
   </>;
 }
 

@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useLayoutEffect } from "react";
 import type { ReactNode } from "react";
 import { Button, Glyph, Sheet } from "@opensquadron/ui-web";
 import type { GlyphName } from "@opensquadron/ui-web";
@@ -35,7 +35,8 @@ function TopicRow({ name, title, status, glyph, expanded, children }: TopicProps
 }
 
 /** All summaries use existing local state. No query parameter can change settings or launch a test. */
-export function SetupHelp({ check, onServer, onNetwork }: {
+export function SetupHelp({ triggerId, check, onServer, onNetwork }: {
+  triggerId: string;
   check: EndpointCheck;
   onServer(): void;
   onNetwork(): void;
@@ -45,6 +46,12 @@ export function SetupHelp({ check, onServer, onNetwork }: {
   const { search } = useLocation();
   const session = useMemberSession();
   const topic = readHelp(search);
+  const open = topic !== null;
+  // A link from another page has no opener here. Establish the return target
+  // before showModal so native dismissal never needs a deferred focus reset.
+  useLayoutEffect(() => {
+    if (open) document.getElementById(triggerId)?.focus();
+  }, [open, triggerId]);
   const wallet = walletHelp(identity.mode);
   const services = serviceHelp(session, pair);
   const network = settings.network === "devnet" ? "Devnet" : "Mainnet";
@@ -52,7 +59,7 @@ export function SetupHelp({ check, onServer, onNetwork }: {
   const endpoint = rpc.edit;
   const busy = session.state === "signing" || session.state === "review";
   const close = () => navigate("/settings", { replace: true });
-  return <Sheet open={topic !== null} title="Help and setup" label="Help and setup" testId="s02-help-sheet" onClose={close}>
+  return <Sheet open={open} title="Help and setup" label="Help and setup" testId="s02-help-sheet" onClose={close}>
     <div className="s02-topics">
       <TopicRow name="access" title="Wallet access" glyph={identity.mode === "watch" ? "eye" : "wallet"}
         status={identity.mode === "none" ? wallet.status : wallet.status + " · " + shortAddress(identity.key)}
