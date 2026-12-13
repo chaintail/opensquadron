@@ -6,6 +6,13 @@
 import { EndpointUnavailableError, rateLimitOf } from "@opensquadron/solana";
 import { LiveDataError, MarketNotConfiguredError } from "../data/live/errors.ts";
 
+/** A rejected module import can stay rejected for the lifetime of this document. */
+export class AccountModuleError extends Error {
+  constructor() {
+    super("Couldn’t load account data. Check your connection and reload the page.");
+  }
+}
+
 /** Only schedule waits representable by a browser timer. Never wrap a huge wait into an immediate retry. */
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -86,7 +93,7 @@ export function readErrorLine(error: unknown, fallback: string, retrying = false
 
 /** Respect Retry-After instead of retrying early and extending the throttle. */
 export function retryRead(failureCount: number, error: unknown, now = Date.now()): boolean {
-  if (error instanceof MarketNotConfiguredError) return false;
+  if (error instanceof MarketNotConfiguredError || error instanceof AccountModuleError) return false;
   const at = rateLimit(error)?.retryAt;
   return failureCount < 2 && (at == null || (Number.isFinite(at) && at - now <= MAX_TIMER_MS));
 }

@@ -42,6 +42,29 @@ test("one verified decision opens the real partial inbox with no whole archive r
   expect(await reads(page)).toEqual({ decisions: 1, history: [null], full: 0 });
 });
 
+test("a disconnected inbox preserves the page while marking the personal count paused", async ({ page }) => {
+  await start(page, "one");
+  await expect(link(page)).toHaveAccessibleName(one);
+  await link(page).click();
+  const earlier = page.getByTestId("s09-earlier");
+  await expect(earlier).toBeVisible();
+  // On desktop the first row also loads deferred detail panels. Disconnect
+  // after those arrive to exercise a loaded inbox, not a failed page import.
+  if (page.viewportSize()!.width >= 1280) await expect(page.getByTestId("s10-title")).toBeVisible();
+  await page.context().setOffline(true);
+  await expect(link(page)).toHaveAccessibleName(/personal count paused/);
+  await expect(page.getByTestId("queue-status")).toHaveCount(0);
+  const notice = page.getByTestId("read-continuity");
+  await expect(notice.getByRole("status")).toContainText("out of date");
+  await expect(earlier).toBeVisible();
+  await page.context().setOffline(false);
+  await notice.getByRole("button", { name: "Refresh data" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(link(page)).toHaveAccessibleName(one);
+  await expect(earlier).toBeVisible();
+  expect(await reads(page)).toEqual({ decisions: 2, history: [null, null], full: 0 });
+});
+
 test("an unavailable count still opens earlier proposals by keyboard @compact", async ({ page }) => {
   await start(page, "denied");
   await expect.poll(async () => (await reads(page)).decisions).toBe(3);
