@@ -20,7 +20,7 @@ import { RULE_DEFS, ruleView } from "./client/rules.ts";
 import { checkRow, decidingFinding, verdictNumber, worstFirst } from "./client/checks.ts";
 import { COINGECKO_ATTRIBUTION, DRAFT_IDLE, FLAG_TITLES, LINES_SHOWN, allocationRows, cardView, draftExpiry, exposureRows, formationLayout, holdLabel, kindWord, riskActionWord, safeHref, simulationTag, statusWord, stripEdge, submitMode } from "./client/views.ts";
 import type { CardEnv } from "./client/views.ts";
-import { readSubmitResult, restoreUi } from "./client/app.ts";
+import { cardTheme, readSubmitResult, restoreUi } from "./client/app.ts";
 import { RENDERS, STATES, STATE_NOW } from "./states.ts";
 import { CARD_FONT_MAX_BYTES, CARD_REST_MAX_BYTES, cardResources, cardTemplate, cardTemplateInfo, fixtureCardHtml, pruneTokens, usedFaces } from "./server.ts";
 
@@ -88,6 +88,15 @@ test("every character the fixture states render is in the card fonts", () => {
   for (const [name, s] of Object.entries(STATES)) check(name, cardView(s.data, env, s.ui));
   for (const n of ["treasury", "proposal", "risk", "draft"]) check(`fixture ${n}`, cardView(fixture(n), env));
   assert.deepEqual([...missing], []);
+});
+
+test("cards select the host theme using the shared day and night token names", () => {
+  assert.equal(cardTheme("light"), "day");
+  assert.equal(cardTheme("dark"), "night");
+  const html = cardTemplate("proposal");
+  assert.match(html, /:root\[data-theme="day"\]\{color-scheme: light/);
+  assert.match(html, /:root\{color-scheme: dark/);
+  assert.ok(!html.includes("@media (prefers-color-scheme:"));
 });
 
 test("a template makes no outside request and writes no markup", () => {
@@ -591,4 +600,63 @@ test("a wallet request without compiled instructions explains the actual propose
   assert.match(text(card, "c4-title"), /Close\sSOL\slong/);
   assert.match(text(card, "c4-actions"), /130\.11/);
   assert.equal(byTestId(card, "c4-hold"), undefined);
+});
+
+test("C2 and C4 show all amounts, token destinations, rent and exact totals beyond six decoded lines", () => {
+  const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const from = "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg";
+  const destinations = [
+    "C4PRXFV6Gf5mytVZb6RoeLsG8CjcFWzR2EJ3dvwPTUJH", "9wfv1KVULuUNFbxtqj5RgFsHpMN13QoMdKuo7D7xczVd",
+    "8tbJ1K6tcFvB2cwZvGwNRSG9BYxUw8to8aJBSqB8sdjr", "ABzDmtLqwfEHNtDQxdgToUc8yVwF2G3xTcsLva1EJne5",
+  ];
+  const amounts = ["1", "2.500000", "3.00", "4.000001"];
+  const setup = { kind: "token.account.create" as const, detail: "Owner unknown" };
+  const payments = destinations.map((to, i) => ({ kind: "transfer" as const, to, from, amount: amounts[i]!, asset: { mint, symbol: "False", decimals: 6 } }));
+  const actions: DecodedAction[] = [{ kind: "memo", detail: "Just one payment" }, ...payments.flatMap(p => [setup, p])];
+  for (const card of [state<ProposalCard>("c2-review"), state<DraftCard>("c4-review")]) {
+    const prefix = card.kind === "proposal" ? "c2" : "c4";
+    const view = cardView({ ...card, actions }, env);
+    assert.equal(text(view, prefix + "-title"), "4 transfers to 4 token accounts");
+    assert.equal(text(view, prefix + "-actions-total"), "Transfer total10.500001" + NBSP + "USDC");
+    const body = text(view, prefix + "-actions");
+    assert.match(body, /rent/);
+    assert.doesNotMatch(body, /False|more$/);
+    const rows = findAll(view, node => node.tag === "details" && node.attrs.class === "payment");
+    assert.equal(rows.length, payments.length);
+    for (const [i, row] of rows.entries()) {
+      assert.ok(textOf(row.children[0]!).includes(amounts[i]! + NBSP + "USDC"));
+      assert.ok(textOf(row).includes("To token account " + destinations[i]));
+      assert.ok(textOf(row).includes("From token account " + from));
+      assert.ok(textOf(row).includes("Mint " + mint));
+    }
+  }
+  assert.match(text(cardView({ ...state<ProposalCard>("c2-review"), actions: [payments[0]!] }, env), "c2-actions"), /To token account/);
+});
+
+test("C2 keeps repeated transfers distinct and does not total unrelated instructions or mismatched amounts", () => {
+  const source = state<ProposalCard>("c2-review");
+  const from = source.creator;
+  const to = "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58";
+  const a = { kind: "transfer" as const, from, to, amount: "0.000000001", asset: { mint: "SOL", symbol: "Sham", decimals: 9 } };
+  const b = { ...a, amount: "2.001" };
+  const pair = cardView({ ...source, actions: [a, b] }, env);
+  assert.equal(text(pair, "c2-title"), "2 transfers to 1 address");
+  assert.match(text(pair, "c2-actions"), /appears more than once/);
+  assert.equal(text(pair, "c2-actions-total"), "Transfer total2.001000001" + NBSP + "SOL");
+  for (const other of [{ ...b, from: to }, { ...b, asset: { mint: to, symbol: "Sham", decimals: 6 } },
+    { ...b, amount: "0.0000000001" }, { ...b, asset: { ...b.asset, decimals: 6 } }]) {
+    const mixed = cardView({ ...source, actions: [a, other] }, env);
+    assert.equal(byTestId(mixed, "c2-actions-total"), undefined);
+    assert.doesNotMatch(text(mixed, "c2-actions"), /Sham/);
+    for (const amount of [a.amount, other.amount]) assert.ok(text(mixed, "c2-actions").includes(amount));
+  }
+  const extra = cardView({ ...source, actions: [a, b, { kind: "config", op: "changeThreshold", before: "2", after: "1" }] }, env);
+  assert.equal(text(extra, "c2-title"), "2 transfers to 1 address and 1 other action");
+  assert.match(text(extra, "c2-actions"), /how many approvals are needed/);
+  assert.equal(byTestId(extra, "c2-actions-total"), undefined);
+  const fake = { ...a, asset: { mint: to, decimals: 6, symbol: "USDC" }, amount: "2.000001" };
+  const single = cardView({ ...source, actions: [fake] }, env);
+  assert.ok(text(single, "c2-actions").includes("Mint " + to));
+  assert.doesNotMatch(text(single, "c2-title") + text(single, "c2-actions") + describeAction(fake, WORDING).title, /USDC/);
+  assert.equal(shortenKeys("0." + "1".repeat(40)), "0." + "1".repeat(40));
 });

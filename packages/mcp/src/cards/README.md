@@ -13,7 +13,7 @@ The four ChatGPT cards of `docs/design/screens/cut23/C1-treasury-card.md` to `C4
 
 | Path | Content |
 |---|---|
-| `client/` | The card in typed sources: exact formats, wording port, rules, checks, views (pure functions to node trees), the run-time. Only erasable TypeScript, one `import` per line |
+| `client/` | The card in typed sources: exact formats, wording port, rules, checks, views (pure functions to node trees), the run-time. The build bundles the shared payment summary and exact decimal arithmetic with esbuild |
 | `client.generated.js` | The browser script built from `client/` by `build.ts`; committed, and a test fails when it is stale |
 | `styles.ts` | The card sheet, tokens through CSS variables only |
 | `template.ts` | Assembles a template: prunes `tokens.css` to the variables the card reads, inlines the faces the card uses from `fonts/`, adds sheet and script |

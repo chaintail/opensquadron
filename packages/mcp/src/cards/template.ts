@@ -52,7 +52,9 @@ const CLASS_REF = /\.([A-Za-z][\w-]*)/g;
  * A new palette changes values in `tokens.css`, never this list.
  */
 export function pruneTokens(tokensCss: string, usedText: string): string {
-  const all = blocks(tokensCss);
+  // The host supplies the theme. Keep the explicit token selectors and
+  // avoid flattening a nested system preference into bare declarations.
+  const all = blocks(tokensCss).filter(b => !b.prelude.startsWith("@media (prefers-color-scheme:"));
   const classes = new Set([...usedText.matchAll(/type-[a-z0-9-]+/g)].map((m) => m[0]));
   const wanted = new Set<string>([...usedText.matchAll(REF)].map((m) => m[0]));
   const keptClasses = all.filter((b) => b.prelude.startsWith(".") && [...b.prelude.matchAll(CLASS_REF)].every((m) => classes.has(m[1]!)));
@@ -197,7 +199,7 @@ export function buildTemplate(id: CardId): Template {
   const pruned = pruneTokens(raw, `${CARD_CSS}\n${script}`);
   const { css: tokens, fontBytes, faces } = inlineFonts(pruned, usedFaces(pruned, CARD_CSS));
   const sheet = `${tokens}\n${CARD_CSS.trim()}`;
-  const html = `<!doctype html>\n<html lang="en" data-theme="light">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>OpenSquadron</title>\n<style>${sheet}</style>\n</head>\n<body>\n<div id="card"></div>\n<script>${script}</script>\n</body>\n</html>\n`;
+  const html = `<!doctype html>\n<html lang="en" data-theme="day">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width,initial-scale=1">\n<title>OpenSquadron</title>\n<style>${sheet}</style>\n</head>\n<body>\n<div id="card"></div>\n<script>${script}</script>\n</body>\n</html>\n`;
   const bytes = Buffer.byteLength(html);
   return { html, bytes, fontBytes, restBytes: bytes - fontBytes, faces };
 }

@@ -14,6 +14,8 @@ import { glyph, verdictGlyph } from "./glyphs.ts";
 import { NBSP, absExact, compareExact, decimalParts, isNegative, keepUnits, percent, sumExact, usd, usdParts } from "./exact.ts";
 import { age, clock, countdown, shortKey } from "./time.ts";
 import { describeAction, shortenKeys } from "./words.ts";
+import { isSupportingAction, paymentSummary, paymentUnit } from "../../tools/payments.ts";
+import type { PaymentSummary } from "../../tools/payments.ts";
 import { breachCount, pillText, ruleView } from "./rules.ts";
 import type { RuleView } from "./rules.ts";
 import { checkRow, verdictNumber, worstFirst } from "./checks.ts";
@@ -143,19 +145,65 @@ function section(label: string | null, ...children: Child[]): VNode {
   return h("section", { class: "block" }, label === null ? null : h("h2", { class: "placard type-placard" }, label), ...children);
 }
 
-/** One decoded line per entry, folded after `LINES_SHOWN` with "+N more". */
+/** One line per decoded entry for non-payment proposals and ordinary single sends. */
 export function actionLines(actions: readonly DecodedAction[], wording: WordingTable): string[] {
   const out: string[] = [];
-  for (const a of actions) for (const line of describeAction(a, wording).lines) out.push(shortenKeys(line));
+  for (const a of actions) {
+    const lines = describeAction(a, wording).lines;
+    if (a.kind === "transfer" && a.asset.mint !== "SOL") {
+      out.push(shortenKeys(lines[0]!), "From token account " + shortKey(a.from), "To token account " + shortKey(a.to));
+    } else out.push(...lines.map(shortenKeys));
+  }
   return out;
 }
 
-const SIDE_ACTIONS = new Set(["compute.budget", "memo", "account.create", "token.account.create"]);
+export function actionTitle(actions: readonly DecodedAction[], wording: WordingTable, summary = paymentSummary(actions)): string {
+  if (summary?.heading) return summary.heading;
+  const main = actions.filter(a => !isSupportingAction(a));
+  const first = main[0] ?? actions[0];
+  if (!first) return "";
+  const title = shortenKeys(describeAction(first, wording).title);
+  return main.length > 1 ? title + " and " + (main.length - 1) + (main.length === 2 ? " other action" : " other actions") : title;
+}
 
-/** The title of the action the person came for: the first that is not housekeeping. */
-export function actionTitle(actions: readonly DecodedAction[], wording: WordingTable): string {
-  const main = actions.find((a) => !SIDE_ACTIONS.has(a.kind)) ?? actions[0];
-  return main ? shortenKeys(describeAction(main, wording).title) : "";
+/** Keep each transfer visible, with complete account and mint keys one disclosure away. */
+function paymentBlock(actions: readonly DecodedAction[], summary: PaymentSummary, wording: WordingTable, testid: string): VNode {
+  const { total, transfers, notes } = summary;
+  if (!summary.heading && actions.length === 1 && total && !total.unit.startsWith("mint ")) {
+    return linesBlock(actionLines(actions, wording), testid);
+  }
+  const rows = transfers.map(a => {
+    const token = a.asset.mint !== "SOL";
+    const name = token ? "token account " : "";
+    const unit = paymentUnit(a.asset);
+    const amount = keepUnits(a.amount + " " + shortenKeys(unit));
+    return h("li", null, h("details", { class: "payment" },
+      h("summary", { class: "type-body" },
+        h("span", { class: "type-label" }, amount),
+        h("span", { class: "payment-to type-caption" }, " to " + name + shortKey(a.to))),
+      h("div", { class: "payment-keys type-mono-small" },
+        h("div", null, "From " + name + a.from),
+        h("div", null, "To " + name + a.to),
+        token ? h("div", null, "Mint " + a.asset.mint) : null,
+        h("div", null, "Decimals " + a.asset.decimals))));
+  });
+  const supporting = actions.filter(isSupportingAction);
+  const other = actions.filter(a => a.kind !== "transfer" && !isSupportingAction(a));
+  const describeOther = (action: DecodedAction) => {
+    const d = describeAction(action, wording);
+    return h("div", { class: "payment-other type-body" }, h("div", { class: "type-label" }, shortenKeys(d.title)),
+      ...d.lines.map(line => h("div", null, shortenKeys(line))));
+  };
+  return h("div", { class: "payments", "data-testid": testid },
+    total && transfers.length > 1 ? h("div", { class: "payment-total", "data-testid": testid + "-total" },
+      h("span", { class: "type-caption" }, "Transfer total"),
+      h("span", { class: "type-figure" }, keepUnits(total.amount + " " + shortenKeys(total.unit)))) : null,
+    ...notes.map(note => h("div", { class: "type-caption" }, note)),
+    h("ol", { class: "payment-list" }, ...rows),
+    ...other.map(describeOther),
+    supporting.length ? h("details", { class: "payment supporting" },
+      h("summary", { class: "type-caption" }, "Setup and notes (" + supporting.length + ")"),
+      ...supporting.map(describeOther)) : null);
 }
 
 function linesBlock(lines: readonly string[], testid: string): VNode {
@@ -303,7 +351,9 @@ export function treasuryView(d: TreasuryCard, env: CardEnv): VNode {
 export function kindWord(d: Pick<ProposalCard, "proposalKind" | "actions">): string {
   if (d.proposalKind === "config") return "Settings change";
   if (d.proposalKind === "batch") return "Batch";
-  const main = d.actions.find((a) => !SIDE_ACTIONS.has(a.kind)) ?? d.actions[0];
+  const meaningful = d.actions.filter(a => !isSupportingAction(a));
+  if (meaningful.length > 1) return meaningful.every(a => a.kind === "transfer") ? "Payments" : "Multiple actions";
+  const main = meaningful[0] ?? d.actions[0];
   switch (main?.kind) {
     case "transfer":
       return "Send";
@@ -379,9 +429,9 @@ function formationView(d: ProposalCard, env: CardEnv): VNode {
 
 export function proposalView(d: ProposalCard, env: CardEnv): VNode {
   const verdict = d.verdict;
-  const lines = actionLines(d.actions, env.wording);
+  const payments = paymentSummary(d.actions);
   const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
-  const title = actionTitle(d.actions, env.wording);
+  const title = actionTitle(d.actions, env.wording, payments);
   const edge = stripEdge(d);
   const finished = d.status === "executed" || d.status === "rejected" || d.status === "cancelled";
   const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
@@ -405,7 +455,9 @@ export function proposalView(d: ProposalCard, env: CardEnv): VNode {
       h(
         "div",
         { class: "cols" },
-        h("div", { class: "col col-a" }, section(null, linesBlock(lines, "c2-actions"), flagsBlock(flagged))),
+        h("div", { class: "col col-a" }, section(null,
+          payments ? paymentBlock(d.actions, payments, env.wording, "c2-actions")
+            : linesBlock(actionLines(d.actions, env.wording), "c2-actions"), flagsBlock(flagged))),
         h("div", { class: "col col-b" }, section(null, findingsBlock(d.findings, "c2-findings", (f) => `c2-finding-${f.check}`))),
       ),
       h(
@@ -620,11 +672,11 @@ export function holdLabel(d: DraftCard, ui: DraftUi): string {
   return d.verdict === "stop" ? "Submit proposal anyway" : "Submit proposal";
 }
 
-function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi): VNode {
+function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi, title: string): VNode {
   const mode = submitMode(d, env);
   if (mode === "contradicted") return h("div", { class: "nothing type-label", "data-testid": "c4-nothing" }, verdictGlyph("stop"), h("span", null, "Simulation disagrees. Nothing to submit."));
   if (mode === "expired" && ui.phase !== "done") {
-    return h("div", { class: "submit" }, h("span", { class: "expired type-label", "data-testid": "c4-expiry" }, "Draft expired"), followUp("c4-redraft", "Draft again", `Draft this again: ${draftTitle(d, env)}`));
+    return h("div", { class: "submit" }, h("span", { class: "expired type-label", "data-testid": "c4-expiry" }, "Draft expired"), followUp("c4-redraft", "Draft again", `Draft this again: ${title}`));
   }
   if (mode === "wallet" || ui.walletLink !== undefined) {
     return h("div", { class: "submit" },
@@ -640,7 +692,7 @@ function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi): VNode {
     done
       ? h("div", { class: "result type-label", "data-testid": "c4-result" }, h("span", null, ui.result?.index !== undefined ? `Proposal #${ui.result.index}` : "Proposal created"), link("c4-result-open", "Open in OpenSquadron", ui.result?.link ?? d.link))
       : failed
-        ? h("div", { class: "result result-failed type-label", "data-testid": "c4-result" }, h("span", null, ui.reason ?? "Could not submit."), followUp("c4-redraft", "Draft again", `Draft this again: ${draftTitle(d, env)}`))
+        ? h("div", { class: "result result-failed type-label", "data-testid": "c4-result" }, h("span", null, ui.reason ?? "Could not submit."), followUp("c4-redraft", "Draft again", `Draft this again: ${title}`))
         : null;
   return h(
     "div",
@@ -679,16 +731,14 @@ function requested(d: DraftCard): string[] {
   }
 }
 
-function draftTitle(d: DraftCard, env: CardEnv): string {
-  return actionTitle(d.actions, env.wording) || requested(d)[0]!;
-}
-
 export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE): VNode {
-  const lines = d.actions.length ? actionLines(d.actions, env.wording) : requested(d).slice(1);
+  const payments = paymentSummary(d.actions);
+  const body = payments ? paymentBlock(d.actions, payments, env.wording, "c4-actions")
+    : linesBlock(d.actions.length ? actionLines(d.actions, env.wording) : requested(d).slice(1), "c4-actions");
   const sim = simulationTag(d);
   const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
   const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
-  const title = draftTitle(d, env);
+  const title = actionTitle(d.actions, env.wording, payments) || requested(d)[0]!;
   return h(
     "article",
     { class: "card card-draft", "data-testid": "c4", "data-card": "draft" },
@@ -706,9 +756,9 @@ export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE):
       "div",
       { class: "cols" },
       h("div", { class: "col col-a" }, findingsBlock(d.findings, "c4-findings", (f) => `c4-finding-${f.check}`)),
-      h("div", { class: "col col-b" }, linesBlock(lines, "c4-actions"), h("span", { class: `tag tag-${sim.tone} type-tag`, "data-testid": "c4-sim-tag" }, verdictGlyph(sim.tone), h("span", null, sim.text))),
+      h("div", { class: "col col-b" }, body, h("span", { class: `tag tag-${sim.tone} type-tag`, "data-testid": "c4-sim-tag" }, verdictGlyph(sim.tone), h("span", null, sim.text))),
     ),
-    submitBlock(d, env, ui),
+    submitBlock(d, env, ui, title),
     foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c4-attribution") : null),
   );
 }
