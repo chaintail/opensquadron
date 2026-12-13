@@ -175,6 +175,24 @@ function mockStorage(t: TestContext) {
 
 const saved: Receipt = { signature: "1".repeat(63) + "2", venue: "phoenix", step: "open", index: "4", lastValidBlockHeight: 8 };
 
+test("a pending Phoenix return excludes another proposal and survives navigation", async t => {
+  mockStorage(t);
+  const key = receiptKey("squad");
+  const entry: Receipt = { ...saved, step: "return" };
+  saveReceipt(key, entry);
+  const raw = rawReceipt(key);
+  assert.deepEqual(parseReceipt(raw, key), entry);
+  assert.equal(parseReceipt(raw, receiptKey("squad", true)), null);
+  for (const patch of [{ index: "0" }, { venue: "jupiter" }, { signedB64: "not persisted" }]) {
+    assert.equal(parseReceipt(JSON.stringify({ ...entry, ...patch }), key), null);
+  }
+  await assert.rejects(withReceiptLock(key, async () => assert.fail("duplicate proposal")));
+  assert.equal(clearReceipt(key, saved), false);
+  assert.deepEqual(parseReceipt(rawReceipt(key), key), entry);
+  assert.equal(clearReceipt(key, entry), true);
+  assert.equal(rawReceipt(key), null);
+});
+
 test("broken, inaccessible or conflicting receipts block signing, even in another tab", async t => {
   const store = mockStorage(t);
   const key = receiptKey("squad");
