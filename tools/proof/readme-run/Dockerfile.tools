@@ -1,0 +1,11 @@
+# The browser executable is supplied from the workspace's pinned Playwright revision.
+# This build has no source context, package registry credentials or wallet state.
+FROM mcr.microsoft.com/devcontainers/javascript-node@sha256:56a7d5570b644ed88c4ab3529f46bd662d656ebe9e73de06076af91a75fa8f3e
+USER root
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates fonts-liberation libasound2t64 libatk-bridge2.0-0t64 libatk1.0-0t64 \
+    libatspi2.0-0t64 libcairo2 libcups2t64 libdbus-1-3 libdrm2 libgbm1 libglib2.0-0t64 \
+    libnspr4 libnss3 libpango-1.0-0 libx11-6 libxcb1 libxcomposite1 libxdamage1 \
+    libxext6 libxfixes3 libxkbcommon0 libxrandr2 python3-yaml \
+    && python3 -c "import yaml" && rm -rf /var/lib/apt/lists/*
+USER node

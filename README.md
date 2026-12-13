@@ -22,20 +22,17 @@
 
 ---
 
-## What works today
+## Open a squadron
 
-- We have opened and closed real positions on mainnet from a Squads vault.
-- Every proposal is decoded on your device in plain words: who gets paid, how much, from which vault.
-- Duplicate payments, depegged stablecoins, and trades too big for the pool are flagged before anyone votes.
-- Before you sign, OpenSquadron reads the transaction from two independent RPCs and compares them byte-for-byte. If one byte differs, you cannot sign.
-- Squads V4 members, permissions, thresholds, and time locks are enforced on-chain and managed in one place.
-- AI agents can watch the treasury and draft proposals for you. Their key can propose and nothing else.
+OpenSquadron is an open-source interface for [Squads v4](https://squads.so/) multisigs on Solana. Folio built it to manage shared vaults. Anyone can inspect a squadron using its public address. A connected wallet can take the actions its members have authorized.
 
-## Boring is good for a corporate treasury
+- **Start with the vault.** Check the selected vault, token amounts, open positions and proposals waiting for you. Save an address or find squadrons by wallet.
+- **Prepare a request.** Send SOL or tokens, review a swap or propose a change to members, permissions or the approval threshold.
+- **Review together.** Read the recipients and amounts, compare what the proposal changes and check who can vote or execute. An approved proposal may still have a time lock.
+- **Connect a site.** Use the [browser companion](apps/extension/README.md) to bring a supported request into a separate review screen. The site receives the selected vault address and a proposal result.
+- **Delegate drafting.** When enabled, an agent can monitor a squadron and prepare proposals. Members keep the votes and execution.
 
-Perps trading is exciting, but perpetuals are for more than moonboys YOLOing a 25x long with their feet. Managing a corporate treasury takes security, reliability, transparency, accuracy, and trustlessness. What you want is boring. What you want is OpenSquadron.
-
-OpenSquadron is an interface for Squads V4 vaults on Solana, live at https://app.opensquadron.com. At Folio, we needed a better way to manage our own corporate multisig vaults, so we built OpenSquadron for ourselves and are releasing it as a free public good, open source, open licensed under AGPL-3.0.
+[Run the demo locally](#run-it-locally) to explore without a wallet. This guide describes the source tree. The hosted version, native builds, earlier recordings and mainnet evidence can cover different revisions.
 
 ## Vault-owned hedging on Jupiter Perps and Phoenix
 
@@ -45,12 +42,9 @@ A treasury that holds SOL carries SOL risk. The hedge planner shows your exposur
 
 *The hedge planner: pick a hedge ratio, see the collateral, leverage, liquidation price and what a SOL drop does.*
 
-## Built to stop blind signing
+## Review before signing
 
-Until six weeks ago, the largest hack in crypto history was Bybit. $1.5 billion gone in one transaction. Every signer approved it. None of them could see what they were really signing.
-
-- **On-device decoding:** Every proposal is decoded on your device in plain words: who gets paid, how much, from which vault.
-- **Pre-vote checks:** Duplicate payments, depegged stablecoins, and trades too big for the pool are flagged before anyone votes. Every price shows its source and age from CoinGecko and CoinMarketCap.
+Open a proposal to see its vault, recipients, amounts and current approval state. The client decodes supported instructions on the device and calls out unknown instructions. Available checks include repeated payments, price differences and trade size relative to liquidity. A missing price or an incomplete read can leave a check unavailable.
 
 <img src="docs/readme/proposal-decoded.jpg" alt="A decoded proposal with approvals and the two-RPC check" width="720">
 
@@ -62,24 +56,23 @@ Squads V4 members, permissions, thresholds, and time locks are enforced on-chain
 
 *Members, threshold, time lock and config authority, read from chain.*
 
-Before you sign, OpenSquadron reads the transaction from two independent RPCs and compares them byte-for-byte. If one byte differs, you cannot sign. Every approval goes through a review sheet with "Hold to approve".
+The member's device checks the relevant accounts with two providers. If their reads disagree, it stops the signing flow. The review sheet shows the proposed action before the wallet opens.
 
 <img src="docs/readme/review-sheet.jpg" alt="Review sheet with Hold to approve" width="720">
 
 *The review sheet: the decoded transaction, checked on this device, then hold to approve.*
 
-AI agents can watch the treasury and draft proposals for you. Their key can propose and nothing else. Humans vote, humans execute.
+Opening a proposal, voting on it and executing it are separate actions. Review the current threshold, time lock and permissions on the selected squadron.
 
 ## Proof on mainnet
 
 Every transaction in [Mainnet proof](#mainnet-proof) is on Solana mainnet and recorded in a file under [`proof/`](proof), with links to Solscan. `npm run verify` re-checks the annotated signatures under `proof/` against mainnet.
 
-## Hackathon progress and what is next
+## Project status
 
-- **Built during this hackathon:** Everything described above, from our first commit on 2026-12-04 to the live web app.
-- **Next:** iPhone and Android Seeker apps are actively in development.
+The [Android](apps/android) and [iOS](apps/ios) clients are in development. The [mainnet records](#mainnet-proof) describe particular historical flows and the wallets used to run them. Check the [limits](#limits) before interpreting that evidence.
 
-OpenSquadron is an independent project. It is not affiliated with Squads Labs. Built for the Solana Perps and Prediction Markets hackathon. Licensed under AGPL-3.0-only.
+OpenSquadron is an independent project with no affiliation to Squads Labs. It began during the Solana Perps and Prediction Markets hackathon and is licensed under AGPL-3.0-only.
 
 ---
 
@@ -89,9 +82,7 @@ OpenSquadron is an independent project. It is not affiliated with Squads Labs. B
 
 ## The problem
 
-A team that keeps its treasury in a Squads multisig holds SOL it may not want full exposure to. Hedging it today means one person moves funds to a personal wallet and trades there, or the members approve a transaction built in some other tool. A Squads approval does not commit to the content of the proposal: whoever serves the transaction account decides what a signer sees. A member asked to approve a perps order is asked to trust bytes their own client never decoded.
-
-OpenSquadron keeps the position inside the multisig. The vault PDA owns the short. Every step (open, close, any transfer) is a Squads proposal that each member's device reads from two independent RPC endpoints, decodes, simulates as the vault, and refuses to approve if it cannot decode it. The time lock gives members a window to look before execute.
+A group that holds SOL may want to reduce its exposure while keeping funds under shared control. Here the vault owns the position. Members can examine the proposed change and use their existing Squads permissions to decide whether it goes ahead.
 
 ## How a hedge goes through the squadron
 
@@ -106,23 +97,23 @@ OpenSquadron keeps the position inside the multisig. The vault PDA owns the shor
 
 ## Screens
 
-The web app registers each screen by folder under [`apps/web/src/features/`](apps/web/src/features/). An unfinished screen is not in the build.
+The web app registers screens by folder under [`apps/web/src/features/`](apps/web/src/features/). Availability depends on the network, the member's role and configured services.
 
 | Area | Screens |
 |---|---|
 | Wallet and setup | Connect (Wallet Standard wallets, Mobile Wallet Adapter on Android browsers, or watch an address with no key), Settings (network, the RPC endpoint pair, explorer, theme) |
 | Squadrons | Squadron list (add by address, link, QR, or "find with my key"), Create squadron, Members, propose a member, threshold or time-lock change, Health checks (for example durable nonces, which keep a signed transaction valid indefinitely) |
-| Treasury | Overview, Assets with Receive, Send SOL or SPL tokens as a proposal, Activity with CSV and JSON export and rent reclaim, Address book |
+| Treasury | Overview, Assets with Receive, Send SOL or SPL tokens as a proposal, Swap, Activity with CSV and JSON export and rent reclaim, Address book |
 | Proposals | Proposal list, decoded proposal detail with venue and check panels, the hold-to-confirm sheet for approve, reject, execute and cancel, Import a transaction message as a proposal |
 | Hedging | Hedge planner, Positions per venue with Close, Risk (exposure, runway, stress table), Market (prices with source and age) |
-| Other | Policy, Notifications, AI apps (MCP pairing), Proof, a landing page that shows a featured squadron's treasury, its short and its hedge proposal, read only |
+| Connections | Apps, Notifications, AI apps and connected sessions, Agents, runs and briefings |
+| Governance | Policy, spending limits, members and permissions |
+| Records | Proof and the public read-only squadron view |
 
 ## Architecture
 
-Two paths run through the system and they never mix.
-
-- **Signing path.** Anything a member signs is decoded on that member's device, from accounts that device read from two independent RPC endpoints and compared byte for byte. No server is trusted for it and no server holds a member key.
-- **Read path.** Valuations, positions, risk, market data and notifications are projections. The web app computes them in the browser from the packages; the server serves them to phones and caches them. A squadron keeps working with nothing but an RPC URL.
+- The signing flow decodes the actions presented for review on the member's device. It uses two independent RPC providers for account checks. The member's wallet holds their signing key.
+- Balances, risk, market data and notifications are derived views. The browser and server use shared packages to calculate them. Available views depend on configured data sources and their freshness.
 
 ### Before a member signs
 
@@ -455,48 +446,57 @@ Each venue and each safety rule the client relies on has a gate run: a tool that
 
 ## Run it locally
 
-Requirements: Node 24 (see `.nvmrc`) and npm. The root `package.json` refuses other major versions.
+Use Git, Node 24 (see [`.nvmrc`](.nvmrc)) and npm. Work from the repository root.
 
 ```sh
 git clone https://github.com/chaintail/opensquadron.git
 cd opensquadron
 npm ci
-npm run typecheck
-npm test
+npm -w @opensquadron/web run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-No key, account or network connection is needed for these: tests run on fixtures, golden vectors and the in-process LiteSVM test kit.
+Open the [example squadron](http://127.0.0.1:5173/s/HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a). Try **Proposals** and open a request to inspect its vault, instructions and votes. This development build uses recorded data for the example. You can explore without connecting a wallet, running the API or moving funds.
 
-Web app:
+### Run the optional API
+
+The server reads exported environment variables. It requires a port and the expected browser origin for sign-in. From another terminal in the repository root, start a local health check with a disposable database and no external RPC.
 
 ```sh
-npm -w @opensquadron/web run dev      # http://localhost:5173
-npm -w @opensquadron/web run build    # static build in apps/web/dist
+HOST=127.0.0.1 PORT=4321 SIWS_ORIGIN=http://127.0.0.1:5173 \
+  DATABASE_PATH=:memory: RPC_URL=http://127.0.0.1:4322 \
+  npm -w @opensquadron/server start
 ```
 
-With no configuration the web app reads mainnet through public RPC endpoints; set your own endpoint pair in Settings. Connect a Wallet Standard wallet to sign, or watch any squadron address with no key.
+In a separate terminal, run `curl --fail --silent http://127.0.0.1:4321/v1/health`. A successful response includes a list of providers. The loopback RPC address in the example intentionally has no data source. Stop both services with Ctrl+C. Settings in the in-memory database disappear when the API stops.
 
-Server:
+### Use live data
+
+Run `npm -w @opensquadron/web run build` to generate `apps/web/dist`. Serve it with a fallback to `index.html` for application routes. The static build omits the recorded development provider. A standalone build starts with the public RPC for the selected network. Configure a second independent provider in Settings for verified reads and signing. The hosted mainnet configuration uses a server proxy and a public secondary by default.
+
+See [`.env.example`](.env.example) for a short list of settings and the [server configuration example](apps/server/ops/server.env.example) for the deployment options. The server requires its own environment. A file copied into the repository root will not set those values for the start command. Only public settings belong in web builds.
+
+| Setting | Purpose |
+|---|---|
+| `VITE_SERVER_URL` | Public API origin used when building the web app. Leave empty for a standalone build. |
+| `ANDROID_CERT_SHA256` | Optional signing certificate fingerprints for Android app links. |
+| `PORT`, `HOST`, `SIWS_ORIGIN` | Server port, listen address and exact browser origin. Sign-in and member services require matching deployment settings. |
+| `DATABASE_PATH` | Location of the API's SQLite database. |
+| `RPC_URL`, `READ_RPC_SECONDARY` | RPC settings for live server data. |
+| `CMC_API_KEY`, `COINGECKO_API_KEY`, `COINGECKO_PLAN` | Optional server-side market data providers. |
+
+Hosted agents require an operator-managed key store and an explicit squadron list. Telegram delivery requires a configured bot, an HTTPS origin, a webhook and a paired recipient. See the [operations guide](apps/server/ops) and [browser companion](apps/extension/README.md) for their separate setup steps.
+
+### Verify the checkout
+
+The browser tests use the Chromium version pinned by Playwright. The deployment configuration tests import `yaml` from Python 3. Install PyYAML through your operating system or in a virtual environment. On Debian the package is `python3-yaml`. Provision the browser and its system libraries while online. The first command below may require administrator access to install operating system packages.
 
 ```sh
-npm -w @opensquadron/server start
+npx --no-install playwright install --with-deps chromium
+python3 -c "import yaml"
+npm run verify -- --offline
 ```
 
-Deployment files (Dockerfile, Compose, Caddy and tunnel examples) are in [`apps/server/ops`](apps/server/ops).
-
-### Environment
-
-Copy `.env.example` to `.env`. Every variable is optional and documented there; `.env` is ignored by git, and secrets reach the server only through its environment.
-
-| Variable | Used by | Purpose |
-|---|---|---|
-| `VITE_SERVER_URL` | web build | Origin of an OpenSquadron server. Empty builds the app with no server. |
-| `ANDROID_CERT_SHA256` | web build | Android signing certificate fingerprints; when set, the build writes `/.well-known/assetlinks.json`. |
-| `CMC_API_KEY` | server | Enables CoinMarketCap. |
-| `COINGECKO_API_KEY`, `COINGECKO_PLAN` | server | Enables CoinGecko; plan `pro` or `demo`, or empty to detect it. |
-| `PORT`, `HOST` | `tools/gate-server` | Where the device gate server listens. |
-
-The agent host stays off unless `AGENT_KEY_SECRET` is set and the squadron is listed in `AGENT_SQUADRONS`; Telegram alerts need `TELEGRAM_BOT_TOKEN`.
+The offline verifier uses the installed dependencies, repository history, fixtures, golden vectors and LiteSVM. It needs no funded wallet or market data credentials. The [fresh checkout rehearsal](tools/proof/readme-run) also builds the web app and walks through the first visit at two screen sizes with external networking disabled.
 
 ## Tests and gates
 
@@ -518,24 +518,17 @@ Further evidence in the repository:
 
 ## Built during the hackathon
 
-The repository's first commit is dated 2026-12-04 and every commit since is dated on or after that day; `git log --reverse` shows the whole history. All of it was built in the hackathon window:
-
-- The shared TypeScript core: contracts, the two-endpoint Solana client, Squads reads and builders, decoders, `txcheck`, the wording table, exact-decimal risk maths, market data.
-- Three venue adapters behind one registry, each proven by a mainnet gate before it could trade.
-- The web app with every screen listed above, deployed and driven through the full hedge loop on mainnet.
-- The server: sessions, read routes, RPC proxy, proposal watcher and notifications, agent and MCP hosts, deployment files.
-- The Android and iPhone chain cores, wallet bridges and sign logic.
-- The proof tooling: golden vectors, the LiteSVM harness, the 783-case three-language decode diff, the gate tools and `npm run verify`.
+The original hackathon work covered the shared TypeScript core, venue adapters, web interface, hosted APIs, mobile chain libraries and proof tools. The mainnet examples above describe specific runs from that period. Later changes to the interfaces, adapters and operational tooling have their own tests.
 
 ## Limits
 
 - **Percolator close.** The Percolator market-maker close is refused, so the vault cannot close a Percolator position against the market maker. The Percolator runs above use a direct bilateral trade against the project's own counterparty. Percolator's Round 4 markets settled on 2026-12-07, so the hedge planner shows its row as "Markets closed"; the planner proposes on Jupiter Perps and Phoenix.
-- **Hosted agent off.** The agent host ships off by default (`AGENT_KEY_SECRET` unset, `AGENT_SQUADRONS` empty); an unlisted squadron gets `AGENT_NOT_OFFERED`. The agent screens are not in the web app yet.
-- **Phone screens.** The Android and iPhone apps carry the chain cores, the wallet bridges and the sign logic. Their screens use the platform's default components and are held for the design pass.
-- **Wallets in the mainnet runs.** The two web-app runs signed through a Wallet Standard signer injected into the browser by the run driver. Phantom, Solflare and Backpack are listed by the Connect screen but have not yet been driven through the full loop.
-- **Swap.** Vault swaps are proven through the packages (`proof/gates/s1.json`); there is no swap screen. A swap transaction can be brought in through Import.
-- **New squadron in the list.** After Create, the new squadron does not appear in the squadron list on its own; add it by address.
-- **Notifications and AI-app pairing.** These screens are built against the server's API, but delivery to Telegram and MCP pairing have not been run end to end through the web app.
+- **Agents.** The server requires `AGENT_KEY_SECRET`, a configured key store and an entry in `AGENT_SQUADRONS`. An unlisted squadron cannot enroll. Private history requires a member session. Keep agent permissions limited to proposing.
+- **Mobile.** The Android and iPhone source trees include native screens and wallet integrations. A simulator or emulator result covers only the tested build and scenario. Device wallets, app distribution and push delivery need separate checks.
+- **Wallets.** The two historical web mainnet runs used an injected Wallet Standard signer. They do not establish compatibility with every extension or mobile wallet.
+- **Swaps and apps.** The available routes depend on the quote provider, eligible tokens and the current transaction. A site can request a proposal only for supported actions. It cannot use that approval to execute a vault transfer.
+- **Local storage.** If this browser cannot save a newly created squadron, copy its address from the confirmation screen before leaving.
+- **Hosted integrations.** Real message delivery, third-party assistant pairing and public RPC availability depend on deployment configuration and the external services.
 
 ## License
 
