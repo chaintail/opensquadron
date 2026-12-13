@@ -120,6 +120,8 @@ async function approveThenExecute(page: Page, info: TestInfo, tag: string) {
   await expect(page.getByTestId("s11-result")).toContainText("Executed", { timeout: 15_000 });
   await expect(page.getByTestId("s11-step-request")).toHaveAttribute("data-state", "done");
   await expect(page.getByTestId("s11-step-keeper")).toHaveAttribute("data-state", "now", { timeout: 10_000 });
+  await expect(page.getByTestId("s11-step-fill")).toContainText("Outcome pending");
+  await expect(page.getByTestId("s11-step-fill")).not.toContainText("Filled");
   await expect(page.getByTestId("s11-step-keeper")).toContainText(/expires\sin\s0:\d\d/);
   if (tag === "filled") await shot(page, info, "s11-settlement-pending");
   expect(await signed(page)).toBe(2);

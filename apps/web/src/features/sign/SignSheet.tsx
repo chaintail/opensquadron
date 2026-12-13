@@ -17,7 +17,7 @@ import { needsPriceAck } from "../intel/priceGate.ts";
 import type { SigningGate } from "./swapMarket.ts";
 import { FLAG_TITLES, W } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
-import { amountOf, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, cancelOutcome, cancellationReceipt, rejectionReceipt, resultWord, settlesByKeeper, sheetPlacard, summaryOf } from "./model.ts";
+import { additionalTerms, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, cancelOutcome, cancellationReceipt, rejectionReceipt, resultWord, reviewTerms, settlesByKeeper, severalOrders, sheetPlacard } from "./model.ts";
 import { KvRows, Skeleton } from "./parts.tsx";
 import type { AuthorityReview } from "./useAuthorityReview.tsx";
 import type { Phase } from "./useSignFlow.ts";
@@ -161,8 +161,13 @@ function ActionList({ actions, blocked, tokenPayments }: {
   actions: readonly DecodedAction[]; blocked?: boolean; tokenPayments: SigningRead["tokenPayments"];
 }) {
   if (actions.length === 0) return null;
-  const words = actions.map(a => blocked && a.kind === "unknown" ? describe(a, BLOCKED_WORDING) : proposalDescription(a));
+  const words = actions.map(a => {
+    const d = blocked && a.kind === "unknown" ? describe(a, BLOCKED_WORDING) : proposalDescription(a);
+    return { ...d, lines: [...d.lines, ...additionalTerms(a)] };
+  });
   const many = actions.length > 1;
+  const repeatedCollateral = actions.filter(a => a.kind === "perp.collateral" ||
+    (a.kind === "perp.open" || a.kind === "perp.close") && a.collateral).length > 1;
   const payments = paymentReview(actions);
   const mints = [...new Set(actions.flatMap(a => {
     const unverified = unverifiedMints(a);
@@ -174,6 +179,9 @@ function ActionList({ actions, blocked, tokenPayments }: {
       {payments?.notes.map(note => (
         <div className="sg-warn sg-warn--warn os-t-body-small" key={note}>{note}</div>
       ))}
+      {repeatedCollateral && <p className="sg-note os-t-body-small">
+        Separate instructions can move the same collateral. Review each step without adding the amounts.
+      </p>}
       <ol className="os-card sg-acts__list">
         {words.map((d, i) => (
           <li key={i} className="sg-act" data-testid={`s11-action-${i}`} data-kind={actions[i]!.kind}>
@@ -409,7 +417,7 @@ function SettlementSteps({ settlement, signature, at }: { settlement: Settlement
         testId="s11-step-keeper"
       />
       {!s || s.state === "pending" ? (
-        <Step n={3} state="todo" word="Filled" detail="The position changes when a keeper fills the request." testId="s11-step-fill" />
+        <Step n={3} state="todo" word="Outcome pending" detail="The position changes when a keeper fills the request." testId="s11-step-fill" />
       ) : s.state === "filled" ? (
         <Step
           n={3}
@@ -446,9 +454,10 @@ export function SignSheet(props: SignSheetProps) {
   const read: SigningRead | undefined = "read" in phase ? phase.read : undefined;
   const actions = read?.actions ?? projection?.actions ?? [];
   const batch = read?.batch;
+  const isBatch = read ? read.txKind === "batch" : projection?.kind === "batch";
+  const terms = !isBatch && actions.length ? reviewTerms(actions) : undefined;
   const summary = batch ? `Batch of ${batch.size} ${batch.size === 1 ? "item" : "items"}`
-    : actions.length ? summaryOf(actions) : undefined;
-  const amount = actions.length ? amountOf(actions) : null;
+    : isBatch ? "Review batch items" : terms?.title;
   const vault = read ? read.vaultIndex : (projection?.vaultIndex ?? null);
   const earlier = !!props.earlier || !read || read.status !== projection?.status ||
     read.statusAt !== projection.statusAt || JSON.stringify(read.actions) !== JSON.stringify(projection.actions);
@@ -495,8 +504,7 @@ export function SignSheet(props: SignSheetProps) {
     }
   }
   const payments = paymentReview(actions);
-  const rows: [string, React.ReactNode][] = [];
-  if (amount) rows.push([(payments?.lines.length ?? 0) > 1 ? "Transfer total" : "Amount", amount]);
+  const rows: [string, React.ReactNode][] = terms?.rows ?? [];
   if (vault !== null) rows.push([batch ? "Batch vault" : "From", `Vault ${vault}`]);
   if (batch && read) {
     rows.push(["Progress", <span data-testid="s11-batch-progress">{batch.executed} of {batch.size} {batch.size === 1 ? "item" : "items"} executed</span>]);
@@ -642,7 +650,9 @@ export function SignSheet(props: SignSheetProps) {
   } else if (phase.p === "done") {
     const after = phase.after;
     const resolvedRead = after ?? phase.read;
-    const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(resolvedRead?.actions ?? projection?.actions ?? []);
+    const orders = resolvedRead?.actions ?? projection?.actions ?? [];
+    const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(orders);
+    const group = keeper && severalOrders(orders);
     const formation = action === "approve" ? after : undefined;
     const executableAt = after && after.status === "approved" && action === "approve" ? after.statusAt + after.timeLockSec * 1000 - after.chainNow + after.readAt : undefined;
     const sealStates: ArrowState[] | undefined = formation
@@ -696,7 +706,8 @@ export function SignSheet(props: SignSheetProps) {
             ) : null}
           </Seal>
         )}
-        {keeper ? null : (
+        {group && <StatusBlock wrap>Order outcomes are unverified. Check each position separately before placing another order.</StatusBlock>}
+        {keeper && !group ? null : (
           <SignatureRow
             signature={phase.signature}
             explorer={explorer("tx", phase.signature)}
@@ -705,7 +716,7 @@ export function SignSheet(props: SignSheetProps) {
             explorerTestId="s11-explorer"
           />
         )}
-        {keeper ? <SettlementSteps settlement={settlement} signature={phase.signature} at={phase.at} /> : null}
+        {keeper && !group ? <SettlementSteps settlement={settlement} signature={phase.signature} at={phase.at} /> : null}
         <Button tone={keeper ? "secondary" : "primary"} wide onClick={onClose} testId="s11-done">
           Done
         </Button>
