@@ -11,6 +11,15 @@ export class LiveDataError extends Error {
   }
 }
 
+/** A deployment without the optional market provider will not recover by retrying.
+ * Keep the public availability code and never expose upstream error text. */
+export class MarketNotConfiguredError extends LiveDataError {
+  constructor() {
+    super("UNAVAILABLE", "This connection does not provide the requested market data.");
+    this.name = "MarketNotConfiguredError";
+  }
+}
+
 /** HTTP 429 from the app server's REST routes, with its Retry-After. */
 export function serverRateLimited(response: Response): LiveDataError {
   const error = new LiveDataError("RATE_LIMITED", `Server read failed (${response.status})`);
