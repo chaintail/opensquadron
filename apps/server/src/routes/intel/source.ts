@@ -64,7 +64,7 @@ export async function decodeProposalView(
   });
   if (view.kind === "config") {
     const { transaction, read } = await context();
-    const decoded = decodeConfigTransaction(transaction, snapshot);
+    const decoded = decodeConfigTransaction(transaction, snapshot, { proposal: view });
     if (decoded.index !== view.index || decoded.creator !== view.creator) throw new Error("Config transaction changed");
     return { ...view, read, actions: decoded.actions, flags: decoded.flags };
   }

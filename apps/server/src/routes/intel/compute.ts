@@ -106,8 +106,11 @@ export async function proposalFindings(input: IntelInputs): Promise<Finding[]> {
   const clock = input.clock ?? (() => now);
   const read = publicRead(proposal.read);
   const view: ProposalView = { ...proposal, read };
+  const obsolete = proposal.kind === "config" && proposal.stale &&
+    (proposal.status === "approved" || proposal.status === "active" || proposal.status === "draft");
   const sources: Reading<string>[] = [
-    { value: `proposal ${proposal.index} is ${proposal.status}`, source: "chain", observedAt: now, slot: snapshot.slot, stale: false, endpoint: read.endpoints[0] },
+    { value: `proposal ${proposal.index} is ${proposal.status}${obsolete ? " but can no longer execute" : ""}`,
+      source: "chain", observedAt: now, slot: snapshot.slot, stale: false, endpoint: read.endpoints[0] },
     { value: `squadron snapshot at slot ${snapshot.slot}`, source: "chain", observedAt: now, slot: snapshot.slot, stale: false, endpoint: read.endpoints[0] },
   ];
   const swaps = proposal.actions.filter((a): a is Extract<DecodedAction, { kind: "swap" }> => a.kind === "swap");
