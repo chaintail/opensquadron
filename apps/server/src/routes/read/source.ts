@@ -2,7 +2,7 @@ import { TOKEN_PROGRAM_IDS, ValuedBalanceSchema } from '@opensquadron/contracts'
 import type { Address, Ctx, ProposalView, RpcClient, SquadronSnapshot, ValuedBalance } from '@opensquadron/contracts';
 import { createKeylessMarket, keylessAsset } from '@opensquadron/market';
 import type { KeylessMarket } from '@opensquadron/market';
-import { findMemberNonceAccounts, healthFindings, loadProposals, loadSquadron } from '@opensquadron/squads';
+import { findMemberNonceAccounts, healthFindings, loadProposalHistory, loadSquadron } from '@opensquadron/squads';
 import { createJupiterReader } from '@opensquadron/venue-jupiter';
 import { compare } from '@opensquadron/risk';
 import { HttpError } from '../../core/errors.ts';
@@ -32,18 +32,13 @@ export function createChainReadSource(rpc: RpcClient, options: {
   async function proposals(snapshot: SquadronSnapshot): Promise<ProposalView[]> {
     let pending = proposalsBySnapshot.get(snapshot);
     if (!pending) {
-      pending = (async () => {
-        const result: ProposalView[] = [];
-        let beforeIndex: string | undefined;
-        // An incomplete scan must not become a smaller pending count or a health pass.
-        for (let page = 0; page < 20; page++) {
-          const rows = await loadProposals(rpc, snapshot.multisig, { limit: 50, beforeIndex, minContextSlot: snapshot.slot });
-          result.push(...rows);
-          if (rows.length < 50) return result;
-          beforeIndex = rows.at(-1)!.index;
-        }
-        throw new Error('Proposal scan exceeded 1000 retained proposals');
-      })();
+      // Overview, health and the hosted read-only tools share one complete verified walk
+      // per projection. Never derive an authoritative count from a recent list or a GPA hint.
+      pending = loadProposalHistory(rpc, snapshot.multisig, {
+        minContextSlot: snapshot.slot,
+        expectedTransactionIndex: snapshot.transactionIndex,
+        signal: AbortSignal.timeout(60_000),
+      });
       proposalsBySnapshot.set(snapshot, pending);
     }
     return pending;

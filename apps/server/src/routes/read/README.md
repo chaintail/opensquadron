@@ -35,8 +35,11 @@ underlyings by minus/plus 20 percent, holding stablecoins constant. Decimal divi
 uses eight places with half-even rounding. These are linear scenarios; future
 fees, liquidation paths and keeper fills are not simulated.
 
-Pending count walks retained proposals in pages of 50, with a 1,000-proposal bound;
-exhausting the bound fails the response. Stale draft/active/config proposals do not
+Pending count and health share one complete paired read per snapshot with the hosted
+read-only tools. SQ-01 checks every index including closed accounts and verifies
+retained payloads against the current multisig. The inclusive limits are 10,000
+indexes, 5,000 retained proposals and a 60-second deadline. Exceeding the limits
+or losing a verified response leaves the count unavailable. Stale draft/active/config proposals do not
 count, while already approved vault and batch proposals survive staleness. Health
 runs the shared H1–H7 checks and attempts member nonce-account discovery. Signature
 history is not scanned; H6 explicitly reports unread evidence as review.
