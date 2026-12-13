@@ -5,6 +5,7 @@
  * The device keeps explicit choices and addresses awaiting creation confirmation. Live
  * discovery results belong to the active key and are never written as a batch.
  */
+import { U64Schema } from "@opensquadron/contracts";
 import { isAddress } from "../../app/address.ts";
 
 export interface PendingCreated {
@@ -160,19 +161,33 @@ export function roster(b: Book, listed: readonly string[]): { active: string[]; 
 
 const LINK_PATH = /^\/s\/([1-9A-HJ-NP-Za-km-z]{32,44})(?:\/(?:p|proposals)\/[0-9]+)?\/?$/;
 
-export type Parsed = { ok: true; multisig: string } | { ok: false };
+export type Parsed = { ok: true; multisig: string; proposal?: string } | { ok: false };
+
+const PUBLIC_PROPOSAL = /^https:\/\/app\.opensquadron\.com\/s\/([1-9A-HJ-NP-Za-km-z]{32,44})\/(?:proposals|p)\/([1-9][0-9]{0,19})\/?$/;
+export function proposalPath(multisig: string, index: string) {
+  return "/s/" + multisig + "/proposals/" + index;
+}
 
 /** An address, an https link `/s/<multisig>` (with or without `/proposals/<index>` or `/p/<index>`), or `opensquadron://s/<multisig>`. */
 export function parseSquadronInput(text: string): Parsed {
   const t = text.trim();
   if (isAddress(t)) return { ok: true, multisig: t };
+  // Only an exact, public review route can carry an index. No fragments, query, action or redirect.
+  // A self-hosted /p/ link still imports an address as it did in previous versions.
+  const proposal = PUBLIC_PROPOSAL.exec(t);
+  if (proposal) {
+    const [, key, index] = proposal;
+    return key && index && isAddress(key) && U64Schema.safeParse(index).success
+      ? { ok: true, multisig: key, proposal: index } : { ok: false };
+  }
   let url: URL;
   try {
     url = new URL(t);
   } catch {
     return { ok: false };
   }
-  if (url.username || url.password) return { ok: false };
+  if (url.username || url.password || url.pathname.includes("/proposals/") ||
+      (url.hostname === "app.opensquadron.com" && url.pathname.includes("/p/"))) return { ok: false };
   if (url.protocol === "https:" || url.protocol === "http:") {
     const m = LINK_PATH.exec(url.pathname);
     if (m?.[1] && isAddress(m[1])) return { ok: true, multisig: m[1] };
