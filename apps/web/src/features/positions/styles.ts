@@ -110,6 +110,10 @@ export const positionsCss = String.raw`
 /* empty and error: next to where the positions go */
 .s19-note{display:flex;flex-direction:column;align-items:flex-start;gap:${v("space.3")};padding:${v("space.5")} ${v("space.4")}}
 .s19-note h2,.s19-note p{margin:0}
+.s19-return{display:flex;align-items:center;gap:${v("space.2")};flex-wrap:wrap;max-width:100%}
+.s19-return__status{flex-basis:100%;overflow-wrap:anywhere}
+.s19-return__steps{padding-inline-start:${v("space.5")};display:grid;gap:${v("space.2")};margin:0}
+.s19-sheet summary{cursor:pointer;padding-block:${v("space.2")}}
 .s19-note p{color:${v("color.text.secondary")}}
 .s19-note--stop{border-color:${v("color.verdict.stop")}}
 
