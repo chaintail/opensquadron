@@ -5,6 +5,7 @@ import { COMPANION_ID } from "./companion.ts";
 import { compatibility, destinations, DEVICES, initialDevice, initialIntent, REQUESTS } from "./compatibility.ts";
 import type { Condition, Device, Intent } from "./compatibility.ts";
 import type { Site, Vault } from "./sites.ts";
+import type { FollowUp } from "./outcome.ts";
 
 export function SetupGuide({ inReview = false }: { inReview?: boolean }) {
   return (
@@ -33,13 +34,14 @@ interface Props {
   vault: Vault;
   installed: boolean;
   condition: Condition;
+  followUps: readonly FollowUp[];
   onClose: () => void;
   onOpen: () => void;
   onSettings: () => void;
 }
 
 /** An intent chooser, never an automatic probe of the third-party website. */
-export function SiteDecision({ multisig, site, vault, installed, condition, onClose, onOpen, onSettings }: Props) {
+export function SiteDecision({ multisig, site, vault, installed, condition, followUps, onClose, onOpen, onSettings }: Props) {
   const [device, setDevice] = useState<Device>(() => initialDevice(navigator.userAgent));
   const [intent, setIntent] = useState(() => initialIntent(site.kind));
   const { route, message } = compatibility(device, intent, condition !== "network");
@@ -90,7 +92,12 @@ export function SiteDecision({ multisig, site, vault, installed, condition, onCl
         {available && condition !== "ok" && condition !== "network" && <p>{explanation[condition]}</p>}
         {eligible && <p>Sharing reveals balances and activity. Use Disconnect in Apps or the toolbar to switch sites or vaults.</p>}
       </div>
-      <p className="os-t-caption os-muted">Site error after submission? <Link to={links.proposals} data-testid="apps-check-proposals">Check Proposals</Link> before trying again.</p>
+      {followUps.length ? <div className="os-apps-advice" data-testid="apps-before-repeat">
+        <p className="os-t-body">If you’ve already tried this request, check the previous submission before creating another.</p>
+        <div className="os-apps-actions">
+          {followUps.map(item => <Link className="os-btn os-btn--secondary" key={item.href} to={item.href}>{item.label}</Link>)}
+        </div>
+      </div> : <p className="os-t-caption os-muted">Site error after submission? <Link to={links.proposals} data-testid="apps-check-proposals">Check Proposals</Link> before trying again.</p>}
       {eligible && (
         <Button wide tone="primary" testId="apps-connect" onClick={onOpen}>Open with companion</Button>
       )}

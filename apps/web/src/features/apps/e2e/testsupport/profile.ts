@@ -10,6 +10,7 @@ type Event = Record<string, unknown>;
 interface LocalProfile {
   lease: number;
   enabled: boolean;
+  failResult?: boolean;
   messages: Event[];
   disconnected: number;
   emit: (event: Event) => void;
@@ -47,12 +48,14 @@ function localProfile({ id, key }: { id: string; key: string }) {
         onMessage: { addListener(fn: typeof receive) { receive = fn; } },
         onDisconnect: { addListener(fn: typeof disconnect) { disconnect = fn; } },
         postMessage(event: Event) {
+          if (event.kind === "result" && profile.failResult) throw new Error("Closed site");
           profile.messages.push(event);
           if (event.kind === "open") {
             checked = { origin: event.origin, address: event.address };
             queueMicrotask(() => profile.emit({ kind: "state", stage: "permission" }));
-          } else if (event.kind === "result" && event.status === "declined") {
-            queueMicrotask(() => profile.emit({ kind: "state", stage: "connected" }));
+          } else if (event.kind === "result") {
+            queueMicrotask(() => profile.emit(event.status === "declined"
+              ? { kind: "state", stage: "connected" } : { kind: "closed", reason: "reviewed" }));
           }
         },
         disconnect() { profile.disconnected++; },
@@ -63,8 +66,17 @@ function localProfile({ id, key }: { id: string; key: string }) {
 
 export async function loadProfile(page: Page, baseURL: string, path: string, identity: "wallet" | "watch" = "wallet") {
   const test = await bootFixturePage(page, { identity });
+  await openProfile(page, baseURL, path, CONTROLLER_KEY);
+  return async () => {
+    expect(await walletSignedCount(page)).toBe(0);
+    expect(page.context().pages()).toHaveLength(1);
+    test.assertClean();
+  };
+}
+
+export async function openProfile(page: Page, baseURL: string, path: string, key: string, swap = false, fundedVault?: string) {
   await page.addInitScript(installSigningNetwork);
-  await page.addInitScript(localProfile, { id: COMPANION_ID, key: CONTROLLER_KEY });
+  await page.addInitScript(localProfile, { id: COMPANION_ID, key });
   const host = "https://app.opensquadron.com";
   const loopback = new URL(baseURL);
   if (loopback.hostname !== "localhost") throw new Error("Only a loopback fixture can serve Apps");
@@ -73,24 +85,37 @@ export async function loadProfile(page: Page, baseURL: string, path: string, ide
     const request = route.request();
     const url = new URL(request.url());
     if (request.method() !== "GET" || url.origin !== host) return route.abort();
+    // The default recording lacks SOL in vault 1. Seed the isolated development
+    // bank exactly as the Import harness does, without changing the shared recording.
+    if (fundedVault && url.pathname === "/src/app/devProvider.ts" && !url.searchParams.has("base")) {
+      return route.fulfill({ contentType: "text/javascript", body: `
+        import { createDevProvider as original } from "/src/app/devProvider.ts?base=1";
+        export function createDevProvider() {
+          const base = original();
+          return { async read(name, params, ctx) {
+            const rows = await base.read(name, params, ctx);
+            if (name !== "useBalances" || params.multisig !== ${JSON.stringify(path.split("/")[2])}) return rows;
+            return [...rows, { holder:"vault", vaultIndex:1, owner:${JSON.stringify(fundedVault)},
+              asset: { mint:"SOL", decimals:9 }, amount:"7000000000" }];
+          }};
+        }
+      ` });
+    }
     const local = new URL(loopback.origin);
-    local.pathname = url.pathname;
+    const swapHarness = swap && url.pathname === path;
+    local.pathname = swapHarness ? "/src/features/swap/e2e/harness.html" : url.pathname;
     local.search = url.search;
     const reply = await fetch(local, {
       redirect: "error", headers: { accept: request.headers().accept || "*/*" },
     });
     await route.fulfill({
       status: reply.status, contentType: reply.headers.get("content-type") || "text/plain",
-      body: Buffer.from(await reply.arrayBuffer()),
+      body: swapHarness ? (await reply.text()).replace('src="./harness.tsx"', 'src="/src/features/swap/e2e/harness.tsx"')
+        : Buffer.from(await reply.arrayBuffer()),
     });
   });
-  await page.goto(host + path);
+  await page.goto(host + path + (swap ? "?case=site-shared" : ""));
   await expect(page.getByTestId("apps-vault")).toBeVisible({ timeout: 20_000 });
-  return async () => {
-    expect(await walletSignedCount(page)).toBe(0);
-    expect(page.context().pages()).toHaveLength(1);
-    test.assertClean();
-  };
 }
 
 export function log(page: Page) {
