@@ -117,7 +117,9 @@ export {
   buildMarketOrder,
   buildOpen,
   buildOuterPrelude,
+  buildPhoenixReturn,
   buildWithdraw,
+  checkPhoenixReturnSimulation,
   createPhoenixVenue,
   marketsFromChain,
   phoenixIdleBalance,
@@ -127,4 +129,4 @@ export {
   settlement,
   status,
 } from './builders.ts';
-export type { PhoenixIdleBalance } from './builders.ts';
+export type { PhoenixIdleBalance, PhoenixReturn } from './builders.ts';

@@ -173,6 +173,7 @@ export const ACCOUNT_DISCRIMINANTS = Object.freeze({
   ORDERBOOK: Uint8Array.of(65, 1, 40, 241, 166, 14, 86, 188),
   GLOBAL_TRADER_INDEX: Uint8Array.of(145, 92, 169, 6, 5, 144, 1, 205),
   ACTIVE_TRADER_BUFFER: Uint8Array.of(192, 255, 205, 165, 80, 154, 131, 5),
+  WITHDRAW_QUEUE_HEADER: Uint8Array.of(125, 59, 94, 108, 171, 16, 43, 228),
 });
 
 export const PHOENIX_ORDER_SIDE = Object.freeze({ Bid: 0, Ask: 1 } as const);
