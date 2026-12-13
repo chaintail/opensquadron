@@ -105,7 +105,7 @@ class SquadronScreensTest {
         compose.onNodeWithTag("s03-add").performClick()
         compose.onNodeWithTag("s01-watch-input").performTextInput("not an address")
         compose.onNodeWithTag("s01-watch-input").performImeAction()
-        compose.onNodeWithText("Enter a Solana address or squadron link.").assertIsDisplayed()
+        compose.onNodeWithText("Enter a Solana address or an OpenSquadron link.").assertIsDisplayed()
         compose.onNodeWithTag("s01-watch-open").performClick()
         compose.onNodeWithTag("s03-preview").assertDoesNotExist()
         compose.onNodeWithText("Cancel").performScrollTo().performClick()
