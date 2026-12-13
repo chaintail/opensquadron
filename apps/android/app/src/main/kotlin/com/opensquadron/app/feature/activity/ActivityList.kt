@@ -37,9 +37,21 @@ private fun rememberLabels(store: ActivityLabels): Map<String, String>? {
     return remember(store, revision) { runCatching { store.list() }.getOrNull() }
 }
 
-private class ExportOptions(val available: Boolean) {
+// Capture the selection itself in each button. A local function reference can compare
+// equal to the previous one even after the rows or their permissions have changed.
+private class ExportOptions(
+    val available: Boolean,
+    private val submit: ExportOptions.(LedgerFormat, Boolean) -> Unit,
+) {
     var include by mutableStateOf(false)
     @Volatile var current = true
+
+    fun save(format: LedgerFormat) {
+        if (!current) return
+        val named = available && include
+        include = false
+        submit(format, named)
+    }
 }
 
 @Composable
@@ -60,26 +72,24 @@ internal fun ActivityBody(
     val active = feed.selected?.let { selected -> window.rows.firstOrNull { it.key == selected } }
     val generation = feed.generation
     val filter = filters
-    val options = remember(feed, generation, window, feed.loading, member, contacts, labels, store, filter, ledger, active) {
-        ExportOptions(display.any {
+    val options = remember(feed, generation, window, feed.loading, member, contacts, labels, store, filter, ledger, active, export) {
+        val available = display.any {
             it.label != null || it.sourceName != null || it.recipientName != null || it.creatorName != null
-        })
+        }
+        ExportOptions(available) { format, named ->
+            export.launch(LedgerExport(scope, display, format, window.coverage(), named,
+                sameReport = {
+                    current && ledger && feed.selected == null && !feed.loading &&
+                        feed.generation == generation && feed.window === window && filters == filter
+                },
+                sameNames = {
+                    export.sameContacts(contacts) && runCatching { store.list() }.getOrNull() == labels
+                },
+            ))
+        }
     }
     DisposableEffect(options) {
         onDispose { options.current = false }
-    }
-    fun save(format: LedgerFormat) {
-        val include = options.available && options.include
-        options.include = false
-        export.launch(LedgerExport(scope, display, format, window.coverage(), include,
-            sameReport = {
-                options.current && ledger && feed.selected == null && !feed.loading &&
-                    feed.generation == generation && feed.window === window && filters == filter
-            },
-            sameNames = {
-                export.sameContacts(contacts) && runCatching { store.list() }.getOrNull() == labels
-            },
-        ))
     }
     if (active != null) {
         val selected = ActivityFilters().apply(listOf(active), contacts, labels.orEmpty()).single()
@@ -123,7 +133,7 @@ internal fun ActivityBody(
                             }
                             if (controls) ActivityFilterPanel(scope.tab, filters, window.rows) { filters = it }
                             if (ledger) ExportPanel(options, scope, display.size,
-                                !feed.loading && display.isNotEmpty() && export.pending == null, ::save)
+                                !feed.loading && display.isNotEmpty() && export.pending == null)
                             export.message?.let { Message(it, export.failed) }
                         }
                     }
@@ -332,7 +342,7 @@ private fun ActivityCard(value: DisplayLine, fetching: Boolean, open: () -> Unit
 
 @Composable
 private fun ExportPanel(
-    options: ExportOptions, scope: ActivityScope, count: Int, ready: Boolean, save: (LedgerFormat) -> Unit,
+    options: ExportOptions, scope: ActivityScope, count: Int, ready: Boolean,
 ) {
     Panel {
         Heading("Save activity")
@@ -354,7 +364,7 @@ private fun ExportPanel(
         }
         Actions {
             for (format in LedgerFormat.entries) {
-                OsButton(format.name, { save(format) }, Modifier.testTag("s15-${format.extension}"), enabled = ready)
+                OsButton(format.name, { options.save(format) }, Modifier.testTag("s15-${format.extension}"), enabled = ready)
             }
         }
     }
