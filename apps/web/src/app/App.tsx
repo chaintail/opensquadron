@@ -1,10 +1,9 @@
 /**
  * Settings, wallet identity, verified requests, optional member services, local reads and the shell.
  */
-import { StrictMode, useEffect, useMemo, useRef, useState } from "react";
+import { StrictMode, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
-import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
-import { forgetSharedReads } from "@opensquadron/solana";
+import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { SettingsProvider, useSettings } from "./SettingsProvider.tsx";
 import { IdentityProvider, useIdentity } from "./identity.tsx";
 import { SigningBoundary } from "./SigningBoundary.tsx";
@@ -18,28 +17,13 @@ import { vaultQuery } from "./vaultRefresh.ts";
 import { DataProviderRoot } from "../data/api/index.ts";
 import type { DataProvider } from "../data/api/index.ts";
 import { createDeferredProvider } from "./deferredProvider.ts";
-import { rereadDelay, retryRead, retryReadDelay } from "./readError.ts";
+import { createQueryClient } from "./readClient.ts";
 import { AgentRunReaderProvider } from "../panels/why/data.ts";
 import type { AgentRunReader } from "../panels/why/data.ts";
 
-function createQueryClient(): QueryClient {
-  const client = new QueryClient({
-    defaultOptions: {
-      // A rate-limited read is retried after the server's wait instead of after 1 s and 2 s.
-      // A read whose retries are spent is read again by itself, at most REREADS times, only while the tab is visible.
-      queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: retryRead, retryDelay: retryReadDelay, refetchOnWindowFocus: true, refetchInterval: rereadDelay },
-    },
-  });
-  // A retry or "Try again" after a failed read reads the chain again instead of reusing a kept answer.
-  client.getQueryCache().subscribe((event) => {
-    if (event.type === "updated" && event.action.type === "failed") forgetSharedReads();
-  });
-  return client;
-}
-
 /** Cached reads belong to the endpoints they came from: a change of endpoints drops them. */
-function DataCache({ children }: { children: ReactNode }) {
-  const [client] = useState(createQueryClient);
+function DataCache({ provider, children }: { provider: DataProvider; children: ReactNode }) {
+  const client = useMemo(() => createQueryClient(provider), [provider]);
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
@@ -57,7 +41,7 @@ function AppData({ dataProvider, children }: { dataProvider?: DataProvider; chil
   const data = <DataProviderRoot provider={provider}>{children}</DataProviderRoot>;
   const mainnet = settings.network === "mainnet-beta";
   return (
-    <DataCache key={key}>
+    <DataCache key={key} provider={provider}>
       <MemberLists member={member} />
       <VaultRefresh />
       {dataProvider ? data : (
