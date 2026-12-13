@@ -23,7 +23,8 @@ function counters() {
     methods: {} as Record<string, number>, faults: 0,
   };
 }
-export const origin = "http://127.0.0.1:5817";
+const port = process.env.OSQ_CAPACITY_PORT === "5819" ? 5819 : 5817;
+export const origin = `http://127.0.0.1:${port}`;
 
 export async function serve(
   context: BrowserContext, www: string, size: LedgerSize, historyMode: HistoryMode = "available",
@@ -35,7 +36,8 @@ export async function serve(
   let counted = { primary: hit(), secondary: hit() };
   let metrics = counters();
   let firstHistory = 0;
-  let hold: { side: "primary" | "secondary"; waiting: boolean; pending: PromiseWithResolvers<void> } | undefined;
+  let unequal = 0;
+  let hold: { side: "primary" | "secondary"; index: number; waiting: boolean; pending: PromiseWithResolvers<void> } | undefined;
   let now = time, fault: Fault = "none", inFlight = 0, last = performance.now();
   const readTime = () => clock === "wall" ? Date.now() : now;
   const activity = () => { last = performance.now(); };
@@ -59,7 +61,7 @@ export async function serve(
 
   // No outbound operation is possible. The actual queue, cache, failover and
   // limits use defaults. Only the clock and provider responses are controlled.
-  const config = loadConfig({ PORT: "5817", DATABASE_PATH: ":memory:", SIWS_ORIGIN: origin });
+  const config = loadConfig({ PORT: String(port), DATABASE_PATH: ":memory:", SIWS_ORIGIN: origin });
   const runtime = await injection.run({
     providers, history: historyMode, env: {}, now: readTime,
     sleep: async ms => {
@@ -83,9 +85,8 @@ export async function serve(
           metrics.blocked++;
           return new Response(null, { status: 403 });
         }
-        // Transaction 500 is outside the newest browsing window. Stop only a
-        // strict full read, after the earlier rows could already be displayed.
-        if (hold?.side === "primary" && addresses(call).some(k => ledger.transactions.get(k) === 500)) {
+        // Stop on a chosen payload outside the newest browsing window.
+        if (hold?.side === "primary" && addresses(call).some(k => ledger.transactions.get(k) === hold!.index)) {
           hold.waiting = true;
           await hold.pending.promise;
         }
@@ -170,7 +171,7 @@ export async function serve(
   try {
     await new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      server.listen(5817, "127.0.0.1", resolve);
+      server.listen(port, "127.0.0.1", resolve);
     });
     await context.routeWebSocket("**/*", socket => socket.close());
     await context.route("**/*", async route => {
@@ -206,11 +207,13 @@ export async function serve(
           } });
         }
         try {
+          const different = fault === "disagree" && addresses(call).includes(multisig);
+          if (different) unequal++;
           const json = ledger.answer(call, fault === "disagree");
           note(call, "secondary");
           // Stall the browser's independent read after capturing its old reply.
           // The public server can finish every HTTP request before navigation.
-          if (hold?.side === "secondary" && addresses(call).some(k => ledger.transactions.get(k) === 500)) {
+          if (hold?.side === "secondary" && addresses(call).some(k => ledger.transactions.get(k) === hold!.index)) {
             hold.waiting = true;
             await hold.pending.promise;
           }
@@ -234,10 +237,11 @@ export async function serve(
     return {
       ledger, config, seen, close,
       mode(next: Fault) { fault = next; },
-      holdStrictRead(side: "primary" | "secondary" = "primary") {
+      unequalReplies: () => unequal,
+      holdStrictRead(side: "primary" | "secondary" = "primary", index = 500) {
         assert.ok(!hold);
         const pending = Promise.withResolvers<void>();
-        hold = { side, waiting: false, pending };
+        hold = { side, index, waiting: false, pending };
         return {
           waiting: () => hold?.waiting === true,
           release: () => { hold = undefined; pending.resolve(); },

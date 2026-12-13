@@ -53,6 +53,20 @@ Open Activity directly as a signed-out visitor. Each case uses a fresh browser a
 
 In this profile `ms` is elapsed time since the case started. Read the timestamps as cumulative and the request counts as separate phases. `retrySeconds` records the server's requested delay. These cases measure the pinned build and local fixtures. The exact point of refusal depends on other traffic and how much of the public window remains.
 
+### Activity proposal ranges
+
+Reserve loopback `127.0.0.1:5819` for this independent profile. Use a fresh output directory. Allow several minutes for actual expiry and server backoff.
+
+```sh
+node ops/rpc/capacity.ts "$RELEASE" "$MANIFEST_SHA256" "$NEW_OUTPUT" range
+```
+
+Each signed-out visitor opens Activity on the same size treasury of 3,701 proposal numbers with a new browser and public window. Check one number, ten with a simulated closed account, the missing number alone and exactly 500. Every requested number precedes the first page. The script checks the exact proposal and payload sets requested from each provider, retained records and gaps, CSV and JSON data in order, and default exclusion of local names and search text. A gap cannot establish what the closed account contained. Full exports and rent checks must remain unavailable.
+
+Another visit stops a read with the second provider delayed, releases that response, detects a disagreement, then changes the threshold without advancing the highest index. Only a fresh squadron read and another successful range check restore the files. The expiry visit waits for actual elapsed time before checking again. The final control requests full history at 3,701 with the same public limit as the archive profile.
+
+In the range rows of `summary.json`, `ms` measures each action through its browser assertions with a monotonic clock. `elapsedMs` is cumulative and also includes the pause for trailing requests. Each row's `http` counts public RPC and supporting requests. Forwarded primary work appears separately as `upstream` and `denied`, and independent requests as `secondary`. A forwarded RPC also consumes an HTTP call. The full history control uses the cumulative archive timing above. Timings describe this local setup only.
+
 ### Standard desktop journey
 
 **What is measured.** A public visitor opens Overview, follows the link to the active inbox, browses history and opens Activity. The SDK fixtures have 8 or 1,001 proposals, including one old approved and one recent active decision. Both export controls require all 6 or 999 executions in order. The larger visit also loads an older page, explicitly requests full history and repeats that action after reloading Activity late in the same public window. The test checks that a rejected read pauses exports and that the automatic retry reads every proposal and payload from both endpoints after reset. The baseline supplies a valid empty price history so optional data does not affect the public request counts.

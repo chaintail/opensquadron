@@ -15,7 +15,7 @@ export const home = `/s/${multisig}`;
 type Site = Awaited<ReturnType<typeof serve>>;
 export type Visit = {
   page: Page; site: Site; size: LedgerSize;
-  record: (phase: string) => Promise<ReturnType<Site["collect"]>>;
+  record: (phase: string, from?: number) => Promise<ReturnType<Site["collect"]>>;
   advance: (ms: number) => Promise<void>;
 };
 
@@ -29,7 +29,8 @@ export function rehearsal(scenario: string, size: LedgerSize, check: (visit: Vis
     try {
       const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
       const history = scenario === "keyless" || scenario === "temporary" || scenario === "delayed" ? scenario : "available";
-      const wall = scenario === "archive";
+      const ranges = scenario.startsWith("range");
+      const wall = scenario === "archive" || ranges;
       const site = await serve(context, www, size, history, wall ? "wall" : "fixed");
       const phases: object[] = [];
       try {
@@ -41,15 +42,24 @@ export function rehearsal(scenario: string, size: LedgerSize, check: (visit: Vis
         page.on("pageerror", () => { errors++; });
         page.setDefaultTimeout(15_000);
         const started = site.now();
+        const start = performance.now();
+        const timings: Record<string, number> = {};
         if (!wall) await page.clock.setFixedTime(started);
         const advance = async (ms: number) => {
           site.advance(ms);
           await page.clock.setFixedTime(site.now());
         };
-        const record = async (phase: string) => {
+        const record = async (phase: string, from?: number) => {
+          // Time to the asserted UI result. Drain the proxy separately so
+          // completing a request never looks like time spent viewing a file.
+          if (ranges) {
+            assert.ok(from !== undefined && from >= start && !Object.hasOwn(timings, phase));
+            timings[phase] = Math.round(performance.now() - from);
+          }
           await expect.poll(site.idle).toBe(true);
           const row = site.collect();
-          phases.push({ phase, ms: site.now() - started, ...row });
+          const ms = wall ? Math.round(performance.now() - start) : site.now() - started;
+          phases.push({ phase, ms, ...row });
           assert.equal(errors, 0);
           assert.equal(row.faults, 0, phase);
           assert.equal(row.secondaryDenied, 0);
@@ -70,7 +80,7 @@ export function rehearsal(scenario: string, size: LedgerSize, check: (visit: Vis
           throw error;
         }
         writeFileSync(join(output, `${scenario}-${size}.json`), JSON.stringify({
-          version: 1, scenario, pin, size, rateLimitMax, rateLimitWindowMs, phases,
+          version: 1, scenario, pin, size, rateLimitMax, rateLimitWindowMs, phases, ...(ranges ? { timings } : {}),
         }) + "\n", { flag: "wx", mode: 0o600 });
       } finally {
         try { await context.close(); }

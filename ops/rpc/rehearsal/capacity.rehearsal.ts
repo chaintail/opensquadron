@@ -57,7 +57,7 @@ rehearsal("journey", 1001, async visit => {
   await record("reopened");
   await page.getByTestId("s15-read-all").click();
   const alert = page.getByTestId("s15-ledger").getByRole("alert");
-  await expect(alert).toContainText("Exports and rent checks are paused");
+  await expect(alert).toContainText("Full exports and rent checks are paused");
   await held(page);
   const denied = await record("limited");
   assert.ok(denied.publicLimit >= 1 && denied.publicLimit <= 3);
@@ -306,7 +306,7 @@ rehearsal("restart", 1001, async visit => {
   site.mode("archiveLag");
   await page.getByTestId("s15-refresh").click();
   const alert = page.getByTestId("s15-ledger").getByRole("alert");
-  await expect(alert).toContainText("Showing the previous read. Exports and rent checks are paused.", { timeout: 75_000 });
+  await expect(alert).toContainText("Showing the previous read. Full exports and rent checks are paused.", { timeout: 75_000 });
   await expect(page.getByTestId("s15-read-all")).toBeEnabled();
   await expect(page.getByTestId(/^s15-row-[0-9]+$/)).toHaveCount(999);
   await paused(page);
