@@ -29,6 +29,7 @@ import com.opensquadron.app.feature.addressbook.Contact
 import com.opensquadron.app.feature.addressbook.Contacts
 import com.opensquadron.app.feature.addressbook.EditContact
 import com.opensquadron.app.feature.assets.Holding
+import com.opensquadron.app.feature.assets.SourceState
 import com.opensquadron.app.feature.squadrons.Heading
 import com.opensquadron.app.feature.squadrons.Message
 import com.opensquadron.app.feature.squadrons.NavRow
@@ -75,7 +76,7 @@ internal fun SendForm(
     preview: () -> Unit,
 ) {
     val focus = LocalFocusManager.current
-    var choosing by remember { mutableStateOf(false) }
+    var choosing by remember(scope, balances) { mutableStateOf(false) }
     val multi = fields.lines.size > 1
     val first = fields.lines.first()
     fun update(line: PaymentFields) {
@@ -85,6 +86,14 @@ internal fun SendForm(
         Text("From vault ${scope.vaultIndex}", Modifier.weight(1f).testTag("s07-vault"),
             style = MaterialTheme.typography.titleLarge)
         TextButton(onClick = refresh, modifier = Modifier.testTag("s07-refresh")) { Text("Refresh") }
+    }
+    if (balances.assets.none { spendable(it).signum() > 0 }) {
+        Panel {
+            Heading("No funds available to send")
+            Note("Send uses SOL above the rent reserve or a supported associated token account.")
+        }
+        UnavailableSources(balances, scope)
+        return
     }
     Panel {
         if (balances.assets.size == 1) {
@@ -99,7 +108,11 @@ internal fun SendForm(
             Note(if (selected.token2022) "Token-2022 mint" else "Token mint")
             KeyText(selected.mint, full = true)
         }
-        Note("Available · ${Fmt.rawToExact(spendable(selected).toString(), selected.decimals)} ${selected.name}")
+        Note("Available · ${Fmt.rawToExact(spendable(selected).toString(), selected.decimals)} ${selected.name}",
+            Modifier.testTag("s07-available"))
+        val source = balances.sources[selected.mint]
+        if (source != null && source.state == SourceState.Available && source.vault == scope.vault &&
+            source.source?.raw?.toString() == selected.raw) SelectedSource(source, selected)
         if (!multi) {
             AmountEditor(first, "s07-amount", "Amount", ::update)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -113,8 +126,9 @@ internal fun SendForm(
             }
         }
         if (selected.mint == "SOL") Note("Keeps 0.00089088 SOL in the vault for rent.")
-        else Note("Available in the vault’s associated token account.")
+        else if (source == null) Note("Available in the vault’s associated token account.")
     }
+    UnavailableSources(balances, scope)
     val parsed = fields.lines.map { parseRecipient(it.recipient) }
     fields.lines.forEachIndexed { index, line ->
         key(line.id) {
@@ -157,13 +171,17 @@ internal fun SendForm(
         preview()
     }, Modifier.testTag("s07-preview"), tone = ButtonTone.Pass, wide = true)
     Note("Funds move only after the squadron approves and executes the proposal.")
-    if (balances.missing) Note("Some tokens are unavailable. Only verified, supported associated accounts can send.")
     Note("Solana mainnet · Wallet ${Fmt.shortKey(scope.creator.value)}")
 
     if (choosing) OsSheet(true, { choosing = false }, "Choose asset", heading = "Choose asset") {
         for (item in balances.assets) {
             Panel {
-                Text("${item.exact} ${item.name}", style = MaterialTheme.typography.titleMedium)
+                val available = Fmt.rawToExact(spendable(item).toString(), item.decimals)
+                Text("$available ${item.name} available", style = MaterialTheme.typography.titleMedium)
+                val source = balances.sources[item.mint]
+                if (source != null && source.separateRaw.signum() > 0) {
+                    Note("From the associated account · ${source.exact(source.total)} ${item.name} held")
+                }
                 if (item.mint != "SOL") KeyText(item.mint, full = true)
                 OsButton("Choose ${item.name}", {
                     if (item.mint != fields.mint) change(fields.selectAsset(item.mint))

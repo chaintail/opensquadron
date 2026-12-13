@@ -2,9 +2,8 @@ package com.opensquadron.app.feature.send
 
 import com.opensquadron.app.feature.assets.decodeDecimals
 import com.opensquadron.app.feature.assets.decodeToken
-import com.opensquadron.app.feature.members.USD_COIN
+import com.opensquadron.app.feature.assets.simpleTransferMint
 import com.opensquadron.app.feature.squadrons.STOP
-import com.opensquadron.app.feature.swap.WRAPPED_SOL
 import java.math.BigInteger
 import java.util.Base64
 import opensquadron.chaincore.accounts.ConfigTransactionAccount
@@ -41,23 +40,16 @@ internal fun multisigAccount(info: AccountInfo?, address: String): MultisigAccou
 /** Admit classic accounts and the zero-length ImmutableOwner extension only. */
 internal fun checkedToken(info: AccountInfo?, token: TransferAsset.Token, owner: String): BigInteger {
     if (info == null) throw SendStop(CHANGED)
-    val bytes = info.bytes()
-    val simple = bytes.size == 165 || (token.program == Programs.TOKEN_2022 && bytes.size == 170 &&
-        bytes.copyOfRange(165, 170).contentEquals(byteArrayOf(2, 7, 0, 0, 0)))
-    ensureTransfer(simple, UNSUPPORTED_TOKEN)
     val account = decodeToken(info, token.program, Address(owner))
-    ensureTransfer(account.mint == token.mint && !account.frozen, UNSUPPORTED_TOKEN)
+    ensureTransfer(account.mint == token.mint && !account.frozen && account.simple, UNSUPPORTED_TOKEN)
     return account.raw
 }
 
 internal fun checkMint(info: AccountInfo?, token: TransferAsset.Token) {
     // Extension-bearing mints (including transfer fees and hooks) require their own review and fee model.
-    ensureTransfer(info != null && info.address.value == token.mint && info.bytes().size == 82, UNSUPPORTED_TOKEN)
+    ensureTransfer(info != null && info.address.value == token.mint &&
+        simpleTransferMint(info, token.decimals), UNSUPPORTED_TOKEN)
     ensureTransfer(decodeDecimals(info!!, token.program) == token.decimals, CHANGED)
-    when (token.mint) {
-        USD_COIN -> ensureTransfer(token.decimals == 6 && token.program == Programs.TOKEN, UNSUPPORTED_TOKEN)
-        WRAPPED_SOL -> ensureTransfer(token.decimals == 9 && token.program == Programs.TOKEN, UNSUPPORTED_TOKEN)
-    }
 }
 
 internal data class TransferState(

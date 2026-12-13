@@ -1,6 +1,7 @@
 package com.opensquadron.app.feature.assets
 
 import com.opensquadron.app.feature.settings.EndpointPair
+import com.opensquadron.app.feature.swap.WRAPPED_SOL
 import com.opensquadron.app.ui.kit.Fmt
 import java.math.BigInteger
 import java.net.URI
@@ -47,9 +48,15 @@ internal data class Holding(
     val token2022: Boolean = false,
 ) {
     val exact get() = Fmt.rawToExact(raw, decimals)
+    val canonicalUnit get() = when (mint) {
+        PercolatorDecoder.USDC_MINT -> decimals == 6 && !token2022
+        "SOL", WRAPPED_SOL -> decimals == 9 && !token2022
+        else -> true
+    }
     val name get() = when (mint) {
         "SOL" -> "SOL"
-        PercolatorDecoder.USDC_MINT -> "USDC"
+        WRAPPED_SOL -> if (canonicalUnit) "wSOL" else Fmt.shortKey(mint)
+        PercolatorDecoder.USDC_MINT -> if (canonicalUnit) "USDC" else Fmt.shortKey(mint)
         else -> Fmt.shortKey(mint)
     }
 }
@@ -59,12 +66,17 @@ internal sealed interface BalanceRead {
         val items: List<Holding>,
         val earliestSlot: Long,
         val incompleteVaults: Set<Int>,
+        val sources: Map<Holding, TokenSources> = emptyMap(),
+        val checkedMainnetSquadron: Address? = null,
+        val restrictedNative: Set<Int> = emptySet(),
     ) : BalanceRead
     data object Mismatch : BalanceRead
     data object Unavailable : BalanceRead
 }
 
-internal data class TokenAccount(val mint: String, val raw: BigInteger, val frozen: Boolean)
+internal data class TokenAccount(
+    val mint: String, val raw: BigInteger, val frozen: Boolean, val address: Address, val simple: Boolean,
+)
 
 /** SPL base layout, including the Token-2022 account-type byte. Amounts never pass through a float. */
 internal fun decodeToken(info: AccountInfo, program: String, owner: Address): TokenAccount {
@@ -73,10 +85,11 @@ internal fun decodeToken(info: AccountInfo, program: String, owner: Address): To
     require(data.size == 165 || (program == Programs.TOKEN_2022 && data.size > 165 && data[165].toInt() == 2))
     require(data[108].toInt() in 1..2)
     require(Base58.encode(data.copyOfRange(32, 64)) == owner.value)
+    val mint = Base58.encode(data.copyOfRange(0, 32))
+    val validNativeFlag = data[109].toInt() == 0 || mint == WRAPPED_SOL
     return TokenAccount(
-        Base58.encode(data.copyOfRange(0, 32)),
-        BigInteger(1, data.copyOfRange(64, 72).reversedArray()),
-        data[108].toInt() == 2,
+        mint, BigInteger(1, data.copyOfRange(64, 72).reversedArray()),
+        data[108].toInt() == 2, info.address, validNativeFlag && simpleTokenLayout(data, program),
     )
 }
 
@@ -150,18 +163,50 @@ internal class VaultReader(
         return slot to keys
     }
 
-    private fun tokens(index: Int, owner: Address, program: String, minSlot: Long): List<Holding> {
+    private enum class Purpose { Portfolio, Assets, Send }
+
+    private data class TokenPage(val rows: List<Pair<Holding, TokenSources>>, val incomplete: Boolean)
+
+    private fun tokens(index: Int, owner: Address, program: String, minSlot: Long, detailed: Boolean): TokenPage {
         val (slot, addresses) = candidates(owner, program, minSlot)
-        val accounts = verified(addresses, slot).map { requireNotNull(it) }
-        val grouped = accounts.map { decodeToken(it, program, owner) }.groupBy { it.mint }
-        val mints = verified(grouped.keys.toList(), accounts.maxOfOrNull { it.slot } ?: slot)
-        return grouped.entries.mapIndexedNotNull { i, (mint, rows) ->
-            val amount = rows.fold(BigInteger.ZERO) { sum, account -> sum.add(account.raw) }
-            require(amount.bitLength() <= 64)
-            if (amount.signum() == 0) return@mapIndexedNotNull null
-            val decimals = decodeDecimals(requireNotNull(mints[i]), program)
-            Holding(index, mint, amount.toString(), decimals, rows.any { it.frozen }, program == Programs.TOKEN_2022)
+        val accounts = verified(addresses, slot)
+        var incomplete = false
+        val grouped = accounts.mapNotNull {
+            try {
+                decodeToken(requireNotNull(it), program, owner)
+            } catch (failure: IllegalArgumentException) {
+                if (!detailed) throw failure
+                incomplete = true
+                null
+            }
+        }.groupBy { it.mint }
+        val derived = grouped.keys.associateWith { associatedKey(it, program, owner) }
+        val missing = if (detailed) derived.values.mapNotNull { it?.value }.filter { it !in addresses } else emptyList()
+        val keys = (grouped.keys + missing).toList()
+        val verified = keys.zip(verified(keys, accounts.mapNotNull { it?.slot }.maxOrNull() ?: slot)).toMap()
+        val items = grouped.mapNotNull { (mint, rows) ->
+            try {
+                val mintInfo = requireNotNull(verified[mint])
+                val decimals = decodeDecimals(mintInfo, program)
+                val ata = derived[mint]
+                // Manual Send verifies unchanged account lamports. Native token transfers
+                // change those lamports, so keep wrapped SOL in the portfolio only.
+                val supported = mint != WRAPPED_SOL && simpleTransferMint(mintInfo, decimals)
+                val amounts = TokenSources(owner, program, mint, decimals, supported, rows, ata, mintInfo.slot)
+                val checked = when {
+                    !detailed || ata == null || amounts.source != null -> amounts
+                    ata.value in addresses -> amounts.copy(invalid = true)
+                    else -> amounts.withAssociated(verified[ata.value])
+                }
+                if (checked.invalid) incomplete = true
+                if (checked.total.signum() == 0) null else checked.aggregate(index) to checked
+            } catch (failure: IllegalArgumentException) {
+                if (!detailed) throw failure
+                incomplete = true
+                null
+            }
         }
+        return TokenPage(items, incomplete)
     }
 
     suspend fun read(
@@ -169,16 +214,40 @@ internal class VaultReader(
         indexes: List<Int>,
         minSlot: Long,
         onNative: (BalanceRead.Verified) -> Unit = {},
+    ): BalanceRead = readVaults(multisig, indexes, minSlot, Purpose.Portfolio, onNative)
+
+    /** Assets can offer a route into Send. Verify the cluster and directly check any associated
+     * account omitted by discovery, alongside the existing mint request. */
+    suspend fun readAssets(
+        multisig: Address,
+        indexes: List<Int>,
+        minSlot: Long,
+        onNative: (BalanceRead.Verified) -> Unit = {},
+    ): BalanceRead = readVaults(multisig, indexes, minSlot, Purpose.Assets, onNative)
+
+    /** Send already checked both genesis hashes before verifying the member. Share Assets’
+     * detailed discovery so an unrelated closed token account cannot hide a healthy ATA. */
+    suspend fun readForSend(multisig: Address, index: Int, minSlot: Long): BalanceRead =
+        readVaults(multisig, listOf(index), minSlot, Purpose.Send) {}
+
+    private suspend fun readVaults(
+        multisig: Address, indexes: List<Int>, minSlot: Long, purpose: Purpose,
+        onNative: (BalanceRead.Verified) -> Unit,
     ): BalanceRead = try {
         require(indexes.isNotEmpty() && indexes.distinct() == indexes && indexes.all { it in 0..255 })
         val vaults = indexes.associateWith { vaultAddress(multisig, it) }
         var earliest = Long.MAX_VALUE
         val native = runInterruptible(Dispatchers.IO) {
+            if (purpose == Purpose.Assets) rpc.verifyMainnet()
             verified(vaults.values.map { it.value }, minSlot) { earliest = minOf(earliest, it) }
         }
+        val restricted = mutableSetOf<Int>()
         val sol = indexes.mapIndexed { i, index ->
             val account = native[i]
-            if (account != null) require(account.owner.value == Programs.SYSTEM && !account.executable)
+            if (account != null) {
+                require(account.owner.value == Programs.SYSTEM && !account.executable)
+                if (account.dataB64.isNotEmpty()) restricted += index
+            }
             Holding(index, "SOL", account?.lamports?.value ?: "0", 9)
         }
         onNative(BalanceRead.Verified(sol, earliest, indexes.toSet()))
@@ -189,7 +258,9 @@ internal class VaultReader(
                     async {
                         network.withPermit {
                             try {
-                                index to runInterruptible(Dispatchers.IO) { tokens(index, owner, program, earliest) }
+                                index to runInterruptible(Dispatchers.IO) {
+                                    tokens(index, owner, program, earliest, purpose != Purpose.Portfolio)
+                                }
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (stop: VerificationMismatchException) {
@@ -202,10 +273,14 @@ internal class VaultReader(
                 }
             }.awaitAll()
         }
+        val sources = found.flatMap { it.second?.rows.orEmpty() }.toMap()
         BalanceRead.Verified(
-            items = sol + found.flatMap { it.second.orEmpty() },
+            items = sol + sources.keys,
             earliestSlot = earliest,
-            incompleteVaults = found.filter { it.second == null }.map { it.first }.toSet(),
+            incompleteVaults = found.filter { it.second?.incomplete != false }.map { it.first }.toSet(),
+            sources = sources,
+            checkedMainnetSquadron = if (purpose == Purpose.Assets) multisig else null,
+            restrictedNative = restricted,
         )
     } catch (cancelled: CancellationException) {
         throw cancelled
