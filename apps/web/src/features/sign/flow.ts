@@ -163,6 +163,8 @@ export interface FlowInput {
   signTransaction: SignTransaction | undefined;
   /** Synchronous, local check after the final signing read and immediately before the wallet handoff. */
   beforeWallet?: (read: SigningRead) => boolean;
+  /** Bound to one open review. A status-only lookup never needs this capability. */
+  reviewCurrent?: () => boolean;
   /** Only a synchronous, local restriction on a typed configuration grant. */
   grantReview?: GrantReview;
   /** Swap-only, async market, active policy and network refresh on both sides of the wallet. */
@@ -249,6 +251,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   let holdingLock = false;
   let memoryOnlyOptIn = false;
   let alive = true;
+  let awaitingStorage: PendingEntry | null = null;
   const statusController = new AbortController();
   let recheckTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -428,6 +431,9 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     const promise: Promise<SettlementOutcome> = (async () => {
       if (!store.matchesReceipt(entry)) return { kind: "undecided", message: RECEIPT_CHANGED };
       if (signedB64 !== undefined) {
+        if (options.reviewCurrent && !options.reviewCurrent()) {
+          return { kind: "preflightRefused", message: "Your wallet connection changed. Nothing was sent. Review the proposal again." };
+        }
         // The lock release is asynchronous. A change while it resolves must
         // still stop this first send. Receipt recovery never takes this path.
         const problem = entry.read && releaseProblem(entry.read);
@@ -1075,6 +1081,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               return { kind: "checkPending", entry: writeRes.existing };
             }
             if (writeRes.status === "failed") {
+              if (options.reviewCurrent) awaitingStorage = entry;
               showPersistBlocked(
                 entry,
                 writeRes.corrupt
@@ -1174,6 +1181,12 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   }
 
   function dispose(): void {
+    // A storage retry can reuse an unsent response only in its original review.
+    // An accepted or uncertain submission has no unsent bytes and keeps its receipt.
+    if (awaitingStorage?.unsentSignedB64) {
+      store.discardUnsent(awaitingStorage);
+      awaitingStorage.unsentSignedB64 = undefined;
+    }
     alive = false;
     statusController.abort();
     generation++;

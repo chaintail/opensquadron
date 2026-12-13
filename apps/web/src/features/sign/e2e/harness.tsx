@@ -9,6 +9,22 @@ import { localWorld } from "../fixture/world.ts";
 installSigningNetwork();
 const at = new URLSearchParams(window.location.search).get("at");
 if (!at?.startsWith("/s/")) throw new Error("Missing signing path");
+if (new URLSearchParams(location.search).has("probeSession")) {
+  const { chain } = localWorld();
+  const send = chain.send.bind(chain);
+  const status = chain.getSignatureStatuses.bind(chain);
+  const probe = { sends: 0, checks: 0, pauseStatus: false };
+  Object.assign(window, { __chainProbe: probe });
+  chain.send = tx => {
+    probe.sends++;
+    return send(tx);
+  };
+  chain.getSignatureStatuses = async keys => {
+    probe.checks++;
+    if (probe.pauseStatus) await new Promise<void>(resolve => addEventListener("release-status", () => resolve(), { once: true }));
+    return status(keys);
+  };
+}
 if (new URLSearchParams(location.search).has("holdReads")) {
   const { provider } = localWorld();
   const read = provider.read.bind(provider);

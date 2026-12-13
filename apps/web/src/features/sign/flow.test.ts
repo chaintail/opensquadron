@@ -2704,6 +2704,46 @@ for (const action of ["cancel", "reject"] as const) {
   });
 }
 
+for (const stop of ["release", "storage"] as const) {
+  test("a retired approval cannot leave a sendable response after " + stop, async () => {
+    const storage = new MemoryStorage();
+    const save = storage.setItem.bind(storage);
+    let prompted = false;
+    let current = true;
+    storage.setItem = (key, value) => {
+      if (prompted && key.startsWith("opensquadron.sign.pending.v1:")) {
+        if (stop === "storage") throw new Error("QuotaExceededError");
+        // The lock is about to return to the caller. The signature has not been sent.
+        current = false;
+      }
+      save(key, value);
+    };
+    await withWindowStorage(storage, async () => {
+      const env = makeEnv();
+      const store = new PendingStore();
+      const now = () => Number(NOW_S) * 1000;
+      const signer = env.member.publicKey.toBase58();
+      const ctrl = createSignFlowController({
+        engine: env.engine, multisig: env.multisig, index: env.index, action: "approve", signer,
+        signTransaction: realSigner(env.member, () => { prompted = true; }),
+        reviewCurrent: () => current, store, now, onPhase: () => undefined,
+      });
+      await ctrl.start();
+      await ctrl.confirm();
+      assert.equal(prompted, true);
+      const phase = ctrl.phase();
+      assert.ok(stop === "storage"
+        ? phase.p === "blocked" && phase.block.kind === "pendingPersist" && phase.block.hasSignedTx
+        : phase.p === "failed" && phase.word === "Not sent");
+      current = false;
+      ctrl.dispose();
+      assert.equal(env.sendCalls(), 0);
+      assert.equal(env.decideCalls(), 0);
+      assert.equal(store.lookup(env.multisig, env.index, "approve", signer, now()).status, "none");
+    });
+  });
+}
+
 for (const action of ["cancel", "reject", "approve", "approveAndExecute", "execute"] as const) {
   for (const retry of ["changed", "unavailable", "stable"] as const) {
     test(`${action} storage retry requires the same vote after a delay (${retry})`, async () => {
