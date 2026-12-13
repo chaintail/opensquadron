@@ -720,3 +720,36 @@ test('cancellation interrupts even a stalled adapter and never schedules a later
   assert.equal(observed?.aborted, true);
   assert.equal(f.calls.length, 1);
 });
+
+test('full-history work counts separate gaps from retained transactions and wait for final governance', async () => {
+  const f = historyBank(25, i => i % 6 ? 'approved' : null);
+  const steps: read.ProposalHistoryProgress[] = [];
+  const result = await read.loadProposalHistory(f.rpc, multisig, {
+    maxAccountsPerRead: 10, concurrency: 2, onProgress: step => steps.push(step),
+  });
+  assert.equal(result.length, 21);
+  assert.deepEqual(steps.map(s => [s.phase, s.checked, s.total]), [
+    ['indexes', 0, 25], ['indexes', 20, 25], ['indexes', 25, 25],
+    ['transactions', 0, 21], ['transactions', 8, 21], ['transactions', 16, 21], ['transactions', 21, 21],
+    ['final', 0, 1],
+  ]);
+  assert.deepEqual(f.calls.at(-1)!.addresses, [multisig]);
+  for (const step of steps) assert.deepEqual(Object.keys(step).sort(), ['checked', 'phase', 'total']);
+  for (const mode of ['nonterminal', { index: '2' }, { recent: 5 }] as const) {
+    await read.loadProposalHistory(f.rpc, multisig, { mode, onProgress: () => assert.fail('wrong scope') });
+  }
+});
+
+test('stopping at a progress boundary schedules no next page and never returns an incomplete archive', async () => {
+  for (const [phase, expectedCalls] of [['indexes', 2], ['transactions', 5], ['final', 11]] as const) {
+    const f = historyBank(25, () => 'approved');
+    const controller = new AbortController();
+    await assert.rejects(read.loadProposalHistory(f.rpc, multisig, {
+      maxAccountsPerRead: 10, signal: controller.signal,
+      onProgress(step) {
+        if (step.phase === phase && (phase === 'final' || step.checked)) controller.abort(new Error('Stopped by user'));
+      },
+    }), /Stopped by user/);
+    assert.equal(f.calls.length, expectedCalls, phase);
+  }
+});
