@@ -1,0 +1,147 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { connectWallet, go, open, smallTargets } from "../../connect/e2e/harness/open.ts";
+import { NEXT_KEY, WALLET_KEY } from "../../connect/e2e/harness/wallet.ts";
+import { PROBE_ACCOUNT } from "../probe.ts";
+
+const settingsKey = "opensquadron.settings.v1";
+const storage = (patch: object = {}) => ({
+  [settingsKey]: JSON.stringify({
+    version: 1, network: "mainnet-beta", serverUrl: "", rpcPrimary: null, rpcSecondary: null,
+    explorer: "solscan", theme: "day", ...patch,
+  }),
+});
+const sheet = (page: Page) => page.getByRole("dialog", { name: "Help and setup", exact: true });
+
+async function geometry(page: Page) {
+  await expect(sheet(page)).toBeVisible();
+  expect(await smallTargets(page, ".s02-topics")).toEqual([]);
+  const clipped = await sheet(page).evaluate((el) => {
+    const candidates = [document.documentElement, el, ...el.querySelectorAll<HTMLElement>(
+      ".os-sheet__panel, .s02-topic, .s02-topic :is(button, a, p, bdi)",
+    )];
+    return candidates.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.className || node.tagName);
+  });
+  expect(clipped).toEqual([]);
+}
+
+async function capture(page: Page, name: string) {
+  if (!process.env.SETUP_REVIEW_DIR) return;
+  await expect(sheet(page)).toHaveAttribute("data-settled", "true");
+  await sheet(page).locator(".os-sheet__panel").screenshot({
+    path: process.env.SETUP_REVIEW_DIR + "/" + name + ".png", scale: "css",
+  });
+}
+
+for (const theme of ["day", "night"]) {
+  test("guide is legible and keyboard accessible in " + theme, async ({ page }, info) => {
+    await open(page, "/settings", {
+      storage: { ...storage({ theme }), "opensquadron.watch.v1": WALLET_KEY },
+    });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const original = await page.evaluate(key => localStorage.getItem(key), settingsKey);
+    const sizes = [page.viewportSize()!];
+    if (info.project.name === "phone") sizes.push({ width: 320, height: 640 });
+    for (const size of sizes) {
+      await page.setViewportSize(size);
+      const trigger = page.getByTestId("s02-help");
+      await expect(trigger).toBeInViewport();
+      if (size.width === 320 && theme === "day" && process.env.SHOTS_DIR) {
+        await page.screenshot({ path: process.env.SHOTS_DIR + "/settings-320-day.png", scale: "css" });
+      }
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      await expect(page).toHaveURL(/\/settings\?help=setup$/);
+      await expect(page.getByTestId("s02-help-sheet")).toBeVisible();
+      await expect(page.getByTestId("s02-help-access")).toContainText("Watch only");
+      await expect(page.getByTestId("s02-help-rpc")).toContainText("Mainnet · One provider set");
+      await expect(page.getByTestId("s02-help-server")).toContainText("No server set");
+      if (size.width === 1280 && theme === "day") await capture(page, "desktop-day");
+      for (const topic of ["access", "rpc", "server"]) {
+        const control = page.getByTestId("s02-help-" + topic);
+        await control.focus();
+        await page.keyboard.press("Space");
+        await expect(control).toHaveAttribute("aria-expanded", "true");
+        await expect(sheet(page).locator("[aria-expanded=true]")).toHaveCount(1);
+        await geometry(page);
+        if (topic === "access") {
+          await expect(page.getByTestId("s02-help-key")).toHaveText(WALLET_KEY);
+          if (size.width === 320 && theme === "night") await capture(page, "watch-320-night");
+        }
+      }
+      await expect(sheet(page)).toContainText("voting rights");
+      await page.keyboard.press("Escape");
+      await expect(page).toHaveURL(/\/settings$/);
+      await expect(sheet(page)).toBeHidden();
+      await expect(trigger).toBeFocused();
+    }
+    expect(await page.evaluate(key => localStorage.getItem(key), settingsKey)).toBe(original);
+  });
+}
+
+test("direct links never submit a test, change network or choose a wallet", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", r => { if (r.method() === "POST" || new URL(r.url()).hostname === "untrusted.invalid") requests.push(r.method()); });
+  await open(page, "/settings?help=rpc&serverUrl=https://untrusted.invalid&test=1&network=devnet");
+  await expect(page.getByTestId("s02-help-rpc")).toContainText("Mainnet · One provider set");
+  await expect(page.getByTestId("s02-help-test")).toHaveCount(0);
+  await page.getByTestId("s02-help-edit").click();
+  await expect(sheet(page)).toBeHidden();
+  await expect(page.getByTestId("s02-edit-url")).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await go(page, "/settings?help=access");
+  await expect(page.getByTestId("s02-help-access")).toContainText("No wallet connected");
+  await page.getByTestId("s02-help-connect").click();
+  await expect(page).toHaveURL(/\/connect$/);
+  expect(requests).toEqual([]);
+});
+
+test("guide follows wallet changes without prompting for a signature", async ({ page }) => {
+  await open(page, "/connect", { wallets: ["Phantom"] });
+  await connectWallet(page);
+  await go(page, "/settings?help=access");
+  await expect(page.getByTestId("s02-help-key")).toHaveText(WALLET_KEY);
+  await expect(sheet(page)).toContainText("Check Members");
+  await page.evaluate(() => window.__changeKey.Phantom!());
+  await expect(page.getByTestId("s02-help-key")).toHaveText(NEXT_KEY);
+  await expect(page.getByTestId("member-sign-in")).toHaveCount(0);
+});
+
+test("configured endpoints stay private and rate-limit recovery shares one explicit test", async ({ page }, info) => {
+  const a = "https://a.example.com/private-key?token=secret";
+  const b = "https://b.example.org/private-key?token=secret";
+  const calls: string[] = [];
+  page.on("request", r => {
+    if (r.method() === "POST" && (r.url() === a || r.url() === b)) {
+      const { method, params } = r.postDataJSON();
+      calls.push(method + "/" + params[0][0]);
+    }
+  });
+  await open(page, "/settings?help=rpc", {
+    storage: storage({ network: "devnet", rpcPrimary: a, rpcSecondary: b }),
+    rpc: { "a.example.com": { slot: 123 }, "b.example.org": { slot: 124 } },
+  });
+  await page.route("https://b.example.org/**", route => route.request().method() === "POST"
+    ? route.fulfill({ status: 429, headers: { "access-control-allow-origin": "*" } }) : route.fallback());
+  await expect(page.getByTestId("s02-help-rpc")).toContainText("Devnet · Two providers set");
+  expect(calls).toEqual([]);
+  await page.getByTestId("s02-help-test").click();
+  await expect(sheet(page)).toContainText("Endpoint 2 rate limited");
+  expect(calls).toEqual(Array(2).fill("getMultipleAccounts/" + PROBE_ACCOUNT));
+  await geometry(page);
+  if (info.project.name === "phone") await capture(page, "rate-limit-390-day");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("s02-rpc-result")).toContainText("Endpoint 2 rate limited");
+  expect(await smallTargets(page, ".ob-check-rpc")).toEqual([]);
+  await page.getByTestId("s02-rpc-help").click();
+  await expect(page.getByTestId("s02-help-edit")).toHaveText("Edit endpoint 2");
+  expect(calls).toHaveLength(2);
+  expect(await page.getByTestId("s02").evaluate(el => el.outerHTML)).not.toMatch(/private-key|secret/);
+  await page.unroute("https://b.example.org/**");
+  await page.getByTestId("s02-help-test").click();
+  await expect(sheet(page)).toContainText("Last test matched");
+  expect(calls).toHaveLength(4);
+  await page.getByTestId("s02-help-network").click();
+  await expect(sheet(page)).toBeHidden();
+  await expect(page.getByRole("combobox", { name: "Network" })).toHaveValue("devnet");
+});
