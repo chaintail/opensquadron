@@ -37,7 +37,7 @@ export function Preview({ multisig, name, listed, onAdd, proposal, onClose, save
   }
   if (state.kind === "loading" || snapshot.isFetching) {
     return (
-      <div className="os-card ob-preview" aria-busy="true" data-testid="s03-preview-loading">
+      <div className="os-card ob-preview" role="region" aria-label="Multisig preview" aria-busy="true" data-testid="s03-preview-loading">
         <span className="ob-preview__name"><span className="ob-skel ob-skel--tile" /><span className="ob-skel ob-skel--w1" /></span>
         <Line live>{state.autoRecheck ? "Waiting for the second endpoint to catch up…" : "Checking the multisig…"}</Line>
         <span className="ob-skel os-btn" style={{ width: "100%" }} />
@@ -93,13 +93,14 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
       retry={() => void found.refetch()} fallback="Squadrons did not load. You can still paste a multisig address." />;
   }
   if (state.kind === "loading") {
-    return (
-      <ul className="os-card ob-list" aria-busy="true" aria-label="Loading">
+    return <>
+      <span className="os-sr" role="status">Looking for squadrons for this key…</span>
+      <ul className="os-card ob-list" aria-busy="true" aria-label="Squadrons for this key">
         {[0, 1].map((i) => (
-          <li key={i}><div className="ob-row ob-row--roster"><span className="ob-skel ob-skel--tile" /><span className="ob-skel ob-skel--w1" /></div></li>
+          <li key={i} aria-hidden="true"><div className="ob-row ob-row--roster"><span className="ob-skel ob-skel--tile" /><span className="ob-skel ob-skel--w1" /></div></li>
         ))}
       </ul>
-    );
+    </>;
   }
   const items = found.data ?? [];
   if (!found.search && state.kind === "empty" && !found.unavailable.length) return <Line testId="s03-discover-empty">No matches in this search.</Line>;

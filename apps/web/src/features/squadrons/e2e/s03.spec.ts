@@ -95,6 +95,9 @@ test.describe("S03 squadrons", () => {
     await open(page, "/squadrons", { scenario: { list: "never" } });
     const skeleton = page.getByTestId("s03-loading");
     await expect(skeleton).toBeVisible();
+    await expect(skeleton).toHaveAccessibleName("Squadrons");
+    await expect(skeleton.getByRole("listitem")).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Looking for squadrons" })).toHaveCount(1);
     const rows = skeleton.locator(".ob-row");
     await expect(rows).toHaveCount(2);
     expect((await rows.first().boundingBox())!.height).toBeGreaterThanOrEqual(64);

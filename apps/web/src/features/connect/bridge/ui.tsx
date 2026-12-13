@@ -199,11 +199,11 @@ export function StaleBanner({ onRetry, testId, children }: { onRetry: () => void
 }
 
 /** Stand-in rows in the final row height, so nothing moves when data arrives. */
-export function RosterSkeleton({ rows, testId }: { rows: number; testId?: string }) {
+export function RosterSkeleton({ rows, testId, label = "Loading" }: { rows: number; testId?: string; label?: string }) {
   return (
-    <ul className="os-card ob-list" aria-busy="true" aria-label="Loading" data-testid={testId}>
+    <ul className="os-card ob-list" aria-busy="true" aria-label={label} data-testid={testId}>
       {Array.from({ length: rows }, (_, i) => (
-        <li key={i}>
+        <li key={i} aria-hidden="true">
           <div className="ob-row ob-row--roster">
             <span className="ob-skel ob-skel--tile" />
             <span className="ob-row__main">

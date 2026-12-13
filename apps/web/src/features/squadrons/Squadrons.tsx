@@ -120,7 +120,7 @@ export function Squadrons() {
       {loading && !failed ? (
         <div className="ob-stack">
           <Line live>{listState.autoRecheck ? "Waiting for the second RPC endpoint…" : "Looking for squadrons…"}</Line>
-          <RosterSkeleton rows={2} testId="s03-loading" />
+          <RosterSkeleton rows={2} label="Squadrons" testId="s03-loading" />
         </div>
       ) : null}
 

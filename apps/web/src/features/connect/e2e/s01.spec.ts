@@ -158,6 +158,24 @@ test.describe("S01 connect", () => {
     for (const key of [BOOK_KEY, LEGACY_BOOK_KEY]) expect(await page.evaluate(k => localStorage.getItem(k), key)).toBeNull();
   });
 
+  test("roster loading names the search once and leaves the wallet controls available", async ({ page }) => {
+    await open(page, "/connect", { wallets: ["Phantom"], scenario: { list: "never" } });
+    await connectWallet(page);
+    const pending = page.getByTestId("s01-discovered-loading");
+    await expect(pending).toHaveAccessibleName("Squadrons for this key");
+    await expect(pending).toHaveAttribute("aria-busy", "true");
+    await expect(pending.getByRole("listitem")).toHaveCount(0);
+    await expect(page.getByRole("status").filter({ hasText: "Looking for squadrons for this key" })).toHaveCount(1);
+    await page.getByTestId("s01-switch").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("s01-wallet-phantom")).toBeVisible();
+    // Opening the chooser alone keeps the current account connected.
+    await expect(pending).toBeVisible();
+    await page.getByTestId("s01-wallet-phantom").click();
+    await page.getByTestId("s01-disconnect").press("Enter");
+    await expect(pending).toHaveCount(0);
+  });
+
   test("squadrons for this key: loading, empty and error states", async ({ page }, info) => {
     await open(page, "/connect", { wallets: ["Phantom"], scenario: { list: "empty" } });
     await connectWallet(page);

@@ -20,7 +20,10 @@ export function Discovered() {
     return <ReadIssue testId="s01-discovered-error" error={failure.error} retrying={failure.retrying}
       retry={() => void found.refetch()} fallback="Squadrons did not load. You can still add a multisig by address." />;
   }
-  if (state.kind === "loading") return <RosterSkeleton rows={2} testId="s01-discovered-loading" />;
+  if (state.kind === "loading") return <>
+    <span className="os-sr" role="status">Looking for squadrons for this key…</span>
+    <RosterSkeleton rows={2} label="Squadrons for this key" testId="s01-discovered-loading" />
+  </>;
   const items = found.data ?? [];
   if (!found.search && state.kind === "empty" && !found.unavailable.length) return <Line testId="s01-discovered-empty">No matches in this search.</Line>;
   return <>
