@@ -4,10 +4,10 @@ import { fromRaw } from "@opensquadron/risk";
 import { Button, Sheet } from "@opensquadron/ui-web";
 import { PHOENIX_EMBER_STATE } from "@opensquadron/venue-phoenix";
 import { Link } from "../../app/index.ts";
+import { captureReviewSigner } from "../../app/reviewSigner.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import type { useReceipt } from "../hedge/Outcome.tsx";
 import type { Receipt, ReceiptSource } from "../hedge/engine/receipt.ts";
-import type { ClosePortDeps } from "./close.ts";
 import type { ReturnReview, ReturnSession } from "./marginReturn.ts";
 import { positiveMargin, returnProblem, ReturnBlocked } from "./marginStatus.ts";
 
@@ -20,12 +20,18 @@ type Props = {
   busy: boolean;
   receipt: ReturnType<typeof useReceipt>;
   source: ReceiptSource | undefined;
-  sign: ClosePortDeps["signTransaction"];
+  sign: Parameters<typeof captureReviewSigner>[0];
   connected: () => boolean;
   engage: Dispatch<SetStateAction<Address | null>>;
   refresh: () => void;
 };
-type Attempt = { abort: AbortController; session?: ReturnSession; saved?: Receipt; submitting?: boolean };
+type Attempt = {
+  abort: AbortController;
+  signer: ReturnType<typeof captureReviewSigner>;
+  session?: ReturnSession;
+  saved?: Receipt;
+  submitting?: boolean;
+};
 
 const cash = (raw: string) => fromRaw(raw, 6);
 const sol = (raw: string) => fromRaw(raw, 9);
@@ -91,28 +97,34 @@ export function ReturnMargin({ row, now, snapshot, creator, paired, receipt, sou
   }, [engage, row.owner, row.amount, row.vaultIndex, snapshot?.multisig, snapshot?.transactionIndex,
     supported, creator, receipt.session]);
   useLayoutEffect(() => {
-    if (receipt.blocked && !attempt.current?.saved && attempt.current) reset();
+    const active = attempt.current;
+    if (active && !active.saved && (receipt.blocked || !active.signer.current())) reset();
     else if (phase === "ready" && review && now >= review.expiresAt) {
       reset();
       setProblem(new ReturnBlocked("Review expired. Check the current amounts again."));
     }
-  }, [phase, receipt.blocked, review, now]);
+  });
 
   async function check() {
     if (attempt.current || !supported || !snapshot || !creator || !source || !receipt.active() || !connected()) return;
+    const abort = new AbortController();
+    const signer = captureReviewSigner(sign, () => attempt.current?.abort === abort && !abort.signal.aborted);
+    const active: Attempt = { abort, signer };
+    attempt.current = active;
+    if (!signer.current()) {
+      attempt.current = null;
+      return;
+    }
     engage(row.owner);
     setProblem(null);
     setPhase("checking");
-    const abort = new AbortController();
-    const active: Attempt = { abort };
-    attempt.current = active;
     const current = () => attempt.current?.abort === abort && !abort.signal.aborted && connected() &&
-      (attempt.current.saved ? receipt.matches(attempt.current.saved) : receipt.active());
+      (active.saved ? receipt.matches(active.saved) : signer.current() && receipt.active());
     try {
       const [{ prepareReturn }, { startupVenues }] = await Promise.all([
         import("./marginReturn.ts"), import("../../app/venues.ts"),
       ]);
-      if (!current()) throw new Error("Session changed");
+      if (!current()) return;
       const session = { creator, source, venues: startupVenues(), settings: receipt.settings, signal: abort.signal, current };
       active.session = session;
       const result = await prepareReturn(session, snapshot, row);
@@ -131,13 +143,15 @@ export function ReturnMargin({ row, now, snapshot, creator, paired, receipt, sou
   async function confirm() {
     const active = attempt.current;
     const session = active?.session;
-    if (!active || !session || !review || active.submitting || phase !== "ready" || !supported || !sign || !session.current()) return;
+    const reviewSign = active?.signer.signTransaction;
+    if (!active || !session || !review || active.submitting || phase !== "ready" || !supported ||
+        !reviewSign || !session.current()) return;
     active.submitting = true;
     setPhase("submitting");
     try {
       await receipt.lock(async () => {
         const { submitReturn } = await import("./marginReturn.ts");
-        const outcome = await submitReturn(session, review, sign, entry => {
+        const outcome = await submitReturn(session, review, reviewSign, entry => {
           receipt.save(entry);
           active.saved = entry;
         });
@@ -174,7 +188,7 @@ export function ReturnMargin({ row, now, snapshot, creator, paired, receipt, sou
           <Link to={`/s/${snapshot!.multisig}/activity`}>View activity</Link>
         </div>}
     </div>}
-    <Button tone="primary" disabled={phase !== "idle"} loading={phase === "checking"} testId={`s19-return-${row.vaultIndex}`}
+    <Button tone="primary" aria-disabled={phase !== "idle"} loading={phase === "checking"} testId={`s19-return-${row.vaultIndex}`}
       onClick={() => void check()}>{phase === "checking" ? "Checking…" : "Check USDC return"}</Button>
     <Sheet open={!!review} onClose={reset} dismissible={phase !== "submitting"} label="Review margin return"
       title="Return Phoenix margin" heading={review ? `${cash(review.exit.amount)} USDC to Vault ${review.vaultIndex}` : undefined}

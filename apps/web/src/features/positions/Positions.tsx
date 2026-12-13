@@ -13,6 +13,7 @@ import {
   Button, DESKTOP, EmptyState, Gauge, Glyph, KeyText, KitStyles, LiveValue, Money, NothingToSign, SettlementChip, Sheet, SourceChip, Tag, ToneTag,
 } from "@opensquadron/ui-web";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { captureReviewSigner } from "../../app/reviewSigner.ts";
 import { IdentityControl, Link, ReadErrorText, explorerUrl, isRpcFailure, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { useVenueAccounts, useDecisionProposals, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
 import { IdleMargin, PhoenixUnavailable, usePhoenixAccounts } from "./PhoenixAccounts.tsx";
@@ -506,8 +507,8 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   }, [loadPort]);
   const signTransaction = canSign && settings.network === "mainnet-beta" ? wallet.signTransaction : undefined;
   const port = useMemo(
-    () => portModule?.createClosePort({ settings, signTransaction: signTransaction as ClosePortDeps["signTransaction"] }) ?? null,
-    [portModule, settings, signTransaction],
+    () => portModule?.createClosePort({ settings }) ?? null,
+    [portModule, settings],
   );
 
   const now = useNow();
@@ -537,6 +538,11 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const receipt = useReceipt(multisig);
   const submitAbort = useRef<AbortController | null>(null);
   const generation = useRef(0);
+  const closeAttempt = useRef<{
+    port: ClosePort;
+    signer?: ReturnType<typeof captureReviewSigner>;
+    saved?: Receipt;
+  } | null>(null);
   const snapshot = squadron.data;
   const suggestion = handoff ? perpSuggestion(location.hash, multisig, "close", now) : null;
   const args = suggestion?.args;
@@ -552,6 +558,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
     snapshot?.members.some(m => m.key === creator && m.initiate));
   const invalidate = useCallback(() => {
     generation.current++;
+    closeAttempt.current = null;
     submitAbort.current?.abort();
   }, []);
   const dismiss = useCallback(() => {
@@ -565,18 +572,32 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
     location.hash, location.pathname, location.search, suggestion?.expiresAt, target?.key, vault]);
   const reviewValid = useRef(false);
   useLayoutEffect(() => {
+    const active = closeAttempt.current;
+    if (active?.signer && !active.saved && !active.signer.current()) dismiss();
+  });
+  useLayoutEffect(() => {
     const current = venues?.flatMap(venue => venue.rows).find(row => row.key === close?.account);
     reviewValid.current = !!current?.canClose && (!close || !("draft" in close) ||
       current.owner === close.draft.position.owner && compare(current.position.sizeBase, close.draft.position.sizeBase) === 0);
     if ((close?.phase === "ready" || close?.phase === "building") && !reviewValid.current) dismiss();
   }, [venues, close, dismiss]);
   const start = (row: RowView) => {
-    if (!port || !snapshot || !row.canClose || close?.phase === "building" || !receipt.active() ||
+    if (!port || !portModule || !snapshot || !row.canClose || close?.phase === "building" || !receipt.active() ||
         !currentSuggestion(location, multisig, "close") || (handoff && (!eligible || !accepts(row.position)))) return;
+    const active: NonNullable<typeof closeAttempt.current> = { port };
+    if (signTransaction) {
+      active.signer = captureReviewSigner(signTransaction, () => closeAttempt.current === active);
+      active.port = portModule.createClosePort({ settings, signTransaction: active.signer.signTransaction });
+    }
+    closeAttempt.current = active;
+    if (active.signer && !active.signer.current()) {
+      dismiss();
+      return;
+    }
     const mine = ++generation.current;
     setClose({ account: row.key, phase: "building" });
-    port.build(row.position, snapshot, slippage).then(draft => {
-      if (mine !== generation.current) return;
+    active.port.build(row.position, snapshot, slippage).then(draft => {
+      if (mine !== generation.current || (active.signer && !active.signer.current())) return;
       if (!currentSuggestion(location, multisig, "close") || draft.maxSlippageBps !== slippage ||
           (handoff && (draft.env.vaultIndex !== 0 || !accepts(draft.position)))) {
         throw new Error("The linked order no longer matches this position. Request a fresh draft.");
@@ -587,7 +608,10 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
     });
   };
   const confirm = async (draft: CloseDraft) => {
-    if (!port || !creator || !eligible || !receipt.active() || !reviewValid.current || close?.phase !== "ready" || close.draft !== draft ||
+    const active = closeAttempt.current;
+    const signer = active?.signer;
+    if (!active || !signer?.current() || !creator || !eligible || !receipt.active() || !reviewValid.current ||
+        close?.phase !== "ready" || close.draft !== draft || close.attempt !== generation.current ||
         !currentSuggestion(location, multisig, "close") || draft.maxSlippageBps !== slippage ||
         (handoff && !accepts(draft.position))) return;
     const account = positionKey(draft.position);
@@ -595,14 +619,13 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
     const abort = new AbortController();
     submitAbort.current = abort;
     setClose({ account, phase: "submitting", draft, attempt: mine });
-    let signed: Receipt | undefined;
     const current = () => Boolean(currentSuggestion(location, multisig, "close") && mine === generation.current &&
       adapter?.connected && adapter.publicKey?.toBase58() === creator &&
-      (signed ? receipt.matches(signed) : reviewValid.current && receipt.active()));
+      (active.saved ? receipt.matches(active.saved) : signer.current() && reviewValid.current && receipt.active()));
     try {
       await receipt.lock(async () => {
         try {
-          const result = await port.submit(draft, creator, {
+          const result = await active.port.submit(draft, creator, {
             signal: abort.signal,
             ...(handoff ? { acceptsPosition: accepts } : {}),
             current,
@@ -610,11 +633,12 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
               const entry: Receipt = { signature, lastValidBlockHeight, index: draft.env.transactionIndex, step: "close",
                 venue: draft.position.venue === "phoenix" ? "phoenix" : "jupiter" };
               receipt.save(entry);
-              signed = entry;
+              active.saved = entry;
             },
           });
-          if (signed && current() && result.index === signed.index) receipt.settle(signed, true);
+          if (active.saved && current() && result.index === active.saved.index) receipt.settle(active.saved, true);
         } catch (error) {
+          const signed = active.saved;
           if (!signed) throw error;
           if (!current()) return;
           const failure = closeFailure(error);
@@ -627,6 +651,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
       return;
     }
     if (mine === generation.current) {
+      closeAttempt.current = null;
       setClose(null);
       void proposals.refetch();
       requestAnimationFrame(() => {
@@ -688,7 +713,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
         {!handoff && <ReturnMargin key={location.search} row={row} now={now}
           snapshot={squadron.isError || squadron.failureReason ? undefined : snapshot}
           creator={eligible ? creator : null} paired={pair.ok} receipt={receipt} source={port?.source}
-          sign={signTransaction as ClosePortDeps["signTransaction"]} connected={() =>
+          sign={signTransaction} connected={() =>
             !!creator && !!adapter?.connected && adapter.publicKey?.toBase58() === creator}
           busy={!!close && close.phase !== "failed" || !!returnOwner && returnOwner !== row.owner}
           engage={setReturnOwner} refresh={refresh} />}
