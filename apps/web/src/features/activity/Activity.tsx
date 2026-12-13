@@ -339,7 +339,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
       <header className="s15-head">
         <div className="s15-export-heading">
           <h1 className="s15-title os-t-title">{W.title}</h1>
-          {canUseLedger && shown.length > 0 ? <ExportLabels id="s15-export-labels"
+          {shown.length > 0 ? <ExportLabels id="s15-export-labels" disabled={!canUseLedger}
             checked={included === "activity"} onChange={choose("activity")} /> : null}
         </div>
         <div className="s15-actions">
@@ -374,20 +374,31 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
         </div>
       ) : null}
 
+      {/* Keep keyboard and touch targets ahead of the changing count and optional reports. */}
       <div className="s15-meta">
+        {showFilters ? (
+          <button
+            type="button"
+            className="s15-find os-t-caption"
+            data-testid="s15-find"
+            aria-expanded={searching}
+            onClick={() => { setSearching(!searching); setTerm(""); }}
+          >
+            {searching ? "Close search" : "Search"}
+          </button>
+        ) : null}
+        {squadron.data && !squadronFailure.failed && !wrongSquadron ? (
+          <VaultTransfers snapshot={squadron.data} multisig={multisig} filter={vault} />
+        ) : null}
+        {squadron.data && !wrongSquadron && /^[1-9]\d{0,19}$/.test(squadron.data.transactionIndex)
+          && (BigInt(squadron.data.transactionIndex) >= RANGE_LIMIT || head?.before || fullError || proposalsFailure.failed) ? (
+          <RangeExport onOpen={() => setConsent(undefined)} snapshot={squadron.data} observedAt={squadron.dataUpdatedAt} failed={squadronFailure.failed}
+            checking={squadron.fetchStatus !== "idle"} head={scope} network={settings.network} labels={labels} />
+        ) : null}
         {showFilters ? (
           <>
             <span role="status" className="s15-meta__count os-t-caption" data-testid="s15-count">{batchOnly
               ? "No fully executed proposals shown" : verified ? W.count(shown.length, rows.length) : W.loaded(shown.length, rows.length)}</span>
-            <button
-              type="button"
-              className="s15-find os-t-caption"
-              data-testid="s15-find"
-              aria-expanded={searching}
-              onClick={() => { setSearching(!searching); setTerm(""); }}
-            >
-              {searching ? "Close search" : "Search"}
-            </button>
             {canUseLedger && shown.some(row => row.payments?.length) ? (
               <div className="s15-payment-export">
                 <button type="button" className="s15-find os-t-caption" data-testid="s15-export-payments"
@@ -427,14 +438,6 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
             ) : null}
             {canUseLedger && filtered && shown.length > 0 ? <span className="s15-meta__note os-t-caption os-faint">{W.exportNote}</span> : null}
           </>
-        ) : null}
-        {squadron.data && !squadronFailure.failed && !wrongSquadron ? (
-          <VaultTransfers snapshot={squadron.data} multisig={multisig} filter={vault} />
-        ) : null}
-        {squadron.data && !wrongSquadron && /^[1-9]\d{0,19}$/.test(squadron.data.transactionIndex)
-          && (BigInt(squadron.data.transactionIndex) >= RANGE_LIMIT || head?.before || fullError || proposalsFailure.failed) ? (
-          <RangeExport onOpen={() => setConsent(undefined)} snapshot={squadron.data} observedAt={squadron.dataUpdatedAt} failed={squadronFailure.failed}
-            checking={squadron.fetchStatus !== "idle"} head={scope} network={settings.network} labels={labels} />
         ) : null}
       </div>
       {old || (showingLedger && head?.before) ? (
