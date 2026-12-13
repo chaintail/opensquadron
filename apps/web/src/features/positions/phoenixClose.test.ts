@@ -59,3 +59,18 @@ test("a Phoenix close for another account is refused", async () => {
   await assert.rejects(createClosePort({ settings, rpc: w.rpc }).build({ ...w.position, account: w.bank.vault }, w.snapshot),
     (e: unknown) => e instanceof CloseError);
 });
+
+test("a Phoenix close preview must preserve the selected quantity and market before a wallet request", async () => {
+  const w = await world();
+  const port = createClosePort({ settings, rpc: w.rpc, signTransaction: async () => assert.fail("no wallet request") });
+  const draft = await port.build(w.position, w.snapshot);
+  assert.equal(draft.close.account, w.position.account);
+  assert.equal(draft.close.sizeBase, w.position.sizeBase);
+  assert.equal(draft.close.market, w.position.symbol);
+  assert.equal(draft.close.side, w.position.side);
+  assert.equal(draft.close.settle, "sync");
+  for (const delta of [{ symbol: "BTC" }, { side: "long" as const }, { sizeBase: "5" }]) {
+    await assert.rejects(port.build({ ...w.position, ...delta }, w.snapshot), (e: unknown) => e instanceof CloseError);
+  }
+  assert.equal(w.bank.sent.length, 0);
+});

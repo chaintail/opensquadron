@@ -9,7 +9,7 @@ import { JUPITER_PROGRAM_ID, buildClose, decode } from "@opensquadron/venue-jupi
 import { createFixtureData } from "../../data/fixture/index.ts";
 import { buildCloseDraft, checkDraftUnchanged, closeEnv, decodePlan } from "./close.ts";
 import { createClosePort } from "./fixturePort.ts";
-import { buildVenues, carryFor, checkCloseActions, healthTone, liquidationDistance, requestDirection, rowView } from "./model.ts";
+import { buildVenues, carryFor, checkCloseActions, closePathOpen, healthTone, liquidationDistance, requestDirection, rowView } from "./model.ts";
 import { jupiterPositionAccount, localRpcFor, withVaultAccounts } from "./testdata.ts";
 
 const data = createFixtureData();
@@ -43,6 +43,36 @@ test("health scores apply cushion thresholds above required maintenance", () => 
   assert.equal(healthTone("149.99"), "review");
   assert.equal(healthTone("120"), "review");
   assert.equal(healthTone("119.9"), "stop");
+});
+
+test("a working adapter alone never authorizes a Phoenix close without proof and the vault trader", () => {
+  const live = { ok: true, closePath: true, tradable: true, onboarded: true, reasons: [], pins: {} };
+  assert.equal(closePathOpen(live, "phoenix"), true);
+  assert.equal(closePathOpen(undefined, "phoenix"), false);
+  for (const key of ["ok", "closePath", "tradable", "onboarded"]) {
+    assert.equal(closePathOpen({ ...live, [key]: false }, "phoenix"), false);
+  }
+  const { onboarded, ...unscoped } = live;
+  assert.ok(onboarded);
+  assert.equal(closePathOpen(unscoped, "phoenix"), false);
+  assert.equal(closePathOpen({ ...unscoped, tradable: false, reasons: ["G-X1b (proof/gates/x1b.json): missing"] }), false);
+});
+
+test("each Phoenix owner needs its own check, a fresh position and an active market", () => {
+  const p: PerpPosition = { ...data.positions[0]!, venue: "phoenix", symbol: "SOL" };
+  const second = { ...p, owner: p.account, account: p.owner };
+  const m = { ...data.markets.find(m => m.venue === "phoenix")!, active: true, symbol: "SOL" as const };
+  const check = input({
+    snapshot: { vaults: [{ address: p.owner, index: 0 }, { address: second.owner, index: 7 }] },
+    markets: [m], positions: [p, second], proposals: [],
+    closable: (venue, owner) => venue === "phoenix" && owner === second.owner,
+  });
+  assert.equal(rowView(p, check).canClose, false);
+  assert.equal(rowView(second, check).canClose, true);
+  assert.equal(rowView(second, { ...check, positionsAt: data.overview.observedAt - 60_001 }).canClose, false);
+  assert.equal(rowView(second, { ...check, markets: [] }).canClose, false);
+  assert.equal(rowView(second, { ...check, markets: [{ ...m, active: false }] }).canClose, false);
+  assert.equal(rowView(second, { ...check, markets: [{ ...m, mark: { ...m.mark, stale: true } }] }).canClose, false);
 });
 
 test("carry is signed for the position's side", () => {

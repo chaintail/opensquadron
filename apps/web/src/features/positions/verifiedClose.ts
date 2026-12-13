@@ -43,6 +43,7 @@ export async function currentPosition(ctx: Ctx, selected: PerpPosition, checked:
   ]);
   const market = markets.find(m => m.symbol === selected.symbol && m.venue === selected.venue);
   if (!market || !freshReading(market.mark, ctx.now)) throw new Error("The market price expired. Refresh positions before closing.");
+  if (!market.active) throw new Error("This market is inactive. Refresh positions to recheck availability.");
   // The Jupiter position and builder both use the protocol's USD6 mark. The market's
   // oracle may contain more decimals. Compare in the same units even at zero slippage.
   const mark = selected.venue === "jupiter" ? quantize(market.mark.value, { places: 6, rounding: "floor" }) : market.mark.value;
@@ -50,7 +51,9 @@ export async function currentPosition(ctx: Ctx, selected: PerpPosition, checked:
     p.venue === selected.venue && p.account === selected.account && p.owner === checked.vault &&
     p.symbol === selected.symbol && p.side === selected.side);
   const current = rows[0];
-  if (rows.length !== 1 || !current || blocked(current) || compare(current.markPrice, "0") <= 0 ||
+  if (rows.length !== 1 || !current || blocked(current) ||
+      (selected.venue === "phoenix" && compare(current.sizeBase, selected.sizeBase) !== 0) ||
+      compare(current.markPrice, "0") <= 0 ||
       compare(multiply(abs(subtract(mark, current.markPrice)), "10000"),
         multiply(current.markPrice, String(maxSlippageBps))) > 0 ||
       compare(current.sizeBase, "0") <= 0 || compare(current.notionalUsd, "0") <= 0) throw new Error(POSITION_CHANGED);

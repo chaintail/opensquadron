@@ -153,7 +153,7 @@ export interface BuildInput {
   snapshot: Pick<SquadronSnapshot, "vaults"> | null;
   proposals: readonly ProposalView[];
   /** Venues whose close path is open and that this build can close at. */
-  closable: (venue: VenueId) => boolean;
+  closable: (venue: VenueId, owner: Address) => boolean;
 }
 
 export const positionKey = (p: PerpPosition) => [p.venue, p.account, p.symbol, p.side].join("/");
@@ -207,7 +207,7 @@ export function rowView(p: PerpPosition, input: BuildInput): RowView {
     healthTone: pct === null ? null : healthTone(pct),
     ownerLabel: vault ? `Vault${NBSP}${vault.index}` : null,
     owner: p.owner,
-    canClose: !active && exists && settledEnough && !!vault && input.closable(p.venue),
+    canClose: !active && exists && settledEnough && !!vault && priced && market.active && input.closable(p.venue, p.owner),
     position: p,
   };
 }
@@ -259,8 +259,9 @@ export function buildVenues(input: BuildInput): VenueView[] {
 }
 
 /** Whether the venue's close path is open, from its status read. A missing status is closed. */
-export function closePathOpen(status: VenueStatus | undefined): boolean {
-  return status?.ok === true && status.closePath === true;
+export function closePathOpen(status: VenueStatus | undefined, venue?: VenueId): boolean {
+  return status?.ok === true && status.closePath === true && status.tradable === true &&
+    (venue !== "phoenix" || status.onboarded === true);
 }
 
 /** The decoded actions of a built close: exactly one `perp.close` on this position, nothing else that moves funds. */
