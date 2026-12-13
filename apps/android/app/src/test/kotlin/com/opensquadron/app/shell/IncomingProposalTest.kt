@@ -33,10 +33,10 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 class IncomingProposalTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-    private val original = ProposalFixtures.rows.first()
-    private val first = AppLink.Proposal(original.multisig, original.index)
-    private val second = AppLink.Proposal(member, U64("9007199254740993"))
-    private val pair = EndpointPair(original.read.endpoints.first(), original.read.endpoints.last())
+    private val original: ProposalView = ProposalFixtures.rows[0]
+    private val first: AppLink.Proposal = AppLink.Proposal(original.multisig, original.index)
+    private val second: AppLink.Proposal = AppLink.Proposal(member, U64("9007199254740993"))
+    private val pair: EndpointPair = EndpointPair(original.read.endpoints.first(), original.read.endpoints.last())
     private val reads = mutableListOf<ProposalTarget>()
     private var missing = false
 
