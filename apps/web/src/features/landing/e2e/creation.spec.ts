@@ -2,13 +2,19 @@ import { expect, test } from "@playwright/test";
 import { open } from "../../connect/e2e/harness/open.ts";
 import { creation, creationRequests, founder, receiptKey, returning, reviewCreation, savedReceipt } from "../../squadrons/e2e/creation.ts";
 
-for (const list of ["empty", "one"] as const) {
+for (const list of ["empty", "one", "partial", "unavailable"] as const) {
   test(`a returning founder can check their saved creation from Home with ${list} listed`, async ({ page, isMobile }) => {
     const requests = creationRequests(page);
     await open(page, "/", { ...founder, scenario: { list }, storage: returning });
     const link = page.getByTestId("landing-resume-create");
     await expect(link).toBeVisible();
-    await expect(page.getByTestId(list === "empty" ? "landing-add" : "landing-switch")).toBeVisible();
+    await expect(page.getByTestId(list === "one" || list === "partial" ? "landing-switch" : "landing-add")).toBeVisible();
+    if (list === "partial") await expect(page.getByTestId("landing-unavailable")).toBeVisible();
+    if (list === "unavailable") {
+      await expect(page.getByTestId("landing-error")).toBeVisible();
+      await expect(page.getByTestId("landing-unavailable")).toHaveCount(0);
+      await expect(page.getByTestId("landing-nav")).toHaveCount(0);
+    }
     await expect(page.getByTestId("landing-create")).toHaveCount(0);
     await expect(page.locator('main a[href="/create"]')).toHaveCount(1);
     expect(requests).toEqual([]);
