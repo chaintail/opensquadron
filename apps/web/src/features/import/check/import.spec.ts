@@ -1005,6 +1005,54 @@ test.describe("review is bound to a current wallet and fresh state", () => {
     expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
   });
 
+  for (const source of ["paste", "companion"]) {
+    for (const when of ["before hold", "mid-hold", "wallet prompt"]) {
+      test(source + " account cycle " + when + " retires only the original review", async ({ page }) => {
+        const companion = source === "companion";
+        if (companion) {
+          await openApp(page);
+          await page.getByTestId("s14-create").click();
+          await expect(page.getByTestId("s14-hold")).toBeEnabled();
+        } else {
+          await open(page);
+          await review(page);
+        }
+        const prompt = when === "wallet prompt";
+        if (prompt) await page.evaluate(() => { (window as unknown as Controls).__sendWallet.next = "delay"; });
+        if (when !== "before hold") {
+          await hold(page, "s14-hold");
+          if (prompt) await page.waitForFunction(() => !!(window as unknown as Controls).__sendWallet.release);
+          else await expect(page.getByTestId("s14-hold")).toHaveAttribute("data-phase", "holding");
+        }
+        await page.evaluate(() => {
+          const wallet = (window as unknown as Controls).__sendWallet;
+          wallet.cycle();
+          wallet.release?.();
+        });
+        await expect(page.getByTestId("s14-sign-stopped")).toContainText("changed");
+        if (when !== "before hold") await page.mouse.up();
+        if (prompt) await page.waitForFunction(() => (window as unknown as Controls).__sendWallet.responses === 1);
+        await expect(page.getByTestId("s14-hold")).toHaveCount(0);
+        expect(await counts(page)).toEqual({ calls: prompt ? 1 : 0, sends: 0 });
+        expect(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("opensquadron.import.pending.")))).toBe(false);
+        if (companion) expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+
+        if (when === "before hold") {
+          await page.getByTestId("s14-sign-retry").click();
+          await page.getByTestId("s14-create").click();
+          await expect(page.getByTestId("s14-hold")).toBeEnabled();
+          await page.evaluate(() => (window as unknown as Controls).__sendWallet.unchanged());
+          expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+          await hold(page, "s14-hold");
+          await expect(page).toHaveURL(/\/proposals\/1$/, { timeout: 10_000 });
+          await page.mouse.up();
+          expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+          if (companion) expect(await siteReplies(page)).toEqual({ results: [{ status: "submitted", index: "1" }], declines: 0 });
+        }
+      });
+    }
+  }
+
   test("a disconnected wallet cannot broadcast its late result", async ({ page }) => {
     await open(page);
     await review(page);
@@ -1045,6 +1093,8 @@ test.describe("review is bound to a current wallet and fresh state", () => {
     await hold(page, "s14-hold");
     await expect(page.getByTestId("s14-sign-pending")).toBeVisible();
     await page.mouse.up();
+    await page.evaluate(() => (window as unknown as Controls).__sendWallet.cycle());
+    await expect(page.getByTestId("s14-sign-pending")).toBeVisible();
     expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
     const keys = await page.evaluate(() => {
       const key = Object.keys(localStorage).find((key) => key.startsWith("opensquadron.import.pending.v1:"))!;
