@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { readWait } from "../../app/index.ts";
-import { useSquadron, useProposals } from "../../data/api/index.ts";
+import { useSquadron, useDecisionProposals } from "../../data/api/index.ts";
 import { useDevice, useDeviceRead } from "../members-change/device.ts";
 import { readState, sameControlState } from "../members-change/engine.ts";
 import type { Known } from "../members-change/engine.ts";
@@ -17,7 +17,7 @@ export function useAuthority(work: Workspace, agent: Agent) {
   const key = session.wallet ?? null;
   const now = useNow(10_000);
   const squad = useSquadron({ multisig });
-  const proposals = useProposals({ multisig });
+  const proposals = useDecisionProposals({ multisig });
   const hook = squad.data?.multisig === multisig ? squad.data : undefined;
   const known = useMemo<Known>(() => ({
     agentKeys: [...new Set([agent.key, ...(hook?.members.filter(m => m.kind === "agent").map(m => m.key) ?? [])])],
