@@ -210,14 +210,31 @@ function perpPart(f: Finding, ctx: Context): Part {
 }
 
 function poolPart(f: Finding, ctx: Context): Part {
+  const inputs: InputRow[] = [];
+  const prices = priceRows(f, ctx);
+  const action = f.inputs.action === undefined ? undefined : actionAt(f, ctx);
+  if (action?.kind === "swap") {
+    const { sell, sellAmount } = action;
+    inputs.push({ label: "Sell amount", value: tokenAmount(sellAmount, assetName(sell), sell.decimals, "towardZero"), tag: W.decoded });
+  }
   const u = unavailable(f);
-  if (u) return { ...u, inputs: [...priceRows(f, ctx), ...u.inputs] };
+  if (u) return { ...u, inputs: [...inputs, ...prices, ...u.inputs] };
+
   const share = f.inputs.tradeSharePct;
   const limit = bpsExact(f.inputs.maxPoolImpactBps ?? "");
-  const inputs: InputRow[] = [];
-  const pool = f.sources.find((s) => s.value.includes(" pool "));
-  if (f.inputs.tradeUsd) inputs.push({ label: "Trade", value: usd(f.inputs.tradeUsd, "towardZero"), tag: W.decoded });
-  if (f.inputs.reserveUsd) inputs.push({ label: "Pool", value: usd(f.inputs.reserveUsd, "towardZero"), ...(pool ? { reading: pool } : {}) });
+  const { dex, pool, tradeUsd, reserveUsd } = f.inputs;
+  if (tradeUsd) inputs.push({ label: "Trade at reference price", value: usd(tradeUsd, "towardZero") });
+  if (reserveUsd) {
+    // The market check supplies the selected identity separately from its evidence.
+    const identity = dex && pool ? `${dex} pool ${pool}` : undefined;
+    const matches = identity ? f.sources.filter(s => s.value === identity) : [];
+    const [match] = matches;
+    const reading = matches.length === 1 && match && !match.stale ? match : undefined;
+    inputs.push({ label: "Reference pool reserve", value: usd(reserveUsd, "towardZero"), ...(reading ? { reading } : {}) });
+    if (identity) inputs.push({ label: "Reference pool", value: identity });
+    if (!reading) inputs.push({ label: "Pool evidence", value: matches.length > 1 ? "Ambiguous source" : "Source unavailable" });
+  }
+  inputs.push(...prices);
   if (!isDecimal(share)) return { words: f.title, inputs };
   inputs.push({ label: "Share", value: pct(share) });
   if (limit) inputs.push({ label: W.limit, value: pct(limit) });
@@ -445,9 +462,10 @@ export function priceSources(views: readonly CheckView[]): Reading<string>[] {
 }
 
 /** Distinct provider readings of one check, at most three, for its chips. */
-export function chipSources(v: Pick<CheckView, "sources">): Reading<string>[] {
+export function chipSources(v: Pick<CheckView, "check" | "inputs" | "sources">): Reading<string>[] {
+  const sources = v.check === "market.poolDepth" ? v.inputs.flatMap(row => row.reading ? [row.reading] : []) : v.sources;
   const out = new Map<string, Reading<string>>();
-  for (const s of v.sources) if (!out.has(s.source)) out.set(s.source, s);
+  for (const s of sources) if (!out.has(s.source)) out.set(s.source, s);
   return [...out.values()].slice(0, 3);
 }
 
