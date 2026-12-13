@@ -10,7 +10,9 @@ import {
 } from "../../app/index.ts";
 import { useChain } from "../send/chain.ts";
 import { networkFee } from "../send/model.ts";
-import { forgetSubmission, readSubmission, recoveryProblem } from "../send/pending.ts";
+import { readSubmission, recoveryProblem } from "../send/pending.ts";
+import { ReceiptError, settleReceipt } from "../send/settlement.ts";
+import { SigningNetworkError } from "../../app/cluster.ts";
 import { Actions, FullKey, VaultChanges } from "./Details.tsx";
 import { ImportSheet } from "./ImportSheet.tsx";
 import type { ImportReview } from "./ImportSheet.tsx";
@@ -95,6 +97,7 @@ function ImportForm({ multisig, network, requested, request }: {
   multisig: string; network: string; requested: number | null; request?: SiteReview;
 }) {
   const { identity } = useIdentity();
+  const { settings } = useSettings();
   const openIdentity = useOpenIdentity();
   const openConnection = useOpenConnection();
   const wallet = useWallet();
@@ -133,6 +136,7 @@ function ImportForm({ multisig, network, requested, request }: {
   const [menuOpen, setMenuOpen] = useState(false);
   const [review, setReview] = useState<ImportReview | null>(null);
   const receiptKey = `opensquadron.import.pending.v1:${network}:${multisig}`;
+  const reader = identity.mode === "none" ? null : identity.key;
   const [recovery, setRecovery] = useState(() => readSubmission(receiptKey));
   const previous = recovery.kind === "pending" ? recovery.receipt : null;
   const storageError = recoveryProblem(recovery);
@@ -152,10 +156,18 @@ function ImportForm({ multisig, network, requested, request }: {
   const file = useRef<HTMLInputElement>(null);
   const source = useRef(0);
   const textId = useId();
-  useLayoutEffect(() => () => {
-    source.current++;
-    resume.current?.abort();
-  }, []);
+  useLayoutEffect(() => () => { source.current++; }, []);
+  // Receipts are public and squadron-scoped. A new wallet or provider pair can
+  // start its own lookup, but cannot inherit a result already in flight.
+  useLayoutEffect(() => {
+    setResuming(false);
+    return () => {
+      resume.current?.abort();
+      resume.current = null;
+    };
+  }, [settings, identity.mode, reader, wallet.wallet?.adapter, wallet.connected, wallet.disconnecting, wallet.publicKey?.toBase58(),
+      receiptKey, previous?.signature, previous?.index, previous?.lastValidBlockHeight]);
+  useLayoutEffect(() => { setStatus(""); }, [settings, identity.mode, reader, wallet.wallet?.adapter, receiptKey]);
 
   function update(value: string) {
     source.current++;
@@ -259,27 +271,35 @@ function ImportForm({ multisig, network, requested, request }: {
     setStatus("");
     const { signature, lastValidBlockHeight, index } = previous;
     try {
-      const outcome = await broadcastPreparedImport({ rpc, broadcast, signedB64: "", signature, lastValidBlockHeight,
-        resumeOnly: true, signal: controller.signal });
-      if (controller.signal.aborted) return;
+      const active = () => resume.current === controller && !controller.signal.aborted &&
+        (!key || (!!wallet.wallet?.adapter.connected && wallet.wallet.adapter.publicKey?.toBase58() === key));
+      const outcome = await settleReceipt({
+        key: receiptKey, receipt: previous, settings, current: active, resumeOnly: true,
+        broadcast: () => broadcastPreparedImport({ rpc, broadcast, signedB64: "", signature, lastValidBlockHeight,
+          resumeOnly: true, signal: controller.signal }),
+      });
+      if (!active()) return;
       if (outcome.state === "confirmed") {
-        forgetSubmission(receiptKey, signature);
         refreshReceipt();
         forgetSharedReads();
         void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] });
         showToast(WORDS.created(index));
         navigate(`/s/${encodeURIComponent(multisig)}/proposals/${index}`);
       } else if (outcome.state === "expired" || outcome.state === "failed") {
-        forgetSubmission(receiptKey, signature);
         refreshReceipt();
         setStatus("The last proposal failed or expired. Review the transfer again.");
         again();
       } else setStatus("Confirmation is still pending. Check again shortly.");
-    } catch {
-      if (!controller.signal.aborted) setStatus("Status unavailable. Check the connection and try again.");
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setRecovery(readSubmission(receiptKey));
+      setStatus(error instanceof SigningNetworkError || error instanceof ReceiptError
+        ? error.message : "Status unavailable. Check the connection and try again.");
     } finally {
-      if (!controller.signal.aborted) setResuming(false);
-      resume.current = null;
+      if (resume.current === controller) {
+        setResuming(false);
+        resume.current = null;
+      }
     }
   }
 

@@ -1126,3 +1126,140 @@ test.describe("after a wallet prompt", () => {
     expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
   });
 });
+
+test.describe("import receipt checks", () => {
+  type Fault = "wallet" | "network" | "status" | "replacement" | "removal" | "disconnect" | "revoked" | "none";
+  type State = Controls & { receiptControl: { fault: Fault; switched: boolean; reads: number; returned: boolean } };
+  const saved = (page: Page) => page.evaluate(() => Object.keys(localStorage)
+    .filter(key => key.startsWith("opensquadron.import.pending.v1:")).map(key => localStorage.getItem(key)));
+  const reads = (page: Page) => page.evaluate(() => (window as unknown as State).receiptControl.reads);
+  const again = (page: Page, fault: Fault) => page.evaluate(fault => {
+    const state = (window as unknown as State).receiptControl;
+    Object.assign(state, { fault, switched: false, returned: false });
+  }, fault);
+
+  async function intercept(page: Page, fault: Fault) {
+    await page.evaluate(fault => {
+      const w = window as unknown as State;
+      const state = w.receiptControl = { fault, switched: false, reads: 0, returned: false } as State["receiptControl"];
+      const original = window.fetch;
+      window.fetch = async (input, init) => {
+        if (String(input) === "https://test-vault-b.invalid" &&
+            (state.switched || (state.fault === "wallet" && w.__sendWallet.calls > 0))) {
+          const { id } = JSON.parse(String(init?.body));
+          return Response.json({ jsonrpc: "2.0", id, result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" });
+        }
+        return original(input, init);
+      };
+      const remove = Storage.prototype.removeItem;
+      Storage.prototype.removeItem = function(key) {
+        if (state.fault === "removal" && key.startsWith("opensquadron.import.pending.")) throw new Error("Blocked removal");
+        remove.call(this, key);
+      };
+      const bank = [...w.__opensquadronBanks.values()][0]!;
+      bank.rpc.confirm = async signature => {
+        state.reads++;
+        if (state.fault === "network") state.switched = true;
+        if (state.fault === "status") signature = "1".repeat(63) + "2";
+        if (state.fault === "replacement") {
+          const key = Object.keys(localStorage).find(k => k.startsWith("opensquadron.import.pending.v1:"))!;
+          localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), index: "9" }));
+        }
+        if (state.fault === "revoked") window.__s14Site!.revoked = true;
+        if (state.fault === "disconnect") await w.__sendWallet.disconnect();
+        state.returned = true;
+        return { signature, slot: 4_000, confirmationStatus: "confirmed", err: null };
+      };
+    }, fault);
+  }
+
+  test("a changed network while signing blocks the original broadcast", async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId("s14-create").click();
+    await intercept(page, "wallet");
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-stopped")).toContainText("different network");
+    await page.mouse.up();
+    expect(await saved(page)).toEqual([]);
+    expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
+    expect(await reads(page)).toBe(0);
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+  });
+
+  for (const site of [false, true]) test((site ? "site" : "paste") + " keeps the same receipt across fresh and resumed provider changes", async ({ page }) => {
+    if (site) {
+      await openApp(page);
+      await page.getByTestId("s14-create").click();
+    } else {
+      await open(page);
+      await review(page);
+    }
+    await intercept(page, "network");
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId(site ? "s14-toast" : "s14-sign-pending")).toContainText("different network");
+    await page.mouse.up();
+    if (!site) await page.getByRole("button", { name: "View signature" }).click();
+    await expect(page.getByTestId("s14-recovery")).toContainText("Proposal #1");
+    const original = await saved(page);
+    expect(original).toHaveLength(1);
+    const check = page.getByTestId("s14-resume");
+    await check.click();
+    await expect(check).toBeEnabled();
+    expect(await reads(page)).toBe(1);
+    expect(await saved(page)).toEqual(original);
+    // Correct the first observation and flip the same secondary during recovery.
+    await again(page, "network");
+    await check.click();
+    await expect(check).toBeEnabled();
+    expect(await reads(page)).toBe(2);
+    expect(await saved(page)).toEqual(original);
+    await expect(page.getByText(/different network/, { exact: false }).last()).toBeVisible();
+    await again(page, "none");
+    await check.click();
+    await expect(page).toHaveURL(/\/proposals\/1$/);
+    expect(await saved(page)).toEqual([]);
+    expect(await reads(page)).toBe(3);
+    expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+    if (site) expect(await siteReplies(page)).toEqual({ results: [{ status: "pending", index: "1" }], declines: 0 });
+  });
+
+  for (const fault of ["replacement", "removal", "disconnect"] as const)
+    test("mismatched status and " + fault + " keep the receipt and never report success", async ({ page }) => {
+      await open(page);
+      await review(page);
+      await intercept(page, "status");
+      await hold(page, "s14-hold");
+      await expect(page.getByTestId("s14-sign-pending")).toContainText("Couldn’t verify this signature");
+      await page.mouse.up();
+      await page.getByRole("button", { name: "View signature" }).click();
+      const original = await saved(page);
+      expect(original).toHaveLength(1);
+      await again(page, fault);
+      await page.getByTestId("s14-resume").click();
+      await page.waitForFunction(() => (window as unknown as State).receiptControl.returned);
+      if (fault === "removal") await expect(page.getByText("Couldn’t clear the saved receipt.", { exact: false })).toBeVisible();
+      if (fault === "disconnect") await expect(page.getByTestId("s14-keyline")).toHaveCount(0);
+      if (fault === "replacement") {
+        await expect(page.getByTestId("s14-recovery")).toContainText("Proposal #9");
+        expect(JSON.parse((await saved(page))[0]!)).toEqual({ ...JSON.parse(original[0]!), index: "9" });
+      } else expect(await saved(page)).toEqual(original);
+      await expect(page.getByTestId("s14-recovery")).toBeVisible();
+      await expect(page.getByTestId("s14-toast")).toHaveCount(0);
+      expect(await reads(page)).toBe(2);
+      expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+    });
+
+  test("a revoked site cannot claim the late result of its submission", async ({ page }) => {
+    await openApp(page);
+    await page.getByTestId("s14-create").click();
+    await intercept(page, "revoked");
+    await hold(page, "s14-hold");
+    await page.waitForFunction(() => (window as unknown as State).receiptControl.returned);
+    await page.mouse.up();
+    await expect(page.getByTestId("s14-sign")).toHaveCount(0);
+    await expect(page.getByTestId("s14-recovery")).toContainText("Proposal #1");
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+    expect(await saved(page)).toHaveLength(1);
+    expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+  });
+});

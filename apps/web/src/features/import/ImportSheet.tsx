@@ -4,10 +4,12 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import type { SimulationCheck } from "@opensquadron/contracts";
 import { forgetSharedReads } from "@opensquadron/solana";
 import { Button, NBSP, Sheet, Tag } from "@opensquadron/ui-web";
-import { navigate, readErrorLine } from "../../app/index.ts";
+import { navigate, readErrorLine, useSettings } from "../../app/index.ts";
+import { sameConnection, SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
-import { forgetSubmission, readSubmission, RECEIPT_REQUIRED, reserveSubmission } from "../send/pending.ts";
+import { readSubmission, RECEIPT_REQUIRED, reserveSubmission, transferReceipt } from "../send/pending.ts";
+import { clearReceipt, matchSubmission, ReceiptError, settleReceipt } from "../send/settlement.ts";
 import { isEndpointMismatch, toTransaction, verifiedReply } from "../send/engine.ts";
 import type { DeviceRpc, PreparedTransfer as Prepared } from "../send/engine.ts";
 import { networkFee } from "../send/model.ts";
@@ -45,7 +47,7 @@ const CHANGED = "The wallet, connection or review changed. Check the transaction
 const pendingMessage = "Check this signature before creating another proposal.";
 function stopMessage(error: unknown): string {
   return isEndpointMismatch(error) ? STATES.endpointsDisagree
-    : error instanceof ImportStop ? error.message : readErrorLine(error, "Couldn’t verify the proposal. Try again.");
+    : error instanceof ImportStop || error instanceof SigningNetworkError ? error.message : readErrorLine(error, "Couldn’t verify the proposal. Try again.");
 }
 
 /** A review owns its input and connection until closed. A late wallet result cannot start a send. */
@@ -63,6 +65,9 @@ export function ImportSheet(props: {
   const { rpc, broadcast, input, planned, alsoApprove, routeMultisig, check, walletName, network, signatures } = review;
   const queries = useQueryClient();
   const wallet = useWallet();
+  const { settings } = useSettings();
+  const connection = useRef(settings);
+  const latestSettings = useRef(settings);
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const callbacks = useRef(props);
   const adapter = useRef(wallet.wallet?.adapter);
@@ -75,6 +80,7 @@ export function ImportSheet(props: {
   useLayoutEffect(() => {
     callbacks.current = props;
     latest.current = wallet;
+    latestSettings.current = settings;
   });
 
   function matches() {
@@ -83,7 +89,7 @@ export function ImportSheet(props: {
 
   function sameWallet() {
     const active = latest.current.wallet?.adapter;
-    return active && active === adapter.current && active.name === walletName &&
+    return sameConnection(connection.current, latestSettings.current) && active && active === adapter.current && active.name === walletName &&
       active.connected && active.publicKey?.toBase58() === input.creator && latest.current.connected &&
       !latest.current.disconnecting && latest.current.publicKey?.toBase58() === input.creator && !!latest.current.signTransaction;
   }
@@ -110,6 +116,11 @@ export function ImportSheet(props: {
   }, [rpc, input, planned, alsoApprove, walletName]);
 
   useLayoutEffect(() => {
+    if (phase.at === "sending" && (!sameWallet() || !grantCurrent(props.grant))) {
+      cancel();
+      callbacks.current.onClose();
+      return;
+    }
     if (phase.at !== "sending" && phase.at !== "pending" && phase.at !== "stopped" && (!current || !matches())) {
       cancel();
       setPhase({ at: "stopped", message: CHANGED });
@@ -158,12 +169,14 @@ export function ImportSheet(props: {
     try {
       await recheckImport(rpc, input, planned, alsoApprove, check, value, broadcast);
       if (!stillCurrent()) throw new ImportStop("changed", CHANGED);
+      await verifySigningNetwork(connection.current);
+      if (!stillCurrent()) throw new ImportStop("changed", CHANGED);
       if (!await reserveSubmission(receiptKey, entry, stillCurrent)) {
         if (stillCurrent()) callbacks.current.onPendingChange();
         throw new ImportStop("changed", RECEIPT_REQUIRED);
       }
       if (!stillCurrent()) {
-        forgetSubmission(receiptKey, entry.signature);
+        clearReceipt(receiptKey, transferReceipt(entry));
         throw new ImportStop("changed", CHANGED);
       }
     } catch (error) {
@@ -179,11 +192,12 @@ export function ImportSheet(props: {
       try { reportTo.current?.({ status, index }); }
       catch { /* A closed client cannot turn a broadcast into a retry. */ }
     };
-    const pending = () => {
+    const pending = (message = pendingMessage) => {
       if (!review.origin) {
-        setPhase({ at: "pending", message: pendingMessage });
+        setPhase({ at: "pending", message });
         return;
       }
+      if (message !== pendingMessage) showToast(message, 6_000);
       report("pending");
       navigate(`/s/${encodeURIComponent(routeMultisig)}/import?vault=${input.vaultIndex}`);
     };
@@ -193,18 +207,29 @@ export function ImportSheet(props: {
     controller.current = abort;
     callbacks.current.onPendingChange();
     setPhase({ at: "sending", value });
+    const receipt = transferReceipt(entry);
+    const active = () => mine === serial.current && !abort.signal.aborted && !!sameWallet() && grantCurrent(props.grant);
+    function currentStatus() {
+      if (active()) return true;
+      if (mine === serial.current && !abort.signal.aborted) {
+        callbacks.current.onPendingChange();
+        callbacks.current.onClose();
+      }
+      return false;
+    }
     try {
-      const result = await broadcastPreparedImport({
-        rpc, broadcast, signedB64: entry.signedB64, signature: entry.signature,
-        lastValidBlockHeight: value.prepared.lastValidBlockHeight, signal: abort.signal,
+      const result = await settleReceipt({
+        key: receiptKey, receipt, settings: connection.current, current: active, resumeOnly: false,
+        broadcast: () => broadcastPreparedImport({
+          rpc, broadcast, signedB64: entry.signedB64, signature: entry.signature,
+          lastValidBlockHeight: receipt.lastValidBlockHeight, signal: abort.signal,
+        }),
       });
-      if (mine !== serial.current || abort.signal.aborted) return;
-      if (result.state === "undecided" || result.state === "cancelled" ||
-          (result.state === "confirmed" && result.signature !== entry.signature)) {
+      if (!currentStatus()) return;
+      if (result.state === "undecided" || result.state === "cancelled") {
         pending();
         return;
       }
-      forgetSubmission(receiptKey, entry.signature);
       callbacks.current.onPendingChange();
       if (result.state === "confirmed") {
         forgetSharedReads();
@@ -217,8 +242,14 @@ export function ImportSheet(props: {
         const message = result.state === "expired" ? BROADCAST_EXPIRED_MESSAGE : "Proposal creation failed. Check the wallet balance and try again.";
         setPhase({ at: "stopped", message });
       }
-    } catch {
-      if (mine === serial.current && !abort.signal.aborted) pending();
+    } catch (error) {
+      if (!currentStatus()) return;
+      if (!matchSubmission(readSubmission(receiptKey), receipt)) {
+        callbacks.current.onPendingChange();
+        callbacks.current.onClose();
+        return;
+      }
+      pending(error instanceof SigningNetworkError || error instanceof ReceiptError ? error.message : pendingMessage);
     }
   }
 
