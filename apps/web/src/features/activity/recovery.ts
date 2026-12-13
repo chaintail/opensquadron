@@ -53,8 +53,23 @@ export function reserveReceipt(storage: ReceiptStore | null, key: string, entry:
   } catch { return false; }
 }
 
-export function removeReceipt(storage: ReceiptStore | null, key: string, signature: string): void {
-  const saved = readReceipt(storage, key);
-  if (saved.kind !== "pending" || saved.receipt.signature !== signature) return;
-  try { storage?.removeItem(key); } catch { /* Re-check on the next visit. */ }
+export function matchesReceipt(saved: ReceiptState, expected: Receipt): boolean {
+  return saved.kind === "pending" && saved.receipt.signature === expected.signature &&
+    saved.receipt.collector === expected.collector && saved.receipt.lastValidBlockHeight === expected.lastValidBlockHeight;
+}
+
+/** Serialize both initial reservation and exact removal against other tabs. */
+export async function changeReceipt(key: string, write: () => boolean): Promise<boolean> {
+  if (!globalThis.navigator?.locks) return write();
+  try {
+    return await navigator.locks.request(key, { ifAvailable: true }, async lock => lock !== null && write());
+  } catch { return false; }
+}
+
+export function removeReceipt(storage: ReceiptStore | null, key: string, expected: Receipt): boolean {
+  if (!storage || !matchesReceipt(readReceipt(storage, key), expected)) return false;
+  try {
+    storage.removeItem(key);
+    return readReceipt(storage, key).kind === "empty";
+  } catch { return false; }
 }

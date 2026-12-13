@@ -31,9 +31,16 @@ test("only a public receipt survives. No signed wire, private endpoints or stale
   assert.deepEqual(readReceipt(store, key), { kind: "pending", receipt });
   assert.deepEqual(JSON.parse(records.get(key)!), receipt);
   assert.equal(reserveReceipt(store, key, { ...receipt, signature: "1".repeat(63) + "4" }), false);
-  removeReceipt(store, key, "other");
-  assert.equal(readReceipt(store, key).kind, "pending");
-  removeReceipt(store, key, receipt.signature);
+  for (const patch of [{ signature: "other" }, { collector: "another" }, { lastValidBlockHeight: 444 }]) {
+    assert.equal(removeReceipt(store, key, { ...receipt, ...patch }), false);
+    assert.equal(readReceipt(store, key).kind, "pending");
+  }
+  for (const bad of [null, { ...store, getItem() { throw new Error(); } }, { ...store, removeItem() {} },
+    { ...store, removeItem() { throw new Error(); } }]) {
+    assert.equal(removeReceipt(bad, key, receipt), false);
+    assert.deepEqual(readReceipt(store, key), { kind: "pending", receipt });
+  }
+  assert.equal(removeReceipt(store, key, receipt), true);
   assert.equal(readReceipt(store, key).kind, "empty");
 });
 
