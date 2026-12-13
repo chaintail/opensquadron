@@ -5,21 +5,19 @@
  * `list-check` holds no key, asks the wallet for no signature and sends no transaction.
  */
 import type { Address } from "@opensquadron/contracts";
+import { bookKey, emptyBook, serializeBook } from "../../src/features/squadrons/storedBook.ts";
 
-/** Local storage key of the S03 book (apps/web/src/features/squadrons/book.ts `BOOK_KEY`). */
-export const LIST_CHECK_BOOK_KEY = "opensquadron.squadrons.v1";
+/** The rehearsal opens a fresh browser context on Mainnet. */
+export const LIST_CHECK_BOOK_KEY = bookKey("mainnet-beta");
 
 /**
- * The book exactly as S04 leaves it after a create lands (`markPendingSquadron` then
- * `openSquadron`): the squadron added, opened, and pending until both endpoints serve it.
+ * A newly selected squadron remains open to discovery of other addresses.
+ * An optional signature reproduces the older pending confirmation marker.
  */
 export function createdSquadronBook(multisig: Address, signature: string | null, now: number): string {
-  return JSON.stringify({
-    version: 1,
-    seeded: true,
+  return serializeBook({
+    ...emptyBook(),
     added: [multisig],
-    archived: [],
-    names: {},
     current: multisig,
     ...(signature ? { pending: { [multisig]: { signature, createdAt: now } } } : {}),
   });
