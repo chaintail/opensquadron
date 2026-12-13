@@ -11,6 +11,7 @@ import { installTransferWallet, verifiedPayer } from "../../send/check/signingWa
 import type { WalletControl } from "../../send/check/fakeWallet.ts";
 import { walletInit } from "../../send/check/fakeWallet.ts";
 import { CREATOR, fixture } from "./fixture.ts";
+import { pendingKey } from "../submission.ts";
 
 declare global {
   interface Window { swapFixture: ReturnType<typeof fixture>["state"]; __walletSigned?: number }
@@ -263,3 +264,62 @@ test("draft preview refuses stale, ambiguous, imprecise or unrepresentable input
     await noHandoff(page);
   }
 });
+
+const savedSwap = { signature: "1".repeat(63) + "2", index: "1", lastValidBlockHeight: 100 };
+
+async function otherTab(page: Page, receipt: string) {
+  const key = pendingKey(fixture().multisig, CREATOR);
+  await page.evaluate(({ key, receipt }) => {
+    localStorage.setItem(key, receipt);
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }, { key, receipt });
+  return key;
+}
+
+test("a provider on another network leaves a cross-tab receipt available for a later check", async ({ page }) => {
+  await open(page);
+  const raw = JSON.stringify(savedSwap);
+  await page.evaluate(() => { window.swapFixture.wrongGenesis = true; });
+  const key = await otherTab(page, raw);
+  const check = page.getByRole("button", { name: "Check status" });
+  await check.click();
+  await expect(page.getByText(/provider is on a different network/)).toBeVisible();
+  expect(await page.evaluate(k => [window.swapFixture.statusReads, localStorage.getItem(k)], key)).toEqual([0, raw]);
+  await noHandoff(page);
+  await page.evaluate(signature => {
+    Object.assign(window.swapFixture, { wrongGenesis: false, signature });
+  }, savedSwap.signature);
+  await check.click();
+  await expect(page).toHaveURL(/\/proposals\/1$/);
+  expect(await page.evaluate(k => localStorage.getItem(k), key)).toBeNull();
+  await noHandoff(page);
+});
+
+test("an unreadable swap receipt stays intact and blocks another review", async ({ page }) => {
+  await open(page);
+  await amount(page);
+  const action = page.getByRole("button", { name: "Review proposal" });
+  await expect(action).toBeVisible();
+  const key = await otherTab(page, "{");
+  await expect(page.getByText(/unreadable swap receipt/)).toBeVisible();
+  await expect(action).toHaveCount(0);
+  expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe("{");
+  await noHandoff(page);
+});
+
+for (const fault of ["dropped", "quota"] as const) {
+  test("a " + fault + " write after wallet return blocks broadcast", async ({ page }) => {
+    await open(page, "signed");
+    await review(page);
+    await page.evaluate(fault => {
+      const save = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (!key.startsWith("opensquadron.swap.pending.v1.")) return save.call(this, key, value);
+        if (fault === "quota") throw new DOMException("Full", "QuotaExceededError");
+      };
+    }, fault);
+    await hold(page);
+    await expect(page.getByTestId("swap-review")).toContainText("Couldn’t save the swap receipt");
+    expect(await page.evaluate(() => [window.swapFixture.sent, window.swapFixture.statusReads, window.swapFixture.wire])).toEqual([0, 0, ""]);
+  });
+}

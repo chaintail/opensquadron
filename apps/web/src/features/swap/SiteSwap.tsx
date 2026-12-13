@@ -18,7 +18,7 @@ import type { Quote } from "./quote.ts";
 import { resolveSite, separateSwap, siteQuote } from "./site.ts";
 import type { SiteRequest, SiteTerms } from "./site.ts";
 import { SITE_LIFETIME, siteCurrent } from "./siteGuard.ts";
-import { pendingFor, pendingKey } from "./submission.ts";
+import { pendingKey, receiptIssue, swapReceipt } from "./submission.ts";
 import type { Device } from "./submission.ts";
 import "./swap.css";
 
@@ -119,7 +119,8 @@ export function AppSwapReview(props: Props) {
   const stop = expired ? "This site request ended. Ask the site for a new request."
     : !device ? "Connect two independent mainnet RPC providers to review a swap."
     : balances.isError ? "Could not check this vault’s balances." : failure;
-  const pending = creator && pendingFor(pendingKey(multisig, creator));
+  const receipt = creator ? swapReceipt(pendingKey(multisig, creator)) : null;
+  const pending = receipt && receipt.kind !== "empty";
   const member = quote?.snapshot.members.find(m => m.key === creator);
   const canPropose = member?.initiate && wallet.connected && !wallet.disconnecting &&
     wallet.publicKey?.toBase58() === creator && !!wallet.signTransaction;
@@ -156,7 +157,7 @@ export function AppSwapReview(props: Props) {
           </dl>
         </details>
         <p className="os-t-caption">Signing creates a proposal. Members approve and execute it separately. The site gets only the proposal number and status.</p>
-        {pending ? <p role="alert">A previous swap is still pending. Check its status in Swap before starting another.</p>
+        {pending ? <p role="alert">{receiptIssue(receipt) || "A previous swap is still pending. Check its status in Swap before starting another."}</p>
           : terms.separateOnly ? <p role="alert" className="swap-stop">The site added fee instructions that can’t run inside a vault proposal.</p>
           : quote ? <>
             <Checks {...{ quote, checks: market, now, seconds }} refresh={() => void checkRoute()} loading={busy || reviewing} />

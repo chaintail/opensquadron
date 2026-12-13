@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { fromRaw } from "@opensquadron/risk";
@@ -18,8 +18,8 @@ import { Checks } from "./Checks.tsx";
 import { ReviewSheet } from "./Review.tsx";
 import { problem } from "./quote.ts";
 import type { Quote } from "./quote.ts";
-import { pendingFor, pendingKey, settle } from "./submission.ts";
-import type { Device, Pending } from "./submission.ts";
+import { pendingKey, receiptIssue, settle, swapReceipt } from "./submission.ts";
+import type { Device } from "./submission.ts";
 import { SwapDraft } from "./Draft.tsx";
 import type { SwapPrefill } from "./Draft.tsx";
 import "./swap.css";
@@ -82,12 +82,23 @@ function SwapForm({ multisig, search, initial, reset }: {
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
   const receiptKey = pendingKey(multisig, creator);
-  const [receipt, setReceipt] = useState(() => pendingFor(receiptKey));
+  const [revision, setRevision] = useState(0);
+  const refreshReceipt = () => setRevision(revision => revision + 1);
+  const check = useRef<object | null>(null);
+  const state = useMemo(() => creator && settings.network === "mainnet-beta" ? swapReceipt(receiptKey) : null,
+    [receiptKey, creator, settings.network, revision]);
+  const receipt = state?.kind === "pending" ? state.receipt : null;
+  const issue = state ? receiptIssue(state) : "";
   useEffect(() => {
-    const refresh = () => setReceipt(pendingFor(receiptKey));
-    refresh();
+    const refresh = (event: StorageEvent) => {
+      if (event.key === null || event.key === receiptKey) refreshReceipt();
+    };
     window.addEventListener("storage", refresh);
-    return () => window.removeEventListener("storage", refresh);
+    window.addEventListener("pageshow", refreshReceipt);
+    return () => {
+      window.removeEventListener("storage", refresh);
+      window.removeEventListener("pageshow", refreshReceipt);
+    };
   }, [receiptKey]);
 
   const network = settings.network === "mainnet-beta";
@@ -126,19 +137,31 @@ function SwapForm({ multisig, search, initial, reset }: {
     void queryClient.invalidateQueries({ predicate: query => ["useProposals", "useSquadron", "useOverview"].includes(String(query.queryKey[3])) });
     navigate(`/s/${multisig}/proposals/${n}`);
   };
-  const pending = (p: Pending | null) => setReceipt(p ?? pendingFor(receiptKey));
+  useLayoutEffect(() => {
+    setChecking(false);
+    setNotice("");
+    return () => { check.current = null; };
+  }, [receiptKey, device]);
   const checkReceipt = async () => {
-    if (!receipt || !device || checking) return;
+    if (!receipt || !device || check.current) return;
+    const attempt = {};
+    check.current = attempt;
     setChecking(true);
     setNotice("");
     try {
       const n = await settle(device, receiptKey, receipt);
+      if (check.current !== attempt) return;
       if (n) created(n);
       else setNotice("Confirmation is still pending. Check again before proposing another swap.");
     } catch (error) {
-      pending(null);
-      setNotice(problem(error));
-    } finally { setChecking(false); }
+      if (check.current === attempt) setNotice(problem(error));
+    } finally {
+      if (check.current === attempt) {
+        check.current = null;
+        refreshReceipt();
+        setChecking(false);
+      }
+    }
   };
   const pushed = usePushedScreen({ title: "Swap", back: `/s/${multisig}/assets`, backLabel: "Assets" });
 
@@ -161,6 +184,7 @@ function SwapForm({ multisig, search, initial, reset }: {
       <span>From a swap draft. You can edit these details.</span>
       <Button small onClick={reset}>Start fresh</Button>
     </div>}
+    {issue && <p role="alert" className="swap-notice">{issue}</p>}
     {receipt && device && <section className="swap-notice" role="status">
       <strong>Proposal #{receipt.index} is awaiting confirmation.</strong>
       <p className="os-t-caption">{receipt.signature}</p>
@@ -243,7 +267,7 @@ function SwapForm({ multisig, search, initial, reset }: {
               <p role="status">{response.loading ? "Checking the route and the minimum…" :
                 "Enter an amount to see the Jupiter route, fees and minimum output."}</p>
             </div>}
-          {device && !response.error && !receipt && <div className="swap-action">
+          {device && !response.error && !receipt && !issue && <div className="swap-action">
             {quote && <div className="swap-dock-min os-t-caption">
               {market.loading ? <span>Checking…</span> : <VerdictChip verdict={market.verdict} />}
               <strong>{quote.action.minBuyAmount} {unit(buy.asset)} min</strong>
@@ -261,7 +285,7 @@ function SwapForm({ multisig, search, initial, reset }: {
       </div>}
     {reviewing && device && <ReviewSheet quote={reviewing} active={!!input && reviewing === quote} creator={creator} device={device} checks={market} now={now}
       close={() => { setReviewing(undefined); void balances.refetch(); response.refresh(); }}
-      pending={pending} created={created} />}
+      pending={refreshReceipt} created={created} />}
   </div>;
 }
 

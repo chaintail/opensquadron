@@ -1,4 +1,5 @@
-import { SigSchema, U64Schema } from "@opensquadron/contracts";
+import { read } from "../send/receipt.ts";
+import type { Recovery, Submission } from "../send/receipt.ts";
 import type { Address, Rpc } from "@opensquadron/contracts";
 import { VersionedTransaction } from "@solana/web3.js";
 import { broadcastTransaction } from "../../data/live/broadcast.ts";
@@ -18,44 +19,68 @@ export interface Device {
   broadcast: BroadcastPairClients;
 }
 
-export interface Pending {
-  signature: string;
-  lastValidBlockHeight: number;
-  index: string;
-}
+export type Pending = Submission;
 
 export const pendingKey = (multisig: Address, creator: Address) => `opensquadron.swap.pending.v1.${multisig}.${creator}`;
-const memory = new Map<string, Pending>();
+/** Only public status information survives a reload. Never store signed bytes. */
+export function swapReceipt(key: string): Recovery {
+  try { return read(localStorage, key); }
+  catch { return { kind: "unavailable" }; }
+}
 
-/** Persist a receipt only. A resumed status check can never submit or sign. */
-export function pendingFor(key: string): Pending | null {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return memory.get(key) ?? null;
-    const record = JSON.parse(raw);
-    if (SigSchema.safeParse(record.signature).success && U64Schema.safeParse(record.index).success &&
-        Number.isSafeInteger(record.lastValidBlockHeight) && record.lastValidBlockHeight > 0) return record;
-  } catch { /* Memory still protects the current page. */ }
-  return memory.get(key) ?? null;
+export function receiptIssue(state: Recovery): string {
+  if (state.kind === "invalid") return "This device has an unreadable swap receipt. Check the proposal history before clearing site data.";
+  if (state.kind === "unavailable") return "Allow site storage to keep a receipt before proposing a swap.";
+  return "";
+}
+
+function requireEmpty(key: string) {
+  const state = swapReceipt(key);
+  if (state.kind !== "empty") throw new Stop(receiptIssue(state) || "Check the pending swap before starting another.");
+}
+
+function matches(key: string, pending: Pending) {
+  const state = swapReceipt(key);
+  return state.kind === "pending" && state.receipt.signature === pending.signature &&
+    state.receipt.index === pending.index && state.receipt.lastValidBlockHeight === pending.lastValidBlockHeight;
 }
 
 function remember(key: string, pending: Pending) {
-  memory.set(key, pending);
-  try { localStorage.setItem(key, JSON.stringify(pending)); }
-  catch { /* Memory still protects the current page. */ }
+  requireEmpty(key);
+  try {
+    localStorage.setItem(key, JSON.stringify(pending));
+    if (matches(key, pending)) return;
+  } catch { /* A blocked or dropped write must not lead to an untracked submission. */ }
+  throw new Stop("Couldn’t save the swap receipt. Nothing was sent. Check site storage and try again.");
 }
 
-export async function settle(device: Device, key: string, pending: Pending, signed?: Uint8Array) {
+export async function settle(device: Device, key: string, pending: Pending) {
+  const run = () => resolveReceipt(device, key, pending);
+  if (!globalThis.navigator?.locks) return run();
+  return navigator.locks.request(key, { ifAvailable: true }, lock => {
+    if (!lock) throw new Stop("Another tab is already checking this swap. Try again shortly.");
+    return run();
+  });
+}
+
+async function resolveReceipt(device: Device, key: string, pending: Pending, signed?: Uint8Array) {
+  if (device.settings.network !== "mainnet-beta") throw new Stop("Return to Mainnet to check this swap.");
+  if (!matches(key, pending)) throw new Stop("This receipt changed. Review the latest swap status.");
+  if (!signed) {
+    await verifySigningNetwork(device.settings);
+    if (!matches(key, pending)) throw new Stop("This receipt changed. Review the latest swap status.");
+  }
   const result = await broadcastTransaction({
     rpc: device.rpc, ...device.broadcast, signed: signed ?? "", signature: pending.signature,
     lastValidBlockHeight: pending.lastValidBlockHeight, resumeOnly: !signed,
   });
   if (result.state === "cancelled" || result.state === "undecided" ||
       ("signature" in result && result.signature !== pending.signature)) return;
-  if (memory.get(key)?.signature === pending.signature) memory.delete(key);
-  try {
-    if (pendingFor(key)?.signature === pending.signature) localStorage.removeItem(key);
-  } catch { /* A surviving receipt can only trigger another status check. */ }
+  // Providers can change networks even when the saved URL stays the same.
+  await verifySigningNetwork(device.settings);
+  if (!matches(key, pending)) throw new Stop("This receipt changed. Review the latest swap status.");
+  try { localStorage.removeItem(key); }
+  catch { /* A surviving receipt can only trigger another status check. */ }
   if (result.state === "confirmed") return pending.index;
   if (result.state === "failed") throw new Stop("The proposal failed on chain. Refresh and review again.");
   if (result.state === "expired") throw new Stop("The proposal expired without confirmation. Refresh and review again.");
@@ -76,7 +101,8 @@ export async function submit(options: {
   const key = pendingKey(quote.input.multisig, creator);
   const guard = () => {
     ensureFresh(quote);
-    if (!current() || pendingFor(key)) throw new Stop(CHANGED);
+    if (!current() || device.settings.network !== "mainnet-beta") throw new Stop(CHANGED);
+    requireEmpty(key);
   };
   const run = async () => {
     guard();
@@ -104,7 +130,7 @@ export async function submit(options: {
     const pending = { signature: result.signature, lastValidBlockHeight: prepared.lastValidBlockHeight, index: quote.env.transactionIndex };
     remember(key, pending);
     options.onPending(pending);
-    return settle(device, key, pending, signed);
+    return resolveReceipt(device, key, pending, signed);
   };
   if (!navigator.locks) return run();
   return navigator.locks.request(key, { ifAvailable: true }, lock => {
