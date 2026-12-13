@@ -21,6 +21,7 @@ import type { Review, SignedTransfer } from "./CreateSheet.tsx";
 import { readSubmission, recoveryProblem, submissionKey } from "./pending.ts";
 import { ReceiptError, settleReceipt } from "./settlement.ts";
 import { SigningNetworkError } from "../../app/cluster.ts";
+import { looksLikePayment } from "../../app/paymentRequest.ts";
 import { accountRent, broadcastPreparedTransfer, plannedFor } from "./engine.ts";
 import type { TransferInput } from "./engine.ts";
 import { Caret, PasteIcon, ScanIcon } from "./icons.tsx";
@@ -31,6 +32,7 @@ import {
 import { blank, chosen, evaluate, lostContact } from "./payments.ts";
 import type { Entry, PaymentRow } from "./payments.ts";
 import { canScan, Scanner } from "./Scanner.tsx";
+import { PaymentConfirmation, usePaymentInput } from "./PaymentInput.tsx";
 import { DraftPreview, DraftStop } from "./DraftPreview.tsx";
 import { changedDraft, checkTransferDraft, hasDraftQuery } from "./transferDraft.ts";
 import type { DraftCheck, TransferTerms } from "./transferDraft.ts";
@@ -96,7 +98,7 @@ function PriceEstimate({ price, amount }: {
 }
 
 function PaymentFields({
-  row, position, many, scope, inert, symbol, controls, update, remove, scan,
+  row, position, many, scope, inert, symbol, mint, controls, update, remove, capture,
 }: {
   row: PaymentRow;
   position: number;
@@ -104,10 +106,11 @@ function PaymentFields({
   scope: string;
   inert: boolean;
   symbol: string;
+  mint: string | undefined;
   controls: { asset: ReactNode; balance: ReactNode; detail: ReactNode };
   update: (change: (entry: Entry) => Entry) => void;
   remove: () => void;
-  scan: () => void;
+  capture: ReturnType<typeof usePaymentInput>;
 }) {
   const amountId = useId();
   const recipientId = useId();
@@ -117,22 +120,9 @@ function PaymentFields({
   const tool = (label: string) => many ? `${label} for recipient ${position}` : label;
   const choose = (value: string, picked?: Entry["picked"]) => update(e => chosen(e, value, picked));
   const setAmount = (value: string) => update(e => ({ ...e, amount: value }));
-  const paste = async () => {
-    const request = Symbol();
-    // A late clipboard result cannot overwrite an edit, a removed row or an updated saved contact.
-    update(e => ({ ...e, reading: request }));
-    try {
-      const value = (await navigator.clipboard.readText()).trim();
-      update(e => e.reading === request ? chosen(e, value) : e);
-    } catch {
-      update(e => {
-        if (e.reading !== request) return e;
-        const { reading: _, ...original } = e;
-        return { ...original, pasteError: true };
-      });
-      areaRef.current?.focus();
-    }
-  };
+  const incoming = capture.row === entry.id ? capture.value : null;
+  const copied = entry.fromPayment;
+  const edited = copied && (entry.recipient !== copied.recipient || entry.amount !== copied.amount || mint !== copied.mint);
   const addressField = (
     <div className="s07-field" data-testid={id("recipient-field")}>
       <div className={many ? "s07-recipient-title" : undefined}>
@@ -142,15 +132,37 @@ function PaymentFields({
       </div>
       <div className={`s07-box s07-recipientbox${recipientMessage ? " has-error" : ""}`}>
         <textarea id={recipientId} ref={areaRef} rows={1} className="s07-recipient os-t-mono" data-testid={id("recipient")}
-          spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" dir="ltr" placeholder="Address or contact"
+          spellCheck={false} autoCapitalize="off" autoCorrect="off" autoComplete="off" dir="ltr" placeholder="Address, contact or Solana Pay"
           value={entry.recipient} disabled={inert} aria-invalid={!!recipientMessage}
-          aria-describedby={recipientMessage ? `${recipientId}-error` : undefined}
+          aria-describedby={incoming?.kind === "error" ? `${recipientId}-input` : recipientMessage ? `${recipientId}-error` : undefined}
+          onPaste={event => {
+            const text = event.clipboardData.getData("text");
+            if (looksLikePayment(text)) {
+              event.preventDefault();
+              if (!inert) capture.read(entry.id, text);
+            }
+          }}
           onChange={e => choose(e.target.value)} />
         <div className="s07-tools">
-          <ToolButton label={tool(WORDS.paste)} onClick={() => void paste()} disabled={inert} testId={id("paste")}><PasteIcon /></ToolButton>
-          {canScan() ? <ToolButton label={tool(WORDS.scan)} onClick={scan} disabled={inert} testId={id("scan")}><ScanIcon /></ToolButton> : null}
+          <ToolButton label={tool(WORDS.paste)} onClick={() => void capture.paste(entry.id)} disabled={inert} testId={id("paste")}><PasteIcon /></ToolButton>
+          {canScan() ? <ToolButton label={tool(WORDS.scan)} onClick={() => capture.scan(entry.id)} disabled={inert} testId={id("scan")}><ScanIcon /></ToolButton> : null}
         </div>
       </div>
+      {(incoming?.kind === "clipboard" || incoming?.kind === "error") && (
+        <div className="s07-capture" data-testid={id("capture")}>
+          <p className="os-t-caption" role={incoming.kind === "error" ? "alert" : "status"} id={`${recipientId}-input`}>
+            {incoming.kind === "error" ? incoming.message : "Reading clipboard…"}
+          </p>
+          <button className="s07-inline os-t-label os-press" type="button" onClick={capture.cancel}>
+            {incoming.kind === "error" ? "Dismiss" : "Cancel"}
+          </button>
+        </div>
+      )}
+      {copied && <p className="s07-help os-t-caption" role="status" data-testid={id("payment-origin")}>
+        {edited ? "Edited after copying from Solana Pay. Verify the new details."
+          : copied.amount ? "Copied from Solana Pay. Check the recipient and amount."
+          : "Address from Solana Pay. Choose your own amount."}
+      </p>}
       {recipientMessage ? <p className="s07-msg os-t-caption" role="alert" id={`${recipientId}-error`}>{recipientMessage}</p> : null}
       {recipient.kind === "ok" && !recipientMessage ? (
         <div className="s07-resolved os-t-caption">
@@ -303,6 +315,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
   ]);
   const sequence = useRef(0);
   const focusRecipient = useRef<number | null>(null);
+  const focusAmount = useRef(false);
   const form = useRef<HTMLElement>(null);
   const [memo, setMemo] = useState(draft?.memo ?? "");
   const memoError = memoIssue(memo);
@@ -310,7 +323,6 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
   const provenance = useRef<HTMLParagraphElement | null>(null);
   useLayoutEffect(() => { provenance.current?.focus(); }, []);
   const [pickAsset, setPickAsset] = useState(false);
-  const [scanning, setScanning] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const receiptKey = submissionKey(network, multisig);
@@ -376,6 +388,13 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
       lostContact(row, scope, contacts) ? { ...chosen(row, ""), contactNotice: true } : row));
   }, [changedContact, scope, contacts]);
   useLayoutEffect(() => {
+    if (focusAmount.current) {
+      focusAmount.current = false;
+      const node = form.current?.querySelector<HTMLInputElement>(".s07-amount");
+      node?.focus({ preventScroll: true });
+      node?.scrollIntoView({ block: "center" });
+      return;
+    }
     if (focusRecipient.current === null) return;
     const node = form.current?.querySelectorAll<HTMLTextAreaElement>(".s07-recipient")[focusRecipient.current];
     focusRecipient.current = null;
@@ -427,9 +446,35 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
   };
   const mayPropose = me?.initiate === true && wallet.connected && !!wallet.signTransaction;
   const mismatched = !!holding && !!broadcast && (!vaultAddress || vaultAddress !== holding.balance.owner);
+  const update = useCallback((id: number, change: (row: Entry) => Entry) => {
+    setEntries(current => current.map(row => row.id === id ? change(row) : row));
+  }, []);
+  const acceptAddress = useCallback((id: number, address: string) => {
+    update(id, row => chosen(row, address));
+  }, [update]);
+  // Late device results and open confirmations expire on any intervening edit or source change.
+  const captureRevision = useMemo(() => ({}), [
+    entries, memo, scope, settings, identity.mode, key, wallet.wallet?.adapter, wallet.connected, wallet.publicKey,
+    multisig, squadron.data?.multisig, vaultIndex, vaultAddress, mint, asset?.decimals, source, evidence?.program, holding?.raw, holding?.balance.owner,
+    pickAsset, review, inert, refreshFailed, storageError, changedContact,
+  ]);
+  const capture = usePaymentInput(captureRevision, {
+    network: settings.network, multisig, vaultIndex, vault: vaultAddress, holding, groups, source, payer: key,
+    many, assistant: !!draft, unavailable: inert || refreshFailed || !!storageError || squadron.data?.multisig !== multisig,
+  }, acceptAddress);
+  const request = capture.value?.kind === "request" ? capture.value.terms : null;
+  const copyPayment = () => {
+    const entry = entries[0];
+    if (!request || !entry || entry.id !== capture.row || entries.length !== 1 || !capture.consume()) return;
+    const { recipient, mint, amount = "" } = request;
+    if (amount) focusRecipient.current = 0;
+    else focusAmount.current = true;
+    setEntries(current => current === entries
+      ? [{ id: entry.id, recipient, amount, fromPayment: { recipient, mint, amount } }] : current);
+  };
   const recipient = payments?.[0];
   const input: TransferInput | null =
-    !unavailable && !previous && !storageError && !refreshFailed && !mismatched && !memoError && scanning === null && recipient && payments &&
+    !unavailable && !previous && !storageError && !refreshFailed && !mismatched && !memoError && !capture.value && recipient && payments &&
     asset && holding && key && mayPropose && chain.status === "ready"
       ? { multisig: chain.multisig, vaultIndex, creator: key, asset, balanceRaw: holding.raw,
           ...((broadcast || evidence) && squadron.data ? {
@@ -454,9 +499,6 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
     void balances.refetch();
     again();
   };
-  const update = useCallback((id: number, change: (row: Entry) => Entry) => {
-    setEntries(current => current.map(row => row.id === id ? change(row) : row));
-  }, []);
   const addRecipient = () => {
     if (inert || entries.length >= RECIPIENT_LIMIT) return;
     const next = blank(++sequence.current);
@@ -468,10 +510,6 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
     focusRecipient.current = Math.min(i, entries.length - 2);
     setEntries(current => current.length < 2 ? current : current.filter(row => row.id !== entries[i]!.id));
   };
-  const scanned = useCallback((address: string) => {
-    if (scanning !== null) update(scanning, row => chosen(row, address));
-    setScanning(null);
-  }, [scanning, update]);
   const chooseAsset = (next: string, address: string | undefined) => {
     if (next !== mint || address !== source || !holding) setEntries(current => current.map(row => ({ ...row, amount: "" })));
     setSelection({ mint: next, source: address });
@@ -653,7 +691,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
             {lines.map((line, i) => (
               <PaymentFields key={line.entry.id} row={line} position={i + 1} many={many} scope={scope} inert={inert} symbol={symbol}
                 controls={{ asset: selector, balance, detail }} update={change => update(line.entry.id, change)}
-                remove={() => remove(i)} scan={() => setScanning(line.entry.id)} />
+                remove={() => remove(i)} mint={asset?.mint} capture={capture} />
             ))}
             {book.state !== "ready" && <p className="s07-help os-t-caption" role="status" data-testid="s07-book-error">
               Saved contacts are unavailable. <Link to="/addressbook">Check the address book</Link>
@@ -764,7 +802,9 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
         </div>
         {unavailableList}
       </Sheet>
-      <Scanner open={scanning !== null} onClose={() => setScanning(null)} onFound={scanned} />
+      {capture.value?.kind === "camera" && <Scanner onClose={capture.cancel} onFound={capture.found} />}
+      {request && holding && <PaymentConfirmation terms={request} holding={holding} vault={vault}
+        replace={!!(entries[0]?.recipient || entries[0]?.amount)} hasMemo={!!memo} cancel={capture.cancel} copy={copyPayment} />}
       {review ? (
         <CreateSheet onClose={() => setReview(null)} onRefresh={() => { setReview(null); retry(); }}
           current={current} review={review} receiptKey={receiptKey} pending={pending?.entry ?? null}

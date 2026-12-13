@@ -6,7 +6,7 @@ export const WORDS = {
   quick50: "50%",
   quickMax: "Max",
   recipient: "Recipient",
-  paste: "Paste address",
+  paste: "Paste address or Solana Pay request",
   scan: "Scan QR",
   addressBook: "Contacts and members",
   newRecipient: "Check recipient",
