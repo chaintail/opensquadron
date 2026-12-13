@@ -581,7 +581,7 @@ test('paired history reads all retained rows through the exact inclusive bound, 
   assert.deepEqual(result.map(r => r.index), Array.from({ length: 53 }, (_, i) => 53 - i)
     .filter(i => i !== 51 && i !== 3).map(String));
   assert.ok(f.calls.every(c => c.method === 'readVerified' && c.options?.commitment === 'finalized'));
-  assert.deepEqual(f.calls.map(c => c.addresses.length), [1, 53, 81, 23, 1]);
+  assert.deepEqual(f.calls.map(c => c.addresses.length), [1, 53, 99, 5, 1]);
   assert.equal(f.calls[0]!.options?.minContextSlot, 91);
   assert.ok(f.calls.slice(1).every(c => c.options?.minContextSlot === 100));
   await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { maxViews: 50 }), read.ProposalHistoryLimitError);
@@ -589,6 +589,17 @@ test('paired history reads all retained rows through the exact inclusive bound, 
   await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { expectedTransactionIndex: '52' }), /index changed/);
   await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { minContextSlot: 101 }), /context/);
   assert.deepEqual(await read.loadProposalHistory(historyBank(0, () => null).rpc, multisig), []);
+});
+
+test('complete history fits 49 proposal pairs and the group in a 100-key read when supported', async () => {
+  const f = historyBank(245, () => 'approved');
+  const views = await read.loadProposalHistory(f.rpc, multisig);
+  assert.deepEqual(f.calls.map(c => c.addresses.length), [1, 100, 100, 45, 99, 99, 99, 99, 99, 1]);
+  assert.deepEqual(views.map(p => p.index), Array.from({ length: 245 }, (_, i) => String(245 - i)));
+  for (const call of f.calls.slice(4, -1)) assert.equal(call.addresses[0], multisig);
+  const limited = historyBank(13, () => 'approved');
+  assert.equal((await read.loadProposalHistory(limited.rpc, multisig, { maxAccountsPerRead: 10 })).length, 13);
+  assert.deepEqual(limited.calls.map(c => c.addresses.length), [1, 10, 3, 9, 9, 9, 3, 1]);
 });
 
 test('older approvals survive 1000 newer finished rows without fetching 1000 transaction payloads', async () => {
@@ -651,18 +662,21 @@ test('exact historical detail never rounds a sparse index beyond safe integer ra
 
 test('changed quorum, transaction ceiling, header or payload rejects an entire scan', async () => {
   for (const change of ['threshold', 'ceiling', 'votes', 'closed', 'wrong proposal', 'wrong transaction', 'missing transaction', 'interrupted']) {
-    const f = historyBank(41, () => 'approved');
+    // Force a final partial page. Target the oldest pair by PDA rather than position in the page.
+    const f = historyBank(53, () => 'approved');
+    const target = read.proposalPda(multisig, '1');
+    const payload = read.transactionPda(multisig, '1');
     const rpc: Rpc = { ...f.rpc, async readVerified(keys, context) {
-      if (keys[0] === multisig && keys.includes(read.proposalPda(multisig, '1'))) {
-        const base = multisigInfo(41);
+      if (keys[0] === multisig && keys.includes(target)) {
+        const base = multisigInfo(53);
         if (change === 'threshold') f.store.set(multisig, { ...base, dataB64: accounts.Multisig.fromArgs({
           ...read.decodeMultisig(base), threshold: 1,
         }).serialize()[0].toString('base64') });
-        if (change === 'ceiling') f.store.set(multisig, multisigInfo(42));
-        if (change === 'votes') f.store.set(keys[1]!, proposalInfo(1, 'executed'));
-        if (change === 'closed') f.store.delete(keys[1]!);
-        if (change === 'wrong transaction') f.store.set(keys[2]!, { ...transactionInfo(2), address: keys[2]! });
-        if (change === 'missing transaction') f.store.delete(keys[2]!);
+        if (change === 'ceiling') f.store.set(multisig, multisigInfo(54));
+        if (change === 'votes') f.store.set(target, proposalInfo(1, 'executed'));
+        if (change === 'closed') f.store.delete(target);
+        if (change === 'wrong transaction') f.store.set(payload, { ...transactionInfo(2), address: payload });
+        if (change === 'missing transaction') f.store.delete(payload);
         if (change === 'interrupted') throw new Error('Read interrupted');
       }
       return f.rpc.readVerified(keys, context);

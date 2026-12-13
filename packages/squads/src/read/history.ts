@@ -46,7 +46,11 @@ export async function loadProposalHistory(rpc: Rpc, multisig: Address, options: 
   const maxViews = bounded(options.maxViews ?? 5_000, 1, 10_000);
   const keys = bounded(options.maxAccountsPerRead ?? 100, 3, 100);
   const concurrency = bounded(options.concurrency ?? 1, 1, 3);
-  const payloads = Math.min(40, Math.floor((keys - 1) / 2));
+  // Reserve one key for the group. For an explicit full read, fill the rest
+  // with intact header/transaction pairs. The RPC still applies the smaller
+  // provider limit independently on each leg of the verified read.
+  const capacity = Math.floor((keys - 1) / 2);
+  const payloads = mode === 'complete' ? capacity : Math.min(40, capacity);
   const recent = typeof mode === 'object' && 'recent' in mode ? bounded(mode.recent, 1, 50) : 0;
   const exact = typeof mode === 'object' && 'index' in mode ? u64(mode.index) : undefined;
   if (exact === 0n || (exact === undefined && !recent && mode !== 'complete' && mode !== 'nonterminal')) {
