@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { PerpPositionSchema, SquadronOverviewSchema, SquadronSnapshotSchema, TOKEN_PROGRAM_ID } from '@opensquadron/contracts';
 import type { AccountInfo, TokenBalance } from '@opensquadron/contracts';
 import { SolanaRpc } from '@opensquadron/solana';
+import { PublicKey } from '@solana/web3.js';
 import { proposalPda, transactionPda } from '@opensquadron/squads';
 import { createChainReadSource } from './source.ts';
 import { projectTreasury } from './projections.ts';
@@ -48,6 +49,53 @@ function monitoredHistory(index: bigint, rows: Parameters<typeof historyRpc>[1])
     readAgent: async () => null, activePolicy: () => null };
   return { ...f, source, reader };
 }
+
+test('health retains earlier member authority records when a later account read is unavailable', async () => {
+  for (const kind of ['unknown', 'partial', 'negative', 'positive', 'cancelled', 'disagreement'] as const) {
+    const f = monitoredHistory(1n, retainedRows(1));
+    const state = await f.source.snapshot(f.multisig);
+    assert.ok(state.members.length >= 2);
+    const authority = state.members[0]!.key;
+    const address = new PublicKey(Buffer.alloc(32, 111)).toBase58();
+    const data = Buffer.alloc(80);
+    data.writeUInt32LE(1, 0);
+    data.writeUInt32LE(1, 4);
+    new PublicKey(authority).toBuffer().copy(data, 8);
+    data.fill(17, 40, 72);
+    const system = '11111111111111111111111111111111';
+    const observed: unknown[] = [];
+    const getAccounts = f.rpc.getProgramAccounts.bind(f.rpc);
+    f.rpc.getProgramAccounts = async (program, filters, options) => {
+      if (program !== system) return getAccounts(program, filters, options);
+      observed.push([filters, options?.minContextSlot]);
+      if (kind === 'cancelled') throw new DOMException('cancelled', 'AbortError');
+      if (kind === 'disagreement') throw Object.assign(new Error('RPC disagreement'), { code: 'ENDPOINT_MISMATCH' });
+      if (kind === 'unknown' || (kind === 'partial' && observed.length > 1)) throw new Error('private provider details');
+      if (observed.length !== 1 || kind === 'negative') return [];
+      return [{ address, executable: false, owner: system, dataB64: data.toString('base64'), lamports: '1', slot: state.slot }];
+    };
+    if (kind === 'cancelled' || kind === 'disagreement') {
+      await assert.rejects(f.source.health(state), kind === 'cancelled' ? { name: 'AbortError' } : { code: 'ENDPOINT_MISMATCH' });
+      assert.equal(observed.length, 1);
+      continue;
+    }
+    const finding = (await f.source.health(state)).find(v => v.check === 'health.H6.durableNonce')!;
+    // Server health does not read signature history, so a negative member check alone cannot pass H6.
+    assert.equal(finding.verdict, 'review');
+    assert.match(finding.inputs.notRun!, /signature scan/);
+    assert.doesNotMatch(JSON.stringify(finding), /private provider details/);
+    const checked = kind === 'unknown' ? 0 : kind === 'partial' ? 1 : state.members.length;
+    const incomplete = checked !== state.members.length;
+    assert.equal(finding.inputs.membersChecked, String(checked));
+    assert.equal(finding.inputs.notRun!.includes('member nonce accounts'), incomplete);
+    assert.equal(finding.inputs.memberNonceAccounts, kind === 'unknown' ? undefined : kind === 'negative' ? '0' : '1');
+    assert.equal(finding.inputs.nonceAccounts, kind === 'partial' || kind === 'positive' ? address + ':' + authority : undefined);
+    assert.deepEqual(observed, state.members.slice(0, checked + Number(incomplete)).map(m => [
+      [{ dataSize: 80 }, { memcmp: { offset: 8, bytesB58: m.key } }], state.slot,
+    ]));
+    assert.deepEqual(f.calls, { listings: 0, forbidden: 0 });
+  }
+});
 
 test('the hosted summary and health share the paired history even with 1000 later executions', async () => {
   const f = monitoredHistory(1001n, retainedRows(1001));
