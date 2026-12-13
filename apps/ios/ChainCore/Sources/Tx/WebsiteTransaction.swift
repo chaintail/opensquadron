@@ -8,7 +8,7 @@ public enum WebsiteRequestError: Error, LocalizedError, Equatable, Sendable {
         case .malformed: return "The site sent an invalid Solana transaction."
         case .signer: return "The selected vault must be the only signer and fee payer."
         case .signed: return "Only fully unsigned transactions can become vault proposals."
-        case .unsupported: return "This site action isn’t supported. Use one transfer or a verified Jupiter exact-input swap."
+        case .unsupported: return "Ask the site for one unsigned request with up to four SOL or checked token payments, or one supported Jupiter swap."
         case .lookup: return "The two providers couldn’t confirm all lookup addresses. Ask the site for a new request."
         case .membership: return "Connect a current member with permission to propose."
         case .changed: return "The site request, membership or lookup addresses changed. Start again."

@@ -12,6 +12,7 @@ public struct VaultAccountChange: Sendable, Equatable {
 public struct ReviewedVaultProposal: Sendable, Equatable {
     public let built: BuiltVaultProposal
     public let payments: VerifiedVaultPayments?
+    public internal(set) var websitePayments: WebsitePaymentReview? = nil
     public var transfer: VerifiedVaultTransfer? {
         guard let payments, payments.lines.count == 1 else { return nil }
         return payments.lines.first
@@ -62,6 +63,26 @@ public struct VaultProposalComposer: Sendable {
 
     public func preparePayments(_ input: VaultPaymentRequest) async throws -> ReviewedVaultProposal {
         try await preparePayments(input, imported: nil)
+    }
+
+    /// Preserve the exact site instructions. Repeated destinations and mixed
+    /// assets need a different aggregate check from an editable Send draft.
+    func prepareWebsitePayments(_ site: WebsiteRequest) async throws -> ReviewedVaultProposal {
+        guard case .payments(let summary) = site.action, !site.hasBudget else { throw WebsiteRequestError.unsupported }
+        let request = VaultProposalRequest(
+            multisig: site.multisig, creator: site.creator, vaultIndex: site.vaultIndex, instructions: site.instructions
+        )
+        let index = try nextIndex(account: site.proof.multisig, creator: site.creator)
+        let hash = try await rpc.readVerifiedLatestBlockhash(commitment: .confirmed)
+        let built = try VaultProposalBuilder.build(request, transactionIndex: index, blockhash: hash.blockhash)
+        let resolved = try StoredMessageCodec.decompile(built.message)
+        guard resolved.count == site.instructions.count, VaultPaymentSummary(built.decoded.actions) == summary
+        else { throw WebsiteRequestError.changed }
+        for (stored, original) in zip(resolved, site.instructions) {
+            guard stored.programId == original.programId, stored.accounts == original.accounts,
+                  stored.dataHex == original.dataHex else { throw WebsiteRequestError.changed }
+        }
+        return try await review(built, hash: hash, input: nil, previous: nil, site: summary)
     }
 
     /// Reconstruct simple imported transfers from verified accounts. Refuse any difference
@@ -125,9 +146,12 @@ public struct VaultProposalComposer: Sendable {
             review.built.request, transactionIndex: review.built.transactionIndex, blockhash: hash.blockhash
         )
         guard built == review.built else { throw VaultProposalError.changed }
-        let fresh = try await self.review(built, hash: hash, input: review.payments?.request, previous: review)
+        let fresh = try await self.review(
+            built, hash: hash, input: review.payments?.request, previous: review, site: review.websitePayments?.summary
+        )
         guard fresh.feeLamports == review.feeLamports, fresh.transactionRentLamports == review.transactionRentLamports,
               fresh.proposalRentLamports == review.proposalRentLamports, fresh.payments == review.payments,
+              fresh.websitePayments == review.websitePayments,
               fresh.changes.count == review.changes.count
         else { throw VaultProposalError.changed }
         for (old, new) in zip(review.changes, fresh.changes) {
@@ -186,7 +210,8 @@ public struct VaultProposalComposer: Sendable {
     }
 
     private func review(
-        _ built: BuiltVaultProposal, hash: VerifiedBlockhash, input: VaultPaymentRequest?, previous: ReviewedVaultProposal?
+        _ built: BuiltVaultProposal, hash: VerifiedBlockhash, input: VaultPaymentRequest?, previous: ReviewedVaultProposal?,
+        site: VaultPaymentSummary? = nil
     ) async throws -> ReviewedVaultProposal {
         try Task.checkCancellation()
         let request = built.request
@@ -196,6 +221,16 @@ public struct VaultProposalComposer: Sendable {
         if let input { keys.formUnion(input.lines.map(\.recipient)) }
         let minimum = max(previous?.slot ?? 0, max(hash.primarySlot, hash.secondarySlot))
         var spending = keys
+        var owners = [String: String]()
+        if let site {
+            guard input == nil, (2...VaultPaymentRequest.maximum).contains(site.payments.count)
+            else { throw WebsiteRequestError.unsupported }
+            owners = try await WebsitePaymentReview.owners(built, summary: site, rpc: rpc, minimum: minimum)
+            keys.formUnion(owners.values)
+            spending = Set(request.instructions.flatMap(\.accounts).filter(\.isWritable).map(\.pubkey))
+            spending.formUnion([built.vault, creator, request.multisig])
+            spending.formUnion(site.payments.map(\.asset.mint.value).filter { $0 != "SOL" })
+        }
         if let input, input.balance.tokenProgram != nil {
             spending = Set(request.instructions.flatMap(\.accounts).filter(\.isWritable).map(\.pubkey))
             spending.formUnion([built.vault, input.balance.mint, creator, request.multisig])
@@ -258,9 +293,16 @@ public struct VaultProposalComposer: Sendable {
                 built, before: before, after: indexed(a), accountRent: accountRent, creatorFee: creatorFee
             )
         }
+        var verifiedList: WebsitePaymentReview?
+        if let site {
+            verifiedList = try await WebsitePaymentReview(
+                built, summary: site, owners: owners, before: before, after: indexed(a), reserve: rent, rpc: rpc
+            )
+        }
         try await verifyExpiry(hash)
         return ReviewedVaultProposal(
-            built: built, payments: payments, blockhash: hash, threshold: multisig.threshold, timeLock: multisig.timeLock,
+            built: built, payments: payments, websitePayments: verifiedList, blockhash: hash,
+            threshold: multisig.threshold, timeLock: multisig.timeLock,
             feeLamports: networkFee, transactionRentLamports: rents.0, proposalRentLamports: rents.1,
             creatorLamports: try VaultTransferPlanner.lamports(wallet), changes: changes, slot: slot, before: before
         )

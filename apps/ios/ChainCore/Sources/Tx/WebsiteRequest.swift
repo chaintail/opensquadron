@@ -1,11 +1,12 @@
 import Foundation
 
-/// A validated website may request exactly one ordinary transfer or a fully
+/// A validated website may request up to four payments or a fully
 /// reconstructed Jupiter route. Budget instructions apply to the site's outer
 /// transaction and cannot be silently dropped from an accepted request.
 public struct WebsiteRequest: Equatable, Sendable {
     public enum Action: Equatable, Sendable {
         case transfer(DecodedActionTransfer)
+        case payments(VaultPaymentSummary)
         case swap(JupiterSwap)
     }
 
@@ -63,17 +64,29 @@ public struct WebsiteRequest: Equatable, Sendable {
             else { throw WebsiteRequestError.unsupported }
             action = .swap(swap)
         } else {
-            guard body.count == 1 || (body.count == 2 && body.first?.programId == DecodePrograms.associatedToken),
-                  let decoded = try? createDecoderRegistry().decodeResolved(
+            guard let decoded = try? createDecoderRegistry().decodeResolved(
                     body, context: DecodeContext(vault: vault, requireVerifiedPortfolioOwners: true)
                   ), decoded.actions.count == body.count,
-                  case .transfer(let payment) = decoded.actions.last,
+                  let summary = VaultPaymentSummary(decoded.actions), !summary.hasOtherActions,
+                  summary.payments.count + summary.accountSetups == body.count,
+                  summary.accountSetups <= summary.payments.count,
+                  summary.payments.count <= VaultPaymentRequest.maximum,
                   !decoded.flags.contains(where: { $0.severity == .danger })
             else { throw WebsiteRequestError.unsupported }
-            if body.count == 2 {
-                guard case .tokenAccountCreate = decoded.actions[0] else { throw WebsiteRequestError.unsupported }
+            if summary.payments.count == 1 {
+                guard case .transfer(let payment) = decoded.actions.last else { throw WebsiteRequestError.unsupported }
+                action = .transfer(payment)
+            } else {
+                for item in summary.payments {
+                    guard let decimals = UInt8(exactly: item.asset.decimals),
+                          (try? VaultTransferAmount.parse(item.amount.value, decimals: decimals)) != nil,
+                          item.from != item.to,
+                          SwapAsset.allCases.first(where: { $0.mint == item.asset.mint.value })
+                            .map({ $0.decimals == decimals }) ?? true
+                    else { throw VaultProposalError.amount }
+                }
+                action = .payments(summary)
             }
-            action = .transfer(payment)
         }
 
         // A canonical compact message excludes the site's transient blockhash
@@ -126,8 +139,8 @@ struct WebsiteAccountProof: Sendable, Equatable {
         guard Set(keys).isDisjoint(with: [multisig, creator, SquadsPda.programId]) else {
             throw WebsiteRequestError.lookup
         }
-        let receipt = try await rpc.readVerified([multisig] + keys, commitment: .confirmed, minContextSlot: minimum)
-        guard receipt.read.match, receipt.accounts.count == keys.count + 1,
+        let (receipt, oldest) = try await rpc.websiteAccounts([multisig] + keys, minimum: minimum)
+        guard oldest >= minimum, oldest > 0, receipt.read.match, receipt.accounts.count == keys.count + 1,
               let account = receipt.accounts[0], account.slot > 0, account.slot >= minimum,
               let roster = try? SquadsAccounts.decodeVerifiedMultisig(account),
               roster.members.contains(where: { $0.key == creator && $0.permissions.canInitiate })
@@ -135,8 +148,13 @@ struct WebsiteAccountProof: Sendable, Equatable {
         let tables = try keys.enumerated().map { index, key -> LookupTableAccount in
             guard let row = receipt.accounts[index + 1], row.address == key, row.slot >= minimum,
                   let table = try? LookupTables.decode(row),
-                  table.deactivationSlot == String(UInt64.max), table.lastExtendedSlot < row.slot,
-                  table.lastExtendedSlot < account.slot else { throw WebsiteRequestError.lookup }
+                  table.deactivationSlot == String(UInt64.max), table.lastExtendedSlot <= oldest,
+                  Int(table.lastExtendedSlotStartIndex) <= table.addresses.count
+            else { throw WebsiteRequestError.lookup }
+            let lookup = packet.message.addressTableLookups[index]
+            let active = oldest == table.lastExtendedSlot ? Int(table.lastExtendedSlotStartIndex) : table.addresses.count
+            guard (lookup.writableIndexes + lookup.readonlyIndexes).allSatisfy({ Int($0) < active })
+            else { throw WebsiteRequestError.lookup }
             return table
         }
         return Self(slot: account.slot, endpoints: receipt.read.endpoints, multisig: account, tables: tables)

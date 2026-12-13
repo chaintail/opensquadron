@@ -269,6 +269,8 @@ private struct ProposalReviewDetails: View {
             if transfer.raw > transfer.remaining {
                 rows.append("This transfer uses more than half the vault’s balance of this asset.")
             }
+        } else if let site = review.websitePayments {
+            rows.append(contentsOf: SitePaymentRows(summary: site.summary, review: site).warnings)
         } else if let payments = review.payments {
             rows.append("Check all \(payments.lines.count) recipients and amounts. Members approve the entire list together.")
             if payments.request.total > payments.request.remaining {
@@ -311,6 +313,10 @@ private struct ProposalReviewDetails: View {
                 transferSummary(transfer)
             } else if let payments = review.payments {
                 SendPaymentReview(payments: payments)
+            } else if let site = review.websitePayments {
+                Section {
+                    SitePaymentRows(summary: site.summary, review: site)
+                }
             } else {
                 Section("Vault actions") {
                     ForEach(Array(built.decoded.actions.enumerated()), id: \.offset) { _, action in
@@ -417,7 +423,24 @@ private struct ProposalReviewDetails: View {
 
     private var effects: some View {
         Section {
-            if let payments = review.payments {
+            if let site = review.websitePayments {
+                ReviewKey("Vault \(built.request.vaultIndex) · Solana Mainnet", built.vault)
+                ReviewKey("Squadron", built.request.multisig)
+                if site.accountRentLamports > 0 {
+                    amount("Total token account rent", SendAmount.sol(site.accountRentLamports))
+                }
+                amount("Vault SOL after payments and rent", SendAmount.sol(site.remainingLamports))
+                ForEach(Array(site.totals.enumerated()), id: \.offset) { _, total in
+                    let mint = total.transfer.asset.mint.value
+                    if mint != "SOL",
+                       let line = site.lines.first(where: { $0.request.balance.mint == mint }) {
+                        let asset = line.request.balance
+                        let remaining = VaultTransferAmount.format(asset.raw - total.raw, decimals: asset.decimals)
+                        ReviewKey("Vault balance after payments", remaining + " " + total.unit)
+                        ReviewKey("Mint", mint)
+                    }
+                }
+            } else if let payments = review.payments {
                 let asset = payments.request.balance
                 let remaining = payments.request.remainingText
                 let title = payments.lines.count == 1 ? "Vault balance after transfer" : "Vault balance after payments"

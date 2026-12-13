@@ -20,7 +20,7 @@ struct SitePermissions: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Label("A connected site sees your vault address and public balances.", systemImage: "eye")
                     if browser.canPropose {
-                        Label("It can ask you to propose a transfer or a supported Jupiter swap.", systemImage: "doc.text")
+                        Label("It can request up to four payments in one proposal or a supported Jupiter swap.", systemImage: "doc.text")
                     } else {
                         Label("View only. A member with permission to propose can review requests.", systemImage: "person")
                     }
@@ -153,6 +153,8 @@ struct SiteProposalPreview: View {
             )
             Text("We’ll request a fresh Jupiter quote for this vault, check the route and simulate the swap before your wallet opens.")
                 .font(.subheadline).foregroundStyle(TreasuryStyle.muted)
+        case .payments(let list):
+            SitePaymentRows(summary: list, review: nil)
         case .transfer(let transfer):
             VStack(alignment: .leading, spacing: 12) {
                 Text("Send \(transfer.amount.value) \(transfer.asset.symbol ?? "tokens")")

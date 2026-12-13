@@ -33,6 +33,27 @@ enum SendFixture {
         result.append(0)
         return result
     }
+    /// The same two transfers as the Send fixture, inside a single
+    /// unsigned site request. No additional instructions or signer.
+    static func sitePayments(_ count: Int = 2) throws -> Data {
+        var wire = Data([1]) + Data(repeating: 0, count: 64)
+        wire.append(contentsOf: [128, 1, 0, 1, 4])
+        for address in [vault, recipient, secondRecipient, DecodePrograms.system, hash] {
+            wire.append(try Base58.decodePublicKey(address))
+        }
+        wire.append(UInt8(count))
+        for i in 0..<count {
+            wire.append(contentsOf: [3, 2, 0, i == 1 ? 2 : 1, 12, 2, 0, 0, 0])
+            var units: UInt64 = i == 1 ? 2_001_000_000 : 1
+            for _ in 0..<8 {
+                wire.append(UInt8(truncatingIfNeeded: units))
+                units >>= 8
+            }
+        }
+        wire.append(0)
+        return wire
+    }
+
     static func receipt() -> CreationReceipt {
         CreationReceipt(
             id: UUID(), multisig: multisig, creator: creator, index: index, vaultIndex: 0,
