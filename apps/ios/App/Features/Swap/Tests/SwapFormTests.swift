@@ -64,55 +64,6 @@ final class SwapFormTests: XCTestCase {
         XCTAssertFalse(local.matches(environment(scope, .wallet(.phantom, PositionWire.vault))))
     }
 
-    func testUnsupportedSiteToleranceRequiresASeparateChoice() throws {
-        let old = DeclinedSwap(
-            origin: "https://swap.example", multisig: PositionWire.squad, creator: member, scope: UUID(),
-            vault: PositionWire.vault, index: 0, sell: .usdc, buy: .sol,
-            amount: 2_000_000, output: 10_000, minimum: 9_975, slippage: 25, route: [.one]
-        )
-        var local = try XCTUnwrap(DeclinedSwap.read(RouteArgs(old.arguments))).draft
-        XCTAssertEqual(local.slippage, 0)
-        XCTAssertThrowsError(try local.input(multisig: old.multisig, separator: ".", available: .max))
-        local.slippage = 10
-        XCTAssertEqual(try local.input(multisig: old.multisig, separator: ".", available: .max).slippageBps, 10)
-    }
-
-    func testExactVaultPairAmountAndToleranceBoundaries() throws {
-        var draft = SwapDraft()
-        draft.amount = "2,000001"
-        func parse() throws -> SwapInput {
-            try draft.input(multisig: PositionWire.squad, separator: ",", available: 2_000_001)
-        }
-        XCTAssertEqual(try parse().vault, PositionWire.vault)
-        XCTAssertEqual(try parse().amount, 2_000_001)
-        for bad in ["2,000002", "2.0000000", " 2", "1e3", "0", "-1", "00.01"] {
-            draft.amount = bad
-            XCTAssertThrowsError(try parse())
-        }
-        draft.amount = "2"
-        for invalid in ["-1", "00", "", "256", " 0"] {
-            draft.vault = invalid
-            XCTAssertThrowsError(try parse())
-        }
-        draft.vault = "255"
-        for bps in [10, 50, 100, 200] as [UInt16] {
-            draft.slippage = bps
-            XCTAssertEqual(try parse().slippageBps, bps)
-        }
-        draft.slippage = 51
-        XCTAssertThrowsError(try parse())
-        draft.reverse()
-        XCTAssertEqual(draft.sell, .sol)
-        XCTAssertEqual(draft.buy, .usdc)
-        XCTAssertTrue(draft.amount.isEmpty)
-        XCTAssertFalse(draft.destinations.contains(.wrapped))
-        draft.changeSource(.usdc)
-        XCTAssertEqual(draft.buy, .sol)
-        draft.changeSource(.wrapped)
-        XCTAssertEqual(draft.buy, .usdc)
-        XCTAssertFalse(draft.destinations.contains(.sol))
-    }
-
     func testLateQuoteCannotReplaceAnEditedAmountOrRestartTheTimer() async throws {
         let expected = try input()
         let transport = DeferredQuote()

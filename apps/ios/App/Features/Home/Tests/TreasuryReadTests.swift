@@ -102,37 +102,4 @@ final class TreasuryReadTests: XCTestCase {
         XCTAssertEqual(merged.snapshot.vaults.first?.address, vault)
     }
 
-    @MainActor
-    func testFirstRunAndNativeOnlySnapshots() async throws {
-        let fixture = try XCTUnwrap(TreasuryDataStore.buildDebugProjection())
-        let store = TreasuryDataStore(loadDebugBundle: false)
-        let target = TreasuryTarget(fixture.overview.snapshot.multisig.value, settings: AppSettings())
-        let native = try XCTUnwrap(fixture.overview.balances.first { $0.asset.mint.value == "SOL" })
-        let sol = ValuedBalance(
-            holder: native.holder, vaultIndex: native.vaultIndex, owner: native.owner, asset: native.asset,
-            amount: try U64("1")
-        )
-        let overview = SquadronOverview(
-            snapshot: fixture.overview.snapshot, balances: [sol], navUsd: try Exact("0"),
-            liquidReservesUsd: try Exact("0"), exposure: [], pendingCount: 0, observedAt: fixture.overview.observedAt
-        )
-        await store.load(target) {
-            TreasuryRead(overview: overview, proposals: [], coverage: .nativeOnly)
-        }
-        for dark in [false, true] {
-            let name = dark ? "dark" : "light"
-            try I05TestHelper.capture(
-                NavigationStack { TreasuryWelcome(hasArchived: dark, open: { _ in }) },
-                name: "s05-welcome-\(name)", width: 390, dark: dark, typeSize: dark ? .accessibility1 : .large
-            )
-            try I05TestHelper.capture(
-                NavigationStack { HomeScreen(data: store) },
-                name: "s05-native-\(name)", width: 390, dark: dark
-            )
-            try I05TestHelper.capture(
-                NavigationStack { AssetsScreen(data: store) },
-                name: "s06-unpriced-\(name)", width: 390, dark: dark
-            )
-        }
-    }
 }

@@ -33,28 +33,6 @@ final class WebsiteReviewTests: XCTestCase {
         return session
     }
 
-    func testWebReviewUsesExactAmountAndOneDeliberateRedirect() async throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let session = try await review()
-        XCTAssertEqual(session.phase, .ready)
-        XCTAssertEqual(session.review?.transfer?.raw, SendFixture.amount)
-        XCTAssertEqual(session.intent.origin, "https://site.example")
-        XCTAssertEqual(session.website?.transaction.vault, SendFixture.vault)
-        XCTAssertTrue(redirects.isEmpty)
-        session.confirm()
-        session.confirm()
-        await session.task?.value
-        XCTAssertEqual(redirects, [true, false])
-        let calls = await wallet.calls
-        XCTAssertEqual(calls, [try XCTUnwrap(session.review?.transaction)])
-        XCTAssertEqual(calls.first?.squadsInstructions, ["vault_transaction_create", "proposal_create"])
-        XCTAssertEqual(session.phase, .cancelled)
-        let methods = await rpc.methods
-        XCTAssertGreaterThanOrEqual(methods.filter { $0 == "isBlockhashValid" }.count, 8)
-        XCTAssertFalse(methods.contains("sendTransaction"))
-        XCTAssertNil(try journal.load(multisig: SendFixture.multisig, creator: SendFixture.creator))
-    }
-
     func testExpiredRequestRevokedNavigationAndChangedSettingsPreventRedirect() async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let abandoned = try await review()

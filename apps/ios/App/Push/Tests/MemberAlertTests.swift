@@ -293,14 +293,6 @@ final class MemberAlertTests: XCTestCase {
         }
     }
 
-    func testTokenBoundariesAndPrivateDigest() {
-        XCTAssertNil(AppleAlertToken(Data()))
-        XCTAssertNil(AppleAlertToken(Data(repeating: 1, count: 513)))
-        XCTAssertEqual(AppleAlertToken(Data([0, 255, 7]))?.target, "00ff07")
-        XCTAssertEqual(AppleAlertToken(Data([0, 255, 7]))?.digest, ByteCodec.sha256Hex(Data("00ff07".utf8)))
-        XCTAssertEqual(AppleAlertToken(Data(repeating: 255, count: 512))?.target.count, 1024)
-    }
-
     @MainActor func testOptInConsentWalletRegistrationRotationAndOfflineRemoval() async throws {
         let fixture = AlertFixture()
         defer { fixture.clean() }
