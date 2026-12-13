@@ -152,18 +152,21 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
   const vaultIndexes = options.vaultIndexes ? [...options.vaultIndexes] : undefined;
   const agentKeys = options.agentKeys ? [...options.agentKeys] : undefined;
 
-  function readers(context: DataReadContext): DataReaders {
+  function readers(context: DataReadContext, name: DataHookName): DataReaders {
+    // A person refreshing a proposal, vote or batch needs a new observation on both legs,
+    // including the same-origin relay. Keep sharing for ordinary summaries and list browsing.
+    const projectionReads = !context.decisionsOnly && name !== "useProposal" && name !== "useIntel" && name !== "useSettlement";
     const { signal } = context;
     const customFetch = options.fetch;
     const transport: typeof fetch = customFetch && customFetch !== globalThis.fetch
       ? (url, init) => customFetch(url, init)
       : (url, init) => globalThis.fetch(url, init);
     const requestFetch: typeof fetch = (url, init) =>
-      transport(url, projectionRequest(url, init, options.serverUrl, signal));
+      transport(url, projectionRequest(url, init, projectionReads ? options.serverUrl : undefined, signal));
     const ordered = options.rpcEndpoints ? orderEndpointsForDiscovery(options.rpcEndpoints) : undefined;
     // Projection queries may coalesce. Signing flows always construct their own uncached clients.
-    const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal, projectionReads: true });
-    const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch, signal, projectionReads: true });
+    const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal, projectionReads });
+    const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch, signal, projectionReads });
     const rpc = verifiedRpc(discovery, signal, listing);
     const maxKeys = verifiedAddressLimit(discovery);
     // SQ-01 treats its GPA rows as discovery only and verifies the selected page itself.
@@ -174,7 +177,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     const listingPair = options.rpc
       ? (options.proposalIndexPeer ? () => [options.rpc!, options.proposalIndexPeer!] as const : undefined)
       : ordered!.some(isNoIndexedEndpoint) ? undefined : () => {
-          const client = (endpoint: string) => new SolanaRpc([endpoint], { batchSize: 1, fetch: requestFetch, signal, projectionReads: true });
+          const client = (endpoint: string) => new SolanaRpc([endpoint], { batchSize: 1, fetch: requestFetch, signal, projectionReads });
           return [client(ordered![0]), client(ordered![1])] as const;
         };
     const clock = options.now ?? Date.now;
@@ -420,7 +423,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
   return {
     async read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
       return abortable(context.signal, async () => {
-        const read = readers(context)[name] as (p: DataHookParams<N>, c: DataReadContext) => DataHookResult<N> | Promise<DataHookResult<N>>;
+        const read = readers(context, name)[name] as (p: DataHookParams<N>, c: DataReadContext) => DataHookResult<N> | Promise<DataHookResult<N>>;
         return structuredClone(await read(structuredClone(params), context));
       });
     },
