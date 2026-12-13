@@ -3,7 +3,7 @@ import { PublicKey, type AddressLookupTableAccount } from "@solana/web3.js";
 import { getBatchTransactionPda, getEphemeralSignerPda, getTransactionPda, getVaultPda, types } from "@sqds/multisig";
 import type { ProposalView, Rpc } from "@opensquadron/contracts";
 import { decodeSquadsAccount, loadVerifiedTables, requireAddress } from "@opensquadron/squads";
-import { BATCH_WINDOW, type BatchItem, type BatchReview } from "../api/batch.ts";
+import { batchVersion, BATCH_WINDOW, type BatchItem, type BatchReview } from "../api/batch.ts";
 import { LiveDataError } from "./errors.ts";
 
 type Decode = (encoded: string, floor: number, tables: AddressLookupTableAccount[]) => Promise<Pick<BatchItem, "actions" | "flags">>;
@@ -49,7 +49,19 @@ export async function readBatchReview(p: ProposalView, first: number, rpc: Rpc, 
     if (ordinal > size) break;
     const address = key.toBase58();
     const info = accounts[header.length + i];
-    if (!info) throw new LiveDataError("NOT_FOUND", "A batch transaction is unavailable or closed.");
+    if (!info) {
+      // A closed child needn't prevent voting on its parent. NOT_FOUND can
+      // also mean a missing proposal or lookup table, so bind this case to
+      // the exact parent bytes observed together with the absent child.
+      const version = batchVersion(p);
+      const receipts = read.accounts.filter(row => row.address === address);
+      if (info !== null || !version || batchVersion({ ...p, read }) !== version ||
+          receipts.length !== 1 || !Number.isSafeInteger(receipts[0]!.slot) || receipts[0]!.slot < floor) {
+        invalid("The missing item could not be verified.");
+      }
+      const error = new LiveDataError("NOT_FOUND", "A batch transaction is unavailable or closed.");
+      throw Object.defineProperty(error, "batchVersion", { value: version });
+    }
     const row = decodeSquadsAccount(requireAddress(info, address, floor), "VaultBatchTransaction");
     if (row.bump !== expectedBump || row.ephemeralSignerBumps.length > 255 ||
         row.ephemeralSignerBumps.some((value, ephemeralSignerIndex) =>
