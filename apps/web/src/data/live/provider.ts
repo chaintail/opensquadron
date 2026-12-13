@@ -12,8 +12,9 @@ import type {
   Address, DataHookName, DataHookParams, DataHookResult, Finding, Ix, PerpPosition, ProposalView, Rpc,
   SettlementBaseline, SettlementV14, Sig, SquadronSnapshot, U64, ValuedBalance,
 } from "@opensquadron/contracts";
-import { SolanaRpc, decodeLookupTable } from "@opensquadron/solana";
-import { healthFindings, loadSquadron, transactionPda } from "@opensquadron/squads";
+import type { AddressLookupTableAccount } from "@solana/web3.js";
+import { SolanaRpc } from "@opensquadron/solana";
+import { healthFindings, loadProposalContext, loadSquadron } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
 import { decodeConfigTransaction, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import type { DataProvider, DataReadContext, DataReaders } from "../api/provider.ts";
@@ -208,13 +209,13 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       if (proposal.kind === "config") {
         // The ConfigTransaction itself, read from both endpoints, worded against the squadron as it
         // stands now (members, threshold and spending limits); the proposer's rights raise their flags.
-        const minContextSlot = Math.max(0, ...proposal.read.accounts.map(a => a.slot));
-        const address = transactionPda(proposal.multisig, proposal.index);
-        const [squadron, info] = await Promise.all([snapshot(proposal.multisig), rpc.getAccount(address, { minContextSlot })]);
-        if (!info) throw new LiveDataError("NOT_FOUND", `Config transaction not found: ${address}`);
-        const decoded = decodeConfigTransaction(info, squadron);
-        if (decoded.index !== proposal.index) throw new LiveDataError("INVALID_DATA", `Config transaction index mismatch: ${address}`);
-        return { ...proposal, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
+        const squadron = await snapshot(proposal.multisig);
+        const { transaction, read } = await loadProposalContext(rpc, proposal, {
+          minContextSlot: squadron.slot, expectedTransactionIndex: squadron.transactionIndex, signal,
+        });
+        const decoded = decodeConfigTransaction(transaction, squadron);
+        if (decoded.index !== proposal.index) throw new LiveDataError("INVALID_DATA", "Config transaction index mismatch");
+        return { ...proposal, read, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
       }
       if (!proposal.innerMessageB64) {
         // Batch members retain their own boundaries, evidence and risk flags in the detail page.
@@ -230,19 +231,19 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
           evidence: { kind: proposal.kind, reason: "Transaction actions have not been decoded" } }] };
       }
       const slot = Math.max(0, ...proposal.read.accounts.map(a => a.slot));
-      const decoded = await decodeMessage(proposal.innerMessageB64, slot);
-      return { ...proposal, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
+      const message = parseStoredMessage(bytes(proposal.innerMessageB64), "compact");
+      const { lookupTables, read } = message.addressTableLookups.length
+        ? await loadProposalContext(rpc, proposal, { minContextSlot: slot, signal })
+        : { lookupTables: [], read: proposal.read };
+      const floor = Math.max(slot, ...read.accounts.map(row => row.slot));
+      const decoded = await decodeInstructions(decompileStoredMessage(message, { lookupTables }), floor);
+      return { ...proposal, read, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
     }
-    async function decodeMessage(encoded: string, minContextSlot: number) {
-      // SQ-01 serializes ProposalView.innerMessageB64 with transactionMessageBeet (SmallVec).
+    async function decodeMessage(encoded: string, minContextSlot: number, lookupTables: AddressLookupTableAccount[]) {
       const message = parseStoredMessage(bytes(encoded), "compact");
-      const addresses = message.addressTableLookups.map(t => t.accountKey.toBase58());
-      const tables = await once(`tables:${minContextSlot}:${addresses.join(",")}`, () => rpc.getAccounts(addresses, { minContextSlot }));
-      const lookupTables = tables.map((info, i) => {
-        if (!info) throw new LiveDataError("NOT_FOUND", `Lookup table not found: ${addresses[i]}`);
-        return decodeLookupTable(info);
-      });
-      const instructions = decompileStoredMessage(message, { lookupTables });
+      return decodeInstructions(decompileStoredMessage(message, { lookupTables }), minContextSlot);
+    }
+    async function decodeInstructions(instructions: Ix[], minContextSlot: number) {
       const metadata = await once(`metadata:${minContextSlot}:${JSON.stringify(instructions.map(ix => [ix.programId, ...ix.keys.map(k => k.pubkey)]))}`,
         () => tokenMetadata(rpc, instructions, minContextSlot));
       const actions: ProposalView["actions"] = [];

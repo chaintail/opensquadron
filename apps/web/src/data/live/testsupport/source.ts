@@ -87,3 +87,18 @@ export function testSource(overrides: Partial<LiveProviderOptions> = {}) {
   return { provider: createLiveProvider(options), options, rpc, store, venue, verifiedCalls,
     mismatch: () => { mismatch = true; }, wrongHash: () => { wrongHash = true; }, denyQueries: () => { denyQueries = true; } };
 }
+
+export function lookupFixture(lastExtendedSlot = 99) {
+  const vectors = JSON.parse(readFileSync(new URL(import.meta.resolve("@opensquadron/vectors/out/squads/message.json")), "utf8")) as {
+    cases: { name: string; input: { lookupTables: { key: string; addresses: string[] }[] } }[];
+  };
+  const { key, addresses } = vectors.cases.find(row => row.name === "one_lookup_program_loaded")!.input.lookupTables[0]!;
+  const template = account("vault_transaction_one_lookup_program_loaded");
+  const header = Buffer.alloc(56);
+  header.writeUInt32LE(1);
+  header.writeBigUInt64LE(0xffff_ffff_ffff_ffffn, 4);
+  header.writeBigUInt64LE(BigInt(lastExtendedSlot), 12);
+  const bytes = Buffer.concat([header, ...addresses.map(a => new PublicKey(a).toBuffer())]);
+  const table = { ...template, address: key, owner: "AddressLookupTab1e1111111111111111111111111", dataB64: bytes.toString("base64") };
+  return { key, template, table };
+}

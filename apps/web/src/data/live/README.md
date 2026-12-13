@@ -76,15 +76,18 @@ the default transport sends one RPC method per HTTP request to fit the keyless p
 A mismatch is an error. Provider and Query caches are read projections; signing always requires
 a fresh device-side read and its own simulation and hold-to-confirm gates.
 
-SQ-01's `innerMessageB64` uses the SDK's compact message encoding. Vault messages decode locally
-with verified lookup tables and token metadata. Config actions decode against a fresh squadron
-snapshot. Batch detail reads up to five ordered transactions at a time. Each page pins the
-multisig, proposal, batch progress and item addresses to the same read, including ephemeral signer
-derivations. A closed item, changed parent or bad receipt withholds that page. Each member has
-its own message, decoded actions and flags. The display cannot vote on or execute a batch.
-No simulation is inferred.
+SQ-01's `innerMessageB64` uses the SDK's compact message encoding. Config actions are decoded
+against a fresh squadron snapshot. A config or vault message with lookup tables is rechecked with
+its original multisig, proposal and transaction hashes. Both RPC hosts must have advanced past
+any table extension that added a referenced entry. Token metadata is read at the verified floor.
 
-An exact proposal, batch detail, intelligence, settlement or decision-only query bypasses the
+Batch detail reads up to five ordered transactions at a time. A page checks the parent accounts,
+progress and child addresses, including ephemeral signer derivations. Shared lookup tables are
+verified once with the same page. A missing item, changed parent, different provider pair or
+bad receipt withholds the page. A child cannot be signed or executed from the display. Any vote
+to reject or cancel belongs to the parent proposal and requires a separate signing review.
+
+Exact proposal, batch detail, intelligence, settlement and decision-only queries bypass the
 two-second display cache on both the browser and its same-origin RPC relay. A refresh can show
 a vote that landed just after the previous read. Ordinary list queries still share display data.
 
