@@ -38,7 +38,7 @@ internal suspend fun loadSendBalances(
     }
     ensureTransfer(scope.creator in identity.members && scope.creator in identity.initiators, NOT_INITIATOR)
     val found = when (val read = VaultReader(scope.endpoints, transport)
-        .read(scope.multisig, listOf(scope.vaultIndex), identity.slot)) {
+        .readForSend(scope.multisig, scope.vaultIndex, identity.slot)) {
         is BalanceRead.Verified -> read
         BalanceRead.Mismatch -> throw SendStop(STOP)
         BalanceRead.Unavailable -> throw SendStop(UNAVAILABLE)
