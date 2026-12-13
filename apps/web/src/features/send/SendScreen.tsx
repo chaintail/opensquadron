@@ -661,7 +661,9 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
       {storageError && (
         <div role="alert" className="s07-note s07-note--stop" data-testid="s07-recovery-error">
           <p>{storageError}</p>
-          <Button small onClick={() => setRecovery(readSubmission(receiptKey))}>Try again</Button>
+          <a className="os-btn os-btn--secondary" href={`/s/${encodeURIComponent(multisig)}/proposals?tab=active`}
+            target="_blank" rel="noopener noreferrer">Open proposals in a new tab</a>
+          <Button onClick={() => setRecovery(readSubmission(receiptKey))}>Read receipt again</Button>
         </div>
       )}
       {previous || resumeMessage ? (

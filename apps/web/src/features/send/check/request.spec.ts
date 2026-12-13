@@ -118,6 +118,50 @@ async function readable(page: Page) {
   await expect(page.getByTestId("s07-request-copy")).toBeEnabled();
 }
 
+test("a damaged receipt opens only the same squadron’s proposals without disturbing the Send draft", async ({ page, context }) => {
+  const squad = multisigPda(ACCOUNT_CREATE_KEY);
+  const key = "opensquadron.send.pending.v1:Mainnet:" + squad;
+  const other = "opensquadron.send.pending.v1:Devnet:" + squad;
+  const damaged = JSON.stringify({ index: "7", signature: "private-placeholder" });
+  const preserved = JSON.stringify({ index: "3", signature: "1".repeat(63) + "4", lastValidBlockHeight: 900 });
+  await open(page, pinned, true);
+  await page.getByTestId("s07-recipient").fill(RECIPIENT);
+  await page.getByTestId("s07-amount").fill("2");
+  await page.getByTestId("s07-memo").fill(memo);
+  await page.evaluate(({ key, other, damaged, preserved }) => {
+    localStorage.setItem(key, damaged);
+    localStorage.setItem(other, preserved);
+    sessionStorage.setItem(key, preserved);
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }, { key, other, damaged, preserved });
+  const group = page.getByTestId("s07-recovery-error");
+  await expect(group).toContainText("unreadable");
+  await expect(group).not.toContainText(/private-placeholder|clear|reset|erase/i);
+  const link = group.getByRole("link", { name: "Open proposals in a new tab" });
+  const path = "/s/" + squad + "/proposals?tab=active";
+  await expect(link).toHaveAttribute("href", path);
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  const url = new URL(path, page.url()).href;
+  await context.route(url, route => route.fulfill({ contentType: "text/html", body: "<title>Proposal list</title>" }));
+  const opened = page.waitForEvent("popup");
+  await link.focus();
+  await page.keyboard.press("Enter");
+  const tab = await opened;
+  await expect(tab).toHaveURL(url);
+  expect(await tab.evaluate(key => [window.opener, document.referrer, sessionStorage.getItem(key)], key)).toEqual([null, "", null]);
+  await tab.close();
+  await group.getByRole("button", { name: "Read receipt again" }).click();
+  await expect(group).toBeVisible();
+  await expect(page.getByTestId("s07-create")).toBeDisabled();
+  await expect(page.getByTestId("s07-recipient")).toHaveValue(RECIPIENT);
+  await expect(page.getByTestId("s07-amount")).toHaveValue("2");
+  await expect(page.getByTestId("s07-memo")).toHaveValue(memo);
+  expect(await page.evaluate(({ key, other }) => [
+    localStorage.getItem(key), localStorage.getItem(other), sessionStorage.getItem(key),
+  ], { key, other })).toEqual([damaged, preserved, preserved]);
+});
+
 test.describe("Static Solana Pay", () => {
   test("review the exact untrusted terms, cancel, then explicitly replace only one payment and use ordinary review", async ({ page }) => {
     const key = scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER });
