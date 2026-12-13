@@ -528,6 +528,10 @@
   width: var(--layout-icon-small);
   height: var(--layout-icon-small);
 }
+.pl-dock > .pl-toast {
+  position: absolute;
+  bottom: calc(100% + var(--spacing-2));
+}
 
 /* ---------- pending version and rule review ---------- */
 .pl-pending {

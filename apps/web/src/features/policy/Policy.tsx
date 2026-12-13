@@ -7,7 +7,7 @@
  * while loading, with their words hidden, so nothing moves when data arrives. Editing swaps each
  * value for a field in place and ends in a member's message signature (sign.tsx).
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { UnixMs } from "@opensquadron/contracts";
@@ -178,6 +178,8 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
   const [shown, setShown] = useState<Set<string>>(new Set());
   const [review, setReview] = useState<{ intent: PolicyIntent; grant: Grant } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // The clock updates every second. It must not restart the notice timer.
+  const hideToast = useCallback(() => setToast(null), []);
   const root = useRef<HTMLDivElement | null>(null);
   const versionAtEdit = useRef("");
   const binding = useMemo(() => state && snapshot ? membership(snapshot) + reviewBinding(state) : "", [state, snapshot]);
@@ -365,6 +367,7 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
 
   const dockStyle = { "--pl-lift": `${lift}px` } as CSSProperties;
   const showDock = !desktop && actions !== null && !skeleton;
+  const notice = toast ? <Toast text={toast} onGone={hideToast} /> : null;
 
   return screen(<>
       {why ? <WhyNoEdit text={why.text} action={why.action} /> : null}
@@ -431,8 +434,9 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
       {showDock ? (
         <div className="pl-dock" style={dockStyle} data-testid="s23-dock">
           {actions}
+          {notice}
         </div>
-      ) : null}
+      ) : notice}
 
       {review && grant && grant.fetcher === review.grant.fetcher && identity.mode === "wallet" &&
         eligible && versionAtEdit.current === binding ? (
@@ -446,7 +450,6 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
           onSigned={signed}
         />
       ) : null}
-      {toast ? <Toast text={toast} onGone={() => setToast(null)} /> : null}
   </>, <div className="pl-head__actions">
     {exportButton}
     {desktop ? actions : null}
