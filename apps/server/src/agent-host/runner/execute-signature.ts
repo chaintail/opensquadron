@@ -14,7 +14,7 @@
  *    program (`SQUADS_PROGRAM_ID`), instruction discriminator, signer set, and static accounts;
  *    unrelated transactions are rejected in 1 primary call with 0 secondary calls and 0 ALT reads.
  * 4. Only matching candidates fetch the secondary transaction, verify slot and byte-for-byte
- *    equality, resolve ALTs via `readVerified`, and canonically decode via `@opensquadron/txcheck`.
+ *    equality and all signatures. Resolve v0 ALTs via `readVerified`. V1 accounts are inline.
  * 5. Strictly obeys the shared per-run RPC call budget, per-proposal signature scan bound, and
  *    run-deadline `AbortSignal`, returning `{ status: "unfinished", cursor }` when bounded early.
  */
@@ -25,12 +25,12 @@ import type { Address, RpcClient, Sig, U64 } from "@opensquadron/contracts";
 import { decodeLookupTable } from "@opensquadron/solana";
 import {
   SQUADS_PROGRAM_ID,
-  parseTransaction,
   proposalPda,
   squadsInstructionName,
   transactionPda,
 } from "@opensquadron/txcheck";
-import type { ParsedTransaction } from "@opensquadron/txcheck";
+import { hasValidOutcomeSignatures, outcomeBytes, readOutcomeTransaction } from "./outcome-wire.ts";
+import type { OutcomeTransaction } from "./outcome-wire.ts";
 import {
   DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
   createLookupRunBudget,
@@ -95,19 +95,26 @@ type SignatureListItem = z.infer<typeof SignatureListItemSchema>;
 
 const SignaturesForAddressResponseSchema = z.object({
   jsonrpc: z.literal("2.0"),
+  id: z.literal(1),
+  error: z.null().optional(),
   result: z.array(SignatureListItemSchema),
 });
 
 const GetTransactionResultSchema = z.object({
   slot: z.int().nonnegative(),
+  version: z.union([z.literal("legacy"), z.literal(0), z.literal(1)]).optional(),
   meta: z.object({
     err: z.unknown(),
+    status: z.unknown().optional(),
+    loadedAddresses: z.object({ writable: z.array(z.string()), readonly: z.array(z.string()) }).optional(),
   }).nullable(),
   transaction: z.tuple([z.string().min(1), z.literal("base64")]),
 }).nullable();
 
 const GetTransactionResponseSchema = z.object({
   jsonrpc: z.literal("2.0"),
+  id: z.literal(1),
+  error: z.null().optional(),
   result: GetTransactionResultSchema,
 });
 
@@ -125,8 +132,30 @@ function isConfirmedSuccessItem(item: SignatureListItem): boolean {
   return SigSchema.safeParse(item.signature).success;
 }
 
+type V1Message = Extract<OutcomeTransaction["message"], { version: 1 }>;
+
+function v1Writable(m: V1Message, i: number): boolean {
+  const h = m.header;
+  return i < h.numRequiredSignatures
+    ? i < h.numRequiredSignatures - h.numReadonlySignedAccounts
+    : i < m.staticKeys.length - h.numReadonlyUnsignedAccounts;
+}
+
+// ProposalVote has a mutable member and proposal, followed by System Program for cancel_v2.
+// Its sole argument is a Borsh Option<String>. A discriminator alone cannot cast a vote.
+function validV1Vote(m: V1Message, ix: V1Message["instructions"][number], name: string): boolean {
+  const { accountIndexes: a, data } = ix;
+  if (!v1Writable(m, a[1]!) || !v1Writable(m, a[2]!)) return false;
+  if (name === "proposal_cancel_v2" && m.staticKeys[a[3]!] !== "11111111111111111111111111111111") return false;
+  if (data[8] === 0) return data.length === 9;
+  if (data[8] !== 1 || data.length < 13 || Buffer.from(data).readUInt32LE(9) !== data.length - 13) return false;
+  try { new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(13)); }
+  catch { return false; }
+  return true;
+}
+
 function resolveAllMessageKeys(
-  parsed: ParsedTransaction,
+  parsed: OutcomeTransaction,
   lookupTables: Readonly<Record<Address, readonly Address[]>>,
 ): readonly Address[] | null {
   const message = parsed.message;
@@ -150,16 +179,17 @@ function resolveAllMessageKeys(
 }
 
 /**
- * Pure check on a canonically decoded Solana transaction (`parseTransaction`): returns `true` ONLY
+ * Pure check on a canonically decoded Solana receipt: returns `true` ONLY
  * when the transaction contains a Squads v4 `vault_transaction_execute` instruction whose accounts
  * match `(multisig, proposalPda(multisig, index), transactionPda(multisig, index))` with a signing
  * member account. Never matches cancel, reject, approve, or account-close instructions.
  */
 export function verifyVaultExecuteTransaction(
-  parsed: ParsedTransaction,
+  parsed: OutcomeTransaction,
   multisig: Address,
   index: U64,
   lookupTables: Readonly<Record<Address, readonly Address[]>> = {},
+  executeSigners?: ReadonlySet<Address>,
 ): boolean {
   if (!U64Schema.safeParse(index).success) return false;
   const txIndex = BigInt(index);
@@ -184,6 +214,8 @@ export function verifyVaultExecuteTransaction(
     const memberIdx = ix.accountIndexes[3]!;
     if (msKey !== multisig || propKey !== expectedProposal || txKey !== expectedTransaction) continue;
     if (memberIdx >= message.header.numRequiredSignatures) continue;
+    if (executeSigners && !executeSigners.has(message.staticKeys[memberIdx]!)) continue;
+    if (message.version === 1 && !v1Writable(message, ix.accountIndexes[1]!)) continue;
     return true;
   }
   return false;
@@ -195,10 +227,11 @@ export function verifyVaultExecuteTransaction(
  * a signing member, `"rejected"` when it contains `proposal_reject`, or `null` otherwise (AG-11, AG-24).
  */
 export function verifyProposalVoteTransaction(
-  parsed: ParsedTransaction,
+  parsed: OutcomeTransaction,
   multisig: Address,
   index: U64,
   lookupTables: Readonly<Record<Address, readonly Address[]>> = {},
+  voteSigners?: ReadonlySet<Address>,
 ): "cancelled" | "rejected" | null {
   if (!U64Schema.safeParse(index).success) return null;
   const txIndex = BigInt(index);
@@ -221,6 +254,8 @@ export function verifyProposalVoteTransaction(
     const propKey = allKeys[ix.accountIndexes[2]!];
     if (msKey !== multisig || propKey !== expectedProposal) continue;
     if (memberIdx >= message.header.numRequiredSignatures) continue;
+    if (voteSigners && !voteSigners.has(message.staticKeys[memberIdx]!)) continue;
+    if (message.version === 1 && !validV1Vote(message, ix, name)) continue;
     if (name === "proposal_cancel" || name === "proposal_cancel_v2") return "cancelled";
     vote = "rejected";
   }
@@ -234,7 +269,7 @@ export function verifyProposalVoteTransaction(
  * `(multisig, index)`.
  */
 export function preFilterSquadsCandidate(
-  parsed: ParsedTransaction,
+  parsed: OutcomeTransaction,
   multisig: Address,
   index: U64,
   options: {
@@ -271,6 +306,7 @@ export function preFilterSquadsCandidate(
       if (msIdx < staticKeys.length && staticKeys[msIdx] !== multisig) continue;
       if (propIdx < staticKeys.length && staticKeys[propIdx] !== expectedProposal) continue;
       if (txIdx < staticKeys.length && staticKeys[txIdx] !== expectedTransaction) continue;
+      if (message.version === 1 && !v1Writable(message, propIdx)) continue;
       return "executed";
     }
     if (name === "proposal_reject" || name === "proposal_cancel" || name === "proposal_cancel_v2") {
@@ -282,6 +318,7 @@ export function preFilterSquadsCandidate(
       const propIdx = ix.accountIndexes[2]!;
       if (msIdx < staticKeys.length && staticKeys[msIdx] !== multisig) continue;
       if (propIdx < staticKeys.length && staticKeys[propIdx] !== expectedProposal) continue;
+      if (message.version === 1 && !validV1Vote(message, ix, name)) continue;
       if (name === "proposal_cancel" || name === "proposal_cancel_v2") {
         voteMatch = "cancelled";
       } else if (voteMatch === null) {
@@ -405,7 +442,7 @@ async function fetchSignaturePage(
 }
 
 type FetchedTransaction =
-  | { kind: "tx"; slot: number; bytes: Uint8Array }
+  | { kind: "tx"; slot: number; bytes: Uint8Array; version: "legacy" | 0 | 1 | undefined }
   | { kind: "failed" }
   | { kind: "missing"; reason: string };
 
@@ -420,7 +457,7 @@ async function fetchConfirmedTransaction(
     fetcher,
     url,
     "getTransaction",
-    [signature, { encoding: "base64", maxSupportedTransactionVersion: 0, commitment: "confirmed" }],
+    [signature, { encoding: "base64", maxSupportedTransactionVersion: 1, commitment: "confirmed" }],
     timeoutMs,
     signal,
   );
@@ -433,9 +470,18 @@ async function fetchConfirmedTransaction(
   const tx = parsed.data.result;
   if (tx.meta === null) return { ok: true, value: { kind: "missing", reason: "null transaction meta" } };
   if (tx.meta.err !== null) return { ok: true, value: { kind: "failed" } };
-  const bytes = Uint8Array.from(Buffer.from(tx.transaction[0], "base64"));
-  if (bytes.length === 0) return { ok: true, value: { kind: "missing", reason: "empty transaction bytes" } };
-  return { ok: true, value: { kind: "tx", slot: tx.slot, bytes } };
+  // https://solana.com/developers/docs/rpc/http/gettransaction
+  if (tx.meta.status !== undefined && !z.strictObject({ Ok: z.null() }).safeParse(tx.meta.status).success) {
+    return { ok: false, aborted: false, reason: "inconsistent transaction status" };
+  }
+  let bytes: Uint8Array;
+  try { bytes = outcomeBytes(tx.transaction[0]); }
+  catch { return { ok: false, aborted: false, reason: "invalid base64 transaction envelope" }; }
+  const loaded = tx.meta.loadedAddresses;
+  if (bytes[0] === 0x81 && loaded && (loaded.writable.length || loaded.readonly.length)) {
+    return { ok: false, aborted: false, reason: "unexpected v1 address lookup" };
+  }
+  return { ok: true, value: { kind: "tx", slot: tx.slot, bytes, version: tx.version } };
 }
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
@@ -522,10 +568,12 @@ export function createVerifiedExecuteSignatureLookup(
       ? hint.untilSig
       : undefined;
     const signal = hint?.signal;
-    const executeSignerSet = hint?.executeSigners && hint.executeSigners.length > 0
+    // An omitted roster can be appropriate for stale history. An explicit empty roster
+    // proves no member in that snapshot has the corresponding permission.
+    const executeSignerSet = hint?.executeSigners !== undefined
       ? new Set(hint.executeSigners)
       : undefined;
-    const voteSignerSet = hint?.voteSigners && hint.voteSigners.length > 0
+    const voteSignerSet = hint?.voteSigners !== undefined
       ? new Set(hint.voteSigners)
       : undefined;
 
@@ -567,6 +615,7 @@ export function createVerifiedExecuteSignatureLookup(
 
     const verifyCandidate = async (
       sig: Sig,
+      listedSlot: number | undefined,
       pdaCallLimit: { used: number; max: number },
     ): Promise<CandidateVerdict> => {
       if (signal?.aborted) {
@@ -607,13 +656,19 @@ export function createVerifiedExecuteSignatureLookup(
         return { state: "other" };
       }
       const primaryTx = primaryRes.value;
+      if (listedSlot !== undefined && primaryTx.slot !== listedSlot) {
+        return { state: "error", aborted: false, reason: "transaction slot differs from signature history" };
+      }
       if (minSlot !== undefined && primaryTx.slot < minSlot) return { state: "other" };
 
-      let parsed: ParsedTransaction;
+      let parsed: OutcomeTransaction;
       try {
-        parsed = parseTransaction(primaryTx.bytes);
+        parsed = readOutcomeTransaction(primaryTx.bytes);
       } catch {
         return { state: "error", aborted: false, reason: "primary transaction bytes could not be parsed" };
+      }
+      if (primaryTx.version !== undefined && parsed.message.version !== primaryTx.version) {
+        return { state: "error", aborted: false, reason: "primary transaction version mismatch" };
       }
       if (parsed.signatures.length === 0 || encodeBase58(parsed.signatures[0]!) !== sig) {
         return { state: "error", aborted: false, reason: "primary transaction signature mismatch" };
@@ -660,6 +715,15 @@ export function createVerifiedExecuteSignatureLookup(
         return { state: "error", aborted: false, reason: "RPC endpoints disagreed on candidate transaction bytes" };
       }
 
+      if (secondaryTx.version !== undefined && parsed.message.version !== secondaryTx.version) {
+        return { state: "error", aborted: false, reason: "secondary transaction version mismatch" };
+      }
+      if (!hasValidOutcomeSignatures(parsed)) {
+        return { state: "error", aborted: false, reason: "candidate transaction signatures did not verify" };
+      }
+      if (parsed.message.version === 1 && (!parsed.message.computeUnitLimit || !parsed.message.loadedAccountsDataSizeLimit)) {
+        return { state: "error", aborted: false, reason: "successful v1 outcome is missing resource limits" };
+      }
       const lookupTableKeys = parsed.message.lookups.map((l) => l.accountKey);
       let lookupTables: Record<Address, readonly Address[]> = {};
       if (lookupTableKeys.length > 0) {
@@ -679,10 +743,10 @@ export function createVerifiedExecuteSignatureLookup(
         lookupTables = resolved;
       }
 
-      if (verifyVaultExecuteTransaction(parsed, multisig, index, lookupTables)) {
+      if (verifyVaultExecuteTransaction(parsed, multisig, index, lookupTables, executeSignerSet)) {
         return { state: "executed" };
       }
-      const voteKind = verifyProposalVoteTransaction(parsed, multisig, index, lookupTables);
+      const voteKind = verifyProposalVoteTransaction(parsed, multisig, index, lookupTables, voteSignerSet);
       if (voteKind === "cancelled") return { state: "cancelled" };
       if (voteKind === "rejected") return { state: "rejected" };
       return { state: "other" };
@@ -820,7 +884,8 @@ export function createVerifiedExecuteSignatureLookup(
             stopReason = `per-PDA transaction check cap (${pdaTxCheckCap}) reached`;
             break;
           }
-          const verdict = await verifyCandidate(sig, pdaCallLimit);
+          const listedSlot = primaryMeta.get(sig)?.slot ?? secondaryMeta.get(sig)?.slot;
+          const verdict = await verifyCandidate(sig, listedSlot, pdaCallLimit);
           if (verdict.state === "budget-exhausted") {
             stopReason = `run lookup RPC budget (${budget.maxCalls} calls) spent`;
             break;
