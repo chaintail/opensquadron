@@ -12,6 +12,7 @@ import { SolanaRpc } from "@opensquadron/solana";
 import { SQUADS_PROGRAM_ID } from "@opensquadron/squads";
 import type { createVenueRegistry } from "@opensquadron/venues";
 import type { DataProvider } from "../api/index.ts";
+import { unavailablePair, type StartupPair } from "./pair.ts";
 import { LiveDataError, unavailable } from "./errors.ts";
 import { treasuryValue, type PortfolioInput, type TreasuryProjection } from "./portfolio.ts";
 import type { PositionTime } from "./provider.ts";
@@ -167,9 +168,7 @@ export async function findExecutionSignature(rpc: Rpc, proposal: ProposalView): 
   return null;
 }
 
-export type StartupPair =
-  | { ok: true; pair: readonly [string, string] }
-  | { ok: false; problem: "secondMissing" | "sameHost" | "invalid" };
+export type { StartupPair } from "./pair.ts";
 
 export interface StartupProviderConfig {
   pair: StartupPair;
@@ -189,15 +188,7 @@ export interface StartupProviderConfig {
  */
 export function createConfiguredLiveProvider(config: StartupProviderConfig): DataProvider {
   const { pair, serverUrl, watching, venues } = config;
-  if (!pair.ok) return {
-    async read() {
-      throw new Error(pair.problem === "secondMissing"
-        ? "Set a second independent RPC endpoint in Connection settings."
-        : pair.problem === "sameHost"
-          ? "The two RPC endpoints must come from two different providers."
-          : "Check the RPC endpoints in Connection settings. Use HTTPS URLs.");
-    },
-  };
+  if (!pair.ok) return unavailablePair(pair);
   const rpcEndpoints = orderEndpointsForDiscovery(pair.pair);
   const listingEndpoints = listingEndpointsFor(rpcEndpoints);
   const baseFetch = config.fetch;
