@@ -13,6 +13,8 @@ import { RouterProvider } from "./router.tsx";
 import { routes } from "./discover.ts";
 import { Shell } from "./Shell.tsx";
 import { PriceSource } from "../data/market/PriceSource.tsx";
+import { watchVaults } from "../data/live/vaults.ts";
+import { vaultQuery } from "./vaultRefresh.ts";
 import { DataProviderRoot } from "../data/api/index.ts";
 import type { DataProvider } from "../data/api/index.ts";
 import { createDeferredProvider } from "./deferredProvider.ts";
@@ -57,6 +59,7 @@ function AppData({ dataProvider, children }: { dataProvider?: DataProvider; chil
   return (
     <DataCache key={key}>
       <MemberLists member={member} />
+      <VaultRefresh />
       {dataProvider ? data : (
         <PriceSource server={mainnet ? settings.serverUrl : ""} rpcPair={mainnet && pair.ok ? pair.pair : undefined} session={member}>
           {data}
@@ -64,6 +67,16 @@ function AppData({ dataProvider, children }: { dataProvider?: DataProvider; chil
       )}
     </DataCache>
   );
+}
+
+/** A vault can be tracked or hidden from Assets here or in another browser tab. */
+function VaultRefresh() {
+  const { settings } = useSettings();
+  const client = useQueryClient();
+  useEffect(() => watchVaults(settings.network, multisig => {
+    void client.resetQueries({ predicate: q => vaultQuery(q.queryKey, multisig) });
+  }), [client, settings.network]);
+  return null;
 }
 
 /**
