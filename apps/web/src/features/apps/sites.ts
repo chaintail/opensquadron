@@ -10,8 +10,8 @@ export interface Site {
 
 export const SITES: readonly Site[] = [
   { name: "Jupiter", origin: "https://jup.ag", kind: "swap", detail: "Swap tokens" },
-  { name: "Kamino", origin: "https://kamino.com", kind: "lending", detail: "Lend and borrow" },
-  { name: "Orca", origin: "https://www.orca.so", kind: "liquidity", detail: "Manage liquidity" },
+  { name: "Kamino", origin: "https://kamino.com", kind: "lending", detail: "Explore lending" },
+  { name: "Orca", origin: "https://www.orca.so", kind: "liquidity", detail: "Explore liquidity" },
 ];
 
 /** Review a public HTTPS origin, never forward query strings, fragments or login information. */
