@@ -11,6 +11,7 @@ type Options = {
   edit?: (bank: Bank) => void;
   mode?: "day" | "night";
   server?: string;
+  beforeRegistration?: (attempt: number) => Promise<void>;
   beforeRun?: () => Promise<void>;
 };
 const path = "/s/" + MULTISIG + "/proposals/6";
@@ -27,11 +28,12 @@ async function open(page: Page, baseURL: string, options: Options = {}) {
   const count = { registrations: 0, records: 0, status: 200 };
   const result = await openMemberPage(page, baseURL, path, async ({ route, url, member, method }) => {
     if (url.pathname === agent) {
-      count.registrations++;
+      const attempt = ++count.registrations;
       expect(member).toBe(false);
       expect(method).toBe("GET");
       const headers = await route.request().allHeaders();
       expect(Boolean(headers.cookie || headers.referer)).toBe(false);
+      await options.beforeRegistration?.(attempt);
       return route.fulfill({ json: bank.agent });
     }
     if (url.pathname === agent + "/runs/" + bank.run.runId) {
@@ -105,6 +107,7 @@ test("the registered member chooses when to read a run and can inspect the verif
   await expect(evidence.getByRole("link")).toHaveAttribute("href", "https://solscan.io/tx/" + f.bank.run.proposal!.sig);
   expect(await smallTargets(page, ".wy")).toEqual([]);
   expect([f.stats.signed, f.stats.proofs, f.stats.memberRequests, f.count.records, f.stats.blocked]).toEqual([1, 1, 1, 1, 0]);
+  expect(f.count.registrations).toBe(2);
   await f.assertPrivate();
   expect(await page.evaluate(text => JSON.stringify([localStorage, sessionStorage, location.href]).includes(text), privateReason)).toBe(false);
   await go(page, path.slice(0, -1) + "7");
@@ -131,6 +134,55 @@ test("a verified nonmember never sees a sign-in prompt or record", async ({ page
   await hidden(page);
   await expect(signIn(page)).toHaveCount(0);
   expect([f.stats.signed, f.count.records]).toEqual([0, 0]);
+});
+
+test("a late public registration cannot unlock another proposal or replace a fresh check", async ({ page, baseURL }) => {
+  let finish!: () => void;
+  const delay = new Promise<void>(resolve => { finish = resolve; });
+  const f = await open(page, baseURL!, { beforeRegistration: async n => { if (n === 1) await delay; } });
+  await expect.poll(() => f.count.registrations).toBe(1);
+  await go(page, path.slice(0, -1) + "7");
+  await expect(page.getByTestId("s10")).toHaveAttribute("aria-label", "Proposal 7");
+  await expect.poll(() => f.count.registrations).toBe(2);
+  finish();
+  await hidden(page);
+  await expect(signIn(page)).toHaveCount(0);
+  await go(page, path);
+  await expect(signIn(page)).toBeEnabled();
+  expect([f.stats.signed, f.stats.proofs, f.stats.memberRequests, f.count.registrations]).toEqual([0, 0, 0, 3]);
+});
+
+for (const change of ["registration", "permissions"] as const) {
+  test("a changed " + change + " after the prompt prevents any private run read", async ({ page, baseURL }) => {
+    const f = await open(page, baseURL!);
+    await expect(signIn(page)).toBeEnabled();
+    expect(f.count.registrations).toBe(1);
+    if (change === "registration") f.bank.agent.state = "notMember";
+    else f.bank.options.mask = 3; // Initiate and Vote.
+    await review(page);
+    await expect(access(page)).toHaveAttribute("data-state", "unverified");
+    await hidden(page);
+    await expect(signIn(page)).toHaveCount(0);
+    expect([f.stats.signed, f.stats.proofs, f.stats.memberRequests, f.count.registrations]).toEqual([1, 1, 0, 2]);
+    await f.assertPrivate();
+  });
+}
+
+test("losing the Initiate-only role during a delayed record read withholds the explanation", async ({ page, baseURL }) => {
+  let finish!: () => void;
+  const delay = new Promise<void>(resolve => { finish = resolve; });
+  const f = await open(page, baseURL!, { beforeRun: () => delay });
+  await review(page);
+  await expect.poll(() => f.count.records).toBe(1);
+  f.bank.options.mask = 5; // Initiate and Execute.
+  finish();
+  await expect(access(page)).toHaveAttribute("data-state", "unverified");
+  await hidden(page);
+  f.bank.options.mask = 1;
+  await page.getByTestId("s10-why-retry").click();
+  await expect(panel(page)).toContainText(privateReason);
+  expect([f.stats.signed, f.stats.memberRequests, f.count.registrations]).toEqual([1, 2, 3]);
+  await f.assertPrivate();
 });
 
 test("wrong server record is withheld and retry uses the same active session", async ({ page, baseURL }) => {
