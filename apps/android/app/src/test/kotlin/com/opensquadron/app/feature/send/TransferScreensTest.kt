@@ -134,7 +134,13 @@ class TransferScreensTest {
         tag("input-problem").assertExists()
         assertEquals(0, pair.simulations)
         tag("address-book-2").performScrollTo().performClick()
-        tag("pick-${otherPayee(2)}").performScrollTo().performClick()
+        val picker = "pick-${otherPayee(2)}"
+        // Material's modal sheet is a separate window. Drive its accessible button directly.
+        tag(picker).performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("s07-$picker").fetchSemanticsNodes().isEmpty() }
+        tag("recipient").assertTextContains(pair.p.recipient)
+        tag("recipient-2").assertTextContains(otherPayee(2))
+        tag("input-problem").assertDoesNotExist()
         tag("duplicate-2").assertDoesNotExist()
         tag("total").assertTextContains("2.001000001 SOL total")
         pair.now = SystemClock.elapsedRealtime()
