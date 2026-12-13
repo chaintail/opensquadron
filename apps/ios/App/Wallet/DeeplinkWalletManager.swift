@@ -49,8 +49,8 @@ public enum WalletRedirectDisposition: Equatable, Sendable {
 ///   declared in `LSApplicationQueriesSchemes`.
 /// - Establishes X25519 + NaCl box encrypted sessions (`swift-sodium` `0.9.1`).
 /// - Strictly sign-only (`signTransaction`, never `signAndSendTransaction`).
-/// - Enforces per-wallet URL size limits before opening the wallet, returning `.payloadTooLarge`
-///   when exceeded so S11 transitions to the "continue in the web app" state.
+/// - Enforces per-wallet encrypted URL size limits before opening the wallet.
+///   A `.linkTooLarge` error is independent of the raw transaction size.
 /// - Persists outstanding requests with one-time IDs and expiry so cold starts through
 ///   `opensquadron://wallet/...` complete or fail cleanly while rejecting replays and tampering.
 /// - Verifies every returned signed transaction against the exact cleared message bytes and
@@ -323,7 +323,7 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
             )
         } catch let protoErr as WalletProtocolError {
             if case .payloadTooLarge(_, let urlLength, let limit) = protoErr {
-                throw SignWalletError.payloadTooLarge(byteLength: urlLength, limit: limit)
+                throw SignWalletError.linkTooLarge(byteLength: urlLength, limit: limit)
             }
             throw SignWalletError.failed(protoErr.localizedDescription)
         }
@@ -377,7 +377,7 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
             )
         } catch let protoErr as WalletProtocolError {
             if case .payloadTooLarge(_, let urlLength, let limit) = protoErr {
-                throw SignWalletError.payloadTooLarge(byteLength: urlLength, limit: limit)
+                throw SignWalletError.linkTooLarge(byteLength: urlLength, limit: limit)
             }
             throw SignWalletError.failed(protoErr.localizedDescription)
         }
