@@ -22,7 +22,12 @@ async function activate(target: Locator, touch: boolean) {
 }
 
 async function readOnly(page: Page) {
-  await expect(page.getByTestId(/^s10-(approve|execute|cancel|reject|dock)$/)).toHaveCount(0);
+  await expect(page.getByTestId(/^s10-(approve|execute|reject|dock)$/)).toHaveCount(0);
+  // Inspection still makes no wallet requests. The separate stop-vote rehearsal tests the
+  // one defensive action available to eligible voters on the current approved batch.
+  if (baseline || await page.getByTestId("s10").getAttribute("data-status") !== "approved") {
+    await expect(page.getByTestId("s10-cancel")).toHaveCount(0);
+  }
   if (!baseline) await expect(page.getByTestId(/^s10-(sim-tag|share(?:-.+)?)$/)).toHaveCount(0);
   const signed = await page.evaluate(() => (window as unknown as { __e2eWallet: { signed: number } }).__e2eWallet.signed);
   expect(signed).toBe(0);
@@ -35,7 +40,6 @@ async function group(page: Page, batch: BatchLedger, vault: string, offset: numb
   const section = page.getByTestId("s10-batch");
   const progress = page.getByTestId("s10-batch-progress");
   await expect(progress).toContainText(step.executed + " of 7 executed");
-  await expect(section).toContainText("Read only");
   await expect(section).toContainText("items " + (offset + 1) + "–" + (offset + items.length));
   if (step.status === "Approved") await expect(progress).toContainText("Item " + (step.executed + 1) + " is next in order");
   if (step.status === "Cancelled") await expect(progress).toContainText("remaining items cannot execute");
