@@ -71,7 +71,7 @@ test('read adapters reject foreign snapshots, foreign positions and unread polic
   await assert.rejects(handlers.get_treasury({ multisig: snapshot.multisig }, context), /Policy unavailable/);
 });
 
-test('in-process acceptance lists 13 tools and returns the hash-pinned public mainnet treasury offline', async t => {
+test('in-process acceptance lists 13 tools and replays the pinned Jupiter-only mainnet treasury offline', async t => {
   const bytes = await readFile(new URL('../../routes/read/fixtures/mainnet.json', import.meta.url));
   const expectedHash = '36d79ff3b108dfa3dd5b89e0e9af669d8e77d266339110ed04c4a604822a6669';
   assert.equal(createHash('sha256').update(bytes).digest('hex'), expectedHash);
@@ -95,7 +95,7 @@ test('in-process acceptance lists 13 tools and returns the hash-pinned public ma
   };
   const endpoints: string[] = [...new Set<string>(recording.calls.map((c: { endpoint: string }) => c.endpoint))];
   const rpc = new SolanaRpc(endpoints, { fetch: replay, retries: 0, batchSize: 1 });
-  const read = createChainReadSource(rpc, { now: () => recording.observedAt });
+  const read = createChainReadSource(rpc, { now: () => recording.observedAt, coverage: 'jupiter' });
   const handlers = proofHandlers(createReadToolHandlers({ source: read, appOrigin: options.appOrigin,
     now: () => recording.observedAt, evaluations: async () => [] }));
   let checks = 0;
