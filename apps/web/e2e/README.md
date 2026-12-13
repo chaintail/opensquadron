@@ -9,6 +9,7 @@ harness backed by `proof/rig.json` and proven offline against `@opensquadron/tes
 |---|---|
 | `playwright.config.ts` | Fixture browser suite across desktop (`1280x800`) and phone (`390x844`) viewports against the Vite development server (`--bypass-lock`, port `5501`) |
 | `fixture-screens.spec.ts` | Covers every merged web feature route (including creation, activity, import, market and AI apps) and detail panels (`venue`, `intel`, `why`) with zero page errors and zero horizontal overflow |
+| `member-recovery.spec.ts` | Follows the keyboard and touch journey from first launch through Members and Activity to a saved transfer. Verifies the correct squadron and network, receipt retention and a blocked duplicate when providers disagree. |
 | `sign-flows.spec.ts` | Covers S11 signing flows with an injected wallet: approve, countdown, execute simulation gate, keeper settlement (`filled`, `refunded`, `failed`), danger acknowledgement, endpoint mismatch fail-closed, reject/retry, watch-only |
 | `playwright.rehearsal.config.ts` | Production-build (`vite preview`, port `5502`) runner for the live signing engine (`WEB-07`) and live provider (`WEB-02b`) |
 | `rehearsal-approve.spec.ts` | Injected Ed25519 wallet approve through S11 (Node-bridged signing so no secret key enters the browser); runs offline on `@opensquadron/testkit` by default and against `proof/rig.json` when `OSQ_REHEARSAL_MODE=mainnet` |
