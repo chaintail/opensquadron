@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import type { HistoryBalance } from "@opensquadron/solana";
 import { Button } from "@opensquadron/ui-web";
 import { explorerUrl, useSettings } from "../../app/index.ts";
 import { readTransfers, RECENT_LIMIT, transferIssues, type TransferRead, type TransferRecord, type TransferRequest } from "./readTransfers.ts";
-import { validTransferSignature, type TransferTarget } from "./vaultTransfers.ts";
+import { netChange, validTransferSignature, type TransferTarget } from "./vaultTransfers.ts";
 
 export function Time({ at }: { at: number }) {
   const date = new Date(at);
@@ -16,11 +17,52 @@ export function Account({ label, address }: { label: string; address: string }) 
   </div>;
 }
 
+const balanceIssues: Record<Extract<HistoryBalance, { kind: "unavailable" }>["reason"], string | null> = {
+  missing: "The providers did not return a complete balance history.",
+  // The instruction summary already explains failure and unrelated accounts.
+  failed: null,
+  context: "Some transaction details are missing.",
+  unrelated: null,
+  invalid: "The balance records are incomplete or invalid.",
+  different: "The two providers disagree.",
+  "token-before": "No starting balance was recorded. This can happen on a first payment to a new token account.",
+  "token-after": "No ending balance was recorded. This can happen when a token account closes.",
+  identity: "The mint, owner, token program or precision could not be matched before and after.",
+};
+
+function NetChange({ balance, target }: { balance: HistoryBalance; target: TransferTarget }) {
+  if (balance.kind === "unavailable") return (
+    <p className="os-t-caption" data-testid="s15-transfer-net-unknown">
+      Net change unknown. {balanceIssues[balance.reason]}
+    </p>
+  );
+  const { amount, sign, raw } = netChange(balance, target);
+  const unit = target.kind === "sol" ? "lamports" : "base units";
+  return (
+    <div className="s15-transfer-net" data-testid="s15-transfer-net">
+      <h4 className="os-t-label">{sign === "+" ? "Balance increased" : sign ? "Balance decreased" : "Balance unchanged"}</h4>
+      <strong className="os-t-heading" dir="ltr" data-testid="s15-transfer-net-amount">
+        {sign}{amount} {target.kind === "sol" ? "SOL" : "tokens"}
+      </strong>
+      <details>
+        <summary className="os-t-caption">Before and after in {unit}</summary>
+        <dl className="os-t-mono-small" data-testid="s15-transfer-net-raw">
+          <dt>Before</dt><dd dir="ltr">{balance.beforeRaw}</dd>
+          <dt>After</dt><dd dir="ltr">{balance.afterRaw}</dd>
+          <dt>Change</dt><dd dir="ltr">{sign}{raw}</dd>
+        </dl>
+        <Account label="Measured account" address={target.address} />
+      </details>
+    </div>
+  );
+}
+
 function RecordView({ record, target, recent }: { record: TransferRecord; target: TransferTarget; recent: boolean }) {
   const { settings } = useSettings();
   const info = "evidence" in record ? record.evidence : null;
   return (
     <article className="s15-transfer-record" data-testid="s15-transfer-record">
+      {"balance" in record ? <NetChange balance={record.balance} target={target} /> : null}
       {info?.kind === "instruction" ? (
         <>
           <h4 className="os-t-heading" data-testid="s15-transfer-direction">{info.direction} instruction</h4>
@@ -28,8 +70,8 @@ function RecordView({ record, target, recent }: { record: TransferRecord; target
             {info.amount} {target.kind === "sol" ? "SOL" : "tokens"}
           </strong>
           <p className="os-t-caption">{info.raw} {target.kind === "sol" ? "lamports" : "base units"}</p>
-          <Account label="From" address={info.source} />
-          <Account label="To" address={info.destination} />
+          <Account label="From account" address={info.source} />
+          <Account label="To account" address={info.destination} />
         </>
       ) : (
         <p data-testid="s15-transfer-explanation" className="os-t-body">

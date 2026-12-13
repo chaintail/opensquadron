@@ -323,8 +323,21 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
   background: var(--color-surface-sunken);
   border-radius: var(--radius-md);
 }
+.s15-transfer-net {
+  display: grid;
+  gap: var(--spacing-1);
+  grid-template-columns: minmax(0, 1fr);
+  border-bottom: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s15-transfer-net dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--spacing-1) var(--spacing-2);
+  margin: 0 0 var(--spacing-3);
+}
+.s15-transfer-net dd { margin: 0; text-align: right; }
 .s15-transfer-link { display: inline-flex; align-items: center; color: inherit; }
-.s15-transfer-earlier summary, .s15-transfer-link {
+.s15-transfer-earlier summary, .s15-transfer-net summary, .s15-transfer-link {
   cursor: pointer;
   min-height: var(--layout-touch-target-ios);
   text-decoration: underline;

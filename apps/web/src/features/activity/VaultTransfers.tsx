@@ -104,7 +104,7 @@ function Inspector({ multisig, vaults }: { multisig: string; vaults: Vault[] }) 
   const vault = vaults.find(v => v.index === index);
   return (
     <div className="s15-form s15-transfers os-t-body">
-      <p>Check direct transfers beyond executed proposals. These results stay out of exports.</p>
+      <p>Check how a transaction changed one account. Results stay out of exports.</p>
       <p className="os-t-caption" data-testid="s15-transfer-source">
         {settings.network === "devnet" ? "Devnet" : "Mainnet"} · Read only · Finalized history
         {pair.ok ? <> · {pair.pair.map(url => new URL(url).hostname).join(" + ")}</> : null}
@@ -113,7 +113,7 @@ function Inspector({ multisig, vaults }: { multisig: string; vaults: Vault[] }) 
         : !vault ? <p role="alert">The vault address could not be verified for this squadron. Refresh Activity.</p>
         : (
           <>
-            <p className="os-t-caption">Only single SOL or checked token instructions show amounts. They do not prove net changes, fees or who owned a token account at that time.</p>
+            <p className="os-t-caption">Net change includes all activity for the account in that transaction. It can differ from a transfer instruction and does not identify the sender.</p>
             {vaults.length > 1 ? (
               <label className="s15-field os-t-label">
                 Vault

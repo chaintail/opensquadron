@@ -1,15 +1,15 @@
-/** Instruction evidence only. Never used to authorize payments or value a balance. */
+/** Read-only transaction evidence. Never used to authorize payments or value a portfolio. */
 import type { RpcTransaction, SquadronSnapshot } from "@opensquadron/contracts";
 import { PublicKey, SystemProgram } from "@solana/web3.js";
-import { fromRaw } from "@opensquadron/risk";
+import { compare, fromRaw, subtract } from "@opensquadron/risk";
 import { vaultPda } from "@opensquadron/squads";
-import { associatedTokenAddress, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, type StaticHistoryHeader } from "@opensquadron/solana";
+import { associatedTokenAddress, TOKEN_PROGRAM, TOKEN_2022_PROGRAM, type HistoryBalance, type StaticHistoryHeader } from "@opensquadron/solana";
 import { decodeBase58, isAddress } from "../../app/address.ts";
 import type { AccountBalance } from "../../data/api/index.ts";
 
 export type Vault = SquadronSnapshot["vaults"][number];
 type TokenTarget = {
-  kind: "token"; address: string; mint: string; decimals: number; program: string;
+  kind: "token"; address: string; owner: string; mint: string; decimals: number; program: string;
   associated: boolean; slot: number; frozen: boolean;
 };
 export type TransferTarget = { kind: "sol"; address: string } | TokenTarget;
@@ -38,7 +38,7 @@ export function tokenTargets(vault: Vault, rows: readonly AccountBalance[]): Tok
     seen.add(proof.address);
     if (proof.state !== "initialized" && proof.state !== "frozen") continue;
     targets.push({
-      kind: "token", address: proof.address, mint: asset.mint, decimals: asset.decimals, program: proof.program,
+      kind: "token", address: proof.address, owner: vault.address, mint: asset.mint, decimals: asset.decimals, program: proof.program,
       associated: proof.associated, slot: proof.slot, frozen: proof.state === "frozen",
     });
   }
@@ -49,6 +49,17 @@ export function validTransferSignature(signature: string): boolean {
   if (signature.length < 64 || signature.length > 88) return false;
   const bytes = decodeBase58(signature);
   return bytes?.length === 64 && bytes.some(byte => byte !== 0);
+}
+
+/** Subtract integer units first. Never round away a small change between large balances. */
+export function netChange(balance: Extract<HistoryBalance, { kind: "observed" }>, target: TransferTarget) {
+  const { beforeRaw, afterRaw } = balance;
+  const direction = compare(afterRaw, beforeRaw);
+  const raw = direction < 0 ? subtract(beforeRaw, afterRaw) : subtract(afterRaw, beforeRaw);
+  return {
+    raw, sign: direction === 0 ? "" : direction > 0 ? "+" : "−",
+    amount: fromRaw(raw, target.kind === "sol" ? 9 : target.decimals),
+  };
 }
 
 export type TransferEvidence =
@@ -71,12 +82,12 @@ export function directTransfer(tx: RpcTransaction, header: StaticHistoryHeader |
   if (!meta || meta.err === undefined) return unknown("The execution result is unavailable.");
   if (meta.err !== null) return { kind: "failed", reason: "This transaction failed. No transfer is shown." };
   if (!header || meta.loadedAddresses?.writable?.length || meta.loadedAddresses?.readonly?.length)
-    return unknown("This message uses address lookups or lacks complete account details.");
+    return unknown("Transfer accounts are unknown. This message uses address lookups or lacks complete account details.");
   if (!keys.includes(target.address)) return { kind: "unrelated", reason: "This transaction does not reference the selected account." };
   if (!meta.innerInstructions) return unknown("Inner instruction history is unavailable.");
   const ix = instructions[0];
   if (meta.innerInstructions.length || instructions.length !== 1 || !ix)
-    return unknown("Only a single direct instruction can be checked. This transaction may include other actions.");
+    return unknown("This check identifies the transfer accounts only for a single direct instruction.");
 
   const token = target.kind === "token";
   const { numRequiredSignatures: signed, numReadonlySignedAccounts: readSigners, numReadonlyUnsignedAccounts: readonly } = header;

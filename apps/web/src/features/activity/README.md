@@ -35,7 +35,15 @@ can include failed calls or unrelated activity. Each one needs its own paired
 [transaction read](https://solana.com/developers/docs/rpc/http/gettransaction). The inspector
 keeps the prior observation separate during refresh and stops after a provider outage or limit.
 
-An amount requires a successful transaction with explicit empty inner history, static keys,
+A **net change** compares the account's recorded balances before and after a successful transaction.
+Both providers must agree on both values, including for transactions with inner instructions or
+loaded addresses. The [transaction metadata](https://solana.com/developers/docs/rpc/json-structures)
+must contain aligned lamport arrays for SOL or matching rows for the token account, owner, mint,
+program and decimals. A missing row, including on a first payment to a new account, leaves the change
+unknown. No zero is inferred. These figures describe one account and do not establish the sender,
+purpose, fee or payment status.
+
+An **instruction amount** requires a successful transaction with explicit empty inner history, static keys,
 one signing payer and one direct [SOL transfer](https://docs.rs/solana-system-interface/latest/src/solana_system_interface/instruction.rs.html)
 or [checked token transfer](https://solana.com/developers/docs/tokens/basics/transfer-tokens).
 The checked token mint, precision and program must match the selected account. An instruction
