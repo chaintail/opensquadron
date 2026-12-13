@@ -85,10 +85,11 @@ internal fun decodeToken(info: AccountInfo, program: String, owner: Address): To
     require(data.size == 165 || (program == Programs.TOKEN_2022 && data.size > 165 && data[165].toInt() == 2))
     require(data[108].toInt() in 1..2)
     require(Base58.encode(data.copyOfRange(32, 64)) == owner.value)
+    val mint = Base58.encode(data.copyOfRange(0, 32))
+    val validNativeFlag = data[109].toInt() == 0 || mint == WRAPPED_SOL
     return TokenAccount(
-        Base58.encode(data.copyOfRange(0, 32)),
-        BigInteger(1, data.copyOfRange(64, 72).reversedArray()),
-        data[108].toInt() == 2, info.address, simpleTokenLayout(data, program),
+        mint, BigInteger(1, data.copyOfRange(64, 72).reversedArray()),
+        data[108].toInt() == 2, info.address, validNativeFlag && simpleTokenLayout(data, program),
     )
 }
 
@@ -186,8 +187,10 @@ internal class VaultReader(
                 val mintInfo = requireNotNull(verified[mint])
                 val decimals = decodeDecimals(mintInfo, program)
                 val ata = derived[mint]
-                val amounts = TokenSources(owner, program, mint, decimals, simpleTransferMint(mintInfo, decimals),
-                    rows, ata, mintInfo.slot)
+                // Manual Send verifies unchanged account lamports. Native token transfers
+                // change those lamports, so keep wrapped SOL in the portfolio only.
+                val supported = mint != WRAPPED_SOL && simpleTransferMint(mintInfo, decimals)
+                val amounts = TokenSources(owner, program, mint, decimals, supported, rows, ata, mintInfo.slot)
                 val checked = when {
                     !forAssets || ata == null || amounts.source != null -> amounts
                     ata.value in addresses -> amounts.copy(invalid = true)

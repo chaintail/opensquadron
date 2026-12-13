@@ -100,7 +100,8 @@ internal data class TokenSources(
         SourceState.Missing -> "No associated account. Send can’t use separate token accounts."
         SourceState.Frozen -> "The associated account is frozen."
         SourceState.Empty -> "The associated account is empty."
-        SourceState.UnsupportedMint -> "Send doesn’t support this mint."
+        SourceState.UnsupportedMint -> if (mint == WRAPPED_SOL && program == Programs.TOKEN && decimals == 9)
+            "Send can’t transfer wrapped SOL." else "Send doesn’t support this mint."
         SourceState.UnsupportedAccount -> "Send doesn’t support this account’s layout or extensions."
         SourceState.Unverified -> "Couldn’t verify the associated account. Refresh balances."
     }
