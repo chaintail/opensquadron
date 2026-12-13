@@ -6,6 +6,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { TAIL } from "./scenarios.ts";
 
 const NOW = 1_796_385_604_000;
 const DIR = process.env.SHOTS_DIR;
@@ -34,7 +35,7 @@ const SHOTS: Shot[] = [
   { name: "S16-loading", scenario: "loading", ready: "s16-strip" },
   { name: "S16-watch", ready: "s16-cell-SOL", watch: true },
   { name: "S16-stats-sol", page: "asset", symbol: "SOL", ready: "s16-stats-pools" },
-  { name: "S16-stats-longtail", scenario: "longtail", page: "asset", symbol: "SBR", ready: "s16-stats-liquidity-value" },
+  { name: "S16-stats-longtail", scenario: "longtail", page: "asset", symbol: TAIL, ready: "s16-stats-liquidity-value" },
   { name: "S16-stats-loading", scenario: "loading", page: "asset", symbol: "SOL", ready: "s16-stats-loading" },
   { name: "S17-default", page: "sources", ready: "s17-group-pyth" },
   { name: "S17-refused", scenario: "refused", page: "sources", ready: "s17-group-cmc" },

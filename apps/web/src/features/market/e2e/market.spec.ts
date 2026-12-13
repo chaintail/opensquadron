@@ -203,6 +203,28 @@ test("a long-tail token shows its mark value, its liquidity value and the gap", 
   await expect(page.getByTestId("s16-stats-liquidity-value")).toContainText("−18.4%");
 });
 
+test("an unverified ticker cannot resolve another token’s market page", async ({ page }) => {
+  await open(page, "longtail", "asset", "&symbol=SBR");
+  await expect(page.getByTestId("s16-unknown")).toContainText("No market data for SBR");
+  await expect(page.getByTestId("s16-stats")).toHaveCount(0);
+});
+
+test("a long-tail holding links by full mint and shows its own quoted price and age", async ({ page }) => {
+  await open(page, "longtail");
+  const cell = page.locator('[data-testid="s16-strip"] a[href$="/market/' + TAIL + '"]');
+  await expect(cell).toHaveCount(1);
+  await expect(cell).toContainText("$1,000.00");
+  await expect(cell).not.toContainText("SBR");
+  await cell.click();
+  await expect(page).toHaveURL(new RegExp("/market/" + TAIL + "$"));
+  await expect(page.getByTestId("s16-asset-page").locator("h1")).toHaveText("9xQe…VFin");
+  await expect(page.getByTestId("s16-stats-price-cmc")).toContainText("$1,000.00");
+  await expect(page.getByTestId("s16-stats-price-cmc")).toContainText("CMC 4 s");
+  await expect(page.getByTestId("s16-stats-mark-value")).toContainText("$1,500.00");
+  await expect(page.getByTestId("s16-stats-liquidity-value")).toContainText("$1,224.00");
+  await expect(page.getByTestId("s16-stats-liquidity-value")).toContainText("−18.4%");
+});
+
 test("an asset nobody holds says there is no market data for it", async ({ page }) => {
   await open(page, "default", "asset", "&symbol=NOPE");
   await expect(page.getByTestId("s16-unknown")).toContainText("No market data for NOPE");
