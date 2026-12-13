@@ -166,7 +166,7 @@ internal fun SendScreen(
             if (pending == null) {
                 val current = load()
                 assets = current
-                if (current.assets.none { it.mint == fields.mint }) {
+                if (fields.payment == null && current.assets.none { it.mint == fields.mint }) {
                     fields = fields.selectAsset(current.assets.first().mint)
                     inputProblem = "The selected token is no longer available. Amounts were cleared."
                 }
@@ -239,6 +239,15 @@ internal fun SendScreen(
                         }
                     })
                 }
+                available != null && fields.payment?.current(available) == false -> {
+                    Message("The payment source changed. Recheck the request before preparing a proposal.",
+                        modifier = Modifier.testTag("s07-request-stale"))
+                    OsButton("Refresh balances", { refresh++ }, wide = true)
+                    OsButton("Discard draft", {
+                        fields = SendFields()
+                        refresh++
+                    }, Modifier.testTag("s07-request-discard"), wide = true)
+                }
                 available != null -> {
                     val selected = available.assets.single { it.mint == fields.mint }
                     SendForm(scope, available, selected, fields, book, contacts, inputProblem,
@@ -250,6 +259,27 @@ internal fun SendScreen(
                             }
                         },
                         refresh = { refresh++ },
+                        copyPayment = { offer, stillOpen ->
+                            fun current() = stillOpen() && offer.scope == scope && offer.fields === fields &&
+                                offer.balances === assets && busy == null && review == null && result == null
+                            if (current()) {
+                                try {
+                                    val latest = workflow.recheckPayment(scope, load)
+                                    if (current()) {
+                                        val copied = offer.copyAfter(latest)
+                                        assets = latest
+                                        fields = copied
+                                        inputProblem = null
+                                    }
+                                } catch (failure: Exception) {
+                                    val problem = transferProblem(failure)
+                                    if (current()) {
+                                        assets = null
+                                        error = problem
+                                    }
+                                }
+                            }
+                        },
                         preview = {
                             val inputs = fields
                             val draft = try {

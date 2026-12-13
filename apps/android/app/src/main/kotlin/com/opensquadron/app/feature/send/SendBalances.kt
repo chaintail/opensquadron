@@ -23,6 +23,10 @@ internal data class SendBalances(
     val missing: Boolean,
     /** Read-only explanations. Amounts and drafts always come from [assets]. */
     val sources: Map<String, TokenSources> = emptyMap(),
+    /** Set only after checking both genesis hashes, the member and this exact vault. */
+    val mainnetScope: SendScope? = null,
+    /** The paired SOL floor can predate a later independent ATA lookup. */
+    val nativeSlot: Long = minSlot,
 )
 
 internal suspend fun loadSendBalances(
@@ -43,7 +47,7 @@ internal suspend fun loadSendBalances(
         BalanceRead.Mismatch -> throw SendStop(STOP)
         BalanceRead.Unavailable -> throw SendStop(UNAVAILABLE)
     }
-    return withContext(Dispatchers.Default) { spendableAccounts(scope, found, rpc) }
+    return withContext(Dispatchers.Default) { spendableAccounts(scope, found, rpc).copy(mainnetScope = scope) }
 }
 
 /** Re-resolve the derived ATA independently of discovery. A complete split balance is not an
@@ -92,7 +96,7 @@ internal suspend fun spendableAccounts(scope: SendScope, found: BalanceRead.Veri
                 try {
                     checkMint(accounts[token.mint], token)
                     val info = accounts[keys[2 * i + 1]]
-                    val checked = group[i].withAssociated(info)
+                    val checked = group[i].withAssociated(info).copy(verifiedSlot = accounts.slot)
                     if (checked.state == SourceState.Available) {
                         val available = checkedToken(info, token, scope.vault.value)
                         ensureTransfer(available.signum() > 0 && available == checked.source?.raw, CHANGED)
@@ -117,5 +121,5 @@ internal suspend fun spendableAccounts(scope: SendScope, found: BalanceRead.Veri
             partial = true
         }
     }
-    return SendBalances(result, slot, partial, details)
+    return SendBalances(result, slot, partial, details, nativeSlot = found.earliestSlot)
 }

@@ -168,6 +168,11 @@ internal fun TreasuryBody(
         }
     }
     receiving?.let { index ->
-        Receive(index, vaultAddress(identity.address, index)) { receiving = null }
+        val mainnet = identity.address.takeIf {
+            assets && !loading && !reads.stopped && verified != null &&
+                verified.checkedMainnetSquadron == it && verified.earliestSlot >= identity.slot &&
+                index !in verified.restrictedNative
+        }
+        Receive(index, vaultAddress(identity.address, index), mainnet) { receiving = null }
     }
 }

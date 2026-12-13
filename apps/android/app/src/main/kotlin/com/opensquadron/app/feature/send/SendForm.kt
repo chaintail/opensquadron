@@ -1,7 +1,5 @@
 package com.opensquadron.app.feature.send
 
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,6 +10,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +34,7 @@ import com.opensquadron.app.feature.squadrons.Message
 import com.opensquadron.app.feature.squadrons.NavRow
 import com.opensquadron.app.feature.squadrons.Note
 import com.opensquadron.app.feature.squadrons.Panel
-import com.opensquadron.app.feature.squadrons.QrInput
-import com.opensquadron.app.shell.theme.OsSpacing
+import com.opensquadron.app.feature.squadrons.MAX_RECIPIENT_TEXT
 import com.opensquadron.app.ui.kit.ButtonTone
 import com.opensquadron.app.ui.kit.Fmt
 import com.opensquadron.app.ui.kit.KeyText
@@ -49,18 +47,33 @@ internal data class SendFields(
     val mint: String = "SOL",
     val lines: List<PaymentFields> = listOf(PaymentFields()),
     val memo: String = "",
+    val payment: PaymentOrigin? = null,
 ) {
-    fun selectAsset(mint: String) = copy(mint = mint, lines = lines.map { it.copy(amount = "") })
+    fun selectAsset(mint: String) = copy(mint = mint, payment = null, lines = lines.map { it.copy(amount = "") })
 
     fun draft(scope: SendScope, holding: Holding): TransferDraft {
         ensureTransfer(mint == holding.mint && lines.size in 1..TransferProposal.MAX_RECIPIENTS, CHANGED)
+        ensureTransfer(payment == null || payment.source == holding, REQUEST_CHANGED)
         return formDraft(scope, holding, lines.first().amount, lines.first().recipient, memo, lines.drop(1))
     }
 }
 
 internal fun parseRawRecipient(text: String): Address? = if (text == text.trim()) parseRecipient(text) else null
 
-private enum class InputSheet { Book, Scan, Save }
+private enum class InputSheet { Book, Scan, Save, Request }
+
+/** Every clipboard, text and scanner event belongs to a single revision of the manual form. */
+private class RecipientSession {
+    var active = true
+    var row by mutableStateOf<Long?>(null)
+    var offer by mutableStateOf<PaymentOffer?>(null)
+    var problem by mutableStateOf<String?>(null)
+    fun clear(next: Long? = null) {
+        row = next
+        offer = null
+        problem = null
+    }
+}
 
 @Composable
 internal fun SendForm(
@@ -74,9 +87,12 @@ internal fun SendForm(
     change: (SendFields) -> Unit,
     refresh: () -> Unit,
     preview: () -> Unit,
+    copyPayment: CopyPayment? = null,
 ) {
     val focus = LocalFocusManager.current
     var choosing by remember(scope, balances) { mutableStateOf(false) }
+    val session = remember(scope, balances, selected, fields, contacts) { RecipientSession() }
+    DisposableEffect(session) { onDispose { session.active = false } }
     val multi = fields.lines.size > 1
     val first = fields.lines.first()
     fun update(line: PaymentFields) {
@@ -133,9 +149,13 @@ internal fun SendForm(
     fields.lines.forEachIndexed { index, line ->
         key(line.id) {
             val duplicate = parsed[index] != null && parsed.count { it == parsed[index] } > 1
-            PaymentEditor(scope, selected, line, index + 1, multi, duplicate, book, contacts, ::update) {
+            PaymentEditor(scope, selected, line, index + 1, multi, duplicate, book, contacts, ::update,
+                fields, balances, session, copyPayment != null) {
                 focus.clearFocus()
-                change(fields.copy(lines = fields.lines.filterNot { it.id == line.id }))
+                change(fields.copy(
+                    lines = fields.lines.filterNot { it.id == line.id },
+                    payment = fields.payment?.takeUnless { it.lineId == line.id },
+                ))
             }
         }
     }
@@ -168,11 +188,17 @@ internal fun SendForm(
     error?.let { Message(it, modifier = Modifier.testTag("s07-input-problem")) }
     OsButton("Review proposal", {
         focus.clearFocus()
-        preview()
-    }, Modifier.testTag("s07-preview"), tone = ButtonTone.Pass, wide = true)
+        if (session.row == null) preview()
+    }, Modifier.testTag("s07-preview"), tone = ButtonTone.Pass, wide = true, enabled = session.row == null)
     Note("Funds move only after the squadron approves and executes the proposal.")
     Note("Solana mainnet · Wallet ${Fmt.shortKey(scope.creator.value)}")
 
+    val offer = session.offer
+    if (offer != null && copyPayment != null) {
+        PaymentConfirmation(offer, { session.clear() }) { fresh, active ->
+            copyPayment(fresh) { session.active && session.offer === fresh && active() }
+        }
+    }
     if (choosing) OsSheet(true, { choosing = false }, "Choose asset", heading = "Choose asset") {
         for (item in balances.assets) {
             Panel {
@@ -208,23 +234,45 @@ private fun AmountEditor(line: PaymentFields, tag: String, label: String, change
 @Composable
 private fun PaymentEditor(
     scope: SendScope, asset: Holding, line: PaymentFields, number: Int, multi: Boolean, duplicate: Boolean,
-    book: AddressBook, contacts: List<Contact>, change: (PaymentFields) -> Unit, remove: () -> Unit,
+    book: AddressBook, contacts: List<Contact>, change: (PaymentFields) -> Unit,
+    fields: SendFields, balances: SendBalances, session: RecipientSession, allowPayment: Boolean, remove: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext
     val focus = LocalFocusManager.current
-    var sheet by remember { mutableStateOf<InputSheet?>(null) }
-    var pasteError by remember { mutableStateOf(false) }
+    var sheet by remember(session) { mutableStateOf<InputSheet?>(null) }
     val address = parseRecipient(line.recipient)
     val own = address == scope.multisig || address == scope.vault || address?.value == asset.mint
     val contact = contacts.firstOrNull { it.address == address }
     val suffix = if (number == 1) "" else "-$number"
     fun setAddress(value: String) {
+        if (!session.active) return
+        session.clear()
         change(line.copy(recipient = value))
-        pasteError = false
     }
     fun open(next: InputSheet) {
         focus.clearFocus()
+        session.clear(line.id)
         sheet = next
+    }
+    fun close() {
+        sheet = null
+        session.clear()
+    }
+    fun capture(input: RecipientInput) {
+        if (!session.active) return
+        focus.clearFocus()
+        sheet = null
+        session.clear(line.id)
+        when (input) {
+            is RecipientInput.Plain -> setAddress(input.address.value)
+            is RecipientInput.Invalid -> session.problem = input.problem
+            is RecipientInput.Request -> try {
+                ensureTransfer(allowPayment, REQUEST_CHANGED)
+                session.offer = PaymentOffer.check(input, scope, balances, fields, asset)
+            } catch (failure: SendStop) {
+                session.problem = failure.detail
+            }
+        }
     }
     Panel {
         if (multi) {
@@ -235,58 +283,52 @@ private fun PaymentEditor(
             AmountEditor(line, "s07-amount$suffix", "Amount · ${asset.name}", change)
         } else Heading("Recipient")
         OutlinedTextField(
-            line.recipient, ::setAddress,
+            line.recipient, { value ->
+                if (value.length > MAX_RECIPIENT_TEXT || mentionsPayment(value) || "://" in value) {
+                    capture(captureRecipient(value))
+                } else if (value.length <= 256) setAddress(value)
+                else capture(RecipientInput.Invalid(SIMPLE_REQUEST))
+            },
             Modifier.fillMaxWidth().testTag("s07-recipient$suffix"),
-            label = { Text("Solana address") }, minLines = 2, maxLines = 4,
+            label = { Text(if (multi) "Solana address" else "Address or Solana Pay") }, minLines = 2, maxLines = 4,
             isError = duplicate || own || (line.recipient.isNotBlank() && address == null),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Next),
         )
         if (own) Message("Choose another address. This is the source vault, squadron or mint.")
         if (duplicate) Message(DUPLICATE, modifier = Modifier.testTag("s07-duplicate-$number"))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)) {
-            TextButton(onClick = {
-                val text = runCatching {
-                    val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.primaryClip?.getItemAt(0)?.text?.toString()
-                }.getOrNull()
-                val value = text?.takeIf { it.length <= 256 }?.let(::parseRecipient)
-                if (value == null) pasteError = true else setAddress(value.value)
-            }, modifier = Modifier.testTag("s07-paste$suffix")) { Text("Paste") }
-            TextButton(onClick = { open(InputSheet.Scan) }, modifier = Modifier.testTag("s07-scan$suffix")) { Text("Scan QR") }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = { capture(readRecipientClipboard(app)) },
+                modifier = Modifier.testTag("s07-paste$suffix")) { Text("Paste") }
+            TextButton(onClick = { open(InputSheet.Scan) },
+                modifier = Modifier.testTag("s07-scan$suffix")) { Text("Scan QR") }
+            if (!multi && allowPayment) TextButton(onClick = { open(InputSheet.Request) },
+                modifier = Modifier.testTag("s07-enter-request")) { Text("Enter link") }
         }
-        if (pasteError) Message("Copy a single Solana address, then paste it here.")
+        if (session.row == line.id) session.problem?.let {
+            Message(it, modifier = Modifier.testTag("s07-capture-error$suffix"))
+            TextButton(onClick = ::close, modifier = Modifier.testTag("s07-capture-dismiss$suffix")) { Text("Dismiss") }
+        }
+        fields.payment?.takeIf { it.lineId == line.id }?.let { copied ->
+            val message = when {
+                line.recipient != copied.recipient || line.amount != copied.amount ->
+                    "Edited after copying from Solana Pay. Verify the new details."
+                copied.amount.isEmpty() -> "Address from Solana Pay. Choose your own amount."
+                else -> "Copied from Solana Pay. Check the recipient and amount."
+            }
+            Note(message, Modifier.testTag("s07-payment-origin"))
+        }
         NavRow("Address book", contact?.name, "s07-address-book$suffix") { open(InputSheet.Book) }
         if (address != null && contact == null && !own) {
             TextButton(onClick = { open(InputSheet.Save) }) { Text("Save recipient") }
         }
     }
-    fun close() { sheet = null }
     when (sheet) {
         InputSheet.Book -> OsSheet(true, ::close, "Address book", heading = "Address book") {
             Contacts(book) { setAddress(it.address.value); close() }
         }
         InputSheet.Save -> EditContact(book, null, address, ::close)
-        InputSheet.Scan -> RecipientScan(::close) { setAddress(it.value); close() }
+        InputSheet.Scan -> RecipientScan(::close) { if (sheet == InputSheet.Scan) capture(it) }
+        InputSheet.Request -> EnterRequest(::close) { if (sheet == InputSheet.Request) capture(it) }
         null -> Unit
-    }
-}
-
-@Composable
-internal fun RecipientScan(close: () -> Unit, select: (Address) -> Unit) {
-    var scanned by remember { mutableStateOf<Address?>(null) }
-    OsSheet(true, close, "Scan recipient", heading = "Scan recipient") {
-        val key = scanned
-        if (key == null) {
-            Note("Use a QR containing only a Solana address.")
-            QrInput(
-                enabled = true, parse = ::parseRawRecipient, tag = "s07-qr",
-                invalid = "Couldn’t read a raw Solana address. Payment links and invitations aren’t accepted.",
-            ) { scanned = it }
-        } else {
-            Note("Check the full address against the intended recipient.")
-            KeyText(key.value, Modifier.testTag("s07-scanned"), full = true)
-            OsButton("Use this address", { select(key) }, tone = ButtonTone.Pass, wide = true)
-            TextButton(onClick = { scanned = null }) { Text("Scan again") }
-        }
     }
 }

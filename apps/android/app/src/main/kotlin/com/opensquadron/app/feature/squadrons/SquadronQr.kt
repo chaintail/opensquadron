@@ -29,6 +29,8 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.multi.qrcode.detector.MultiDetector
+import com.google.zxing.qrcode.decoder.Decoder
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import com.opensquadron.app.feature.links.AppLink
@@ -73,6 +75,30 @@ internal fun <T : Any> decodeQr(width: Int, height: Int, pixels: IntArray, parse
         }
     }
     return null
+}
+
+internal const val MAX_RECIPIENT_TEXT = 2048
+
+/** Send alone permits longer static payment text. Refuse competing codes and split payloads
+ * before parsing anything. Invitation and proposal scans retain their existing limits. */
+internal fun <T : Any> decodeRecipientQr(width: Int, height: Int, pixels: IntArray, parse: (String) -> T?): T? {
+    if (width !in 1..MAX_SIDE || height !in 1..MAX_SIDE || pixels.size != width * height) return null
+    val source = RGBLuminanceSource(width, height, pixels)
+    var text: String? = null
+    for (image in listOf(source, source.invert())) {
+        try {
+            val matrix = HybridBinarizer(image).blackMatrix
+            val symbols = MultiDetector(matrix).detectMulti(null)
+            if (symbols.isEmpty()) continue
+            if (symbols.size != 1) return null
+            val decoded = Decoder().decode(symbols.single().bits)
+            if (text != null || decoded.hasStructuredAppend() || decoded.text.length > MAX_RECIPIENT_TEXT) return null
+            text = decoded.text
+        } catch (_: ReaderException) {
+            continue
+        }
+    }
+    return text?.let(parse)
 }
 
 internal fun imageFrom(resolver: ContentResolver, uri: Uri): Bitmap? {
@@ -125,7 +151,7 @@ internal fun QrInput(
     tag: String = "s03-add",
     invalid: String = "Couldn’t read a squadron QR code. Try a closer photo or paste the address.",
     onAddress: (Address) -> Unit,
-) = QrReader(enabled, parse, tag, invalid, onAddress)
+) = QrReader(enabled, parse, tag, invalid, onResult = onAddress)
 
 @Composable
 internal fun <T : Any> QrReader(
@@ -133,6 +159,7 @@ internal fun <T : Any> QrReader(
     parse: (String) -> T?,
     tag: String,
     invalid: String,
+    singleRecipient: Boolean = false,
     onResult: (T) -> Unit,
 ) {
     val resolver = LocalContext.current.contentResolver
@@ -152,7 +179,7 @@ internal fun <T : Any> QrReader(
                         if (w !in 1..MAX_SIDE || h !in 1..MAX_SIDE) return@runInterruptible null
                         val pixels = IntArray(w * h)
                         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-                        decodeQr(w, h, pixels, parse)
+                        if (singleRecipient) decodeRecipientQr(w, h, pixels, parse) else decodeQr(w, h, pixels, parse)
                     } finally {
                         bitmap.recycle()
                     }
@@ -169,23 +196,31 @@ internal fun <T : Any> QrReader(
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { photo ->
-        if (photo != null) decode { photo }
+        if (photo != null) decode { photo } else busy = false
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) decode { imageFrom(resolver, uri) }
+        if (uri != null) decode { imageFrom(resolver, uri) } else busy = false
     }
     TextButton(
         onClick = {
+            if (singleRecipient) busy = true
             try { camera.launch(null) }
-            catch (_: RuntimeException) { problem = "Camera unavailable. Choose an image or paste the address." }
+            catch (_: RuntimeException) {
+                busy = false
+                problem = "Camera unavailable. Choose an image or paste the address."
+            }
         },
         enabled = enabled && !busy,
         modifier = Modifier.testTag("$tag-scan"),
     ) { Text("Scan QR with camera") }
     TextButton(
         onClick = {
+            if (singleRecipient) busy = true
             try { gallery.launch("image/*") }
-            catch (_: RuntimeException) { problem = "Image picker unavailable. Paste the address instead." }
+            catch (_: RuntimeException) {
+                busy = false
+                problem = "Image picker unavailable. Paste the address instead."
+            }
         },
         enabled = enabled && !busy,
         modifier = Modifier.testTag("$tag-image"),

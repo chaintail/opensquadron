@@ -23,7 +23,7 @@ internal fun simpleTransferMint(info: AccountInfo, decimals: Int): Boolean {
     val bytes = Base64.getDecoder().decode(info.dataB64)
     if (bytes.size != 82 || !bytes.validOption(0) || !bytes.validOption(46)) return false
     return when (info.address.value) {
-        PercolatorDecoder.USDC_MINT -> decimals == 6 && info.owner.value == Programs.TOKEN
+        PercolatorDecoder.USDC_MINT, TETHER_MINT -> decimals == 6 && info.owner.value == Programs.TOKEN
         WRAPPED_SOL -> decimals == 9 && info.owner.value == Programs.TOKEN
         else -> true
     }
