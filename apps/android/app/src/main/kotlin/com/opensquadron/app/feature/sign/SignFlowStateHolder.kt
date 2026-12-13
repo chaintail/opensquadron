@@ -77,10 +77,16 @@ class SignFlowStateHolder(
         startPreparation(multisig, index, action, keepPreviousProposal = false)
     }
 
-    private fun checked(multisig: Address, index: U64, detail: String, signature: Sig? = null) {
+    private fun checked(
+        multisig: Address,
+        index: U64,
+        detail: String,
+        signature: Sig? = null,
+        otherOrUnknownSigner: Boolean = false,
+    ) {
         _state.value = SignUiState(
             multisig = multisig, proposalIndex = index, signer = currentSignerInfo(),
-            phase = SignPhase.CheckedSubmission(detail, signature),
+            phase = SignPhase.CheckedSubmission(detail, signature, otherOrUnknownSigner),
             walletSessionsCompleted = _state.value.walletSessionsCompleted,
         )
     }
@@ -308,6 +314,8 @@ class SignFlowStateHolder(
     fun retry() {
         val current = _state.value
         if (current.phase is SignPhase.Sending) return
+        val failed = (current.phase as? SignPhase.Result)?.outcome as? SignResultOutcome.Failed
+        if (failed?.unsettled == true && failed.receiptState != null) checkingOnly = true
         val multisig = current.multisig ?: return
         val index = current.proposalIndex ?: return
         val action = current.action ?: return
@@ -444,6 +452,21 @@ class SignFlowStateHolder(
                         currentSigner = currentSigner,
                         outcome = reconciled,
                     )
+                }
+                return
+            }
+
+            is PendingConflict.AwaitingReceipt -> {
+                checkingOnly = true
+                _state.value = SignUiState(
+                    multisig = multisig, proposalIndex = index, action = conflict.dispatch.action,
+                    phase = SignPhase.Checking, signer = signerInfo, proposal = keptProposal,
+                    hold = HoldState.locked(conflict.dispatch.action, index),
+                    walletSessionsCompleted = previous.walletSessionsCompleted,
+                )
+                prepareJob = scope.launch {
+                    val detail = submitUseCase.checkDispatch(conflict.dispatch)
+                    if (gen == generation) checked(multisig, index, detail)
                 }
                 return
             }
@@ -833,6 +856,7 @@ class SignFlowStateHolder(
                             unsettled = outcome.unsettled,
                             pendingOutcome = outcome.pendingOutcome,
                             pendingSigner = outcome.pendingSigner,
+                            receiptState = outcome.receiptState,
                         ),
                     ),
                     signer = currentSignerInfo(),
@@ -882,7 +906,7 @@ class SignFlowStateHolder(
                             "Another member’s submission expired."
                         else -> "Another member’s transaction failed on chain."
                     }
-                    checked(pending.multisig, pending.index, detail, pending.signature)
+                    checked(pending.multisig, pending.index, detail, pending.signature, otherOrUnknownSigner = true)
                     return
                 }
                 // Another member's execution settled and was cleared: re-evaluate from verified chain
@@ -944,6 +968,8 @@ class SignFlowStateHolder(
                             unsettled = outcome.unsettled,
                             pendingOutcome = outcome.pendingOutcome,
                             pendingSigner = pending.signer,
+                            receiptState = if (outcome.unsettled && pendingSubmissionStore.isMemoryOnly(pending))
+                                SubmissionNotice.State.MemoryOnly else null,
                         ),
                     ),
                     proposal = afterSummary ?: current.proposal,
@@ -1017,7 +1043,7 @@ class SignFlowStateHolder(
                 if (checkingOnly) {
                     val detail = if (outcome.settledLanded) "The previous submission was confirmed."
                         else "The previous transaction failed on chain."
-                    checked(multisig, index, detail, outcome.signature)
+                    checked(multisig, index, detail, outcome.signature, otherOrUnknownSigner = true)
                 } else startPreparation(multisig, index, requestedAction, keepPreviousProposal = true)
             }
         }

@@ -64,6 +64,14 @@ internal fun SignResultOutcome.Confirmed.detail(): String {
 }
 
 internal fun SignResultOutcome.Failed.safeDetail(): String = when {
+    receiptState == SubmissionNotice.State.NoReceipt ->
+        "The wallet may have sent this vote. No receipt arrived. Check the proposal on both RPCs before you act again."
+    receiptState == SubmissionNotice.State.MemoryOnly ->
+        "This device couldn’t save the receipt. Copy the signature before closing the app. Confirmation is still unknown."
+    message.contains("OpenSquadron did not broadcast") ->
+        "The wallet response was interrupted. OpenSquadron did not broadcast this transaction. Review the proposal again."
+    message.contains("save sending state") && !unsettled ->
+        "Nothing was sent. This device could not save the submission. Check available storage."
     pendingOutcome == PendingSendOutcome.Expired -> "The transaction expired without confirmation. Refresh before signing again."
     pendingOutcome == PendingSendOutcome.FailedOnChain -> "The transaction failed on-chain. A network fee may still apply."
     pendingOutcome == PendingSendOutcome.Unknown || unsettled ->
@@ -71,7 +79,6 @@ internal fun SignResultOutcome.Failed.safeDetail(): String = when {
     message == SignRules.WALLET_DECLINED_MESSAGE -> "Your wallet declined the request. No vote or execution was sent."
     message.contains("different account") -> "Your wallet selected another account. Reconnect with the reviewed key."
     message.contains("withdrew its authorization") -> "Your wallet disconnected. Connect again to continue."
-    message.contains("save sending state") -> "This device could not save the submission. Check available storage."
     message.contains("No installed wallet") -> "No installed wallet answered. Open a compatible wallet and try again."
     message.contains("timed out") -> "The wallet timed out. Check the proposal before trying again."
     message.contains("signature") -> "The wallet response did not match the verified transaction."
@@ -92,6 +99,8 @@ internal fun SignResult(
             val other = outcome.isOtherMember(signer?.address)
             Heading(when {
                 other -> "Another member submitted this transaction"
+                outcome.receiptState == SubmissionNotice.State.NoReceipt -> "Wallet receipt missing"
+                outcome.receiptState == SubmissionNotice.State.MemoryOnly -> "Receipt only in memory"
                 outcome.unsettled -> "Check confirmation"
                 outcome.pendingOutcome == PendingSendOutcome.FailedOnChain -> "Transaction failed"
                 outcome.pendingOutcome == PendingSendOutcome.Expired -> "Transaction expired"
@@ -99,9 +108,10 @@ internal fun SignResult(
                 else -> "Transaction interrupted"
             })
             Message(outcome.safeDetail())
-            if (other) outcome.pendingSigner?.let { KeyText(it.value, full = true) }
-            outcome.signature?.let { Receipt(it) }
-            if (outcome.unsettled && outcome.signature != null && outcome.retryable) {
+            if (outcome.pendingSigner == null || outcome.pendingSigner == signer?.address) outcome.signature?.let { Receipt(it) }
+            if (outcome.receiptState == SubmissionNotice.State.NoReceipt && outcome.retryable && !other) {
+                OsButton("Check proposal status", retry, Modifier.testTag("check-wallet-dispatch"), wide = true, tone = ButtonTone.Primary)
+            } else if (outcome.unsettled && outcome.signature != null && outcome.retryable) {
                 OsButton("Check confirmation", retry, wide = true, tone = ButtonTone.Primary)
             }
         }

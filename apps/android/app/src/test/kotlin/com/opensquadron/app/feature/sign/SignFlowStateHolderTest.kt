@@ -210,6 +210,8 @@ class SignFlowStateHolderTest {
         var sendCalls = 0
         var confirmCalls = 0
         var signatureCheckCalls = 0
+        var dispatchExpiryCalls = 0
+        var dispatchExpirySlot: Long? = null
         var prepareCalls = 0
         var readCalls = 0
 
@@ -270,6 +272,11 @@ class SignFlowStateHolderTest {
         val chain: MutableChainState,
         private val nowMs: () -> Long,
     ) : SignChainGateway {
+        override suspend fun expiredDispatchSlot(lastValidBlockHeight: Long): Long? {
+            chain.dispatchExpiryCalls++
+            return chain.dispatchExpirySlot
+        }
+
         override suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult {
             chain.readCalls++
             if (chain.endpointMismatch) {
@@ -1894,6 +1901,8 @@ class SignFlowStateHolderTest {
             override fun loadPendingExecutions(multisig: Address, index: U64) =
                 delegate.loadPendingExecutions(multisig, index)
             override fun verifyWritable() {}
+            override fun reserve(dispatch: WalletDispatch) = delegate.reserve(dispatch)
+            override fun isMemoryOnly(submission: PendingSubmission) = delegate.isMemoryOnly(submission)
             override fun save(submission: PendingSubmission) {
                 throw PendingSubmissionPersistenceException("disk full after broadcast")
             }

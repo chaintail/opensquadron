@@ -240,7 +240,7 @@ private fun PendingCheck(check: () -> Unit) {
             Modifier.widthIn(max = OsSpacing.dialogMaxWidth).fillMaxWidth().navigationBarsPadding().padding(OsSpacing.md),
             verticalArrangement = Arrangement.spacedBy(OsSpacing.sm),
         ) {
-            Note("A previous submission needs confirmation before another action. Checking won’t request a signature.")
+            Note("This device has an unresolved wallet request. Checking won’t request a signature or resend it.")
             OsButton("Check submission", check, Modifier.testTag("review-check-pending"), wide = true)
         }
     }

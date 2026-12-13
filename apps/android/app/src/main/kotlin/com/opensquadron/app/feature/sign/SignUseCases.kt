@@ -8,8 +8,12 @@ import com.opensquadron.app.wallet.TransactionVerifier
 import com.opensquadron.app.wallet.TransactionWire
 import com.opensquadron.app.wallet.VerifierVerdict
 import com.opensquadron.app.wallet.WalletBridge
+import com.opensquadron.app.wallet.WalletSendGuard
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.PreparedTx
 import opensquadron.chaincore.model.ProposalStatus
@@ -262,6 +266,7 @@ sealed interface SubmitSignOutcome {
         val walletSessionOccurred: Boolean = false,
         val pendingOutcome: PendingSendOutcome? = null,
         val pendingSigner: Address? = null,
+        val receiptState: SubmissionNotice.State? = null,
     ) : SubmitSignOutcome
 
     data class Error(val message: String) : SubmitSignOutcome
@@ -389,6 +394,8 @@ class SubmitSignedActionUseCase(
                             walletSessionOccurred = false,
                             pendingOutcome = reconciled.pendingOutcome,
                             pendingSigner = existingPending.signer,
+                            receiptState = if (reconciled.unsettled && pendingSubmissionStore?.isMemoryOnly(existingPending) == true)
+                                SubmissionNotice.State.MemoryOnly else null,
                         )
                     }
                 } else {
@@ -415,6 +422,7 @@ class SubmitSignedActionUseCase(
                     }
                 }
             }
+            is PendingConflict.AwaitingReceipt -> return dispatchUnknown(conflict.dispatch, walletOpened = false)
             is PendingConflict.Unreadable -> {
                 val reconciled = reconcileUnreadablePending(
                     conflict = conflict,
@@ -588,7 +596,23 @@ class SubmitSignedActionUseCase(
         // Mobile Wallet Adapter authorization may itself take minutes. Recheck again inside the
         // association, immediately before WalletBridge releases the transaction to the wallet.
         val request = active
-        suspend fun openWallet() = walletBridge.sign(request.preparedTx, request.intent, requestedRoute)
+        var dispatch: WalletDispatch? = null
+        val guard = WalletSendGuard { transaction, intent ->
+            val store = pendingSubmissionStore ?: return@WalletSendGuard false
+            if (transaction !== request.preparedTx || intent !== request.intent || dispatch != null ||
+                !scopeStillValid(false) || walletBridge.authorization?.account?.address != signer.value
+            ) return@WalletSendGuard false
+            val marker = WalletDispatch(
+                request.snapshot.proposal.multisig, request.snapshot.proposal.index,
+                request.action, signer, request.preparedTx.lastValidBlockHeight, request.snapshot.slot, nowMsProvider(),
+            )
+            store.reserve(marker)
+            dispatch = marker
+            true
+        }
+        suspend fun openWallet() = withContext(guard) {
+            walletBridge.sign(request.preparedTx, request.intent, requestedRoute)
+        }
         val outcome = evidenceStore?.duringWallet(
             context = request,
             refresh = {
@@ -597,11 +621,28 @@ class SubmitSignedActionUseCase(
             open = ::openWallet,
         ) ?: openWallet()
 
+        if (outcome is SignOutcome.Refused && outcome.code == "sendStateUnavailable") {
+            return SubmitSignOutcome.Failed(
+                headline = "Not sent", message = "Could not save sending state. Nothing was sent.",
+                walletSessionOccurred = true,
+            )
+        }
+        // A wallet may lose the callback after sending. Without a verified receipt retain the
+        // exact dispatch, even on timeout, an invalid reply, or an interrupted authorization.
+        val released = dispatch
+        if (released != null && outcome !is SignOutcome.Sent) {
+            if (outcome != SignOutcome.Declined || !forgetDispatch(released)) {
+                return dispatchUnknown(released).copy(retryable =
+                    walletBridge.authorization?.account?.address == signer.value &&
+                        (outcome !is SignOutcome.Unsettled || outcome.retryable))
+            }
+        }
         return when (outcome) {
             is SignOutcome.Sent -> {
                 val signature = try {
                     Sig(outcome.signature)
                 } catch (_: IllegalArgumentException) {
+                    if (released != null) return dispatchUnknown(released)
                     return SubmitSignOutcome.Failed(
                         headline = "Check proposal",
                         message = "The wallet returned an invalid transaction signature. Check the proposal before signing again.",
@@ -620,8 +661,7 @@ class SubmitSignedActionUseCase(
                     recordedAtMs = nowMsProvider(),
                 )
                 val persisted = try {
-                    pendingSubmissionStore?.save(pending)
-                    true
+                    released != null && pendingSubmissionStore?.finishDispatch(released, pending) == true
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -634,6 +674,7 @@ class SubmitSignedActionUseCase(
                     return SubmitSignOutcome.Failed(
                         headline = "Check proposal",
                         message = "The transaction was sent, but this device could not save its status. Check the proposal before signing again.",
+                        receiptState = SubmissionNotice.State.MemoryOnly,
                         signature = signature,
                         retryable = true,
                         unsettled = true,
@@ -801,28 +842,11 @@ class SubmitSignedActionUseCase(
                 )
             }
 
-            is SignOutcome.TimedOut -> if (outcome.requestSent) {
-                SubmitSignOutcome.Failed(
-                    headline = "Check proposal",
-                    message = "The wallet session timed out after receiving the transaction. Check the proposal before signing again.",
-                    retryable = true,
-                    unsettled = true,
-                    walletSessionOccurred = true,
-                )
-            } else {
-                SubmitSignOutcome.Failed(
-                    headline = "Not sent",
-                    message = "The wallet session timed out before signing.",
-                    retryable = true,
-                    walletSessionOccurred = true,
-                )
-            }
-
-            is SignOutcome.Unsettled -> SubmitSignOutcome.Failed(
-                headline = "Check proposal",
-                message = "${outcome.message} Check the proposal before signing again.",
-                retryable = outcome.retryable,
-                unsettled = true,
+            // Every wallet-side send is covered by the durable dispatch above. Without one
+            // OpenSquadron has no signed bytes to broadcast and must request a fresh review.
+            is SignOutcome.TimedOut, is SignOutcome.Unsettled -> SubmitSignOutcome.Failed(
+                headline = "Not sent",
+                message = "The wallet response was interrupted. OpenSquadron did not broadcast this transaction.",
                 walletSessionOccurred = true,
             )
 
@@ -854,6 +878,60 @@ class SubmitSignedActionUseCase(
                 walletSessionOccurred = true,
             )
         }
+    }
+
+    private fun dispatchUnknown(dispatch: WalletDispatch, walletOpened: Boolean = true) = SubmitSignOutcome.Failed(
+        headline = "Check proposal",
+        message = "The wallet may have submitted this vote. Its receipt is missing.",
+        retryable = true,
+        unsettled = true,
+        pendingOutcome = PendingSendOutcome.Unknown,
+        walletSessionOccurred = walletOpened,
+        pendingSigner = dispatch.signer,
+        receiptState = SubmissionNotice.State.NoReceipt,
+    )
+
+    private fun forgetDispatch(dispatch: WalletDispatch): Boolean = try {
+        pendingSubmissionStore?.clearDispatch(dispatch) == true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+    /** No signature exists to poll. Compare the exact proposal to the member's intended vote.
+     * Expiry requires a fresh proposal at or beyond both independently finalized height slots. */
+    internal suspend fun checkDispatch(dispatch: WalletDispatch): String {
+        fun current() = scopeStillValid(false) && walletBridge.authorization?.account?.address == dispatch.signer.value
+        val switched = "The active wallet or squadron changed. Return with the original key to check this vote."
+        if (!current()) return switched
+        val expiredAt = try {
+            gateway.expiredDispatchSlot(dispatch.lastValidBlockHeight)?.takeIf { it > 0 }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+        val read = rereadProposalBestEffort(
+            dispatch.multisig, dispatch.index, maxOf(dispatch.minimumSlot, expiredAt ?: 0L),
+        )
+        currentCoroutineContext().ensureActive()
+        if (!current()) return switched
+        val proposal = read?.proposal
+            ?: return "Couldn’t verify the proposal on both RPCs. The wallet may have sent this vote. Check again later."
+        val observed = if (dispatch.action == SignFlowAction.Cancel) dispatch.signer in proposal.cancelled
+            else dispatch.signer in proposal.rejected
+        val closed = proposal.status in setOf(
+            ProposalStatus.V_rejected, ProposalStatus.V_executed, ProposalStatus.V_cancelled,
+        )
+        val detail = when {
+            observed -> "Both RPCs show this key’s ${if (dispatch.action == SignFlowAction.Cancel) "cancellation" else "rejection"} vote. The wallet receipt is unavailable."
+            closed -> "The proposal has closed. The missing receipt means we can’t tell whether this vote was sent."
+            expiredAt != null -> "The transaction can no longer land. Both RPCs show no matching vote now. Review the proposal before deciding again."
+            else -> return "No matching vote is visible yet. The wallet may still have sent it. Check again before starting another action."
+        }
+        return if (forgetDispatch(dispatch)) detail
+            else "The saved record changed or couldn’t be updated. Return to this proposal to check again."
     }
 
     private suspend fun handoffBlock(
@@ -1330,7 +1408,7 @@ class SubmitSignedActionUseCase(
 
     private fun clearPendingBestEffort(pending: PendingSubmission) {
         try {
-            pendingSubmissionStore?.clear(pending.multisig, pending.index, pending.action, pending.signer)
+            pendingSubmissionStore?.clearIfCurrent(pending)
         } catch (_: PendingSubmissionPersistenceException) {
             // Fail closed: leaving the record on disk causes another read-only reconciliation later.
         }

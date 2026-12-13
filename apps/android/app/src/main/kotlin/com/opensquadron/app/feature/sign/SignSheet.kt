@@ -5,6 +5,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import com.opensquadron.app.feature.links.AppLink
 import com.opensquadron.app.feature.proposals.*
 import com.opensquadron.app.feature.squadrons.*
 import com.opensquadron.app.shell.theme.OsSpacing
@@ -89,8 +90,9 @@ internal fun SignContent(
                 Progress("Checking confirmation", if (phase.isOtherMember(state.signer?.address)) {
                     "Another member submitted an execution. Checking both RPCs."
                 } else "Waiting for both RPCs. There’s no need to sign again.")
-                phase.pendingSigner?.let { KeyText(it.value) }
-                KeyText(phase.signature.value, full = true)
+                if (phase.pendingSigner == null || phase.pendingSigner == state.signer?.address) {
+                    KeyText(phase.signature.value, full = true)
+                }
             }
             is SignPhase.Ready -> {
                 val action = state.action
@@ -116,7 +118,9 @@ internal fun SignContent(
                     reason.endpoints.forEach { Note(rpcHost(it)) }
                 }
                 if (reason is SignBlock.PendingSubmissionUnreadable) {
-                    reason.signature?.let { KeyText(it.value, full = true) }
+                    if (reason.pendingSigner != null && reason.pendingSigner == state.signer?.address) {
+                        reason.signature?.let { KeyText(it.value, full = true) }
+                    }
                     OsButton("Check again", retry, wide = true)
                 }
                 ReturnToDetail(close)
@@ -134,12 +138,20 @@ internal fun SignContent(
             is SignPhase.CheckedSubmission -> {
                 Heading("Submission checked")
                 Note(phase.detail)
-                phase.signature?.let { Receipt(it) }
+                if (!phase.otherOrUnknownSigner) phase.signature?.let { Receipt(it) }
                 ReturnToDetail(close)
             }
-            is SignPhase.Result -> SignResult(
-                phase.outcome, state.signer, close, retry, refreshSettlement, checkExecution,
-            )
+            is SignPhase.Result -> {
+                val failed = phase.outcome as? SignResultOutcome.Failed
+                val multisig = state.multisig
+                val index = state.proposalIndex
+                if (failed?.unsettled == true && multisig != null && index != null) {
+                    Note("Proposal #${index.value} · Mainnet")
+                    Note("Keep this public link to return to this proposal. It contains no wallet or receipt details.")
+                    KeyText(AppLink.Proposal(multisig, index).httpsUri(), Modifier.testTag("submission-return-link"), full = true)
+                }
+                SignResult(phase.outcome, state.signer, close, retry, refreshSettlement, checkExecution)
+            }
         }
     }
 }

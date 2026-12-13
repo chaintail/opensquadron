@@ -247,6 +247,9 @@ interface SignChainGateway {
     suspend fun sendSignedTransaction(signedTransaction: ByteArray): SendResult =
         SendResult.Failure("Signed transaction submission is not enabled for this gateway.")
 
+    /** Newest slot from two independent finalized height reads, only if both passed the cutoff. */
+    suspend fun expiredDispatchSlot(lastValidBlockHeight: Long): Long? = null
+
     /** Point-in-time check of [signature] against [lastValidBlockHeight] across both endpoints. */
     suspend fun checkSignatureStatus(signature: Sig, lastValidBlockHeight: Long): SignatureCheckResult {
         return when (val result = confirmSignature(signature, lastValidBlockHeight)) {
@@ -730,6 +733,12 @@ class LiveSignChainGateway(
             message = chosen.message ?: "Could not submit signed transaction.",
             definiteRefusal = primaryDefinite && secondaryDefinite && isDefiniteSendRefusal(chosen),
         )
+    }
+
+    override suspend fun expiredDispatchSlot(lastValidBlockHeight: Long): Long? = runInterruptible(ioDispatcher) {
+        sendPollVerifiedRpc.verifyMainnet()
+        val decision = sendPollVerifiedRpc.checkBlockhashExpiry(lastValidBlockHeight, commitment = "finalized")
+        if (decision is BlockhashExpiryDecision.Expired) maxOf(decision.slots.first, decision.slots.second) else null
     }
 
     override suspend fun checkSignatureStatus(
