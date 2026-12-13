@@ -24,9 +24,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Actual consent, native request panel and completion. In-process transport, isolated wallet and bank. */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-xhdpi")
 class BrowserPaymentScreensTest {
     @get:Rule val compose = createComposeRule()
@@ -81,7 +83,19 @@ class BrowserPaymentScreensTest {
         val node = compose.onNodeWithText(label, useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         val layouts = mutableListOf<TextLayoutResult>()
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertTrue(layouts.isNotEmpty() && layouts.none { it.hasVisualOverflow }, label)
+        val layout = layouts.single()
+        assertEquals(label, layout.layoutInput.text.text)
+        assertTrue(layout.size.width > 0 && layout.size.height > 0 && layout.lineCount > 0, "$label · ${layout.size}")
+        assertEquals(label.length, layout.getLineEnd(layout.lineCount - 1), label)
+        // Native line rectangles are fractional pixels. View bounds are rounded to integers.
+        repeat(layout.lineCount) { line ->
+            val left = layout.getLineLeft(line)
+            val right = layout.getLineRight(line)
+            val bottom = layout.getLineBottom(line)
+            assertFalse(layout.isLineEllipsized(line), "$label · line $line")
+            assertTrue(left >= -1f && right <= layout.size.width + 1f && bottom <= layout.size.height + 1f,
+                "$label · line $line · $left..$right by $bottom in ${layout.size}")
+        }
     }
 
     private fun await(tag: String) = compose.waitUntil(15_000) {
