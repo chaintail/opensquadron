@@ -1,6 +1,5 @@
 /** The balance read is independent of membership, proposal review and the receive address. */
 import { useEffect, useMemo, useState } from "react";
-import type { ProposalView } from "@opensquadron/contracts";
 import { Button, clock } from "@opensquadron/ui-web";
 import { routes } from "../../app/discover.ts";
 import { navigate, rateLimit, readWait, useLocation, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
@@ -19,7 +18,7 @@ import { ResumeLinks, useCurrentViewer } from "./Resume.tsx";
 import type { Viewer } from "./model.ts";
 
 /** Update relative ages every minute and the queue exactly when an approved proposal unlocks. */
-function useQueueTime(proposals: readonly ProposalView[] | undefined) {
+function useQueueTime({ data: proposals, firstPageAt, refetch, fetchStatus, isError }: ReturnType<typeof useProposalHead>) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     let next = now + 60_000;
@@ -29,6 +28,17 @@ function useQueueTime(proposals: readonly ProposalView[] | undefined) {
     const timer = setTimeout(() => setNow(Date.now()), Math.max(0, next - Date.now()));
     return () => clearTimeout(timer);
   }, [proposals, now]);
+  // The badge checks every decision separately. A clock tick cannot clear a
+  // locked simulation on this page. Re-read only the first window once the
+  // lock expires, including after a suspended tab or an in-flight older read.
+  useEffect(() => {
+    if (fetchStatus !== "idle" || isError || !firstPageAt || !proposals) return;
+    const through = Math.min(now, Date.now());
+    if (proposals.some(p => p.status === "approved" && p.executableAt !== undefined &&
+        p.executableAt > firstPageAt && p.executableAt <= through)) {
+      void refetch({ cancelRefetch: false });
+    }
+  }, [proposals, firstPageAt, now, fetchStatus, isError, refetch]);
   return now;
 }
 
@@ -83,7 +93,7 @@ function Home({ multisig, queries, viewer }: { multisig: string; queries: Return
     }
   };
   const { spend } = useSpend(multisig, ov?.monthlySpendUsd);
-  const now = useQueueTime(proposals.data);
+  const now = useQueueTime(proposals);
   useEffect(() => {
     if (ov && pendingCreated) change((b) => confirmPendingSquadron(b, multisig));
   }, [ov, pendingCreated, change, multisig]);
