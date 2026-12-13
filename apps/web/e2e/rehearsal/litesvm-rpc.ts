@@ -23,6 +23,7 @@ import {
 } from "@opensquadron/testkit";
 import type { Svm, TestMultisig } from "@opensquadron/testkit";
 import { encodeBase58 } from "../support/wallet.ts";
+import type { LocalHistory } from "./localHistory.ts";
 
 interface SignatureRecord {
   slot: number;
@@ -182,7 +183,7 @@ function closeServer(server: Server): Promise<void> {
  * (2 voters + 1 Initiate-only agent, threshold 2, timeLock 60 s, vault funded with 0.5 SOL,
  * active vault transfer proposal #1) served over two independent loopback HTTP RPC endpoints.
  */
-export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
+export async function startRehearsalChain(history?: LocalHistory): Promise<RehearsalChainFixture> {
   const svm = makeSvm();
   const voter1 = Keypair.generate();
   const voter2 = Keypair.generate();
@@ -298,8 +299,13 @@ export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
           return ok({ context: { slot }, value: Number(bal) });
         }
         case "getTokenAccountsByOwner": {
-          return ok({ context: { slot }, value: [] });
+          const keys = history?.tokenAccounts(svm, params) ?? [];
+          return ok({ context: { slot }, value: keys.map(pubkey => ({ pubkey, account: wireAccount(svm, pubkey, false) })) });
         }
+        case "getTransaction":
+        case "getSignaturesForAddress":
+          if (!history) return err(-32601, `Method not found: ${method}`);
+          return ok(history.read(method, params, isSecondary));
         case "getRecentPrioritizationFees": {
           return ok([{ slot, prioritizationFee: 0 }]);
         }
@@ -364,12 +370,14 @@ export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
             return err(-32002, "Transaction missing fee payer signature");
           }
           const signature = encodeBase58(sigBytes);
+          const landed = history?.before(svm, tx);
           const result = isVersionedWire(raw)
             ? svm.inner.sendVersionedTransaction(raw)
             : svm.inner.sendLegacyTransaction(raw);
           if ("err" in result) {
             return err(-32002, `Transaction simulation failed: ${result.toString()}`);
           }
+          landed?.(result);
           const landedSlot = Number(svm.getClock().slot);
           signatures.set(signature, { slot: landedSlot, err: null, confirmationStatus: "finalized" });
           advance(svm, { slots: 1n, secs: 1n });

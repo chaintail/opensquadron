@@ -17,8 +17,8 @@ export async function activate(button: Locator, touch: boolean) {
   await button.press("Enter");
 }
 
-export async function hold(page: Page, touch: boolean, recheck = false) {
-  const target = page.getByTestId("s11-hold");
+export async function hold(page: Page, touch: boolean, recheck = false, testId = "s11-hold") {
+  const target = page.getByTestId(testId);
   // A renewed review can replace the button immediately under the same test id.
   const finished = () => recheck
     ? page.getByTestId("s11-changed").waitFor({ state: "visible", timeout: 10_000 })
