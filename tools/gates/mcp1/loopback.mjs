@@ -11,7 +11,7 @@ import { loadConfig } from '../../../apps/server/src/core/config.ts';
 import { installOfflineNetworkGuard } from '../../../apps/server/src/core/test-offline-guard.ts';
 import { createHostedTools } from '../../../apps/server/src/core/mcpServices.ts';
 import { ProposalViewSchema, SquadronSnapshotSchema } from '@opensquadron/contracts';
-import { vaultPda } from '@opensquadron/txcheck';
+import { ledger, multisig, vault } from './ledger.mjs';
 import snapshot from '@opensquadron/contracts/fixtures/core/snapshot.json' with { type: 'json' };
 import proposals from '@opensquadron/contracts/fixtures/core/proposals.json' with { type: 'json' };
 
@@ -38,12 +38,13 @@ function bundle(path, digest) {
   return files;
 }
 
-export const multisig = snapshot.multisig;
+export { multisig };
 export const index = '5';
-const vault = vaultPda(multisig, 0);
 
-function application(origin, wallet, now, refuseNetwork) {
+function application(origin, wallet, now, chain, refuseNetwork) {
   const state = SquadronSnapshotSchema.parse(snapshot);
+  state.multisig = multisig;
+  state.slot = chain.slot;
   state.members[0].key = wallet;
   for (const member of state.members) member.kind = 'human';
   state.vaults = [{ index: 0, address: vault }];
@@ -54,7 +55,10 @@ function application(origin, wallet, now, refuseNetwork) {
   });
   const price = () => ({ value: '98.75', observedAt: now(), stale: false, source: 'pyth' });
   const source = {
-    snapshot: async key => { assert.equal(key, multisig); return state; },
+    snapshot: async key => {
+      assert.equal(key, multisig);
+      return chain.member ? state : { ...state, members: state.members.slice(1) };
+    },
     balances: async () => [{ holder: 'vault', vaultIndex: 0, owner: vault, amount: '3000000000',
       price: price(), asset: { mint: 'SOL', decimals: 9 } }],
     positions: async () => [],
@@ -63,8 +67,8 @@ function application(origin, wallet, now, refuseNetwork) {
   };
   // Use the production proposal evaluator with decoded synthetic history in place of chain RPC.
   // All other reads are the unmodified core services with the same treasury source.
-  const { analyze_proposal } = createHostedTools({
-    source, now, appOrigin: origin, readAgent: async () => null,
+  const { analyze_proposal, draft_transfer, draft_swap } = createHostedTools({
+    source, now, appOrigin: origin, readAgent: async () => null, rpc: chain.rpc, quoteSwap: chain.quoteSwap,
     intel: { proposal: async (_, id) => id === index ? row : null,
       history: async () => ({ proposals: [row], unreadable: 0 }) },
     market: { prices: async () => ({ SOL: price() }), pools: async () => [] },
@@ -74,9 +78,10 @@ function application(origin, wallet, now, refuseNetwork) {
     DATABASE_PATH: ':memory:', RPC_URL: 'https://primary.invalid' });
   return createApp(config, {
     now, fetcher: refuseNetwork, agent: { env },
-    readMember: async (ms, key) => ms === multisig && key === wallet
+    readMember: async (ms, key) => chain.member && ms === multisig && key === wallet
       ? { key, initiate: true, vote: true, execute: true } : null,
-    mcp: { cookieKeys: [randomBytes(32).toString('hex')], env, readSource: source, services: { analyze_proposal } },
+    mcp: { cookieKeys: [randomBytes(32).toString('hex')], env, readSource: source,
+      services: { analyze_proposal, draft_transfer, draft_swap } },
   });
 }
 
@@ -141,7 +146,7 @@ export async function loopback(path, digest, wallet, run) {
     }
     if ('https://' + req.headers.host !== origin || !runtime) return res.writeHead(403).end();
     if (/^\/(?:\.well-known|oauth|mcp|v1)(?:\/|$)/.test(url.pathname)) return runtime.app(req, res);
-    const asset = ['/connect', '/ai-apps'].includes(url.pathname) ? '/index.html' : url.pathname;
+    const asset = ['/connect', '/ai-apps', '/s/' + multisig + '/draft'].includes(url.pathname) ? '/index.html' : url.pathname;
     if (req.method !== 'GET' || !files.has(asset)) return res.writeHead(404).end();
     res.writeHead(200, { 'content-type': types[extname(asset)] ?? 'application/octet-stream' }).end(files.get(asset));
   });
@@ -150,16 +155,18 @@ export async function loopback(path, digest, wallet, run) {
   const origin = 'https://127.0.0.1:' + server.address().port;
   const assistant = 'https://localhost:' + server.address().port;
   try {
-    runtime = await application(origin, wallet, now, async () => {
+    const chain = ledger(wallet, now);
+    runtime = await application(origin, wallet, now, chain, async () => {
       rejected++;
       throw new Error('No network in the hosted rehearsal');
     });
     await run({
-      origin, assistant, pin, now, callbacks, exchanges, fetch: localFetch(origin, cert, exchanges),
+      origin, assistant, pin, now, callbacks, exchanges, chain, fetch: localFetch(origin, cert, exchanges),
       advance: ms => { offset += ms; },
       grants: () => runtime.core.store.db.prepare('SELECT COUNT(*) AS n FROM mcp_grants').get().n,
     });
     assert.equal(rejected, 0);
+    chain.unchanged();
     console.log('ok pinned loopback HTTPS and offline API with', files.size, 'web files under', digest);
   } finally {
     const closed = once(server, 'close');
