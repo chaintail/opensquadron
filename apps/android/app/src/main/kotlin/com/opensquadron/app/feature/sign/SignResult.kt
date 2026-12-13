@@ -124,7 +124,7 @@ internal fun SignResult(
 }
 
 @Composable
-private fun Receipt(signature: Sig) {
+internal fun Receipt(signature: Sig) {
     val handler = LocalUriHandler.current
     var failed by remember(signature) { mutableStateOf(false) }
     HorizontalDivider()

@@ -131,6 +131,12 @@ internal fun SignContent(
                 Message(message)
                 ReturnToDetail(close)
             }
+            is SignPhase.CheckedSubmission -> {
+                Heading("Submission checked")
+                Note(phase.detail)
+                phase.signature?.let { Receipt(it) }
+                ReturnToDetail(close)
+            }
             is SignPhase.Result -> SignResult(
                 phase.outcome, state.signer, close, retry, refreshSettlement, checkExecution,
             )

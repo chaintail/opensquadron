@@ -66,8 +66,24 @@ class SignFlowStateHolder(
     private var activeProjection: ProposalView? = null
     private var reviewedSnapshot: VerifiedProposalSnapshot? = null
     private var readyContext: PreparedSignContext? = null
+    // A status check and all its retries stay read-only until the user returns to the proposal.
+    private var checkingOnly = false
     private var activeSettlementTracking: ActiveSettlementTracking? = null
     private var approvedUnlockAtLocalMs: Long? = null
+
+    internal fun checkPending(multisig: Address, index: U64, action: SignFlowAction, signer: Address) {
+        if (_state.value.phase != SignPhase.Idle || currentSignerInfo()?.address != signer) return
+        checkingOnly = true
+        startPreparation(multisig, index, action, keepPreviousProposal = false)
+    }
+
+    private fun checked(multisig: Address, index: U64, detail: String, signature: Sig? = null) {
+        _state.value = SignUiState(
+            multisig = multisig, proposalIndex = index, signer = currentSignerInfo(),
+            phase = SignPhase.CheckedSubmission(detail, signature),
+            walletSessionsCompleted = _state.value.walletSessionsCompleted,
+        )
+    }
 
     /** Opens the Approve sign flow for `(multisig, index)`. */
     fun approve(multisig: Address, index: U64, projection: ProposalView? = null) =
@@ -97,7 +113,7 @@ class SignFlowStateHolder(
         projection: ProposalView? = null,
         reviewed: VerifiedProposalSnapshot? = null,
     ) {
-        if (_state.value.sessionActive) return
+        if (_state.value.sessionActive || checkingOnly) return
         reviewedSnapshot = reviewed
         activeProjection = projection
         startPreparation(multisig, index, action, keepPreviousProposal = false)
@@ -344,6 +360,7 @@ class SignFlowStateHolder(
         activeSettlementTracking = null
         activeProjection = null
         reviewedSnapshot = null
+        checkingOnly = false
         approvedUnlockAtLocalMs = null
         _state.value = SignUiState(
             signer = currentSignerInfo(),
@@ -490,7 +507,10 @@ class SignFlowStateHolder(
                 return
             }
 
-            null -> Unit
+            null -> if (checkingOnly) {
+                checked(multisig, index, "There’s no matching pending submission. Return to the proposal for a fresh review.")
+                return
+            }
         }
 
         _state.value = SignUiState(
@@ -855,6 +875,16 @@ class SignFlowStateHolder(
             val stillUnsettled = outcome is ReconcilePendingOutcome.Failed &&
                 outcome.pendingOutcome == PendingSendOutcome.Unknown
             if (!stillUnsettled) {
+                if (checkingOnly) {
+                    val detail = when {
+                        outcome is ReconcilePendingOutcome.Confirmed -> "Another member’s execution was confirmed."
+                        outcome is ReconcilePendingOutcome.Failed && outcome.pendingOutcome == PendingSendOutcome.Expired ->
+                            "Another member’s submission expired."
+                        else -> "Another member’s transaction failed on chain."
+                    }
+                    checked(pending.multisig, pending.index, detail, pending.signature)
+                    return
+                }
                 // Another member's execution settled and was cleared: re-evaluate from verified chain
                 // state without attributing that member's transaction as this signer's confirmation.
                 startPreparation(pending.multisig, pending.index, requestedAction, keepPreviousProposal = true)
@@ -984,7 +1014,11 @@ class SignFlowStateHolder(
                 )
             }
             is ReconcileUnreadableOutcome.ClearedOtherOrUnknown -> {
-                startPreparation(multisig, index, requestedAction, keepPreviousProposal = true)
+                if (checkingOnly) {
+                    val detail = if (outcome.settledLanded) "The previous submission was confirmed."
+                        else "The previous transaction failed on chain."
+                    checked(multisig, index, detail, outcome.signature)
+                } else startPreparation(multisig, index, requestedAction, keepPreviousProposal = true)
             }
         }
     }
@@ -1042,7 +1076,7 @@ class SignFlowStateHolder(
                     confirmedAtMs = confirmedAtMs,
                     proposalAfter = afterSummary,
                     executionCandidate = proposalAfter?.takeIf {
-                        action == SignFlowAction.Approve && it.proposal.status == ProposalStatus.V_approved
+                        !checkingOnly && action == SignFlowAction.Approve && it.proposal.status == ProposalStatus.V_approved
                     },
                     unlockRemainingMs = unlockRemaining,
                     settlement = settlementUi,
