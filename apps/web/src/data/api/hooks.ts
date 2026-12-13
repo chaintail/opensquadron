@@ -1,9 +1,10 @@
-import { createContext, createElement, useContext } from "react";
+import { createContext, createElement, useContext, useMemo } from "react";
 import type { ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
 import type { DataProvider } from "./provider.ts";
+import { historyPage, combineHistory, readRoster } from "./windows.ts";
 import { dataQueryOptions } from "./query.ts";
 
 const ProviderContext = createContext<DataProvider | null>(null);
@@ -22,6 +23,35 @@ function useData<N extends DataHookName>(name: N, params: DataHookParams<N>, opt
   const provider = useContext(ProviderContext);
   if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
   return useQuery({ ...dataQueryOptions(provider, name, params), enabled: options.enabled });
+}
+
+/** Paged browsing is opt-in. Never pass a browsing window into a whole-history check. */
+export function useProposalHistory({ multisig }: DataHookParams<"useProposals">, options: DataHookOptions = {}) {
+  const provider = useContext(ProviderContext);
+  if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const base = dataQueryOptions(provider, "useProposals", { multisig });
+  const query = useInfiniteQuery({
+    queryKey: [...base.queryKey, "history"] as const,
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam, signal }) => historyPage(provider, multisig, pageParam, signal),
+    getNextPageParam: last => last.before ?? undefined,
+    enabled: options.enabled,
+  });
+  const pages = query.data?.pages;
+  const data = useMemo(() => pages && combineHistory(pages), [pages]);
+  return { ...query, data, checkedOpen: !!pages?.length && (!!pages[0]?.checkedOpen || !query.hasNextPage) };
+}
+
+/** Retain successful rows even if a second treasury is unreadable. Show the unavailable set alongside them. */
+export function useAvailableSquadrons(options: DataHookOptions = {}) {
+  const provider = useContext(ProviderContext);
+  if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const query = useQuery({
+    queryKey: [...dataQueryOptions(provider, "useSquadrons", {}).queryKey, "available"] as const,
+    queryFn: ({ signal }) => readRoster(provider, signal),
+    enabled: options.enabled,
+  });
+  return { ...query, data: query.data?.rows, unavailable: query.data?.unavailable ?? [] };
 }
 
 export const useSquadrons = (params: DataHookParams<"useSquadrons"> = {}, options?: DataHookOptions) => useData("useSquadrons", params, options);
