@@ -17,6 +17,7 @@ import { Sheet, Tag, shortKey, NBSP } from "@opensquadron/ui-web";
 import type { SimulationCheck } from "@opensquadron/contracts";
 import { navigate, readErrorLine, useSettings } from "../../app/index.ts";
 import { sameConnection, SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
+import { useReviewSigner } from "../../app/reviewSigner.ts";
 import { fromRaw, sum } from "@opensquadron/risk";
 import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
@@ -69,6 +70,7 @@ export function CreateSheet(props: {
   const callbacks = useRef(props);
   callbacks.current = props;
   const wallet = useWallet();
+  const signing = useReviewSigner();
   const { settings } = useSettings();
   const connection = useRef(settings);
   const latestSettings = useRef(settings);
@@ -80,11 +82,14 @@ export function CreateSheet(props: {
   const walletMatches = useCallback((statusOnly = false) => {
     const w = latest.current;
     const active = w.wallet?.adapter;
-    return (statusOnly || callbacks.current.current) && sameConnection(connection.current, latestSettings.current) &&
+    // A saved signature can be checked by the returning account. It never
+    // grants a replacement signing session to an already-open transfer.
+    return (statusOnly || (callbacks.current.current && signing.current())) &&
+      sameConnection(connection.current, latestSettings.current) &&
       active !== undefined && active === adapter.current &&
       active.name === walletName && active.connected && active.publicKey?.toBase58() === input.creator &&
       w.connected && !w.disconnecting && w.publicKey?.toBase58() === input.creator && (statusOnly || Boolean(w.signTransaction));
-  }, [input.creator, walletName]);
+  }, [input.creator, walletName, signing]);
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const run = useRef(0);
   const initialPending = useRef(props.pending);
@@ -208,7 +213,7 @@ export function CreateSheet(props: {
     setPhase({ at: "wallet", value });
     let entry: PendingSend<Prepared>;
     try {
-      const request = latest.current.signTransaction;
+      const request = signing.signTransaction;
       if (!request || !walletMatches()) throw new Error(ADDED.changed);
       const signed = await request(toTransaction(value.prepared)).catch(() => { throw new Error(ADDED.walletClosed); });
       if (mine !== run.current) return;

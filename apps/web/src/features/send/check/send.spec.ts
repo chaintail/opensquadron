@@ -859,6 +859,65 @@ test.describe("review and recovery", () => {
     await expect(page.getByTestId("s07-create")).toBeDisabled();
   });
 
+  test("an account cycle before hold requires a new review, the same payer can explicitly reopen", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.cycle());
+    await expect(page.getByTestId("s07-sign-stopped")).toContainText("changed");
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+    await page.getByRole("button", { name: "Return to transfer" }).click();
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-hold")).toBeEnabled();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-toast")).toHaveText("Proposal #1 created", { timeout: 10_000 });
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+  });
+
+  test("an account cycle mid-hold disarms the button before the wallet opens", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await hold(page, "s07-hold");
+    await expect(page.getByTestId("s07-hold")).toHaveAttribute("data-phase", "holding");
+    await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.cycle());
+    await expect(page.getByTestId("s07-sign-stopped")).toContainText("changed");
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    await page.mouse.up();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
+  test("an account cycle during a prompt discards the valid late reply", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => { (window as unknown as FixtureWindow).__sendWallet.next = "delay"; });
+    await hold(page, "s07-hold");
+    await page.waitForFunction(() => !!(window as unknown as FixtureWindow).__sendWallet.release);
+    await page.mouse.up();
+    await page.evaluate(() => {
+      const wallet = (window as unknown as FixtureWindow).__sendWallet;
+      wallet.cycle();
+      wallet.release!();
+    });
+    await page.waitForFunction(() => (window as unknown as FixtureWindow).__sendWallet.responses === 1);
+    await expect(page.getByTestId("s07-sign-stopped")).toContainText("changed");
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 0 });
+  });
+
+  test("an unchanged account preserves review and cancellation permits a fresh review", async ({ page }) => {
+    await open(page);
+    await review(page);
+    await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.unchanged());
+    await expect(page.getByTestId("s07-hold")).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+    await page.getByTestId("s07-create").click();
+    await expect(page.getByTestId("s07-hold")).toBeEnabled();
+    expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  });
+
   test("a wallet disconnect before hold invalidates the review", async ({ page }) => {
     await open(page);
     await review(page);
@@ -916,6 +975,7 @@ test.describe("review and recovery", () => {
     await hold(page, "s07-hold");
     await expect(page.getByTestId("s07-sign-failed")).toContainText("Confirmation pending");
     await page.mouse.up();
+    await page.evaluate(() => (window as unknown as FixtureWindow).__sendWallet.cycle());
     await oneWrongProvider(page);
     await page.getByTestId("s07-sign-retry").click();
     await expect(page.getByTestId("s07-sign-failed")).toContainText("different network", { timeout: 5_000 });
