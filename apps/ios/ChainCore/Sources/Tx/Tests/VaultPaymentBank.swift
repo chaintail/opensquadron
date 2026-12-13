@@ -24,6 +24,7 @@ actor VaultPaymentBank: RpcTransport {
     enum Fault: CaseIterable {
         case secondIncrease, secondAuthority, payerInsteadOfSecond, wrongDebit, missingRent
         case secondProviderOnly, mintDecimals, ownerNowAssigned, newAccountExists, network, expired
+        case vaultDrift, oldAuxiliary
     }
 
     let wire: PaymentWire
@@ -34,6 +35,8 @@ actor VaultPaymentBank: RpcTransport {
     private let proposal: String
     private var fault: Fault?
     private var simulations = Set<String>()
+    private var proposed = false
+    private(set) var batches: [[String]] = []
 
     init(_ wire: PaymentWire) throws {
         self.wire = wire
@@ -56,12 +59,15 @@ actor VaultPaymentBank: RpcTransport {
     }
 
     func change(_ fault: Fault?) { self.fault = fault }
+    func recordProposal() { proposed = true }
     func coverage() -> Int { simulations.count }
 
+    nonisolated func client() throws -> SolanaRpcClient {
+        try SolanaRpcClient(endpoint: "https://alpha.example", verificationEndpoint: "https://beta.test", transport: self)
+    }
+
     nonisolated func composer() throws -> VaultProposalComposer {
-        VaultProposalComposer(rpc: try SolanaRpcClient(
-            endpoint: "https://alpha.example", verificationEndpoint: "https://beta.test", transport: self
-        ))
+        VaultProposalComposer(rpc: try client())
     }
 
     private func effects(secondary: Bool) throws -> [String: RpcAccountInfo] {
@@ -100,8 +106,8 @@ actor VaultPaymentBank: RpcTransport {
                 "jsonrpc": .string("2.0"), "id": request["id"] ?? .null, "result": result
             ]), sortedKeys: false)
         }
-        func context(_ value: JSONValue) -> Data {
-            reply(.object(["context": .object(["slot": .int(1_200)]), "value": value]))
+        func context(_ value: JSONValue, slot: Int = 1_200) -> Data {
+            reply(.object(["context": .object(["slot": .int(slot)]), "value": value]))
         }
         func rent(_ size: Int) -> UInt64 { UInt64(size + 128) * 6_960 }
         func record(_ bytes: Data, amount: UInt64) -> JSONValue {
@@ -133,8 +139,15 @@ actor VaultPaymentBank: RpcTransport {
             guard let size = params.first?.numberLexeme.flatMap(Int.init) else { throw VaultProposalError.rent }
             return reply(.uint64(rent(size)))
         case "getMultipleAccounts":
-            let squad = try ByteCodec.decodeCanonicalBase64(ProposedPaymentBytes.before)
+            let keys = params.first?.arrayValue?.compactMap(\.stringValue) ?? []
+            guard keys.count <= 10 else { throw RpcError.invalidArgument("Exceeded the ten-address limit") }
+            batches.append(keys)
+            let squad = try ByteCodec.decodeCanonicalBase64(proposed ? ProposedPaymentBytes.after : ProposedPaymentBytes.before)
+            let active = try ByteCodec.decodeCanonicalBase64(ProposedPaymentBytes.proposal)
             var accounts = initial
+            if fault == .vaultDrift, !keys.contains(wire.source) {
+                accounts[wire.vault] = wire.info(wire.vault, lamports: 10_000_000_001)
+            }
             if fault == .ownerNowAssigned {
                 accounts[wire.recipients[1]] = wire.info(wire.recipients[1], lamports: wire.reserve, data: Data([1]))
             }
@@ -147,11 +160,14 @@ actor VaultPaymentBank: RpcTransport {
                 bytes[44] = 9
                 accounts[wire.mint] = wire.info(wire.mint, lamports: 2_000_000, data: bytes)
             }
+            let later = fault == .oldAuxiliary && keys.contains(wire.source)
             return context(.array((params.first?.arrayValue ?? []).map { key in
                 guard let address = key.stringValue else { return .null }
                 if address == wire.multisig { return record(squad, amount: 9_000_000) }
+                if proposed && address == transaction { return record(stored, amount: rent(stored.count)) }
+                if proposed && address == proposal { return record(active, amount: rent(active.count)) }
                 return account(accounts[address])
-            }))
+            }), slot: later ? 1_205 : 1_200)
         case "simulateTransaction":
             guard let options = params.last, options["sigVerify"] == .bool(false),
                   options["replaceRecentBlockhash"] == .bool(false),

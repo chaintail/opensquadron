@@ -138,15 +138,18 @@ public struct VaultProposalComposer: Sendable {
         _ input: VaultPaymentRequest, imported: VaultProposalRequest?
     ) async throws -> ReviewedVaultProposal {
         let asset = input.balance
-        var keys = [asset.multisig, asset.vault] + input.lines.map(\.recipient)
+        var spending = Set([asset.multisig, asset.vault])
+        let owners = Set(input.lines.map(\.recipient))
         if let program = asset.tokenProgram {
-            keys += [asset.mint, asset.source]
+            spending.formUnion([asset.mint, asset.source])
             for line in input.lines {
-                keys.append(try VaultTransferPlanner.associated(owner: line.recipient, mint: asset.mint, program: program))
+                spending.insert(try VaultTransferPlanner.associated(owner: line.recipient, mint: asset.mint, program: program))
             }
-        }
-        let result = try await rpc.readVerified(Array(Set(keys)).sorted(), commitment: .confirmed)
-        let accounts = indexed(result.accounts)
+        } else { spending.formUnion(owners) }
+        let result = try await VaultPaymentAccounts.read(
+            rpc: rpc, keys: spending.union(owners), spending: spending, anchors: [asset.multisig, asset.vault]
+        )
+        let accounts = result.accounts
         let index = try nextIndex(account: accounts[asset.multisig], creator: input.creator)
         let request = try VaultPaymentPlan(input, accounts: accounts, reserve: asset.reserveLamports).request
         let hash = try await rpc.readVerifiedLatestBlockhash(commitment: .confirmed)
@@ -188,12 +191,19 @@ public struct VaultProposalComposer: Sendable {
         var keys = Set(outerKeys + [built.vault] + request.instructions.flatMap(\.accounts).map(\.pubkey))
         if let input { keys.formUnion(input.lines.map(\.recipient)) }
         let minimum = max(previous?.slot ?? 0, max(hash.primarySlot, hash.secondarySlot))
-        let result = try await rpc.readVerified(keys.sorted(), commitment: .confirmed, minContextSlot: minimum)
-        let before = indexed(result.accounts)
+        var spending = keys
+        if let input, input.balance.tokenProgram != nil {
+            spending = Set(request.instructions.flatMap(\.accounts).filter(\.isWritable).map(\.pubkey))
+            spending.formUnion([built.vault, input.balance.mint, creator, request.multisig])
+        }
+        let result = try await VaultPaymentAccounts.read(
+            rpc: rpc, keys: keys, spending: spending, anchors: [built.vault, request.multisig], minimum: minimum
+        )
+        let before = result.accounts
         guard let squad = before[request.multisig], let wallet = before[creator], VaultTransferPlanner.system(wallet),
               try nextIndex(account: squad, creator: creator) == built.transactionIndex,
               before[built.transactionAddress] == nil, before[built.proposalAddress] == nil,
-              result.read.endpoints == hash.endpoints
+              result.endpoints == hash.endpoints
         else { throw VaultProposalError.changed }
         guard VaultTransferPlanner.system(before[built.vault]) else { throw VaultProposalError.vault }
         if let previous {
