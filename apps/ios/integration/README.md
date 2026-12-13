@@ -22,7 +22,7 @@ OSQ_IOS_APP_TESTS=1 OSQ_GATE_LOG_DIR="$out" OSQ_DEVMAC_HOST=dev-mac \
 "$tool" verify "$out" "$receipt" "$sha256"
 ```
 
-`verify` checks the staged bytes and the aggregate receipt against the source revision and discovery count. Two live endpoint checks must be skipped. The summary cannot identify individual cases. Use the result bundle on an authorized test host for case-level diagnosis.
+`verify` checks the staged bytes and the aggregate receipt against the source revision and discovery count. After a checkout change, supply `--source` followed by the full commit from the original stage. Two live endpoint checks must be skipped. The summary cannot identify individual cases. Use the result bundle on an authorized test host for case-level diagnosis.
 
 The added tests compare the frozen vault proposal 3 title and all three warning lines, including both full addresses. That token delegation is a **read-only warning case**. Never ask anyone to approve it. A second test runs web-created compact SOL and USDC messages through both decoders and compares ordered sources, destination accounts, mints, precision, amounts, totals and setup counts. The two platforms use different headings for payment groups.
 

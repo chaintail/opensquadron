@@ -153,17 +153,18 @@ def stage(out, source):
     print(f"ok staged source={source} tree={plan['treeSha256']} tests={total} root={tree}")
 
 
-def verify(out, receipt, digest):
+def verify(out, receipt, digest, expected_source=None):
     plan = json.loads((out / "plan.json").read_bytes())
     require(plan["treeSha256"] == inventory(out / "src"), "Staged source changed")
-    require(plan["source"] == run("git", "rev-parse", "HEAD").decode().strip(), "Source changed")
+    source = expected_source or run("git", "rev-parse", "HEAD").decode().strip()
+    require(re.fullmatch(r"[0-9a-f]{40}", source) and plan["source"] == source, "Source changed")
     require(plan["total"] == check_sources(out / "src/apps/ios", None)
             and plan["skipped"] == 2, "Wrong expected counts")
     data = receipt.read_bytes()
     require(sha(data) == digest, "Simulator receipt digest mismatch")
     match = re.fullmatch(
         rb"IOS-GATE PASS chaincore=(\d+)/\1 app=OK tests=(\d+)/(\d+) failed=0 skipped=(\d+) "
-        rb"duration=\d+s log=/Volumes/Work/opensquadron-ci/osq-codex-rehearsal-"
+        rb"duration=\d+ log=/Volumes/Work/opensquadron-ci/osq-codex-rehearsal-"
         + plan["source"][:8].encode() + rb"/gate.log\n?", data
     )
     require(match, "Expected a single, passing simulator result from this run")
@@ -183,11 +184,12 @@ def main():
         if cmd == "verify":
             command.add_argument("receipt", type=Path)
             command.add_argument("sha256")
+            command.add_argument("--source", help="Full tested commit if different from HEAD")
     args = parser.parse_args()
     if args.command == "stage":
         stage(args.out, run("git", "rev-parse", "HEAD").decode().strip())
     elif args.command == "verify":
-        verify(args.out, args.receipt, args.sha256)
+        verify(args.out, args.receipt, args.sha256, args.source)
     else:
         reference()
         total = check_sources(HERE.parent, HERE / "I09RehearsalTests.swift")
