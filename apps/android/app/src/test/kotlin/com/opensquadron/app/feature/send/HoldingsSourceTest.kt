@@ -207,6 +207,24 @@ class HoldingsSourceTest {
         }
     }
 
+    @Test fun closedUnrelatedAccountKeepsOnlyTheIndependentAssociatedAmount() = runBlocking {
+        val f = HoldingsFixture(native = reserve)
+        f.add(f.ata, 4_000_000)
+        f.add(f.other, 8_000_000)
+        f.add(f.token.associatedAddress(f.recipient.value), 9, visible = false, owner = f.recipient.value)
+        f.rows.remove(f.other) // Discovery raced a closed sibling.
+        val vault = f.assets()
+        assertTrue(0 in vault.incompleteVaults)
+        assertTrue(vault.canOpenSend(f.identity(), f.creator, 0))
+        val send = f.balances()
+        assertTrue(send.missing)
+        val selected = send.assets.single { it.mint == f.mint }
+        assertEquals("4", selected.exact)
+        assertEquals(f.ata, send.sources.getValue(f.mint).source?.address?.value)
+        val review = f.rpc.transferState(formDraft(f.scope, selected, "2", f.recipient.value, ""), send.minSlot)
+        assertEquals(f.ata, review.proposal.sources.values.single())
+    }
+
     @Test fun changingMemberVaultOrIdentityInvalidatesThePreviousRead() = runBlocking {
         val f = HoldingsFixture()
         f.add(f.ata, 4)
@@ -242,6 +260,13 @@ class HoldingsSourceTest {
         assertEquals("4.000001", f.balances().assets.single { it.mint == f.mint }.exact)
         f.rows.remove(f.ata)
         assertEquals(SourceState.Unverified, f.send(before).sources.getValue(f.mint).state)
+        val absent = HoldingsFixture()
+        absent.add(absent.other, 8)
+        val onlyOther = absent.assets()
+        absent.add(absent.ata, 4, visible = false)
+        val changedRead = absent.send(onlyOther)
+        assertTrue(changedRead.missing && changedRead.assets.none { it.mint == absent.mint })
+        assertEquals(SourceState.Available, absent.balances().sources.getValue(absent.mint).state)
     }
 
     @Test fun aNewerMintReadSetsTheFloorForRecheckingTheSource() = runBlocking {
