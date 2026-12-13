@@ -135,7 +135,8 @@ internal fun rememberExport(feed: ActivityFeed, book: AddressBook): ActivityExpo
                             }
                         }
                     }
-                    export.finish("Saved ${ledger.rows.size} entries as ${ledger.format.name}.", expected = ledger)
+                    val count = if (ledger.rows.size == 1) "one entry" else "${ledger.rows.size} entries"
+                    export.finish("Saved $count as ${ledger.format.name}.", expected = ledger)
                 } catch (failure: CancellationException) {
                     throw failure
                 } catch (_: Exception) {
