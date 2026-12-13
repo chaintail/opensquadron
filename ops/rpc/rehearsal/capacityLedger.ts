@@ -33,25 +33,29 @@ export function capacityLedger(size: 8 | 1001) {
   const rows = new Map<string, { owner: string; data: Buffer; lamports: number }>();
   const proposals = new Map<string, number>();
   const transactions = new Map<string, number>();
-  rows.set(multisig, { owner: squad.owner, lamports: 1, data: sdk.accounts.Multisig.fromArgs({
-    ...original, transactionIndex: size, staleTransactionIndex: 0,
-  }).serialize()[0] });
-  for (let i = 1; i <= size; i++) {
+  function group(threshold: number) {
+    rows.set(multisig, { owner: squad.owner, lamports: 1, data: sdk.accounts.Multisig.fromArgs({
+      ...original, threshold, transactionIndex: size, staleTransactionIndex: 0,
+    }).serialize()[0] });
+  }
+  group(original.threshold);
+  function put(i: number, active: boolean) {
     const index = BigInt(i);
     const [p, bump] = sdk.getProposalPda({ multisigPda, transactionIndex: index });
     const [tx, txBump] = sdk.getTransactionPda({ multisigPda, index });
-    const timestamp = time / 1000 - (size - i + 1) * 120;
+    const timestamp = i === size && !active ? time / 1000 + 60 : time / 1000 - (size - i + 1) * 120;
     proposals.set(p.toBase58(), i);
     transactions.set(tx.toBase58(), i);
     rows.set(p.toBase58(), { owner: squad.owner, lamports: 1, data: sdk.accounts.Proposal.fromArgs({
-      ...proposal, transactionIndex: i, bump, approved: i === size ? [] : proposal.approved,
+      ...proposal, transactionIndex: i, bump, approved: active ? [] : proposal.approved,
       status: i === 1 ? { __kind: "Approved", timestamp } :
-        i === size ? { __kind: "Active", timestamp } : { __kind: "Executed", timestamp },
+        active ? { __kind: "Active", timestamp } : { __kind: "Executed", timestamp },
     }).serialize()[0] });
     rows.set(tx.toBase58(), { owner: squad.owner, lamports: 1, data: sdk.accounts.VaultTransaction.fromArgs({
       ...payload, index: i, bump: txBump,
     }).serialize()[0] });
   }
+  for (let i = 1; i <= size; i++) put(i, i === size);
   assert.equal(proposals.size, size);
   assert.equal(transactions.size, size);
   const recording = new URL("../../../packages/venue-jupiter/src/read/fixtures/mainnet.json", import.meta.url);
@@ -108,5 +112,17 @@ export function capacityLedger(size: 8 | 1001) {
       default: throw new Error("Unexpected rehearsal method");
     }
   }
-  return { size, vaultAddress: vault.toBase58(), proposals, transactions, update, answer };
+  // A status transition within the newest window, with no new index or change
+  // to the multisig header. A count-only comparison cannot catch this.
+  function markLatestExecuted() {
+    put(size, false);
+    slot++;
+  }
+  // The full proposal history is byte-for-byte unchanged in this control.
+  function changeGroupThreshold() {
+    assert.equal(original.threshold, 2);
+    group(1);
+    slot++;
+  }
+  return { size, vaultAddress: vault.toBase58(), proposals, transactions, update, markLatestExecuted, changeGroupThreshold, answer };
 }

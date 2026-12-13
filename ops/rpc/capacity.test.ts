@@ -51,6 +51,7 @@ test("release verification refuses changes to coverage or identity", () => {
 const phase: Phase = {
   phase: "overview", ms: 0, primary: 4, projections: 3, replies: 3, publicLimit: 1, proxyLimit: 0, busy: 0,
   unavailable: 0, auxiliary: 2, auxiliaryLimited: 0, marketPrices: 1, marketComposite: 1, marketHistory: 0,
+  historyAbsent: 0, historyUnavailable: 0, historyBusy: 0, historyOk: 0, historyRetryMs: 0,
   agentLookups: 0, retrySeconds: 3, queueMs: 0, forwarded: 2, blocked: 1, throttled: 0, fallback: 1, peak: 2,
   listings: 0, proposals: 8, transactions: 8, secondaryProposals: 8, secondaryTransactions: 8,
   primaryKeys: 17, secondary: 3, secondaryKeys: 10, secondaryDenied: 0, lagged: 0, prices: 0, faults: 0,
@@ -66,11 +67,18 @@ test("public HTTP, proxy success, shared reads and upstream attempts are differe
 
 test("reject inconsistent counters, unsupported requests, bad clocks and unrecognized fields", () => {
   for (const change of [
-    { replies: 4 }, { publicLimit: -1 }, { secondaryKeys: 11 }, { primaryKeys: 101 }, { faults: 1 },
+    { replies: 4 }, { publicLimit: -1 }, { historyAbsent: 1 }, { secondaryKeys: 11 }, { primaryKeys: 101 }, { faults: 1 },
     { retrySeconds: 0 }, { lagged: 4 }, { forwarded: 4 }, { projections: 0 }, { methods: { sendTransaction: 4 } },
     { methods: { getBalance: 3 } }, { arbitrary: "text" }, { auxiliary: 1.5 }, { queueMs: 24_001 },
   ]) assert.throws(() => summarize([{ ...phase, ...change } as Phase]));
   assert.throws(() => summarize([{ ...phase, ms: 1 }, phase]));
+});
+
+test("a delayed history attempt is neither an RPC denial nor a public limiter event", () => {
+  const delayed = { ...phase, auxiliary: 4, marketHistory: 2, historyBusy: 1, historyOk: 1, historyRetryMs: 2_000 };
+  assert.equal(summarize([delayed]).withheld, 1);
+  assert.throws(() => summarize([{ ...delayed, historyRetryMs: 1_999 }]));
+  assert.throws(() => summarize([{ ...delayed, historyUnavailable: 1 }]));
 });
 
 test("an incomplete, mixed-pin or reordered study cannot produce a summary", () => directory(dir => {

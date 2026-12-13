@@ -54,9 +54,12 @@ const suites = {
   "busy-8": ["withheld", "updated"],
   "disagree-8": ["withheld", "updated"],
   "fallback-8": ["fallback"],
-  "keyless-8": ["unpriced"],
+  "keyless-8": ["prices"],
+  "temporary-8": ["prices"],
+  "delayed-8": ["prices"],
   "lag-8": ["behind", "aligned"],
-  "revisit-1001": ["direct", "initial", "recent", "reused", "reloaded", "reread", "later", "laterRead"],
+  "revisit-1001": ["direct", "initial", "recent", "reused", "reloaded", "reread", "later", "laterRead",
+    "explicit", "changed", "changedRead", "expired", "expiredRead", "group", "groupRead"],
   "noindex-1001": ["unindexed", "earlier"],
   "control-8": ["sharing", "expired", "queued", "seeded", "reset"],
 };
@@ -64,6 +67,7 @@ const methods = new Set(["getAccountInfo", "getBalance", "getMultipleAccounts", 
 const counts = [
   "ms", "primary", "projections", "replies", "publicLimit", "proxyLimit", "busy", "unavailable",
   "auxiliary", "auxiliaryLimited", "marketPrices", "marketComposite", "marketHistory", "agentLookups",
+  "historyAbsent", "historyUnavailable", "historyBusy", "historyOk", "historyRetryMs",
   "retrySeconds", "queueMs", "forwarded", "blocked", "throttled", "fallback", "peak", "listings",
   "proposals", "transactions", "secondaryProposals", "secondaryTransactions", "primaryKeys", "secondary",
   "secondaryKeys", "secondaryDenied", "lagged", "prices", "faults",
@@ -86,6 +90,8 @@ export function summarize(rows: Phase[]) {
     assert.equal(r.primary, r.replies + r.publicLimit + r.proxyLimit + r.busy + r.unavailable);
     assert.equal(r.auxiliary, r.agentLookups + r.marketPrices + r.marketComposite + r.marketHistory);
     assert.equal(r.auxiliaryLimited + r.secondaryDenied + r.faults, 0);
+    assert.equal(r.marketHistory, r.historyAbsent + r.historyUnavailable + r.historyBusy + r.historyOk);
+    assert.ok(!r.historyBusy || r.historyRetryMs >= 2_000);
     assert.ok(r.lagged <= r.secondary);
     assert.ok(r.primaryKeys <= 100 && r.secondaryKeys <= 10 && r.forwarded <= r.replies);
     assert.ok(r.projections <= r.primary && r.peak <= r.primary && r.replies - r.forwarded <= r.projections);
@@ -134,17 +140,26 @@ export function report(dir: string, pin: string, files: number) {
     } else if (scenario === "revisit") {
       const window = summarize(rows.slice(0, 6));
       assert.ok(window.http <= data.rateLimitMax && !total.withheld && rows[5]!.ms < data.rateLimitWindowMs);
+      for (const i of [3, 7]) {
+        assert.equal(rows[i]!.transactions + rows[i]!.secondaryTransactions, 0);
+      }
+      for (const i of [8, 10, 12, 14]) assert.ok(rows[i]!.transactions >= 950 && rows[i]!.secondaryTransactions >= 950);
       results[key] = {
         direct: summarize(rows.slice(0, 2)),
         recentReturn: summarize([rows[2]!]), recentFull: summarize([rows[3]!]),
         reload: summarize(rows.slice(4, 6)), remaining: data.rateLimitMax - window.http,
         laterReturn: summarize([rows[6]!]), laterFull: summarize([rows[7]!]),
+        explicit: summarize([rows[8]!]), changed: summarize(rows.slice(9, 11)),
+        expired: summarize(rows.slice(11, 13)), group: summarize(rows.slice(13)),
       };
     } else if (scenario === "lag") {
       assert.ok(rows[0]!.lagged >= 2 && rows[1]!.lagged === 0);
       results[key] = { ...total, behind: rows[0]!.lagged };
-    } else if (scenario === "keyless") {
-      results[key] = { ...total, missingPriceHistory: rows[0]!.marketHistory };
+    } else if (scenario === "keyless" || scenario === "temporary" || scenario === "delayed") {
+      const r = rows[0]!;
+      assert.deepEqual([r.historyAbsent, r.historyUnavailable, r.historyBusy, r.historyOk],
+        scenario === "keyless" ? [1, 0, 0, 0] : scenario === "temporary" ? [0, 1, 0, 1] : [0, 0, 1, 1]);
+      results[key] = { ...total, historyRequests: r.marketHistory, historyOk: r.historyOk, historyRetryMs: r.historyRetryMs };
     } else results[key] = total;
     hashes[key] = sha(bytes);
   }
