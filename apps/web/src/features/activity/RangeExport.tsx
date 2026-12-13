@@ -24,55 +24,69 @@ interface Props {
 }
 
 type Result = { report: RangeReport; times: RangeTimes };
-type Status = { kind: "checking" | "cancelled" } | { kind: "error"; reason?: unknown; message: string }
+type Status = { kind: "checking" | "refreshing" | "refreshed" } | { kind: "cancelled"; refresh: boolean } | { kind: "error"; reason?: unknown; message: string }
   | { kind: "ready"; result: Result };
 
 const groupKey = (s: SquadronSnapshot) => JSON.stringify([ledgerScope(s, []), s.spendingLimits]);
 const expired = "This check expired. Check the range again before downloading.";
 const tooSlow = "The check took over a minute. Try fewer proposal numbers.";
 
-function CheckRange({ snapshot, network, labels, observedAt, failed, checking, head }: Props) {
+function CheckRange({ snapshot: base, network, labels, observedAt, failed, checking, head }: Props) {
   const read = useReadActivityRange();
   const group = useReadActivityGroup();
+  // An explicit recovery is local to this sheet. Publishing it as a normal
+  // squadron refetch could restart a failed archive scan behind the sheet.
+  const initialKey = groupKey(base);
+  const original = useMemo(() => ({}), [initialKey, head, read, group, failed, network, labels]);
+  const observation = useMemo(() => ({}), [original, observedAt, base.slot]);
+  const [replacement, setReplacement] = useState<{ observation: object; snapshot: SquadronSnapshot; at: number }>();
+  const selected = replacement?.observation === observation ? replacement : undefined;
+  const snapshot = selected?.snapshot ?? base;
+  const source = selected ?? original;
   const { multisig, transactionIndex: highest } = snapshot;
   const [bounds, setBounds] = useState(() => newestBounds(highest));
   const input = { ...bounds, multisig, highest };
   const problem = rangeProblem(input);
   const active = useRef<AbortController | null>(null);
-  // Even a switch away and back must discard the old result. A later slot alone
-  // carrying the same group does not change the scope or renew this check.
+  // A switch away and back must discard the old result. Seeing a later slot
+  // alone never renews an existing check.
   const key = groupKey(snapshot);
-  const source = useMemo(() => ({}), [key, head, read, group, failed, network, labels]);
   const [outcome, setOutcome] = useState<{ source: object; status: Status }>();
   const status: Status | undefined = !outcome ? undefined : outcome.source === source ? outcome.status
     : { kind: "error", message: "Activity changed. Check the numbers again." };
   const busy = status?.kind === "checking";
+  const refreshing = status?.kind === "refreshing";
   const ready = status?.kind === "ready" ? status.result : undefined;
   const exportScope = useMemo(() => ({}), [ready, checking]);
   const [consent, setConsent] = useState<object>();
   const summary = useRef<HTMLHeadingElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => () => {
     active.current?.abort();
     active.current = null;
   }, [source]);
   useLayoutEffect(() => { if (ready) summary.current?.focus(); }, [ready]);
+  useLayoutEffect(() => {
+    if (status?.kind === "refreshed" || status?.kind === "cancelled")
+      form.current?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
+  }, [status?.kind]);
 
   function reset(next?: Bounds) {
     active.current?.abort();
     active.current = null;
     if (next) setBounds(next);
-    setOutcome(next ? undefined : { source, status: { kind: "cancelled" } });
+    setOutcome(next ? undefined : { source, status: { kind: "cancelled", refresh: refreshing } });
   }
-  async function check() {
-    if (problem || active.current || checking) return;
+  async function check(refresh = false) {
+    if ((!refresh && problem) || active.current || checking) return;
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
-    setOutcome({ source, status: { kind: "checking" } });
+    setOutcome({ source, status: { kind: refresh ? "refreshing" : "checking" } });
     const fail = (message: string, reason?: unknown) => {
       if (!signal.aborted) setOutcome({ source, status: { kind: "error", message, reason } });
     };
-    let groupAt = observedAt;
+    let groupAt = selected?.at ?? observedAt;
     let current = snapshot;
     async function renew() {
       // A normal group refetch can restart a failed full ledger scan. This
@@ -84,9 +98,22 @@ function CheckRange({ snapshot, network, labels, observedAt, failed, checking, h
       current = fresh;
       return true;
     }
-    const changed = "The squadron changed or could not be refreshed. Refresh Activity and check the numbers again.";
+    const changed = "The squadron changed or couldn’t be checked. Refresh it here to keep your numbers.";
     try {
-      if ((failed || !freshLedger(Date.now(), groupAt, groupAt)) && !await renew()) return fail(changed);
+      if (refresh) {
+        const at = Date.now();
+        const fresh = await group(multisig, signal);
+        signal.throwIfAborted();
+        if (fresh.slot < snapshot.slot || fresh.createKey !== snapshot.createKey ||
+            BigInt(fresh.transactionIndex) < BigInt(highest) || !freshLedger(Date.now(), at, at)) {
+          return fail("The squadron read was inconsistent or too old. Check your data sources before retrying.");
+        }
+        const next = { observation, snapshot: fresh, at };
+        setReplacement(next);
+        setOutcome({ source: next, status: { kind: "refreshed" } });
+        return;
+      }
+      if (((failed && !selected) || !freshLedger(Date.now(), groupAt, groupAt)) && !await renew()) return fail(changed);
       // A renewal after the check may be later than its first proposal, so
       // compare receipt slots to the group observed before scanning.
       const atStart = current;
@@ -101,7 +128,8 @@ function CheckRange({ snapshot, network, labels, observedAt, failed, checking, h
       if (!rangeFresh(Date.now(), times)) return fail(tooSlow);
       setOutcome({ source, status: { kind: "ready", result: { report, times } } });
     } catch (reason) {
-      fail("Couldn’t verify every number with both sources. Try a smaller range or refresh Activity.", reason);
+      fail(refresh ? "Couldn’t refresh the squadron. Check your data sources before retrying."
+        : "Couldn’t verify every number with both sources. Try a smaller range or refresh the squadron.", reason);
     } finally {
       if (active.current === controller) active.current = null;
     }
@@ -121,7 +149,7 @@ function CheckRange({ snapshot, network, labels, observedAt, failed, checking, h
 
   const scope = ready?.report.scope;
   return (
-    <form className="s15-form s15-range" onSubmit={e => { e.preventDefault(); void check(); }}>
+    <form ref={form} className="s15-form s15-range" onSubmit={e => { e.preventDefault(); void check(); }}>
       <p className="os-t-caption">{network === "devnet" ? "Devnet" : "Mainnet"} · {shortKey(multisig)} · All vaults · No filters</p>
       <p>Check up to 500 proposal numbers, including both ends. Numbers don’t tell you when proposals executed.</p>
       <div className="s15-range__bounds">
@@ -146,13 +174,22 @@ function CheckRange({ snapshot, network, labels, observedAt, failed, checking, h
       </div>
       {/* Cancel turns this same focused control back into a submit button.
           Prevent its compatibility click from submitting the form again. */}
-      <Button type={busy ? "button" : "submit"} disabled={!busy && (!!problem || checking)} tone={busy ? "line" : "primary"}
+      {status?.kind === "refreshed" && <p role="status">
+        Squadron refreshed for this range. Threshold {snapshot.threshold} · Latest #{highest}. Check the range again.
+      </p>}
+      <Button type={busy ? "button" : "submit"} disabled={!busy && (!!problem || checking || refreshing)} tone={busy ? "line" : "primary"}
         onClick={busy ? event => { event.preventDefault(); reset(); } : undefined} testId="s15-range-check">
         {busy ? "Cancel check" : status ? "Check again" : "Check range"}
       </Button>
       {busy ? <p role="status">Checking each number with both sources…</p> : null}
-      {status?.kind === "cancelled" ? <p role="status">Check cancelled.</p> : null}
+      {status?.kind === "cancelled" ? <p role="status">{status.refresh ? "Refresh cancelled." : "Check cancelled."}</p> : null}
       {status?.kind === "error" ? <p role="alert"><ReadErrorText error={status.reason} fallback={status.message} /></p> : null}
+      {status?.kind === "error" || refreshing ? (
+        <Button testId="s15-range-refresh" disabled={!refreshing && checking}
+          onClick={() => refreshing ? reset() : void check(true)}>
+          {refreshing ? "Cancel refresh" : "Refresh squadron"}
+        </Button>
+      ) : null}
       {ready && scope ? (
         <section className="s15-transfer-record" data-testid="s15-range-preview">
           <h3 ref={summary} tabIndex={-1} className="os-t-label">{scope.indexes_checked} checked · {scope.absent_accounts} absent</h3>

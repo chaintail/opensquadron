@@ -15,10 +15,11 @@ const sheet = (page: Page) => page.getByRole("dialog", { name: "Export a range" 
 const first = (page: Page) => page.getByRole("textbox", { name: "First proposal number" });
 const last = (page: Page) => page.getByRole("textbox", { name: "Last proposal number" });
 const check = (page: Page) => page.getByTestId("s15-range-check");
+const refresh = (page: Page) => page.getByTestId("s15-range-refresh");
 const preview = (page: Page) => page.getByTestId("s15-range-preview");
 const action = (page: Page, name: string) => sheet(page).getByRole("button", { name, exact: true });
 
-type Mode = "normal" | "pause" | "change" | "ahead" | "error" | "throttle" | "duplicate" | "truncate" | "mismatch";
+type Mode = "normal" | "group-error" | "behind" | "older-index" | "other-key" | "hold-group" | "pause" | "change" | "ahead" | "error" | "throttle" | "duplicate" | "truncate" | "mismatch";
 type Driver = { mode: Mode; started: number; aborted: number; late: number; full: number; groups: number; release?: () => void };
 type Harness = Window & { driver: Driver };
 const state = (page: Page) => page.evaluate(() => {
@@ -30,14 +31,15 @@ const release = (page: Page) => page.evaluate(() => { (window as unknown as Harn
 
 /** Use the real paired provider on the local SDK account bank. The thin dev-only
  * bridge carries its coverage report and rows separately through the browser hook. */
-async function setup(page: Page, names = false) {
+async function setup(page: Page, names = false, oldThreshold = false) {
   const source = testSource();
   const key = proposalPda(multisig, highest);
   const account = source.store.get(key)!;
   const [p] = accounts.Proposal.fromAccountInfo({ data: Buffer.from(account.dataB64, "base64") } as never);
   const [data] = accounts.Proposal.fromArgs({ ...p, status: { __kind: "Executed", timestamp: 1796385590n as never } }).serialize();
   source.store.set(key, { ...account, dataB64: data.toString("base64") });
-  const group = await source.provider.read("useSquadron", { multisig }, context());
+  const actual = await source.provider.read("useSquadron", { multisig }, context());
+  const group = oldThreshold ? { ...actual, threshold: actual.threshold === 1 ? 2 : 1 } : actual;
   if (names) group.vaults = group.vaults.map(v => ({ ...v, name: nickname }));
   const row = await source.provider.read("useProposal", { multisig, index: highest }, context());
   const transfer = row.actions.find(a => a.kind === "transfer")!;
@@ -68,7 +70,17 @@ async function setup(page: Page, names = false) {
           if (name === "useSquadron") {
             if (!ctx.activityGroup) return window.group;
             d.groups++;
+            if (d.mode === "group-error") throw new Error("https://private.invalid/NEVER_EXPORT");
             const group = await window.checkedGroup();
+            if (d.mode === "behind") return { ...group, slot: group.slot - 1 };
+            if (d.mode === "older-index") return { ...group, transactionIndex: String(BigInt(group.transactionIndex) - 1n) };
+            if (d.mode === "other-key") return { ...group, createKey: group.multisig };
+            if (d.mode === "hold-group") {
+              ctx.signal.addEventListener("abort", () => d.aborted++, { once: true });
+              await new Promise(resolve => { d.release = resolve; });
+              delete d.release;
+              d.late++;
+            }
             if (d.mode === "ahead") return { ...group, slot: group.slot + 1 };
             return d.mode === "change" ? { ...group, timeLockSec: group.timeLockSec + 1 } : group;
           }
@@ -103,7 +115,7 @@ async function setup(page: Page, names = false) {
   await page.goto(`/s/${multisig}/activity?kind=hedge&vault=0`);
   await expect(trigger(page)).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("s15-earlier")).toBeVisible();
-  return { transfer, source };
+  return { transfer, source, threshold: actual.threshold };
 }
 
 async function open(page: Page) {
@@ -391,4 +403,77 @@ test("a new interval, a late cancelled read, a failed check and reopening always
   await first(page).fill(start);
   await ready();
   expect((await state(page)).full).toBe(0);
+});
+
+test("refreshing after a threshold change preserves the interval and requires a separate fresh check", async ({ page }) => {
+  const { threshold } = await setup(page, false, true);
+  await expect(page.getByTestId("s15-refresh")).toHaveCount(0);
+  await open(page);
+  await first(page).fill(start);
+  const files: string[] = [];
+  page.on("download", file => files.push(file.suggestedFilename()));
+  await check(page).press("Enter");
+  await expect(sheet(page).getByRole("alert")).toContainText("refresh the squadron");
+  await expect(refresh(page)).toHaveText("Refresh squadron");
+  await expectReadable(sheet(page).locator("form"));
+  await page.keyboard.press("Tab");
+  await expect(refresh(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(sheet(page)).toContainText("Squadron refreshed for this range. Threshold " + threshold);
+  await expect(first(page)).toHaveValue(start);
+  await expect(last(page)).toHaveValue(highest);
+  await expect(check(page)).toBeFocused();
+  await expect(preview(page)).toHaveCount(0);
+  await expect(page.getByTestId("s15-range-json")).toHaveCount(0);
+  await expect(page.getByTestId("s15-range-csv")).toHaveCount(0);
+  expect(files).toEqual([]);
+  expect(await state(page)).toMatchObject({ started: 1, groups: 1, full: 0 });
+  await page.keyboard.press("Enter");
+  await expect(preview(page)).toContainText("3 checked · 2 absent");
+  await expect(consent(page)).not.toBeChecked();
+  const file = JSON.parse((await download(page, "s15-range-json")).text);
+  expect(file.scope).toMatchObject({ first_inclusive: start, last_inclusive: highest });
+  expect(file.rows[2].label).toBeNull();
+  expect(await state(page)).toMatchObject({ started: 2, groups: 1, full: 0 });
+  await noAuthority(page);
+});
+
+test("a failed, older or cancelled squadron refresh cannot carry over names or revive a paused full scan", async ({ page }) => {
+  await setup(page);
+  await page.getByTestId("s15-read-all").click();
+  await expect(page.getByTestId("s15-ledger")).toContainText("Full exports and rent checks are paused");
+  const attempts = (await state(page)).full;
+  await open(page);
+  await first(page).fill(start);
+  await check(page).click();
+  await consent(page).check();
+  await steer(page, "error");
+  await check(page).click();
+  await expect(preview(page)).toHaveCount(0);
+  for (const mode of ["group-error", "behind", "older-index", "other-key"] as const) {
+    await steer(page, mode);
+    await refresh(page).click();
+    await expect(sheet(page).getByRole("alert")).toContainText(mode === "group-error" ? "Couldn’t refresh" : "too old");
+    await expect(sheet(page)).not.toContainText(/private\.invalid|NEVER_EXPORT/);
+    await expect(consent(page)).toHaveCount(0);
+    await expect(page.getByTestId("s15-range-csv")).toHaveCount(0);
+  }
+  await steer(page, "hold-group");
+  await refresh(page).press("Enter");
+  await expect.poll(async () => (await state(page)).held).toBe(true);
+  await expect(refresh(page)).toHaveText("Cancel refresh");
+  await expect(check(page)).toBeDisabled();
+  await refresh(page).press("Enter");
+  await expect(sheet(page)).toContainText("Refresh cancelled.");
+  await expect(check(page)).toBeFocused();
+  await release(page);
+  await expect.poll(async () => (await state(page)).late).toBe(1);
+  await expect(preview(page)).toHaveCount(0);
+  await expect(sheet(page)).not.toContainText("Squadron refreshed");
+  await steer(page, "normal");
+  await check(page).press("Enter");
+  await expect(preview(page)).toContainText("1 retained");
+  await expect(consent(page)).not.toBeChecked();
+  expect(await state(page)).toMatchObject({ started: 3, groups: 5, aborted: 1, full: attempts });
+  await noAuthority(page);
 });

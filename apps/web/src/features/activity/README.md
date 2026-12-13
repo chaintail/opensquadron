@@ -38,6 +38,12 @@ change, a new check, or leaving Activity. Changing it makes no network
 requests. Searching by a private label can still narrow the results even
 though the search text stays on the device.
 
+If a range fails because the squadron has changed, **Refresh squadron**
+checks the group for this sheet only and keeps the selected numbers. Review
+the latest proposal number and approval threshold, then choose **Check again**
+to verify the interval. The refresh cannot start a full history read or enable a
+download. Closing the sheet discards its group observation.
+
 ## Vault transfers
 
 Choose **Vault transfers** to inspect one account outside the proposal list. The vault filter
