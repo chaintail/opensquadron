@@ -121,6 +121,15 @@ test("stale, future and pre-change observations cannot certify a rollout", async
   }
 });
 
+test("a later health read or restore cannot retroactively certify an earlier inventory", async () => {
+  const { change, after } = await rehearsal(now);
+  const later = after.observedAt + 1;
+  assert.throws(() => assess(change, { ...after, uptime: { ...after.uptime, observedAt: later } },
+    "postflight", now), /uptime-age/);
+  assert.throws(() => assess(change, { ...after, verified: { ...after.verified, completedAt: later } },
+    "rollback", now), /backup-age/);
+});
+
 test("recovery evidence is fresh and bound to the same backup, recipient, schema and bytes", async () => {
   const { change, after } = await rehearsal(now);
   const post = (fields: object) => assess(change, { ...after, ...fields }, "postflight", now);
