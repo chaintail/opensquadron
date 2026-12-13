@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { PublicKey } from "@solana/web3.js";
 import type { SquadronSnapshot, SpendingLimitPeriod } from "@opensquadron/contracts";
+import { useGrantReview } from "../members-change/GrantReview.tsx";
+import type { useAgentRoles } from "../../data/live/useAgentRoles.ts";
 import { Button, shortKey } from "@opensquadron/ui-web";
 import { ReadErrorText } from "../../app/index.ts";
 import { VERIFIED_TOKENS, WRAPPED_SOL_MINT, verifiedSymbol } from "../../data/live/tokens.ts";
@@ -49,7 +51,9 @@ export function Policy({ snapshot }: { snapshot: SquadronSnapshot }) {
   );
 }
 
-export function LimitForm({ snapshot, device, names, onReview, blocked, onCancel }: {
+export function LimitForm({ snapshot, device, names, onReview, blocked, onCancel, roles, account }: {
+  roles: ReturnType<typeof useAgentRoles>;
+  account: string | null;
   snapshot: SquadronSnapshot;
   device: Device;
   names: ReadonlyMap<string, string>;
@@ -61,6 +65,7 @@ export function LimitForm({ snapshot, device, names, onReview, blocked, onCancel
   const patch = (values: Partial<Draft>) => setDraft((d) => ({ ...d, ...values }));
   const mint = chosenMint(draft);
   const { precision, failed, retry } = usePrecision(device, mint, snapshot.slot);
+  const grants = useGrantReview(roles, draft.members, account);
   const checked = terms(draft, snapshot, precision);
   const amount = precision && rawUnits(draft.amount, precision.decimals);
   const allowed = recipients(draft);
@@ -71,7 +76,7 @@ export function LimitForm({ snapshot, device, names, onReview, blocked, onCancel
   return (
     <form className="s31-grid" data-testid="s31-form" onSubmit={(event) => {
       event.preventDefault();
-      if (blocked || !checked.ok || !precision) return;
+      if (grants.problem || blocked || !checked.ok || !precision) return;
       // Squads derives the allowance PDA from a public seed. There is no new signer or secret.
       const createKey = new PublicKey(crypto.getRandomValues(new Uint8Array(32))).toBase58();
       onReview({ op: "addSpendingLimit", createKey, ...checked.value }, precision);
@@ -131,9 +136,13 @@ export function LimitForm({ snapshot, device, names, onReview, blocked, onCancel
           <div>
             <h2 className="os-t-heading">Who can spend?</h2>
             <p className="os-t-body-small">Each selected member can use the shared cap without a vote or time lock.</p>
+            <p className="os-t-caption" data-testid="s31-member-note">
+              {roles.status === "checking" ? "Checking registered agent access…"
+                : "Check who controls each key. Known agents are excluded. On-chain permissions alone can’t identify other agents."}
+            </p>
           </div>
           <div className="s31-choices">
-            {snapshot.members.filter((member) => member.kind === "human").map(({ key }) => (
+            {snapshot.members.filter((member) => roles.status !== "checking" && member.kind === "human" && !roles.known.includes(member.key)).map(({ key }) => (
               <label key={key} className="s31-choice">
                 <input type="checkbox" data-testid={`s31-member-${key}`} checked={draft.members.includes(key)}
                   onChange={(e) => patch({ members: e.target.checked ? [...draft.members, key] : draft.members.filter((k) => k !== key) })} />
@@ -171,7 +180,11 @@ export function LimitForm({ snapshot, device, names, onReview, blocked, onCancel
         </div>
         <Policy snapshot={snapshot} />
         <div className="s31-submit">
-          <Button tone="primary" type="submit" wide disabled={!checked.ok || blocked} testId="s31-review">Review proposal</Button>
+          {grants.problem ? <div role="status" className="s31-risk os-t-body-small">
+            <p>{grants.problem}</p>
+            {grants.controls}
+          </div> : null}
+          <Button tone="primary" type="submit" wide disabled={!checked.ok || blocked || !!grants.problem} testId="s31-review">Review proposal</Button>
           {!checked.ok && !failed ? <p role="status" className="os-t-caption">{checked.reason}</p> : null}
           <button type="button" className="sx-link os-t-label" onClick={onCancel}>Cancel</button>
         </div>

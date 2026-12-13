@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConfigAction, SquadronSnapshot } from "@opensquadron/contracts";
 import { Button, Glyph, KitStyles, clock } from "@opensquadron/ui-web";
 import { Link, readWait, useIdentity, useParams } from "../../app/index.ts";
+import { useAgentRoles } from "../../data/live/useAgentRoles.ts";
+import { grantProblem } from "../../data/live/agentAuthority.ts";
 import { useSquadron } from "../../data/api/index.ts";
 import { canPropose } from "../members/model.ts";
 import { ErrorRow, Refresh, oldRead, useNow } from "../members/shared.tsx";
@@ -42,15 +44,16 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
 
   const now = useNow(10_000);
   const query = useSquadron({ multisig });
-  const hook = query.data?.multisig === multisig ? query.data : undefined;
+  const roles = useAgentRoles(multisig, query.data);
+  const hook = roles.snapshot;
   const failure = readWait(query);
   const failed = failure.failed || (query.data !== undefined && !hook);
   const stale = !!hook && oldRead(query.dataUpdatedAt, now);
   const names = useMemo(() => new Map((hook?.members ?? []).flatMap((m) => m.label?.trim() ? [[m.key, m.label.trim()] as const] : [])), [hook]);
   const known = useMemo<Known>(() => ({
-    agentKeys: (hook?.members ?? []).filter((m) => m.kind === "agent").map((m) => m.key),
+    agentKeys: roles.known,
     vaultIndexes: (hook?.vaults ?? []).map((v) => v.index),
-  }), [hook]);
+  }), [hook, roles.known]);
   const eligible = !!hook && canPropose(hook, account, canSign);
   const source = useDevice({ multisig, snapshot: hook, key: eligible ? account : null });
   const device = source.status === "ready" && eligible ? source.device : null;
@@ -63,13 +66,14 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
   const sessionChanged = (session: Session) => !canEdit || session.device !== device || !verified || !sameControlState(session.snapshot, verified);
   const reason = snapshot?.configAuthority ? C.authoritySet
     : identity.mode === "watch" ? C.watchOnly
-    : !account ? "Connect a human member with Propose permission to add or remove limits."
+    : !account ? "Connect a member wallet with Propose permission to add or remove limits."
     : !eligible || (verified && !canPropose(verified, account, canSign)) ? C.cannotPropose
     : source.status === "needsPair" ? C.needPair
     : checking ? "Checking limits with both endpoints…" : null;
   const refresh = () => { void query.refetch(); chain.again(); };
   const startReview = (action: ConfigAction, precision?: Precision) => {
     if (!verified || !canEdit || !account || !device || pending || (draft && sessionChanged(draft))) return;
+    if (grantProblem([action], roles.known)) return;
     const input: CreateInput = { creator: account, entered: [action], shown: [action], alsoApprove: false, ...(precision ? { precision } : {}) };
     setReview({ device, snapshot: verified, input });
     setOpen(true);
@@ -105,7 +109,7 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
       {draft ? (
         <>
           {!incomplete && !checking && sessionChanged(draft) ? <p className="s31-risk os-t-body-small" role="alert">This account changed. Return to all limits and start again.</p> : null}
-          <LimitForm snapshot={draft.snapshot} device={draft.device} names={names} blocked={!!pending || sessionChanged(draft)}
+          <LimitForm roles={roles} account={account} snapshot={draft.snapshot} device={draft.device} names={names} blocked={!!pending || sessionChanged(draft)}
             onCancel={() => setDraft(null)} onReview={startReview} />
         </>
       ) : snapshot ? (
@@ -141,7 +145,7 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
       ) : !failed ? <div className="os-card s31-empty os-t-body-small" role="status" aria-busy="true">Reading limits…</div> : null}
       {snapshot ? <p className="os-t-caption" data-testid="s31-slot">{W.readAt(snapshot.slot)}</p> : null}
       {open && review ? (
-        <CreateSheet open blocked={sessionChanged(review)} device={review.device} known={known} snapshot={review.snapshot}
+        <CreateSheet open blocked={sessionChanged(review) || !!grantProblem(review.input.shown, roles.known)} device={review.device} known={known} snapshot={review.snapshot}
           input={review.input} pending={pending} onPendingChange={setPending} routeMultisig={multisig} nameOf={labeller(names)}
           onClose={() => { setOpen(false); chain.again(); }} />
       ) : null}
