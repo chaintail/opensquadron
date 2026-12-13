@@ -1,14 +1,14 @@
 # Proposal watcher
 
 The watcher polls only squadrons with active device subscriptions. `squadsProposalSource(rpc)` uses
-`@opensquadron/squads` to read finalized multisig, proposal and transaction accounts. Proposal
-discovery uses the package's GPA/index-walk behavior, and returned views carry its verified account
-read receipts. This is a convenience projection; clients must perform their own signing-path reads.
+`@opensquadron/squads` to verify finalized multisig, proposal and transaction accounts. Each
+index is checked on the pair, including closed accounts. An incomplete program listing cannot
+hide a pending decision. Clients must perform their own signing checks.
 The source never calls `Rpc.send`, constructs a transaction or holds a member key.
 
-Every poll walks all proposal pages, fifty per page, up to one hundred pages. Reaching that explicit
-bound fails the squadron without committing a partial observation; an operator can raise `maxPages`
-when constructing the source. The package's default per-page fallback scan bound also applies.
+Each poll allows 60 seconds per squadron, at most 10,000 indexes and 5,000 retained proposals
+by default. `maxPages` sets the inclusive retained count in units of 50 up to 10,000.
+Exactly reaching the bound is valid. A larger or incomplete history commits no observations.
 One failing squadron is reported by address and does not prevent another from being polled or
 pending deliveries from being retried. Provider errors and secrets are not copied into results.
 

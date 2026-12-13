@@ -17,6 +17,7 @@ import type { SinkFactory } from "../notify/index.ts";
 import { ProposalWatcher } from "./watcher.ts";
 import { squadsProposalSource } from "./source.ts";
 import { localRpc } from "./test-rpc.ts";
+import { historyRpc, retainedRows } from "../agent-host/runner/tests/history-rpc.ts";
 import { createNotificationRuntime } from "./runtime.ts";
 import { fakeTelegram } from "../notify/fakeTelegram.spec.ts";
 
@@ -173,6 +174,55 @@ test("proposal pagination includes an older active proposal beyond the first fif
   const rows = await squadsProposalSource(rpc)(squad.multisigPda.toBase58());
   assert.equal(rows.length, 51); assert.equal(rows.at(-1)!.index, "1");
   await assert.rejects(squadsProposalSource(rpc, 1)(squad.multisigPda.toBase58()), /page bound/);
+});
+
+test("an exact full page behind 1001 closed indexes commits only after every finalized read succeeds", async t => {
+  const core = new Store(":memory:"); t.after(() => core.close());
+  const store = new NotificationStore(core.db);
+  const { rpc, reads, calls, bank, multisig: squad } = historyRpc(1051n, retainedRows(50));
+  store.register(owner, { multisig: squad, channel: "telegram", target: "12345", events: allEvents });
+  const triggers: string[] = [];
+  const sent: string[] = [];
+  const now = () => 1_700_000_010_000;
+  const notifier = new Notifier(store, (device, p) => ({ channel: device.channel, async send() {
+    sent.push(p.type + " " + p.index);
+    return { delivered: true };
+  } }), now);
+  const source = squadsProposalSource(rpc, 1);
+  const watcher = new ProposalWatcher({ store, source, notifier, webOrigin, now,
+    onEvent: event => { triggers.push(event.detail!); } });
+  const paired = rpc.readVerified.bind(rpc);
+  const last = transactionPda(squad, "1");
+  for (const fault of ["timeout", "mismatch", "short"]) {
+    rpc.readVerified = async (keys, options) => {
+      const result = await paired(keys, options);
+      if (keys.includes(last)) {
+        if (fault === "timeout") throw new DOMException("Interrupted second payload group", "TimeoutError");
+        if (fault === "mismatch") result.read.match = false;
+        if (fault === "short") result.accounts.pop();
+      }
+      return result;
+    };
+    assert.deepEqual((await watcher.poll()).errors, [squad]);
+    assert.equal(store.observation(squad, "50"), undefined);
+    assert.equal(store.observation(squad, "1"), undefined);
+    assert.deepEqual([triggers, sent], [[], []]);
+  }
+  rpc.readVerified = paired;
+  const first = watcher.poll();
+  assert.equal(first, watcher.poll());
+  assert.deepEqual(await first, { squadrons: 1, proposals: 50, queued: 1, delivered: 1, failed: 0, errors: [] });
+  assert.equal((await watcher.poll()).queued, 0);
+  assert.deepEqual(sent, ["proposal.approved 1"]);
+  assert.deepEqual(triggers, ["proposal:1"]);
+  const header = proposalPda(squad, "1");
+  bank.set(header, historyRpc(1051n, [[1n, "executed"]]).bank.get(header)!);
+  assert.equal((await watcher.poll()).queued, 1);
+  assert.equal((await watcher.poll()).queued, 0);
+  assert.deepEqual(sent, ["proposal.approved 1", "proposal.executed 1"]);
+  assert.deepEqual(triggers, ["proposal:1", "executed:1"]);
+  assert.ok(reads.every(r => r.options?.commitment === "finalized"));
+  assert.deepEqual(calls, { listings: 0, forbidden: 0 });
 });
 
 test("unlocks respect config staleness and exact indexes; stale approved vaults still unlock", async t => {
