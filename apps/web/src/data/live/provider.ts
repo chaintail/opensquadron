@@ -22,7 +22,7 @@ import type { IdleVenueEquity } from "@opensquadron/risk";
 import { idleBalances } from "./idle.ts";
 import { decodeConfigTransaction, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import type { DataProvider, DataReadContext, DataReaders } from "../api/provider.ts";
-import { abortable, LiveDataError, unavailable } from "./errors.ts";
+import { abortable, LiveDataError, readGroupAccount, unavailable } from "./errors.ts";
 import { bytes, verifiedAddressLimit, verifiedRpc } from "./verified.ts";
 import { vaultBalances } from "./balances.ts";
 import type { LiveRpc } from "./balances.ts";
@@ -225,7 +225,20 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         if (extra.some(index => !Number.isInteger(index) || index < 0 || index > 255)) {
           throw new LiveDataError("INVALID_DATA", "Invalid vault index");
         }
-        return loadSquadron(rpc, multisig, { vaultIndexes: [...new Set([...(vaultIndexes ?? []), ...extra])], agentKeys });
+        // Query owns the one retry for the initial display read. Keep the
+        // same pair, slot reconciliation and receipt checks. Spending-limit
+        // discovery and verification still use the normal RPC below.
+        let group = rpc;
+        if (name === "useSquadron" && projectionReads && !options.rpc) {
+          const first = verifiedRpc(new SolanaRpc(ordered!, {
+            batchSize: 1, fetch: requestFetch, signal, projectionReads, retries: 0,
+          }), signal);
+          group = {
+            ...rpc,
+            getAccount: (address, opts) => readGroupAccount(first.getAccount(address, opts), signal),
+          };
+        }
+        return loadSquadron(group, multisig, { vaultIndexes: [...new Set([...(vaultIndexes ?? []), ...extra])], agentKeys });
       });
     }
     async function decode(proposal: ProposalView): Promise<ProposalView> {

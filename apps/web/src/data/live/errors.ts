@@ -11,6 +11,24 @@ export class LiveDataError extends Error {
   }
 }
 
+// Mark only the first account read of the ordinary squadron projection.
+// Preserve the original errors, including RPC causes and Retry-After. Query
+// policy also checks the query key because two views can share a response.
+const groupAccountFailures = new WeakSet<Error>();
+
+export async function readGroupAccount<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+  try {
+    return await request;
+  } catch (error) {
+    if (!signal.aborted && error instanceof Error) groupAccountFailures.add(error);
+    throw error;
+  }
+}
+
+export function isGroupAccountFailure(error: unknown): error is Error {
+  return error instanceof Error && groupAccountFailures.has(error);
+}
+
 /** A deployment without the optional market provider will not recover by retrying.
  * Keep the public availability code and never expose upstream error text. */
 export class MarketNotConfiguredError extends LiveDataError {
