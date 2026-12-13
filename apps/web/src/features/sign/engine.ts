@@ -48,13 +48,12 @@ import type { TransactionAccount } from "@opensquadron/txcheck";
 import type { TokenPayments } from "./tokenPayments.ts";
 import type { StoredSwap } from "./swap.ts";
 import { errorMessage } from "../../app/readError.ts";
+import type { SheetAction } from "./actions.ts";
 
 export const CLOCK_SYSVAR: Address = "SysvarC1ock11111111111111111111111111111111";
 
-/** What the person can choose in the sheet. Each has its own intent (contracts `SignAction`). */
-export type SheetAction = "approve" | "reject" | "cancel" | "execute" | "approveAndExecute";
-
-export const SHEET_ACTIONS: readonly SheetAction[] = ["approve", "reject", "cancel", "execute", "approveAndExecute"];
+export type { SheetAction } from "./actions.ts";
+export { SHEET_ACTIONS } from "./actions.ts";
 
 /**
  * The decoder the sheet renders with. It receives exactly the bytes the intent hashes. `rpc` and
