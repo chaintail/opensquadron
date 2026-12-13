@@ -1,7 +1,7 @@
 /**
  * Server-side proposal auditor duty (PLAN section 3.7, task AGT-05).
  *
- * Watches or scans a squadron for every new open proposal from any member, runs the full
+ * Scans a recent window and exact decisions reported by the watcher, runs the full
  * `@opensquadron/intel` suite (proposal checks, market checks, token security and holder checks),
  * pushes exactly one `audit.verdict` notification per proposal through the SRV-05 notification
  * interface, and deduplicates across restarts using the runner's append-only `AgentAuditStore`.
@@ -15,7 +15,7 @@ import type {
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, NamedReadingSchema } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord, NamedReading, Policy } from "@opensquadron/contracts/agentic";
-import { loadProposals, loadSquadron } from "@opensquadron/squads";
+import { loadProposalHistory, loadProposals, loadSquadron } from "@opensquadron/squads";
 import { withAgentMemberKind } from "../runner/index.ts";
 import type { RunnerScheduleHandle, WatcherTriggerEvent } from "../runner/index.ts";
 import { computeInputsHash } from "../runner/server.ts";
@@ -34,6 +34,15 @@ import {
 
 export const DEFAULT_AUDIT_INTERVAL_MS = 60_000;
 export const DEFAULT_AUDIT_HISTORY_LIMIT = 50;
+/** A host may coalesce many lifecycle events into one scan. Keep its additional RPC work finite. */
+export const MAX_WATCHER_AUDIT_HINTS = 4;
+
+export function watcherProposalIndex(detail?: string): U64 | undefined {
+  const raw = detail && /^proposal:([1-9][0-9]{0,19})$/.exec(detail)?.[1];
+  if (!raw) return undefined;
+  const parsed = U64Schema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
 
 /**
  * Deterministic SHA-256 notification dedupe key, matching SRV-05 `notificationMessage` byte for byte:
@@ -211,8 +220,9 @@ export class ProposalAuditor {
    * Runs `@opensquadron/intel`, sends one `audit.verdict` notification and
    * records the run in the append-only store for each decision.
    */
-  scan(trigger = "schedule"): Promise<AuditScanResult> {
-    const execute = (): Promise<AuditScanResult> => this.#scanOnce(trigger);
+  scan(trigger = "schedule", watcherIndexes: readonly U64[] = []): Promise<AuditScanResult> {
+    const hints = new Set(watcherIndexes.slice(0, MAX_WATCHER_AUDIT_HINTS).map(index => U64Schema.parse(index)));
+    const execute = (): Promise<AuditScanResult> => this.#scanOnce(trigger, hints);
     const next = this.#queue.then(execute, execute);
     this.#queue = next.then(() => undefined, () => undefined);
     return next;
@@ -233,7 +243,8 @@ export class ProposalAuditor {
   /** Handles a watcher proposal trigger for this squadron; ignores other squadrons and event kinds. */
   async handleWatcherEvent(event: WatcherTriggerEvent): Promise<AuditScanResult | null> {
     if (event.multisig !== this.#multisig || event.kind !== "watcher.proposal") return null;
-    return this.scan("watcher.proposal");
+    const index = watcherProposalIndex(event.detail);
+    return this.scan("watcher.proposal", index ? [index] : []);
   }
 
   /** Starts a non-overlapping polling loop; `close()` stops the timer and drains any active scan. */
@@ -463,7 +474,23 @@ export class ProposalAuditor {
     };
   }
 
-  async #scanOnce(trigger: string): Promise<AuditScanResult> {
+  async #loadByIndex(snapshot: SquadronSnapshot, index: U64): Promise<ProposalView | undefined> {
+    if (index === "0" || BigInt(index) > BigInt(snapshot.transactionIndex)) return;
+    const rows = this.#options.loadProposals
+      ? await this.#options.loadProposals(this.#options.rpc, this.#multisig, {
+        limit: 1,
+        ...(index === "18446744073709551615" ? {} : { beforeIndex: (BigInt(index) + 1n).toString() }),
+        minContextSlot: snapshot.slot,
+      })
+      : await loadProposalHistory(this.#options.rpc as Rpc, this.#multisig, {
+        mode: { index }, minContextSlot: snapshot.slot, expectedTransactionIndex: snapshot.transactionIndex,
+      });
+    const [row] = rows;
+    if (rows.length !== 1 || row?.multisig !== this.#multisig || row.index !== index || !row.read.match) return;
+    return row;
+  }
+
+  async #scanOnce(trigger: string, hints: ReadonlySet<U64>): Promise<AuditScanResult> {
     const result: AuditScanResult = {
       multisig: this.#multisig,
       inspected: 0,
@@ -479,9 +506,15 @@ export class ProposalAuditor {
     const observedAt = this.#now();
     const snapshot = await this.#loadSnapshot();
     const rows = await this.#loadRecentProposals(snapshot);
-    const candidates = rows
-      .filter((p) => p.multisig === this.#multisig && isAuditableProposal(p))
-      .sort((a, b) => (BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0));
+    const candidates = rows.filter((p) => p.multisig === this.#multisig && isAuditableProposal(p));
+    // A watcher event is an index hint only. Re-read the exact PDA before considering an older
+    // decision. Keep the history used for pattern checks at its original recent window.
+    for (const index of hints) {
+      if (alreadyAudited.has(index) || rows.some(row => row.index === index)) continue;
+      const target = await this.#loadByIndex(snapshot, index);
+      if (target && isAuditableProposal(target)) candidates.push(target);
+    }
+    candidates.sort((a, b) => (BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0));
 
     result.inspected = candidates.length;
     const pending: ProposalView[] = [];
@@ -535,24 +568,9 @@ export class ProposalAuditor {
     const observedAt = this.#now();
     const snapshot = await this.#loadSnapshot();
     const rows = await this.#loadRecentProposals(snapshot);
-    let target = rows.find((p) => p.multisig === this.#multisig && p.index === index);
-    if (!target) {
-      const one = this.#options.loadProposals
-        ? await this.#options.loadProposals(this.#options.rpc, this.#multisig, {
-          limit: 1,
-          beforeIndex: (BigInt(index) + 1n).toString(),
-          minContextSlot: snapshot.slot,
-        })
-        : await loadProposals(this.#options.rpc as Rpc, this.#multisig, {
-          limit: 1,
-          beforeIndex: (BigInt(index) + 1n).toString(),
-          minContextSlot: snapshot.slot,
-        });
-      const candidate = one[0];
-      if (!candidate || candidate.multisig !== this.#multisig || candidate.index !== index) return null;
-      target = candidate;
-    }
-    if (!isAuditableProposal(target)) return null;
+    const target = rows.find((p) => p.multisig === this.#multisig && p.index === index)
+      ?? await this.#loadByIndex(snapshot, index);
+    if (!target || !isAuditableProposal(target)) return null;
 
     const [{ decodedByIndex, history }, { policy, treasury }] = await Promise.all([
       this.#decodeHistory(rows, snapshot, observedAt),

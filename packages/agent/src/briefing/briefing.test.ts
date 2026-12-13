@@ -1291,7 +1291,7 @@ test("runBriefingDuty never crashes on failing market, positions, or proposals a
   assert.equal(briefingStore.latest(f.snapshot.multisig), null);
   assert.match(rendered.text, /HTTP 429 rate limited/);
   assert.match(rendered.text, /Positions source is missing/);
-  assert.match(rendered.text, /Proposals source is missing/);
+  assert.match(rendered.text, /verify the full proposal list/);
   assert.equal(formatUsd("-12.40"), "\u2212$12.40");
   assert.equal(formatUsd("1290.42", { signed: true }), "+$1,290.42");
 });
@@ -1317,7 +1317,7 @@ test("duty uses the completed read clock and refuses expired or interrupted base
   const f = loadContractFixtures();
   const multisig = f.snapshot.multisig;
   const at = 1796385600000;
-  for (const scenario of ["ok", "wrong", "expired", "paused", "future", "no proposals response", "mismatch"]) {
+  for (const scenario of ["ok", "wrong", "expired", "paused", "future", "no proposals response", "mismatch", "slow history"]) {
     const briefingStore = new MemoryBriefingStore();
     let now = at;
     const source: TreasurySource = {
@@ -1346,6 +1346,7 @@ test("duty uses the completed read clock and refuses expired or interrupted base
       multisig, now: () => now, source, market, briefingStore, isPaused: () => scenario === "paused",
       proposals: async () => {
         if (scenario === "no proposals response") throw new Error("request interrupted");
+        if (scenario === "slow history") now += 60_001;
         if (scenario === "mismatch") {
           const p = f.proposals[4]!;
           return [{ ...p, read: { ...p.read, match: false } }];
@@ -1360,6 +1361,11 @@ test("duty uses the completed read clock and refuses expired or interrupted base
     } else {
       assert.equal(briefingStore.latest(multisig), null, scenario);
       assert.equal(result.briefing, null, scenario);
+      if (scenario === "slow history") {
+        assert.match(result.summary.text, /pending proposals are unavailable/i);
+        assert.match(result.text, /proposal list is out of date/);
+        assert.equal(result.sections[3]?.emptyText, undefined);
+      }
     }
   }
 });

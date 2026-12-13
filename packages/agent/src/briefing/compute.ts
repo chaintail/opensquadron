@@ -967,7 +967,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const pendingRows: RenderedBriefingRow[] = [];
 
   if (!proposals || proposalsIncomplete || proposalsOld) {
-    const reason = !proposals ? "Proposals source is missing."
+    const reason = !proposals ? "Couldn’t verify the full proposal list. Refresh to try again."
       : proposalsIncomplete ? "Some proposal accounts could not be verified. Refresh to check the full list."
       : "The proposal list is out of date. Refresh before acting.";
     pendingMissingReasons.push(reason);

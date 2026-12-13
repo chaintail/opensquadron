@@ -33,6 +33,7 @@ import { advance, approve, createVaultTransaction, makeSvm, propose, requireSucc
 import type { Svm } from "@opensquadron/testkit";
 import { NotificationStore } from "../../notify/index.ts";
 import { localRpc } from "../../watcher/test-rpc.ts";
+import { historyRpc, retainedRows } from "./tests/history-rpc.ts";
 import { Auth } from "../../core/auth.ts";
 import { encodeBase58 } from "../../core/base58.ts";
 import { loadConfig } from "../../core/config.ts";
@@ -3378,6 +3379,134 @@ test("readiness checks zero and duplicate token rows and the oldest venue source
   scenario = "old mark";
   await assert.rejects(source.positions(snapshot), /invalid treasury evidence/i);
   assert.ok(createConfiguredPerpsVenues().some(v => v.id === "jupiter" && "positionsWithEvidence" in v));
+});
+
+for (const count of [49, 50, 51, 1001]) {
+  test("default scheduled briefing preserves the older approval at " + count + " retained records", async t => {
+    const { core, close } = makeCore(":memory:");
+    t.after(close);
+    const { rpc, multisig, reads, calls } = historyRpc(BigInt(count), retainedRows(count));
+    const host = createAgentHost(core, {
+      rpc, now: () => NOW, keys: null, allowedSquadrons: [multisig],
+      source: { snapshot: m => loadSquadron(rpc, m), balances: async () => [], positions: async () => [] },
+    });
+    host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: NOW });
+    await host.pollAll();
+    const stored = await host.briefingStore.latest(multisig);
+    assert.deepEqual(stored?.briefing.pending.map(p => [p.transactionIndex, p.status]), [["1", "approved"]]);
+    assert.match(stored?.briefing.summary?.text ?? "", /proposal #1 is approved/i);
+    assert.equal(stored?.baseline.proposals?.length, Math.min(count, 51));
+    assert.equal((await host.listBriefings(multisig)).length, 1);
+    assert.deepEqual(calls, { listings: 0, forbidden: 0 });
+    assert.ok(reads.every(r => r.options?.minContextSlot === 100));
+    assert.equal(reads.length, Math.ceil(count / 100) + 4);
+    if (count > 51) assert.ok(!reads.some(r => r.keys.includes(transactionPda(multisig, 2n))));
+  });
+}
+
+test("default briefing never persists interrupted, mismatched, unbounded or timed-out pending totals", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const { rpc, multisig, calls } = historyRpc(1050n, [[1n, "approved"]]);
+  let now = NOW;
+  const original = rpc.readVerified.bind(rpc);
+  const host = createAgentHost(core, {
+    rpc, now: () => now, keys: null, allowedSquadrons: [multisig],
+    source: { snapshot: m => loadSquadron(rpc, m), balances: async () => [], positions: async () => [] },
+  });
+  host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: now });
+  const first = await host.runBriefing(multisig);
+  assert.equal(first.briefing?.pending[0]?.transactionIndex, "1");
+  const previous = await host.briefingStore.latest(multisig);
+  const getAccount = rpc.getAccount.bind(rpc);
+  for (const scenario of ["interrupted", "mismatched", "unbounded", "timed out"]) {
+    now += 86_400_000;
+    let page = 0;
+    const large = historyRpc(10001n, []);
+    rpc.getAccount = scenario === "unbounded" ? large.rpc.getAccount : getAccount;
+    rpc.readVerified = async (keys, options) => {
+      if (scenario === "unbounded") return large.rpc.readVerified(keys, options);
+      if (keys[0] !== multisig && ++page === 2) {
+        if (scenario === "interrupted") throw new Error("RPC refused the second page");
+        if (scenario === "timed out") throw new DOMException("Read timed out", "TimeoutError");
+        const result = await original(keys, options);
+        result.read.match = false;
+        return result;
+      }
+      return original(keys, options);
+    };
+    const failed = await host.runBriefing(multisig);
+    assert.equal(failed.briefing, null, scenario);
+    assert.equal(failed.sections[3]?.status, "missing");
+    assert.equal(failed.sections[3]?.emptyText, undefined);
+    assert.match(failed.summary.text, /pending proposals are unavailable/i);
+    assert.deepEqual(await host.briefingStore.latest(multisig), previous);
+    assert.equal((await host.listBriefings(multisig)).length, 1);
+  }
+  rpc.readVerified = original;
+  rpc.getAccount = getAccount;
+  await host.pollAll();
+  assert.equal((await host.listBriefings(multisig)).length, 2);
+  assert.deepEqual(calls, { listings: 0, forbidden: 0 });
+});
+
+test("a stalled scheduled history is cancelled, drains and can retry without an empty baseline", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const { rpc, multisig } = historyRpc(2n, [[1n, "approved"]]);
+  let now = NOW;
+  const host = createAgentHost(core, {
+    rpc, now: () => now, keys: null, allowedSquadrons: [multisig], pollSquadronTimeoutMs: 120,
+    source: { snapshot: m => loadSquadron(rpc, m), balances: async () => [], positions: async () => [] },
+  });
+  host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: now });
+  const original = rpc.readVerified.bind(rpc);
+  let observed: AbortSignal | undefined;
+  rpc.readVerified = async (keys, options) => {
+    if (keys[0] === multisig) return original(keys, options);
+    observed = (options as { signal: AbortSignal }).signal;
+    return new Promise(() => {});
+  };
+  // The production poll timer is intentionally unref'ed.
+  const guard = setTimeout(() => {}, 2000);
+  try {
+    await host.pollAll();
+    await host.drain();
+  } finally { clearTimeout(guard); }
+  assert.equal(observed?.aborted, true);
+  assert.equal(await host.latestBriefing(multisig), null);
+  rpc.readVerified = original;
+  now += 60_000;
+  await host.pollAll();
+  assert.deepEqual((await host.latestBriefing(multisig))?.pending.map(p => p.transactionIndex), ["1"]);
+});
+
+test("a coalesced watcher burst rechecks up to four older approvals without replaying alerts", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const { rpc, multisig, calls } = historyRpc(55n, retainedRows(55, 5));
+  const deliveries: string[] = [];
+  let now = NOW;
+  const host = createAgentHost(core, {
+    rpc, now: () => now, keys: null, allowedSquadrons: [multisig], webOrigin: "https://app.opensquadron.com",
+    source: { snapshot: m => loadSquadron(rpc, m), balances: async () => [], positions: async () => [] },
+    auditNotify: n => { deliveries.push(n.index); },
+  });
+  host.store.saveProfile(multisig, { duties: ["audit"], updatedAt: now });
+  for (let i = 25; i >= 1; --i) {
+    host.enqueueWatcherEvent({ kind: "watcher.proposal", multisig, detail: "proposal:" + i });
+  }
+  await host.drain();
+  assert.deepEqual(deliveries, ["1", "2", "3", "4"]);
+  assert.ok(calls.listings <= 2);
+  // A fifth event inside the minimum interval can be picked up by the next scheduled turn.
+  await host.handleWatcherEvent({ kind: "watcher.proposal", multisig, detail: "proposal:5" });
+  await host.handleWatcherEvent({ kind: "watcher.proposal", multisig, detail: "proposal:2" });
+  now += 60_000;
+  await host.pollAll();
+  await host.drain();
+  assert.deepEqual(deliveries, ["1", "2", "3", "4", "5"]);
+  assert.equal(calls.forbidden, 0);
 });
 
 test("readiness retries an unavailable scheduled briefing using keyless prices, then respects daily cadence", async t => {
