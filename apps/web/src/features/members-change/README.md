@@ -41,7 +41,14 @@ as `createSquadsConfigBuilders` does; the screen lists them first and the intent
    `Vec<ConfigAction>` of the shown actions (`borsh.ts`). Nothing in the intent comes from the prepared
    transaction.
 5. The actions are decoded again from the checked bytes and must equal the shown list. Then the hold
-   unlocks; the wallet returns the same message or nothing is sent.
+   unlocks. The reply must carry the original message and the connected payer’s valid Ed25519 signature.
+6. Before broadcast, the app rechecks live permissions and fees, confirms both RPC networks and
+   reserves a public receipt for the selected network, squadron and creator. Only the signature,
+   proposal index and last valid block height survive a reload. Other configuration screens share
+   this receipt. Open Propose change in Members to recover an interrupted request.
+7. A status check never opens the wallet or resubmits bytes. Both providers must match the
+   selected network before the lookup and again before a terminal result clears that exact receipt.
+   A provider change, lost storage or uncertain confirmation keeps the change pending.
 
 ## Data
 

@@ -293,11 +293,11 @@ export function toBase64(tx: VersionedTransaction): string {
   return btoa(s);
 }
 
-/** An already-signed config proposal held until confirmed, failed, or proven expired on both endpoints. */
+/** The review context remains in memory. Only the public receipt is persisted. */
 export interface PendingConfig {
   readonly value: Prepared;
-  readonly signedB64: string;
-  readonly signature: string;
+  readonly receipt: import("../send/receipt.ts").Submission;
+  readonly receiptKey: string;
 }
 
 export interface BroadcastConfigOptions {
@@ -317,7 +317,7 @@ export function broadcastPreparedConfig(options: BroadcastConfigOptions): Promis
     rpc: device.rpc,
     ...(device.broadcast ? { endpoints: device.broadcast.endpoints, checkBlockhashExpiry: device.broadcast.checkBlockhashExpiry } : {}),
     ...broadcastOptions,
-    signed: signedB64,
+    signed: resumeOnly ? "" : signedB64,
     ...(signature ? { signature } : {}),
     lastValidBlockHeight,
     resumeOnly,

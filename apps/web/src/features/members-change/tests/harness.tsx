@@ -22,6 +22,9 @@ registerMobileWallet();
 const which = new URLSearchParams(window.location.search).get("case") ?? "default";
 
 const data = createFixtureData();
+// Only signing cases replace the controller. All ordinary read cases keep their recording.
+const payer = (window as unknown as { __sendWallet?: { testPayer?: string } }).__sendWallet?.testPayer;
+if (payer) data.snapshot.members.find(m => m.key === CONTROLLER)!.key = payer;
 const timing = which.startsWith("timing");
 const multisig = timing ? multisigPda(data.snapshot.createKey) : MULTISIG;
 
