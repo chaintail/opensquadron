@@ -4,15 +4,15 @@ import { associatedTokenAddress, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@open
 import { vaultPda } from "@opensquadron/squads";
 import { GENESIS_HASH } from "../../app/cluster.ts";
 import type { AccountBalance } from "../../data/api/index.ts";
-import { key, signer, signature, sol, token, reference, MINT, TOKEN, OTHER, settings } from "./e2e/vaultSource.ts";
+import { key, signer, signature, sol, token, solChange, tokenChange, innerToken, rpcJson, reference, MINT, TOKEN, OTHER, settings } from "./e2e/vaultSource.ts";
 import { readTransfers, type TransferRecord, type TransferRequest } from "./readTransfers.ts";
-import { tokenTargets, transferVaults, validTransferSignature, type TransferTarget } from "./vaultTransfers.ts";
+import { netChange, tokenTargets, transferVaults, validTransferSignature, type TransferTarget } from "./vaultTransfers.ts";
 
 const multisig = key(9);
 const vault = { index: 1, address: vaultPda(multisig, 1) };
 const target = { kind: "sol", address: vault.address } as const;
 const source = signer.toBase58();
-const selected: TransferTarget = { kind: "token", address: TOKEN, associated: false, frozen: false,
+const selected: TransferTarget = { kind: "token", address: TOKEN, owner: vault.address, associated: false, frozen: false,
   program: TOKEN_PROGRAM, decimals: 6, mint: MINT, slot: 800 };
 const tokenBalance: AccountBalance = {
   holder: "vault", owner: vault.address, vaultIndex: 1, amount: "425",
@@ -37,7 +37,7 @@ function providers(t: TestContext) {
     const result = method === "getGenesisHash"
       ? GENESIS_HASH[secondary && state.wrong ? "devnet" : "mainnet-beta"] : await state.reply(call);
     if (result instanceof Response) return result;
-    return Response.json({ jsonrpc: "2.0", id, result });
+    return new Response(rpcJson({ jsonrpc: "2.0", id, result }), { headers: { "Content-Type": "application/json" } });
   });
   const read = (request: TransferRequest = sig(), scope: TransferTarget = target, signal = new AbortController().signal) =>
     readTransfers(settings, scope, request, signal);
@@ -125,7 +125,7 @@ test("reject bad signature lengths, zeros, and wrong clusters before any transac
   assert.deepEqual(calls.map(c => c.method), ["getGenesisHash", "getGenesisHash"]);
 });
 
-test("unknown, failed, unrelated, mixed or unsupported calls never yield an amount", async t => {
+test("unknown, failed, unrelated, mixed or unsupported calls never yield a direct instruction amount", async t => {
   const { state, read } = providers(t);
   const incoming = sol(vault.address);
   const ix = incoming.transaction.message.instructions[0]!;
@@ -228,4 +228,59 @@ test("cancelling mid-read aborts transport and prevents later records", async t 
   await assert.rejects(read(recent, target, controller.signal), { name: "AbortError" });
   assert.ok(calls.find(c => c.method === "getTransaction")?.init.signal?.aborted);
   assert.ok(calls.every(c => c.params[0] !== signature(2)));
+});
+test("net changes preserve one unit, exact u64 levels and measured zero independently of direct instructions", () => {
+  const max = "18446744073709551615", prev = "18446744073709551614";
+  const change = (beforeRaw: string, afterRaw: string, account: TransferTarget) => netChange(
+    { kind: "observed", beforeRaw, afterRaw }, account,
+  );
+  assert.deepEqual(change(prev, max, target), { raw: "1", sign: "+", amount: "0.000000001" });
+  assert.deepEqual(change(max, prev, selected), { raw: "1", sign: "−", amount: "0.000001" });
+  assert.deepEqual(change(max, max, target), { raw: "0", sign: "", amount: "0" });
+  assert.deepEqual(change(max, "0", selected), { raw: max, sign: "−", amount: "18446744073709.551615" });
+  assert.equal(change("0", "1", { ...selected, decimals: 255 }).amount, "0." + "0".repeat(254) + "1");
+});
+
+test("one finalized signature shows a v0 inner token gain without inferring either transfer account", async t => {
+  const { state, calls, read } = providers(t);
+  const mixed = innerToken(vault.address);
+  state.reply = () => mixed;
+  const result = (await read(sig(3), selected)).records[0];
+  assert.ok(result && "balance" in result);
+  assert.deepEqual(result.balance, { kind: "observed", beforeRaw: "9007199254740993", afterRaw: "9007199255740994" });
+  assert.equal(result.evidence.kind, "unknown");
+  assert.doesNotMatch(JSON.stringify(result), new RegExp(OTHER + "|token=|history-one"));
+  assert.deepEqual(calls.map(c => c.method), ["getGenesisHash", "getGenesisHash", "getTransaction", "getTransaction"]);
+  const changedOwner = innerToken(key(12));
+  state.reply = () => changedOwner;
+  const altered = (await read(sig(3), selected)).records[0];
+  assert.ok(altered && "balance" in altered);
+  assert.deepEqual(altered.balance, { kind: "unavailable", reason: "identity" });
+});
+
+test("checked instruction and net credit remain distinct through known, unknown and disputed records", async t => {
+  const { state, read } = providers(t);
+  const account = { ...selected, program: TOKEN_2022_PROGRAM };
+  const deposit = tokenChange(vault.address, 0n, 999_999n, account.program);
+  state.reply = () => deposit;
+  const item = (await read(sig(2), account)).records[0];
+  assert.ok(item && "balance" in item && item.evidence.kind === "instruction");
+  assert.equal(item.evidence.raw, "1000001");
+  assert.deepEqual(item.balance, { kind: "observed", beforeRaw: "0", afterRaw: "999999" });
+  const first = { ...deposit, meta: { ...deposit.meta, preTokenBalances: [] } };
+  state.reply = () => first;
+  const missing = (await read(sig(2), account)).records[0];
+  assert.ok(missing && "balance" in missing && missing.evidence.kind === "instruction");
+  assert.deepEqual(missing.balance, { kind: "unavailable", reason: "token-before" });
+  state.reply = call => call.secondary ? first : deposit;
+  assert.deepEqual((await read(sig(2), account)).records, [{ signature: signature(2), issue: "different" }]);
+});
+
+test("a mismatch between the reference and balance transaction suppresses net and instruction data", async t => {
+  const { state, read } = providers(t);
+  const row = solChange(vault.address, 9_007_199_254_740_993n, 1n);
+  for (const patch of [{ slot: row.slot - 1 }, { err: "failed" }]) {
+    state.reply = c => c.method === "getSignaturesForAddress" ? [{ ...reference(row), ...patch }] : row;
+    assert.deepEqual((await read(recent)).records, [{ signature: signature(1), issue: "different" }]);
+  }
 });

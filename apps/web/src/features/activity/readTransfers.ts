@@ -1,5 +1,5 @@
 import type { SignatureHistoryEntry } from "@opensquadron/contracts";
-import { ProtocolError, rateLimitOf, SolanaRpc } from "@opensquadron/solana";
+import { ProtocolError, rateLimitOf, SolanaRpc, type HistoryBalance } from "@opensquadron/solana";
 import { endpointPair, type Settings } from "../../app/settings.ts";
 import { SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import { directTransfer, validTransferSignature, type TransferEvidence, type TransferTarget } from "./vaultTransfers.ts";
@@ -9,7 +9,7 @@ export type TransferRequest = { kind: "recent" } | { kind: "signature"; signatur
 type Issue = "network" | "offline" | "invalid" | "different" | "missing" | "limited" | "unchecked";
 export type TransferRecord = { signature: string } & (
   | { issue: Issue }
-  | { slot: number; blockTime: number | null; evidence: TransferEvidence }
+  | { slot: number; blockTime: number | null; balance: HistoryBalance; evidence: TransferEvidence }
 );
 export type TransferRead = {
   request: TransferRequest; startedAt: number; finishedAt: number; records: TransferRecord[]; issue?: Issue;
@@ -66,8 +66,8 @@ function agrees(source: Source, read: { match: boolean; endpoints: [string, stri
 }
 
 async function readOne(source: Source, target: TransferTarget, signature: string, listed?: SignatureHistoryEntry): Promise<TransferRecord> {
-  const { transaction: tx, staticHeader, read } = await source.rpc.getTransactionVerified(signature, {
-    commitment: "finalized", includeStaticHeader: true,
+  const { transaction: tx, staticHeader, read, balance } = await source.rpc.getTransactionVerified(signature, {
+    commitment: "finalized", includeStaticHeader: true, balanceFor: target,
   });
   if (!agrees(source, read)) return { signature, issue: "different" };
   if (!tx) return { signature, issue: "missing" };
@@ -76,7 +76,7 @@ async function readOne(source: Source, target: TransferTarget, signature: string
   const blockTime = tx.blockTime == null ? null : tx.blockTime * 1000;
   if (blockTime !== null && (!Number.isSafeInteger(blockTime) || blockTime <= 0 || blockTime > Date.now()))
     return { signature, issue: "invalid" };
-  return { signature, slot: tx.slot, blockTime, evidence: directTransfer(tx, staticHeader, target) };
+  return { signature, slot: tx.slot, blockTime, balance, evidence: directTransfer(tx, staticHeader, target) };
 }
 
 /** No query cache, storage, background refresh or parallel transaction fan-out. */
