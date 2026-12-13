@@ -12,7 +12,7 @@ import type { FixtureData } from "../../../data/fixture/index.ts";
 import { OBSERVED_AT, PINNED_NOW } from "../../proposals/tests/support.ts";
 
 export type Scenario =
-  | "default" | "stop" | "review" | "perp" | "gap" | "oldprice" | "unknownprice" | "unflagged" | "mismatch" | "loading" | "error" | "stale" | "slow";
+  | "default" | "stop" | "review" | "perp" | "gap" | "oldprice" | "unknownprice" | "unflagged" | "mismatch" | "loading" | "error" | "stale" | "slow" | "obsolete";
 
 const RPC = "https://api.mainnet-beta.solana.com";
 
@@ -88,6 +88,14 @@ export function edit(scenario: Scenario): FixtureData {
   data.proposals.push(paid);
   data.intelByIndex["11"] = served(paid, data).map((f) => (f.check === "recipient.novelty" ? { ...f, verdict: "review" as const, title: "First payment", code: "NEW_RECIPIENT" as const } : f));
 
+  if (scenario === "obsolete") {
+    const row = data.proposals.find(p => p.kind === "config")!;
+    row.status = "approved";
+    row.stale = true;
+    row.actions = [{ kind: "config", op: "changeThreshold", before: "", after: "2 approvals" }];
+    row.creator = data.snapshot.members.find(m => m.kind === "agent")!.key;
+    data.intelByIndex[row.index] = served(row, data);
+  }
   if (scenario === "perp") {
     for (const m of data.markets) if (m.venue === "jupiter" && m.symbol === "SOL") m.mark = composite("139.50", "139.52");
     data.intelByIndex["6"] = [];
