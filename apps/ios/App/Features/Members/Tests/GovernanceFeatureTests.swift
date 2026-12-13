@@ -68,13 +68,17 @@ private actor GovernanceAppRPC: RpcTransport {
                 ])
             }))
         case "getTransaction":
-            guard let signature = params.first?.stringValue,
+            guard params.last?["maxSupportedTransactionVersion"] == .int(1),
+                  let signature = params.first?.stringValue,
                   let n = try Base58.decodeSignature(signature).first else { throw ActivityReadError.malformed }
             let vault = try SquadsPda.vault(multisig: Self.multisig, index: 0).address
             let keys = [Self.wallet, vault, DecodePrograms.system].map(JSONValue.string)
             let message: JSONValue = .object([
-                "header": .object(["numRequiredSignatures": .int(1)]), "accountKeys": .array(keys),
-                "instructions": .array([.object(["programIdIndex": .int(2)])])
+                "header": .object(["numRequiredSignatures": .int(1), "numReadonlySignedAccounts": .int(0),
+                                  "numReadonlyUnsignedAccounts": .int(1)]),
+                "accountKeys": .array(keys), "recentBlockhash": .string(DecodePrograms.system),
+                "instructions": .array([.object(["programIdIndex": .int(2), "accounts": .array([.int(0), .int(1)]),
+                    "data": .string(Base58.encode(Data([2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0])))])])
             ])
             let meta: JSONValue = .object([
                 "err": .null, "fee": .int(5_000),
@@ -83,7 +87,7 @@ private actor GovernanceAppRPC: RpcTransport {
             ])
             return reply(.object([
                 "transaction": .object(["signatures": .array([.string(signature)]), "message": message]),
-                "meta": meta, "slot": .int(1_200 - Int(n)), "blockTime": .null
+                "meta": meta, "slot": .int(1_200 - Int(n)), "blockTime": .null, "version": .string("legacy")
             ]))
         default: throw RpcError.protocolViolation("Only read-only RPC calls are supported")
         }
@@ -216,6 +220,8 @@ final class GovernanceFeatureTests: XCTestCase {
         XCTAssertEqual(model.details.count, 4)
         let first = try XCTUnwrap(model.entries.first)
         let detail = try await model.detail(first)
+        XCTAssertEqual(detail.format, .legacy)
+        XCTAssertNil(detail.config)
         XCTAssertEqual(ActivitySummary.title(detail, mint: "SOL"), "+0.000000001 SOL")
         XCTAssertEqual(ActivitySummary.title(detail, mint: RPC.limit), "Token balance unavailable")
         let requests = await rpc.calls

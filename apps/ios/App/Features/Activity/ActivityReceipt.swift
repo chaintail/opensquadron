@@ -90,9 +90,22 @@ struct ActivityReceipt: View {
             ForEach(Array(record.signers.enumerated()), id: \.offset) { index, key in
                 ReviewKey(index == 0 ? "Signer · Fee payer" : "Signer", key)
             }
-            LabeledContent("Network fee", value: SendAmount.sol(record.feeLamports))
+            LabeledContent("Transaction format", value: record.format.rawValue)
+            ReviewKey("Network fee", SendAmount.sol(record.feeLamports))
         } header: { Text("Signed by") } footer: {
             Text("A signer can pay the network fee without being the owner of every affected account.")
+        }
+        if let config = record.config {
+            Section {
+                ActivityConfigRows(
+                    fee: config.priorityFee, units: config.computeUnitLimit,
+                    dataLimit: config.loadedAccountsDataSizeLimit, heap: config.heapSize
+                )
+            } header: {
+                Text("Signed v1 settings")
+            } footer: {
+                Text("The priority fee is one total in lamports, included in the network fee. The signed settings control these limits. Compute Budget instructions have no effect on them.")
+            }
         }
     }
 
