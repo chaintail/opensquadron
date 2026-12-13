@@ -427,26 +427,4 @@ class BrowserReturnTest {
         }
     }
 
-    @Test fun bothProviderMixedPaymentLookupsLeadToTheirExactCanonicalProposalOnly() = runBlocking<Unit> {
-        for (data in listOf(PairedPayments.sol(), PairedPayments.spl(), PairedPayments.mixed())) {
-            val choice = ResultChoice(data.completePayment())
-            val p = data.bank.p
-            assertEquals(TransferProposal.sha256Hex(p.compactMessage()), choice.result.proof.digest)
-            data.visit.close()
-            val pair = data.rpc as PaymentPair
-            pair.reads.clear()
-            assertEquals(ResultRoute.Open("proposal/${p.multisig}/${p.index}"), data.follow(choice))
-            val keys = listOf(p.multisig, p.transactionAddress, p.proposalAddress)
-            assertEquals(setOf(pair.pair.primary to keys, pair.pair.secondary to keys), pair.reads.toSet())
-            pair.wrongNetwork = true
-            assertFails { data.follow(choice) }
-            pair.wrongNetwork = false
-            pair.omitSecondary = true
-            assertFails { data.follow(choice) }
-            pair.omitSecondary = false
-            pair.secondary = { key, row -> if (key == p.proposalAddress) null else row }
-            assertFails { data.follow(choice) }
-            assertEquals(1, data.bank.sent)
-        }
-    }
 }

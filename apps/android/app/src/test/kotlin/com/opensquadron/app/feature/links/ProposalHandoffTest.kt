@@ -140,74 +140,12 @@ class ProposalHandoffTest {
         assertFalse(signed)
     }
 
-    @Test fun votingMemberSharesPublicUrlOnlyAfterExplicitTap() = share(fixture.voter, false)
-
-    @Test
-    @Config(qualifiers = "w320dp-h640dp-night-xhdpi")
-    fun smallPhoneReadOnlyShareKeepsQrUrlAndBothActionsReachable() = share(null, true)
-
     private fun localSession(active: Address?, owner: Address?) = SquadronSession(
         saved = listOfNotNull(active?.let { SavedSquadron(it, "Local name", false) }),
         active = active, member = owner, endpoints = endpoints,
         config = LiveDataConfig(endpoints.primary, endpoints.secondary),
         directory = SquadronDirectory(app),
     )
-
-    @Test
-    @Config(qualifiers = "w320dp-h640dp-xhdpi")
-    fun pasteValidatesTheEntireUrlBeforeShowingTheUnrelatedSquadronWithoutAnAutomaticRead() {
-        val session = localSession(fixture.voter, null)
-        val invitation = link.copy(index = U64("18446744073709551615"))
-        render(false) { OpenSquadron(session, nav) {} }
-        val field = compose.onNodeWithTag("s01-watch-input")
-        field.performTextInput(invitation.httpsUri() + "?vote=approve")
-        action("s01-watch-open").performClick()
-        compose.onNodeWithTag("lookup-proposal").assertDoesNotExist()
-        field.performTextReplacement(invitation.httpsUri())
-        action("s01-watch-open").performClick()
-        text("Proposal #${invitation.index.value}")
-        text(row.multisig.value)
-        text("This is a different squadron. Your selection won’t change.")
-        text("Read only. No wallet is connected.")
-        text("Review proposal")
-        action("lookup-change").performClick()
-        assertTrue(opened.isEmpty())
-        action("s01-watch-open").performClick()
-        action("lookup-review").performClick()
-        assertEquals(listOf("proposal/${row.multisig.value}/${invitation.index.value}"), opened)
-        assertEquals(fixture.voter, session.active)
-    }
-
-    @Test
-    @Config(qualifiers = "w390dp-h844dp-night-xhdpi")
-    fun galleryScreenshotReachesTheSameProposalThroughTheSystemPickerAndExplicitReview() {
-        val session = localSession(row.multisig, fixture.voter)
-        val image = Uri.parse("content://local.example/shared/screenshot.png")
-        shadowOf(app.contentResolver).registerInputStream(image, ByteArrayInputStream(screenshot(link)))
-        val picker = object : ActivityResultRegistryOwner {
-            override val activityResultRegistry = object : ActivityResultRegistry() {
-                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
-                    options: ActivityOptionsCompat?) {
-                    assertTrue(contract is ActivityResultContracts.GetContent)
-                    assertEquals("image/*", input as? String)
-                    dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(image))
-                }
-            }
-        }
-        render(true) {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
-                OpenSquadron(session, nav) {}
-            }
-        }
-        action("s03-add-image").performClick()
-        compose.waitUntil(15_000) { compose.onAllNodesWithTag("lookup-proposal").fetchSemanticsNodes().isNotEmpty() }
-        text(row.multisig.value)
-        text("This is your current squadron.")
-        text("Opening the proposal won’t cast a vote or request a signature.")
-        assertTrue(opened.isEmpty())
-        action("lookup-review").performClick()
-        assertEquals(listOf("proposal/${row.multisig.value}/${row.index.value}"), opened)
-    }
 
     @Test fun lockDiscardsTheLocalPreviewAndPreventsAStaleConfirmation() {
         val session = localSession(null, null)

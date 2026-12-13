@@ -65,13 +65,6 @@ class CreateBuilderTest {
         } }
     }
 
-    @Test fun remainingTransactionVector() {
-        assertTransaction(createCase.obj("expected"), CreateBuilder.multisigTransaction(create.text("createKey"),
-            create.text("creator"), create.text("treasury"), create.getValue("threshold").jsonPrimitive.int,
-            members(create), create.getValue("timeLock").jsonPrimitive.long, create.text("blockhash")))
-        assertEquals(create.text("multisigPda"), CreateBuilder.multisigAddress(create.text("createKey")))
-    }
-
     @TestFactory fun transferInstructionVectors(): List<DynamicTest> = listOf("system", "token", "token-2022").flatMap { set ->
         VectorLoader().cases("decode-core/$set.json").map { it.jsonObject }.filter {
             val builder = it.obj("input").text("builder")

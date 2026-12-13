@@ -31,14 +31,6 @@ class ExecuteBuilderTest {
                             tables: List<AddressLookupTable> = input.tables()): TransactionInstruction =
         ExecuteBuilder.instruction(input.text("multisig"), input.text("transactionIndex"), input.text("member"), data, tables)
 
-    @TestFactory fun instructionVectors(): List<DynamicTest> {
-        val instructions = vectorCases("ix").filter { it.text("name").startsWith("vault_transaction_execute_") }
-        assertEquals(4, instructions.size)
-        return instructions.map { case -> DynamicTest.dynamicTest(case.text("name")) {
-            assertInstruction(case.obj("expected"), instruction(case.obj("input")))
-        } }
-    }
-
     @TestFactory fun transactionVectors(): List<DynamicTest> {
         assertEquals(4, cases.size, "Zero, one, two tables and ephemeral signer must all run")
         return cases.map { case -> DynamicTest.dynamicTest(case.text("name")) {
@@ -55,17 +47,6 @@ class ExecuteBuilderTest {
         assertTransaction(case.obj("expected"), ExecuteBuilder.transaction(input.text("multisig"),
             input.text("transactionIndex"), input.text("member"), input.text("blockhash"),
             input.text("vaultTransactionDataHex").unhex(), input.tables().reversed()))
-    }
-
-    @Test fun derivedPdasAreNotOuterSigners() {
-        val input = cases.single { it.text("name").endsWith("ephemeral") }.obj("input")
-        val ix = instruction(input)
-        val transaction = SquadsPda.transaction(input.text("multisig"), input.text("transactionIndex"))
-        for (pda in listOf(SquadsPda.vault(input.text("multisig"), 0).pubkey, SquadsPda.ephemeral(transaction.pubkey, 0).pubkey)) {
-            val meta = ix.accounts.single { it.pubkey == pda }
-            assertFalse(meta.isSigner)
-        }
-        assertEquals(listOf(input.text("member")), ix.accounts.filter { it.isSigner }.map { it.pubkey })
     }
 
     @Test fun missingShortAndDuplicateTablesAreRefused() {

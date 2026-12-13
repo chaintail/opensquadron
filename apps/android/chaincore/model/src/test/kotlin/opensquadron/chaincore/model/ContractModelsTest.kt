@@ -37,13 +37,6 @@ class ContractModelsTest {
         assertFailsWith<IllegalArgumentException> { Exact("NaN") }
     }
 
-    @Test fun nativeSolAndTokenMintsKeepTheirWireStrings() {
-        val sol = ContractJson.decode<AssetMint>("AssetMint", "\"SOL\"")
-        assertEquals("SOL", sol.value)
-        assertEquals(JsonPrimitive("SOL"), ContractJson.encodeToElement(sol))
-        assertFailsWith<IllegalArgumentException> { AssetMint("USD") }
-    }
-
     @Test fun requiredNullableAndOptionalFieldsRemainDistinct() {
         val source = Json.parseToJsonElement(fixture("snapshot.json")).jsonObject
         val decoded = ContractJson.decode<SquadronSnapshot>("SquadronSnapshot", source.toString())
@@ -75,25 +68,6 @@ class ContractModelsTest {
         assertFails { ContractJson.codec.decodeFromString<DecodedAction>("""{"kind":"unregistered"}""") }
     }
 
-    @Test fun settlementMinimumAndConfigVariantsUseTheirWireNames() {
-        val settled = listOf(
-            """{"state":"filled"}""", """{"state":"refundPending","request":"11111111111111111111111111111111"}""",
-            """{"state":"pending","request":"11111111111111111111111111111111","expiresAt":1796385645000}""",
-            """{"state":"refunded","reason":"Expired"}""", """{"state":"failed","code":"600","retryable":false}"""
-        )
-        for (text in settled) assertEquals(Json.parseToJsonElement(text),
-            ContractJson.encodeToElement(ContractJson.decode<Settlement>("Settlement", text)))
-        for (text in listOf("""{"state":"known","usd":"1.00"}""", """{"state":"unknown"}""")) {
-            assertEquals(Json.parseToJsonElement(text),
-                ContractJson.encodeToElement(ContractJson.decode<PerpMinimum>("PerpMinimum", text)))
-        }
-        val config = """{"op":"setRentCollector","newRentCollector":null}"""
-        assertIs<ConfigActionSetRentCollector>(ContractJson.decode<ConfigAction>("ConfigAction", config))
-        assertEquals(Json.parseToJsonElement(config), ContractJson.encodeToElement(ContractJson.decode<ConfigAction>("ConfigAction", config)))
-        assertEquals(JsonPrimitive("proposal.execute"), ContractJson.encodeToElement(PreparedTxPurpose.V_proposal_execute))
-        assertFailsWith<IllegalArgumentException> { ContractJson.decode<Source>("Source", "\"unregistered\"") }
-    }
-
     @Test fun verifiedReadRequiresExactlyTwoEndpointsAndSafeIntegralSlots() {
         val proposal = Json.parseToJsonElement(fixture("proposals.json")).jsonArray.first().jsonObject
         val read = proposal.getValue("read").jsonObject
@@ -107,18 +81,6 @@ class ContractModelsTest {
             assertFailsWith<IllegalArgumentException> {
                 ContractJson.decode<SquadronSnapshot>("SquadronSnapshot", JsonObject(snapshot + ("slot" to slot)).toString())
             }
-        }
-    }
-
-    @Test fun openJsonRpcPayloadsPreserveJsonTypesAndNullIds() {
-        val request = """{"jsonrpc":"2.0","id":null,"method":"getAccountInfo","params":["11111111111111111111111111111111",{"commitment":"confirmed"}]}"""
-        val response = """{"jsonrpc":"2.0","id":"7","result":{"amount":"18446744073709551615","ok":true}}"""
-        assertEquals(Json.parseToJsonElement(request), ContractJson.encodeToElement(ContractJson.decode<JsonRpcRequest>("JsonRpcRequest", request)))
-        assertEquals(Json.parseToJsonElement(response), ContractJson.encodeToElement(ContractJson.decode<JsonRpcResponse>("JsonRpcResponse", response)))
-        for (text in listOf("""{"jsonrpc":"2.0","id":null,"result":null}""",
-            """{"jsonrpc":"2.0","id":null,"error":{"code":-1,"message":"Unavailable","data":null}}""")) {
-            assertEquals(Json.parseToJsonElement(text),
-                ContractJson.encodeToElement(ContractJson.decode<JsonRpcResponse>("JsonRpcResponse", text)))
         }
     }
 

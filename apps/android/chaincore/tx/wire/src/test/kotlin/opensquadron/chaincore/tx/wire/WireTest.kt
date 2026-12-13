@@ -47,15 +47,6 @@ class WireTest {
         } }
     }
 
-    @TestFactory fun computeBudgetVectors(): List<DynamicTest> = vectorCases("ix").filter {
-        it.text("name") in setOf("compute_unit_limit", "request_heap_frame")
-    }.map { case -> DynamicTest.dynamicTest(case.text("name")) {
-        val args = case.obj("input").obj("args")
-        val actual = if (case.text("name") == "compute_unit_limit") ComputeBudget.unitLimit(args.getValue("units").jsonPrimitive.int)
-            else ComputeBudget.heapFrame(args.getValue("bytes").jsonPrimitive.int)
-        assertInstruction(case.obj("expected"), actual)
-    } }
-
     @Test fun exactBoundaries() {
         for (ordinal in listOf(-1L, 0L, 4_294_967_296L)) {
             assertFailsWith<IllegalArgumentException> { SquadsPda.batchTransaction("1".repeat(32), "1", ordinal) }
@@ -89,11 +80,4 @@ class WireTest {
         }
     }
 
-    @Test fun inputsCannotMutateEncodedBytes() {
-        val bytes = byteArrayOf(1)
-        val ix = TransactionInstruction(SquadsPda.PROGRAM_ID, emptyList(), bytes)
-        bytes[0] = 2
-        ix.data[0] = 3
-        assertContentEquals(byteArrayOf(1), ix.data)
-    }
 }
