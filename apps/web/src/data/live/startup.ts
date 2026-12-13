@@ -201,11 +201,11 @@ export function createConfiguredLiveProvider(config: StartupProviderConfig): Dat
     member: typeof config.member === "function" ? config.member : () => (config.member as string | null | undefined) ?? null,
     watching,
     ...(config.discoveryGate === undefined ? {} : { gate: config.discoveryGate }),
-    listingRpc: signal => new SolanaRpc(listingEndpoints, {
-      projectionReads: true,
+    listingRpc: (signal, fresh) => new SolanaRpc(listingEndpoints, {
+      projectionReads: !fresh,
       batchSize: 1,
       signal,
-      fetch: (url, init) => (baseFetch ?? globalThis.fetch)(url, projectionRequest(url, init, serverUrl, signal)),
+      fetch: (url, init) => (baseFetch ?? globalThis.fetch)(url, projectionRequest(url, init, fresh ? undefined : serverUrl, signal)),
     }),
   });
   const provider: DataProvider = createLiveProvider({
