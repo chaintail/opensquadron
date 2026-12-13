@@ -1,0 +1,17 @@
+.proposal-history {
+  min-width: 0;
+  display: grid;
+  gap: var(--spacing-2);
+  margin-bottom: var(--spacing-3);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.proposal-history[data-end=true] { margin-block: var(--spacing-3); }
+.proposal-history p { margin: 0; }
+.proposal-history .proposal-history-error { color: var(--color-text-primary); }
+.proposal-history > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}

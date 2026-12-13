@@ -11,6 +11,7 @@ import { Button, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag,
 import { DetailPanels, ReadErrorText, explorerUrl, navigate, readFailure, useSettings } from "../../app/index.ts";
 import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
+import { changedDecision } from "./history.ts";
 import { Dock } from "./Dock.tsx";
 import { ShareProposal } from "./Share.tsx";
 import { proposalLink } from "./share.ts";
@@ -328,11 +329,16 @@ export function DetailSkeleton() {
   );
 }
 
-export function ProposalDetail({ multisig, index, viewer, walletName, listHref, showBack }: { multisig: string; index: string; viewer: Viewer; walletName: string | null; listHref: string; showBack: boolean }) {
+export function ProposalDetail({ multisig, index, viewer, walletName, listHref, showBack, listRow, refreshList }: {
+  multisig: string; index: string; viewer: Viewer; walletName: string | null; listHref: string; showBack: boolean;
+  listRow?: ProposalView | undefined; refreshList?: () => Promise<unknown>;
+}) {
   const squad = useSquadron({ multisig });
   const prop = useProposal({ multisig, index });
   const { settings } = useSettings();
-  const p = prop.data;
+  const mismatch = (prop.data && (prop.data.index !== index || prop.data.multisig !== multisig)) ||
+    (squad.data && squad.data.multisig !== multisig);
+  const p = mismatch ? undefined : prop.data;
   const squadFailure = readFailure(squad);
   const propFailure = readFailure(prop);
   const shownFailure = squadFailure.failed ? squadFailure : propFailure;
@@ -362,13 +368,14 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
   ) : null;
 
   if (!p || !squad.data) {
-    if (readState.failed) {
+    if (readState.failed || mismatch) {
       return (
         <article className="pd" data-testid="s10">
           {back}
           <div className="pp-note" role="alert" data-testid="s10-error">
             <Glyph name="bang" />
-            <p className="os-t-body"><ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.readError} /></p>
+            <p className="os-t-body">{mismatch ? "This read belongs to a different proposal. Check again." :
+                <ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.readError} />}</p>
             <button type="button" className="os-btn os-btn--secondary os-btn--small" onClick={() => void Promise.all([prop.refetch(), squad.refetch()])}>{W.tryAgain}</button>
           </div>
         </article>
@@ -384,8 +391,9 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
 
   const snapshot = squad.data;
   const inconsistent = snapshot.threshold !== p.threshold;
-  const failed = readState.failed || readState.autoRecheck || inconsistent;
-  const retry = () => void Promise.all([prop.refetch(), squad.refetch()]);
+  const changed = changedDecision(listRow, p);
+  const failed = readState.failed || readState.autoRecheck || inconsistent || changed;
+  const retry = () => void Promise.all([prop.refetch(), squad.refetch(), changed && refreshList?.()]);
   const previous = failed || prop.isStale || !p.read.match;
   const link = failed || !p.read.match ? null : proposalLink({ network: settings.network, multisig, index, snapshot, proposal: p });
   const needs = needsYou(p, snapshot, viewer, now);
@@ -397,7 +405,9 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
       <Head link={link} p={p} snapshot={snapshot} viewer={viewer} now={now} needs={needs} mark={mark} />
       {failed ? (
         <div className="pp-note" role="alert" data-testid="s10-cached">
-          <p className="os-t-body-small">Showing an earlier read. Refresh the proposal and members before signing.</p>
+          <p className="os-t-body-small">{changed
+            ? "The list and proposal show different decisions. Refresh both before signing."
+            : "Showing an earlier read. Refresh the proposal and members before signing."}</p>
           <Button tone="secondary" small onClick={retry}>{W.tryAgain}</Button>
         </div>
       ) : null}
