@@ -482,7 +482,7 @@ object SignRules {
         if (view.kind == ProposalViewKind.V_batch) {
             return SignBlock.ActionUnavailable(
                 ActionUnavailableReason.UnsupportedBatch,
-                "Batch proposals are not supported on this device. Nothing to sign.",
+                "Batch proposals are read only on Android. Nothing to sign.",
             )
         }
         if (view.status == ProposalStatus.V_executed) {
