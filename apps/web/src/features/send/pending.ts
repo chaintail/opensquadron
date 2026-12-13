@@ -1,6 +1,7 @@
 import { verifiedSubmission } from "./engine.ts";
 import type { PendingSend } from "./engine.ts";
-import { read, readSubmission, stores, valid } from "./receipt.ts";
+import { read, readSubmission, stores } from "./receipt.ts";
+import { reserveReceipt, saveReceipt } from "./settlement.ts";
 import type { Recovery, Submission } from "./receipt.ts";
 
 // Read-only screens can use receipt.ts directly without loading the signing stack.
@@ -30,30 +31,15 @@ export function forgetSubmission(key: string, signature: string, storage = store
   }
 }
 
-export function rememberSubmission(key: string, entry: PendingSend | null, storage = stores()): boolean {
-  if (!storage || !entry || !verifiedSubmission(entry) || readSubmission(key, storage).kind !== "empty") return false;
-  const receipt = {
-    signature: entry.signature,
-    index: entry.value.intent.transactionIndex!,
-    lastValidBlockHeight: entry.value.prepared.lastValidBlockHeight,
-  };
-  if (!valid(receipt)) return false;
-  try {
-    const text = JSON.stringify(receipt);
-    storage.current.setItem(key, text);
-    return storage.current.getItem(key) === text;
-  } catch { return false; }
+export function transferReceipt(entry: Pick<PendingSend, "signature" | "value">): Submission {
+  return { signature: entry.signature, index: entry.value.intent.transactionIndex!,
+    lastValidBlockHeight: entry.value.prepared.lastValidBlockHeight };
 }
 
-/** Serialize competing tabs where supported. An abandoned prompt can never hand off signed bytes. */
+export function rememberSubmission(key: string, entry: PendingSend | null, storage = stores()): boolean {
+  return !!entry && verifiedSubmission(entry) && saveReceipt(key, transferReceipt(entry), storage);
+}
+
 export async function reserveSubmission(key: string, entry: PendingSend, current: () => boolean): Promise<boolean> {
-  const reserve = () => current() && rememberSubmission(key, entry);
-  try {
-    const saved = navigator.locks ? await navigator.locks.request(key, { ifAvailable: true }, lock => !!lock && reserve()) : reserve();
-    if (saved && !current()) {
-      forgetSubmission(key, entry.signature);
-      return false;
-    }
-    return saved;
-  } catch { return false; }
+  return verifiedSubmission(entry) && reserveReceipt(key, transferReceipt(entry), current);
 }

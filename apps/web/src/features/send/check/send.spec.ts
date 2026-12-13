@@ -41,20 +41,20 @@ async function open(page: Page, o: { case?: string; wallet?: boolean; query?: st
   }
 }
 
-async function oneWrongProvider(page: Page) {
-  await page.evaluate(() => {
+async function oneWrongProvider(page: Page, skip = 0) {
+  await page.evaluate((skip) => {
     const fetch = window.fetch.bind(window);
     window.fetch = async (url, init) => {
       if (String(url) === "https://test-vault-b.invalid" && init?.method === "POST") {
         const request = JSON.parse(String(init.body));
-        if (request.method === "getGenesisHash") {
+        if (request.method === "getGenesisHash" && skip-- === 0) {
           window.fetch = fetch;
           return Response.json({ jsonrpc: "2.0", id: request.id, result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" });
         }
       }
       return fetch(url, init);
     };
-  });
+  }, skip);
 }
 
 async function fillForm(page: Page, amount: string, recipient = RECIPIENT) {
@@ -918,6 +918,39 @@ test.describe("review and recovery", () => {
   });
 });
 
+test("provider changes networks during fresh confirmation", async ({ page }) => {
+  await open(page);
+  await review(page);
+  await page.evaluate(() => {
+    const bank = [...(window as unknown as FixtureWindow).__opensquadronBanks.values()][0]!;
+    const confirm = bank.rpc.confirm;
+    bank.rpc.confirm = async (...args) => {
+      const status = await confirm(...args);
+      const fetch = window.fetch.bind(window);
+      window.fetch = async (url, init) => {
+        if (String(url) === "https://test-vault-b.invalid" && init?.method === "POST") {
+          const request = JSON.parse(String(init.body));
+          if (request.method === "getGenesisHash") {
+            window.fetch = fetch;
+            return Response.json({ jsonrpc: "2.0", id: request.id, result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" });
+          }
+        }
+        return fetch(url, init);
+      };
+      bank.rpc.confirm = confirm;
+      return status;
+    };
+  });
+  await hold(page, "s07-hold");
+  await expect(page.getByTestId("s07-sign-failed")).toContainText("different network");
+  await page.mouse.up();
+  expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+  expect(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("opensquadron.send.pending.")))).toBe(true);
+  await page.getByTestId("s07-sign-retry").click();
+  await expect(page).toHaveURL(/\/proposals\/1$/);
+  expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
+});
+
 test("reloading a tab with a pending transfer restores only a status check", async ({ page }) => {
   await open(page);
   await review(page);
@@ -958,7 +991,13 @@ test("reloading a tab with a pending transfer restores only a status check", asy
     await page.getByRole("dialog").getByText("Connected").waitFor();
     await page.keyboard.press("Escape");
   }
-  await page.getByTestId("s07-recovery").getByRole("button", { name: "Check status" }).click();
+  await oneWrongProvider(page, 1);
+  const check = page.getByTestId("s07-recovery").getByRole("button", { name: "Check status" });
+  await check.click();
+  await expect(page.getByTestId("s07-recovery")).toContainText("different network");
+  await expect(page.getByTestId("s07-amount")).toBeDisabled();
+  expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
+  await check.click();
   await expect(page).toHaveURL(/\/proposals\/1$/);
   expect(await counts(page)).toEqual({ requests: 0, submitted: 0 });
 });
