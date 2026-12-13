@@ -8,8 +8,10 @@ import "@opensquadron/ui-tokens/tokens.css";
 import type { ProposalView } from "@opensquadron/contracts";
 import { Button, EmptyState, Glyph, KitStyles, Tabs } from "@opensquadron/ui-web";
 import { ReadErrorText, navigate, readFailure, useLocation, useParams } from "../../app/index.ts";
-import { useProposals, useSquadron } from "../../data/api/index.ts";
+import { useProposalHistory, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
+import { firstPageFailure, HistoryControls } from "./HistoryControls.tsx";
+import { countLabel, partialTab } from "./history.ts";
 import { ProposalDetail } from "./Detail.tsx";
 import { useMedia, useNow, useViewer } from "./hooks.ts";
 import { byIndexDesc, classifyProposalListReads, dayHeader, detailHref, inTab, isWatchOnly, kindWord, needsYou, proposalsHref, TABS, voters } from "./model.ts";
@@ -80,7 +82,7 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
   const wide = useMedia(WIDE);
   const desk = useMedia(DESK);
   const squad = useSquadron({ multisig });
-  const list = useProposals({ multisig });
+  const list = useProposalHistory({ multisig });
   const [query, setQuery] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -143,9 +145,10 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
     return () => cancelAnimationFrame(frame);
   }, [index]);
 
-  const retry = () => void Promise.all([squad.refetch(), list.refetch()]);
+  const refreshList = () => list.refetch({ cancelRefetch: false });
+  const retry = () => void Promise.all([squad.refetch(), refreshList()]);
   const squadFailure = readFailure(squad);
-  const listFailure = readFailure(list);
+  const listFailure = firstPageFailure(list);
   const shownFailure = squadFailure.failed ? squadFailure : listFailure;
   const readState = classifyProposalListReads({
     hasSnapshot: Boolean(snapshot),
@@ -156,15 +159,19 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
   useBehindRecheck(readState.autoRecheck, () => {
     const jobs: Promise<unknown>[] = [];
     if (readState.squadBehind) jobs.push(squad.refetch());
-    if (readState.listBehind) jobs.push(list.refetch());
+    if (readState.listBehind) jobs.push(refreshList());
     return Promise.all(jobs);
   });
   const failed = readState.failed;
   const loading = readState.loading || !snapshot || !proposals;
 
+  const earlier = failed || readState.autoRecheck;
+  const partial = (t: Tab) => partialTab(t, list.hasNextPage, list.checkedOpen, earlier);
+  const selectedRow = selected === undefined ? undefined : proposals?.find(row => row.index === selected);
   const detail = selected !== undefined ? (
     <div className="pp-detail">
-      <ProposalDetail key={selected} multisig={multisig} index={selected} viewer={viewer} walletName={viewer.walletName} listHref={listHref} showBack={!wide} />
+      <ProposalDetail key={selected} multisig={multisig} index={selected} viewer={viewer} walletName={viewer.walletName} listHref={listHref}
+        showBack={!wide} listRow={selectedRow} refreshList={refreshList} />
     </div>
   ) : null;
 
@@ -218,7 +225,7 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
             if (index !== undefined) filterTo(listHref);
           }} />
         <span className="os-t-caption" role="status">
-          {term ? `${shown.length} in ${TAB_WORD[tab]} · ` : ""}Search stays on this device
+          {term ? `${shown.length}${partial(tab) ? " loaded" : ""} in ${TAB_WORD[tab]} · ` : ""}Search stays on this device
         </span>
       </div>
       <div className="pp-tabrow">
@@ -230,8 +237,11 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
             value: t,
             // The count is the kit's own count chip (`os-n`, as Tabs draws it), carrying a test id the
             // read checks use instead of the class.
-            label: loading ? TAB_WORD[t] : (
-              <>{TAB_WORD[t]}<span className="os-n" data-testid={`s09-tab-${t}-count`}>{byTab[t].length}</span></>
+            label: loading || earlier ? TAB_WORD[t] : (
+              <>{TAB_WORD[t]}<span className="os-n" data-testid={`s09-tab-${t}-count`}
+                aria-label={partial(t) ? `${byTab[t].length} loaded, earlier proposals available` : undefined}>
+                {countLabel(byTab[t].length, partial(t))}
+              </span></>
             ),
             testId: `s09-tab-${t}`,
           }))}
@@ -267,14 +277,21 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
               <Button tone="secondary" small onClick={retry}>{W.tryAgain}</Button>
             </div>
           ) : null}
+          {!loading && <HistoryControls query={list} screen="s09" onRefresh={retry} />}
           {loading ? (
             failed ? null : <StripSkeleton n={3} />
           ) : shown.length === 0 && (term || activeFilters) ? (
             <div className="os-card">
-              <EmptyState title={`No matches in ${TAB_WORD[tab]}`} action={
+              <EmptyState title={partial(tab) ? "No matches in the loaded proposals" : `No matches in ${TAB_WORD[tab]}`} action={
                 <Button tone="secondary" small onClick={() => { changeFilters(CLEAR); clearSearch(); }}>Clear filters</Button>
               } testId="s09-no-matches">
                 {term ? "Try another tab or search by # and the proposal number." : "Choose a different status, vault or action."}
+              </EmptyState>
+            </div>
+          ) : shown.length === 0 && partial(tab) ? (
+            <div className="os-card">
+              <EmptyState title={`No ${tab === "needs" ? "decisions for you" : tab === "active" ? "open proposals" : "finished proposals"} in this range`} testId="s09-partial-empty">
+                {earlier ? "Refresh to check the latest proposals." : "Load earlier proposals to keep looking."}
               </EmptyState>
             </div>
           ) : shown.length === 0 ? (
@@ -293,7 +310,7 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
                         needs={needsYou(p, snapshot, viewer, now)}
                         now={now}
                         viewer={viewer}
-                        previousRead={failed || readState.autoRecheck || list.isStale}
+                        previousRead={earlier || list.isStale || now - list.firstPageAt > 60_000}
                         href={filteredHref(detailHref(multisig, p.index, tab), filters)}
                         selected={p.index === selected && wide}
                       />
@@ -303,6 +320,7 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
               ))}
             </div>
           )}
+          {!loading && shown.length > 10 && <HistoryControls query={list} screen="s09" end />}
         </div>
         {wide ? detail : null}
       </div>

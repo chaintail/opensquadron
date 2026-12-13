@@ -79,6 +79,7 @@ export function injectWallet(args: { key: string; name: string }): void {
         version: "1.0.0",
         supportedTransactionVersions: ["legacy", 0],
         signTransaction: async () => {
+          document.documentElement.dataset.walletRequested = "yes";
           throw new Error("This wallet does not sign");
         },
       },
@@ -96,7 +97,7 @@ export function injectWatch(key: string): void {
 }
 
 export type Scenario =
-  | "payments" | "paymentRepeat" | "paymentMixed"
+  | "paged" | "payments" | "paymentRepeat" | "paymentMixed"
   | "default" | "needs4" | "needsEmpty" | "loading" | "error" | "stale" | "mismatch" | "ready" | "execFailed"
   | "repropose" | "keeperWait" | "approveExecute" | "staleStrip"
   | "search" | "cancelVote" | "staleApproved" | "missingUnlock" | "cachedDetail";

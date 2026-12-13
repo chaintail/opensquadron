@@ -43,6 +43,7 @@ export function matchesFilters(p: ProposalView, snapshot: SquadronSnapshot, view
   if (f.vault !== "all" && String(p.vaultIndex) !== f.vault) return false;
   if (f.kind !== "all" && kindWord(p) !== f.kind) return false;
   const blocked = p.status === "approved" ? Boolean(executionBlock(p, snapshot))
+    : p.status === "draft" ? p.stale
     : p.status === "active" && (p.stale || !p.read.match || hasUnknownInstruction(p) || p.kind === "batch");
   switch (f.stage) {
     case "all": return true;
