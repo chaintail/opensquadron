@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { rememberAgent, roleScope } from "../../data/live/agentAuthority.ts";
 import { useSettings } from "../../app/index.ts";
 import { useMemberSession } from "../connect/MemberSessionProvider.tsx";
 import { AgentIssue, agentClient } from "./client.ts";
@@ -40,7 +41,12 @@ export function useWorkspace(multisig: string) {
   const scope = useMemo(() => ++grantSerial, [client, session.wallet, session.fetcher, settings.rpcPrimary, settings.rpcSecondary]);
   const status = useQuery({
     queryKey: ["agent-status", multisig, agentUrl, scope],
-    queryFn: ({ signal }) => client!.status(signal),
+    queryFn: async ({ signal }) => {
+      const profile = await client!.status(signal);
+      signal.throwIfAborted();
+      if (profile) rememberAgent(roleScope(settings, multisig), profile.key);
+      return profile;
+    },
     retry: false, enabled: !!client, gcTime: 0, staleTime: 0, refetchInterval: 45_000,
   });
   const issue = status.error instanceof AgentIssue ? status.error.issue : null;

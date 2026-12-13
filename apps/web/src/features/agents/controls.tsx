@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AgentDuty } from "@opensquadron/contracts/agentic";
 import { Button } from "@opensquadron/ui-web";
+import { rememberAgent, roleScope } from "../../data/live/agentAuthority.ts";
 import { Dialog } from "../../app/index.ts";
 import type { Authority } from "./authority.ts";
 import { AgentIssue, reviewed, sameDuties } from "./client.ts";
@@ -56,6 +57,8 @@ export function Setup({ work }: { work: Workspace }) {
     setError(null);
     void run(async signal => {
       const made = await work.client!.create({ label: name.trim(), duties }, signal);
+      // Preserve the key created by this tab even if the follow-up status read fails.
+      rememberAgent(roleScope(work.settings, work.multisig), made.key);
       const check = await work.client!.status(signal).catch(() => null);
       if (!check || check.key !== made.key || check.createdAt !== made.createdAt || check.state === "active" ||
         check.label !== made.label || !sameDuties(check.duties, made.duties)) throw new AgentIssue("uncertain");
