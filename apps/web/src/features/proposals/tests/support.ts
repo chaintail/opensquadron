@@ -14,6 +14,7 @@ export const KEYS = {
 } as const;
 
 export const WALLET_NAME = "Desk wallet";
+export const FORMER_MEMBER = "BZ2azrCVtHjfMVCPi7DefsMTS9xcHzVrZwnPZFogCjBj";
 
 /**
  * Runs in the page before any app script: registers one wallet-standard wallet holding `key` and
@@ -97,7 +98,7 @@ export function injectWatch(key: string): void {
 }
 
 export type Scenario =
-  | "nested" | "batch" | "paged" | "payments" | "paymentRepeat" | "paymentMixed"
+  | "nested" | "batch" | "paged" | "records" | "payments" | "paymentRepeat" | "paymentMixed"
   | "default" | "needs4" | "needsEmpty" | "loading" | "error" | "stale" | "mismatch" | "ready" | "execFailed"
   | "repropose" | "keeperWait" | "approveExecute" | "staleStrip"
   | "search" | "cancelVote" | "staleApproved" | "missingUnlock" | "cachedDetail";

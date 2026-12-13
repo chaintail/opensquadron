@@ -110,6 +110,7 @@ export const proposalsCss = String.raw`
 .pd-who{display:flex;align-items:center;flex-wrap:wrap;gap:var(--spacing-2) var(--spacing-3);margin-top:var(--spacing-3)}
 .pd-by{display:inline-flex;align-items:center;gap:var(--spacing-2);color:var(--color-text-secondary)}
 .pd-by b{color:var(--color-text-primary)}
+.pd-by .os-key--full{padding-inline-end:var(--spacing-4);box-sizing:border-box}
 .pd-avatar{display:inline-grid;place-items:center;flex:none;width:var(--layout-avatar);height:var(--layout-avatar);border-radius:var(--radius-pill);box-sizing:border-box;
   background:var(--color-surface-sunken);border:var(--stroke-hairline) solid var(--color-line-emphasis);color:var(--color-text-secondary)}
 .pd-avatar--agent{background-color:var(--color-surface-field);background-image:${hatch};border-color:var(--color-line-emphasis);color:var(--color-text-primary)}

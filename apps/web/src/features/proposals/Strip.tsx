@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
+import { isConfigRecord } from "@opensquadron/decode";
 import { CheckChip, countdown, FlightStrip, Formation, Glyph, Tag, ToneTag } from "@opensquadron/ui-web";
 import type { Viewer } from "./model.ts";
 import { paymentReview } from "./payments.ts";
@@ -40,8 +41,8 @@ function checks(p: ProposalView, snapshot: SquadronSnapshot, previousRead: boole
       </span>,
     );
   }
-  if (memberOf(snapshot, p.creator)?.kind === "agent") out.push(<ToneTag key="agent" tone="machine" glyph={null} testId={`s09-row-${p.index}-agent`}>{W.agent}</ToneTag>);
-  if (p.kind !== "batch" && !isFinished(p) && p.status !== "draft") {
+  if (!isConfigRecord(p) && memberOf(snapshot, p.creator)?.kind === "agent") out.push(<ToneTag key="agent" tone="machine" glyph={null} testId={`s09-row-${p.index}-agent`}>{W.agent}</ToneTag>);
+  if (p.kind !== "batch" && !isConfigRecord(p) && !isFinished(p) && p.status !== "draft") {
     if ((!p.read.match || previousRead) && p.simulation?.verdict === "confirmed") out.push(<CheckChip key="cached" tone="review">Earlier simulation</CheckChip>);
     else for (const id of simView(p).tags) out.push(<Tag key={id} id={id} />);
   }
@@ -100,7 +101,7 @@ function personalStatus(p: ProposalView, viewer: Viewer, needs: boolean) {
 }
 
 export function ProposalStrip({ p, snapshot, needs, now, href, selected, viewer, previousRead }: { viewer: Viewer; previousRead: boolean; p: ProposalView; snapshot: SquadronSnapshot; needs: boolean; now: UnixMs; href: string; selected?: boolean }) {
-  const creator = memberOf(snapshot, p.creator);
+  const creator = isConfigRecord(p) ? undefined : memberOf(snapshot, p.creator);
   return (
     <FlightStrip
       state={stripState(p, needs, now, snapshot)}

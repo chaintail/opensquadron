@@ -417,6 +417,9 @@ export function dockState(p: ProposalView, snapshot: SquadronSnapshot, viewer: V
   // A cancelled batch can already have executed items. The ordinary closed
   // transaction message ("Nothing moved") cannot describe it.
   if (p.kind === "batch") return { kind: "none" };
+  // The decision bar already records a terminal settings outcome. A payment
+  // notice about funds not moving would say nothing about those instructions.
+  if (p.kind === "config" && isFinished(p)) return { kind: "none" };
   if (p.status === "rejected" || p.status === "cancelled") return { kind: p.status };
   if (p.status === "executed") return isKeeper(p) ? { kind: "settlement" } : { kind: "none" };
   if (!isOpen(p) || (p.stale && p.status === "active")) return { kind: "none" };

@@ -19,6 +19,7 @@ import type { BatchSteering } from "./batchFixture.ts";
 import { nestedProvider, type NestedFixture } from "./nestedFixture.ts";
 import { historyProvider } from "./historyFixture.ts";
 import type { HistorySteering } from "./historyFixture.ts";
+import { configRecords } from "./recordFixture.ts";
 
 function proposal(data: FixtureData, index: string) {
   const p = data.proposals.find((x) => x.index === index);
@@ -31,6 +32,8 @@ type HarnessScenario = Scenario | "flaggedKnown" | "unknownApproved";
 function edit(scenario: HarnessScenario): FixtureData {
   const data = createFixtureData();
   switch (scenario) {
+    case "records":
+      return configRecords(data);
     case "payments":
     case "paymentRepeat":
     case "paymentMixed": {
