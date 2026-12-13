@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { ProposalView } from "@opensquadron/contracts";
+import { proposalPda, transactionPda } from "@opensquadron/squads";
+import { moveRange, newestBounds, rangeCsv, rangeFile, rangeFresh, rangeProblem, rangeReport } from "./range.ts";
 import { describe } from "@opensquadron/decode";
 import { createFixtureData } from "../../data/fixture/index.ts";
 import { COLUMNS, PAYMENT_COLUMNS, fileName, paymentRecords, paymentsCsv, toCsv, toJson } from "./export.ts";
@@ -154,4 +157,121 @@ test("a payments export preserves exact transfers, duplicate destinations and un
   assert.equal(json.rows[0].amount, null);
   const fractional = { ...row.payments![0]!, amount: "0.0000000001" };
   assert.equal(paymentRecords([{ ...row, payments: [fractional] }])[0]!.raw_amount, null);
+});
+const highest = "18446744073709551615";
+const first = 9_007_199_254_740_993n;
+const request = { multisig: data.snapshot.multisig, from: String(first), to: String(first + 4n), highest };
+const group = { ...data.snapshot, slot: 100, transactionIndex: highest };
+const at = 1_796_385_620_000;
+const times = { groupAt: at - 10, startedAt: at - 5, checkedAt: at };
+
+function retained(offset: number, status: ProposalView["status"] = "executed"): ProposalView {
+  const base = data.proposals.find(p => p.index === "2")!;
+  const transfer = base.actions.find(a => a.kind === "transfer")!;
+  const index = String(first + BigInt(offset));
+  const { multisig } = group;
+  const pdas = { transaction: transactionPda(multisig, index), proposal: proposalPda(multisig, index) };
+  return {
+    ...base, threshold: group.threshold, status, statusAt: at - (offset + 1) * 1000, index, pdas,
+    actions: [{ ...transfer, asset: { mint: "SOL", decimals: 9 }, amount: "9007199.254740993" }],
+    read: {
+      match: true, endpoints: ["https://one.test/path?key=NEVER_EXPORT", "https://two.test/"],
+      accounts: [multisig, pdas.transaction, pdas.proposal].map(address => ({ address, slot: 100, dataHash: "a".repeat(64) })),
+    },
+  };
+}
+
+test("range bounds are inclusive canonical u64 values, support one through 500 numbers and never round", () => {
+  assert.deepEqual(newestBounds(highest), { from: "18446744073709551116", to: highest });
+  assert.deepEqual(newestBounds("1"), { from: "1", to: "1" });
+  assert.deepEqual(newestBounds("499"), { from: "1", to: "499" });
+  assert.equal(rangeProblem({ ...request, ...newestBounds(highest) }), null);
+  assert.equal(rangeProblem({ ...request, from: highest, to: highest }), null);
+  for (const bad of ["", "0", "+1", "-1", "1e1", "001", "1.0", " 10", "1 ", "18446744073709551616"]) {
+    for (const field of ["from", "to", "highest"]) assert.ok(rangeProblem({ ...request, [field]: bad }));
+  }
+  assert.ok(rangeProblem({ ...request, from: "100", to: "99" }));
+  assert.ok(rangeProblem({ ...request, to: String(first + 500n) }));
+  assert.ok(rangeProblem({ ...request, highest: request.from }));
+  assert.deepEqual(moveRange(request, "earlier"), { from: String(first - 5n), to: String(first - 1n) });
+  assert.deepEqual(moveRange(request, "later"), { from: String(first + 5n), to: String(first + 9n) });
+  const near = { ...request, from: "2", to: "8", highest: "9" };
+  assert.deepEqual(moveRange(near, "earlier"), { from: "1", to: "1" });
+  assert.deepEqual(moveRange(near, "later"), { from: "9", to: "9" });
+  assert.equal(moveRange({ ...near, from: "1" }, "earlier"), null);
+  assert.equal(moveRange({ ...near, to: "9" }, "later"), null);
+  assert.deepEqual(moveRange({ ...near, from: "mistyped" }, "newest"), { from: "1", to: "9" });
+});
+
+test("range CSV and JSON cover each number including gaps, with no dates inferred from order or partial batch totals", () => {
+  const label = ' =SUM(1,2) "quoted"\r\n🍑';
+  const batch = { ...retained(2, "cancelled"), kind: "batch" as const };
+  const report = rangeReport(request, [retained(4), retained(1, "active"), batch, retained(0)], group,
+    "mainnet-beta", { [request.from]: label }, times);
+  const raw = JSON.stringify(report);
+  const json = JSON.parse(raw);
+  assert.doesNotMatch(raw, /NEVER_EXPORT|two\.test|fill_signature|usd_price_at/);
+  assert.equal(json.scope.indexes_checked, 5);
+  assert.equal(json.scope.retained_proposals, 4);
+  assert.equal(json.scope.executed_proposals, 2);
+  assert.equal(json.scope.batch_headers, 1);
+  assert.equal(json.scope.absent_accounts, 1);
+  assert.equal(json.scope.vaults, "all");
+  assert.equal(json.scope.filters, "none");
+  assert.equal(json.scope.highest, highest);
+  assert.equal(json.rows[0].label, label);
+  assert.equal(json.rows[0].amount, "9007199.254740993");
+  assert.equal(json.rows[0].transfer_instructions[0].raw_amount, "9007199254740993");
+  assert.equal(json.rows[1].executed_at, null);
+  assert.equal(json.rows[2].amount, null);
+  assert.deepEqual(json.rows[2].transfer_instructions, []);
+  assert.equal(json.rows[3].account, "absent");
+  assert.equal(json.rows[3].status_at, null);
+  assert.ok(json.rows[4].executed_at < json.rows[0].executed_at);
+  const csv = rangeCsv(report);
+  const [head, ...body] = parseCsv(csv);
+  assert.equal(body.length, 5);
+  for (const [i, row] of body.entries()) {
+    assert.equal(row.length, head!.length);
+    const fields = Object.fromEntries(head!.map((k, j) => [k, row[j]!]));
+    assert.equal(fields.proposal, String(first + BigInt(i)));
+    assert.equal(fields.first_inclusive, request.from);
+    assert.equal(fields.last_inclusive, request.to);
+    assert.equal(fields.multisig, group.multisig);
+    assert.equal(fields.executed_proposals, "2");
+    assert.equal(fields.amount, i === 0 || i === 4 ? "9007199.254740993" : "");
+    assert.equal(fields.label, i === 0 ? "'" + label : "");
+    assert.deepEqual(JSON.parse(fields.transfer_instructions!), json.rows[i].transfer_instructions);
+    assert.equal(fields.executed_at, json.rows[i].executed_at ?? "");
+  }
+  assert.doesNotMatch(csv, /NEVER_EXPORT|two\.test/);
+  assert.ok(rangeFile(report, "csv").endsWith(`-${group.multisig}-range-${request.from}-${request.to}.csv`));
+});
+
+test("a checked empty range retains exact absence evidence for 500 rows through u64 max", () => {
+  const report = rangeReport({ ...request, ...newestBounds(highest) }, [], group, "devnet", {}, times);
+  assert.equal(report.scope.absent_accounts, 500);
+  assert.equal(report.scope.executed_proposals, 0);
+  assert.equal(report.rows[499]?.proposal, highest);
+  assert.ok(report.rows.every(r => r.account === "absent" && r.executed_at === null && r.status_at === null && r.amount === null));
+  assert.equal(parseCsv(rangeCsv(report)).length, 501);
+});
+
+test("a scoped report refuses wrong groups, overlap, omitted evidence, changed providers and impossible times", () => {
+  const row = retained(0);
+  const report = (rows: ProposalView[]) => rangeReport(request, rows, group, "devnet", {}, times);
+  for (const rows of [
+    [row, row], [retained(-1)], [retained(5)], [{ ...row, multisig: group.createKey }],
+    [{ ...row, read: { ...row.read, match: false } }], [{ ...row, read: { ...row.read, accounts: [] } }],
+    [{ ...row, threshold: group.threshold + 1 }],
+    [{ ...row, read: { ...row.read, accounts: row.read.accounts.map(a => ({ ...a, slot: 99 })) } }],
+    [{ ...row, pdas: retained(1).pdas }], [{ ...row, statusAt: at + 1 }], [{ ...row, statusAt: 0 }],
+    [row, { ...retained(1), read: { ...retained(1).read, endpoints: ["https://three.test", "https://two.test"] as [string, string] } }],
+  ]) assert.throws(() => report(rows));
+  assert.throws(() => rangeReport(request, [row], data.snapshot, "devnet", {}, times));
+  assert.equal(rangeFresh(at + 59_990, times), true);
+  assert.equal(rangeFresh(at + 59_991, times), false);
+  assert.equal(rangeFresh(at, { ...times, checkedAt: at + 1 }), false);
+  assert.equal(rangeFresh(at, { ...times, startedAt: at - 60_001 }), false);
+  assert.equal(rangeFresh(at, { ...times, groupAt: 0 }), false);
 });

@@ -65,6 +65,11 @@ function cell(column: Column | "payment", value: string | null): string {
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
+/** Apply the same spreadsheet safeguards to every field in a scoped report. */
+export function reportCell(value: string | null): string {
+  return cell("payment", value);
+}
+
 /** RFC 4180: a header row, CRLF between rows, quotes doubled inside quoted cells. */
 export function toCsv(rows: readonly ActivityRow[]): string {
   const lines = [COLUMNS.join(",")];
