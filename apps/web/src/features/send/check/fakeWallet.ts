@@ -14,8 +14,11 @@ export interface FakeWalletOptions {
 
 export interface WalletControl {
   calls: number;
+  responses: number;
   testPayer?: string;
   disconnect: () => Promise<void>;
+  cycle: () => void;
+  unchanged: () => void;
   next: "accept" | "reject" | "delay" | "unsigned" | "changed" | "corrupt" | "wrongSigner";
   release?: () => void;
 }
@@ -47,6 +50,7 @@ export function walletInit(options: FakeWalletOptions): void {
   const chains = ["solana:mainnet", "solana:devnet"];
   const features = ["standard:connect", "standard:events", "solana:signTransaction"];
   const account = { address: options.address, publicKey, chains, features, label: undefined, icon: undefined };
+  let selected = account;
   const icon = "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="#0E131D"/></svg>');
   const listeners: Record<string, ((p: unknown) => void)[]> = {};
   const wallet = {
@@ -54,7 +58,7 @@ export function walletInit(options: FakeWalletOptions): void {
     name: options.name ?? "Solflare",
     icon,
     chains,
-    get accounts() { return connected ? [account] : []; },
+    get accounts() { return connected ? [selected] : []; },
     features: {
       "standard:connect": { version: "1.0.0", connect: async () => { connected = true; return { accounts: [account] }; } },
       "standard:disconnect": { version: "1.0.0", disconnect: async () => { connected = false; (listeners.change ?? []).forEach((l) => l({ accounts: [] })); } },
@@ -70,7 +74,7 @@ export function walletInit(options: FakeWalletOptions): void {
           if (options.refuse || next === "reject") throw new Error("User rejected the request.");
           (window as unknown as { __walletSigned?: number }).__walletSigned = ((window as unknown as { __walletSigned?: number }).__walletSigned ?? 0) + 1;
           if (next === "unsigned" || (!options.payerMark && !options.testSigner)) return inputs.map((i) => ({ signedTransaction: i.transaction }));
-          return Promise.all(inputs.map(async ({ transaction }) => {
+          const result = await Promise.all(inputs.map(async ({ transaction }) => {
             let signed = transaction.slice();
             if (options.testSigner) {
               const bridge = window as unknown as { __osqTransferTestSigner(value: string, otherKey: boolean, changed: boolean): Promise<string> };
@@ -85,11 +89,25 @@ export function walletInit(options: FakeWalletOptions): void {
             if (next === "corrupt") signed[1] = signed[1]! ^ 1;
             return { signedTransaction: signed };
           }));
+          control.responses++;
+          return result;
         },
       },
     },
   };
-  const control: WalletControl = { calls: 0, next: "accept", disconnect: wallet.features["standard:disconnect"].disconnect };
+  const change = (next: typeof account) => {
+    selected = next;
+    (listeners.change ?? []).forEach(l => l({ accounts: [selected] }));
+  };
+  const control: WalletControl = {
+    calls: 0, responses: 0, next: "accept", disconnect: wallet.features["standard:disconnect"].disconnect,
+    unchanged() { change({ ...account }); },
+    cycle() {
+      const address = "11111111111111111111111111111111";
+      change({ ...account, address, publicKey: decode(address) });
+      change(account);
+    },
+  };
   if (options.testSigner) control.testPayer = options.address;
   (window as unknown as { __sendWallet: WalletControl }).__sendWallet = control;
   let connected = false;
