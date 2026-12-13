@@ -113,7 +113,8 @@ class BrowserSwapScreensTest {
         render {
             WebsiteOutcome(ProposalReceipt("7", BrowserFixtures.key(71), false, swap = true)) { viewed = true }
         }
-        compose.onNodeWithText("Proposal #7 pending").assertIsDisplayed()
+        compose.onNodeWithText("Swap confirmation pending").assertIsDisplayed()
+        compose.onNodeWithText("Proposal #7", substring = true).assertDoesNotExist()
         action("apps-outcome-action").assertTextContains("Check Swap").performClick()
         assertTrue(viewed)
     }
