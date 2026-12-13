@@ -18,17 +18,24 @@ import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts
 import { STORAGE_KEY } from "../../../app/settings.ts";
 import { installCloseTestSource } from "../fixturePort.ts";
 import { createClosePort } from "../livePort.ts";
-import type { PerpPosition, Rpc } from "@opensquadron/contracts";
+import type { PerpPosition, Rpc, SquadronSnapshot } from "@opensquadron/contracts";
 
 const q = new URLSearchParams(location.search);
 const state = (q.get("state") ?? "default") as StateName;
 if (!STATES.includes(state)) throw new Error(`Unknown state ${state}`);
 
+const margin = (window as { __marginFixture?: { snapshot: SquadronSnapshot; endpoints: string[] } }).__marginFixture;
 localStorage.setItem(STORAGE_KEY, JSON.stringify({
   version: 1, network: "mainnet-beta", serverUrl: q.has("hosted") ? location.origin : "", theme: q.get("theme") ?? "day",
+  ...(margin && { rpcPrimary: margin.endpoints[0], rpcSecondary: margin.endpoints[1] }),
 }));
 installSigningNetwork();
 const data = editData(createFixtureData(), state);
+if (margin) {
+  data.snapshot = data.overview.snapshot = margin.snapshot;
+  data.proposals = [];
+  installCloseTestSource(createClosePort);
+}
 for (const market of data.markets) {
   for (const reading of [market.mark, market.carryAprPct]) reading.sourceAt = reading.observedAt = Date.now() - (state === "stale" ? 125_000 : 0);
 }
@@ -79,7 +86,9 @@ const provider: DataProvider = {
         holder: "phoenix", vaultIndex: 0, owner: data.snapshot.vaults[0]!.address,
         asset: { mint: FIXTURE_USDC, symbol: "USDC", decimals: 6 },
         amount: debt ? "0" : "50000001", valueUsd: debt ? "-0.000001" : "50.000001",
-        price: { source: "phoenix", value: "1", observedAt: Date.now(), stale: q.get("idle") === "stale" },
+        ...(margin && { amount: "50000000", valueUsd: "50" }),
+        price: { source: "phoenix", value: "1", observedAt: Date.now(), stale: q.get("idle") === "stale",
+          ...(margin && { slot: margin.snapshot.slot }) },
       }]);
     }
     return base.read(name, params, context);

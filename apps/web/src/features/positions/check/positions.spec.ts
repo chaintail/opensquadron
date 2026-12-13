@@ -1,7 +1,7 @@
 /** Browser integration with a local Squads bank and recorded market, custody and oracle
  * data. Both signing calls and the actual serialized transaction stay on this host. */
 import { expect, test, type Page } from "@playwright/test";
-import { VersionedTransaction } from "@solana/web3.js";
+import { PublicKey, VersionedTransaction } from "@solana/web3.js";
 import { SQUADS_PROGRAM_ID, squadsInstructionName } from "@opensquadron/txcheck";
 import type { PerpPosition, Rpc } from "@opensquadron/contracts";
 import { draftPath, type DraftPerpOrderInput } from "@opensquadron/contracts/agentic";
@@ -16,6 +16,9 @@ import { injectWallet } from "../../hedge/e2e/wallet.ts";
 import { decodeVaultMessage } from "../../hedge/engine/build.ts";
 import { backed, jupiterSource, venueTime } from "../recordings.check.ts";
 import { withVaultAccounts } from "../testdata.ts";
+import { endpoints, venueLedger } from "../../../../e2e/rehearsal/venueLedger.ts";
+import { installFixtureWallet, type WalletBridgeState } from "../../../../e2e/support/wallet.ts";
+import { ledgerData } from "../../hedge/ledger.ts";
 
 const harness = "/src/features/positions/check/index.html";
 const data = createFixtureData();
@@ -118,6 +121,118 @@ test("partial, replaced and expired drafts cannot spill into a normal close", as
   expect(bank.sent).toHaveLength(0);
   await card.getByRole("link", { name: "Discard draft and view positions" }).click();
   await expect(page.getByTestId("s19-close-" + p.account)).toBeVisible();
+});
+
+type WalletSessionProbe = {
+  __s20Probe: { prompts: number; cycle(): void };
+  __s20Signed: string[];
+  __s20Release?: () => void;
+};
+
+const cycle = (page: Page) => page.evaluate(() => (window as unknown as WalletSessionProbe).__s20Probe.cycle());
+const prompts = (page: Page) => page.evaluate(() => {
+  const state = window as unknown as WalletSessionProbe;
+  return [state.__s20Probe.prompts, state.__s20Signed.length];
+});
+
+test("a same-key return ends the close review and permits a fresh review", async ({ page }) => {
+  const { bank, p } = await host(page, "jupiter");
+  const sheet = await review(page, p);
+  const hold = page.getByTestId("s19-close-hold");
+  await expect(hold).toBeEnabled();
+  await hold.focus();
+  await page.keyboard.down("Space");
+  await cycle(page);
+  await page.keyboard.up("Space");
+  await expect(sheet).not.toBeVisible();
+  expect(await prompts(page)).toEqual([0, 0]);
+  expect(bank.sent).toHaveLength(0);
+  const opener = page.getByTestId("s19-close-" + p.account);
+  await expect(opener).toBeFocused();
+  await opener.press("Enter");
+  await confirm(page);
+  await expect(page.getByTestId("perps-result")).toContainText("Proposal #1 created");
+  expect(await prompts(page)).toEqual([1, 1]);
+  expect(bank.sent).toHaveLength(1);
+});
+
+test("a wallet response from before a same-key return cannot submit the close", async ({ page }) => {
+  const { bank, p } = await host(page, "phoenix", "", true);
+  const sheet = await review(page, p);
+  await confirm(page);
+  await page.waitForFunction(() => "__s20Release" in window);
+  await cycle(page);
+  await page.evaluate(() => (window as unknown as WalletSessionProbe).__s20Release!());
+  await expect.poll(() => prompts(page)).toEqual([1, 1]);
+  await expect(sheet).not.toBeVisible();
+  await expect(page.getByTestId("perps-result")).toHaveCount(0);
+  expect(bank.sent).toHaveLength(0);
+});
+
+test("a same-key return ends the margin review and permits a fresh review", async ({ page }) => {
+  const ledger = await venueLedger("funded");
+  const snapshot = { ...ledgerData().snapshot, transactionIndex: "0", slot: recordingMeta.rpcSlot };
+  await page.addInitScript(fixture => Object.assign(window, { __marginFixture: fixture }), { snapshot, endpoints });
+  const alternate = new PublicKey(snapshot.members.find(member => member.key !== ledger.member)!.key);
+  await page.addInitScript({ content: `
+    window.addEventListener("wallet-standard:register-wallet", ({ detail }) => detail({
+      register(wallet) {
+        const events = wallet.features["standard:events"];
+        const subscribe = events.on;
+        const listeners = new Set();
+        events.on = (event, listener) => {
+          const unsubscribe = subscribe(event, listener);
+          listeners.add(listener);
+          return () => { listeners.delete(listener); unsubscribe(); };
+        };
+        window.__cycleMarginWallet = () => {
+          const [account] = wallet.accounts;
+          const alternate = { ...account, address: ${JSON.stringify(alternate.toBase58())},
+            publicKey: new Uint8Array(${JSON.stringify([...alternate.toBytes()])}) };
+          for (const update of [alternate, account]) for (const listener of listeners) listener({ accounts: [update] });
+        };
+      },
+    }));
+    (${installFixtureWallet.toString()})(${JSON.stringify({ address: ledger.member, name: "Read-only margin wallet", autoConnect: true })});
+    window.__marginPrompts = 0;
+    Object.defineProperty(window.__e2eWallet, "reject", {
+      get() { window.__marginPrompts++; return true; },
+    });
+  ` });
+  await page.route(url => endpoints.includes(url.origin), async route => {
+    const req = route.request();
+    const headers = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+    if (req.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+    const side = endpoints.indexOf(new URL(req.url()).origin);
+    const body = req.postDataJSON();
+    const result = Array.isArray(body) ? await Promise.all(body.map(item => ledger.rpc(side, item))) : await ledger.rpc(side, body);
+    await route.fulfill({ headers, contentType: "application/json",
+      body: JSON.stringify(result).replace(/"lamports":"(\d+)"/g, '"lamports":$1') });
+  });
+  await page.clock.install({ time: ledger.now });
+  await page.goto(harness + "?state=empty&idle=fresh");
+  const opener = page.getByTestId("s19-return-0");
+  const sheet = page.getByTestId("s19-return-sheet");
+  const hold = page.getByTestId("s19-return-hold");
+  await opener.click();
+  await expect(hold).toBeEnabled();
+  await hold.focus();
+  await page.keyboard.down("Space");
+  await page.evaluate(() => (window as unknown as { __cycleMarginWallet(): void }).__cycleMarginWallet());
+  await page.keyboard.up("Space");
+  await expect(sheet).not.toBeVisible();
+  await expect(opener).toBeFocused();
+  await opener.press("Enter");
+  await expect(hold).toBeEnabled();
+  await expect(sheet).toContainText("50 USDC");
+  await page.keyboard.press("Escape");
+  await expect(sheet).not.toBeVisible();
+  expect(await page.evaluate(() => {
+    const wallet = window as unknown as { __marginPrompts: number; __e2eWallet: WalletBridgeState };
+    return [wallet.__marginPrompts, wallet.__e2eWallet.signed];
+  })).toEqual([0, 0]);
+  expect(ledger.stats.returnProbes).toEqual([2, 2]);
+  expect(ledger.stats.refused).toEqual([]);
 });
 
 test("a linked close changed silently while the wallet is open never reaches the bank", async ({ page }) => {
