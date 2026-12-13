@@ -163,7 +163,7 @@ public enum WalletProtocolError: Error, Equatable, LocalizedError, Sendable {
         case .invalidRequestId:
             return "Invalid wallet request identifier."
         case .payloadTooLarge(let wallet, let urlLength, let limit):
-            return "Encoded request (\(urlLength) characters) exceeds the \(limit)-character \(wallet.displayName) deeplink limit."
+            return "The encrypted \(wallet.displayName) link is \(urlLength) bytes. The limit is \(limit) bytes. Nothing was sent."
         case .walletReturnedError(let code, let message):
             if let message, !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, code != .userRejected {
                 return "\(code.userFacingMessage) (\(message))"

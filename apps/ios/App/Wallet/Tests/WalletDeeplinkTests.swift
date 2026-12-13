@@ -617,21 +617,25 @@ final class WalletDeeplinkTests: XCTestCase {
         opener.shouldSucceedOpen = false
         opener.onOpen = nil
 
-        // A 1,050-byte wire transaction (still within Solana's 1,232-byte packet MTU) expands past
-        // the conservative 2,048-character URL ceiling (~2,350 chars) after double Base58 + NaCl MAC.
+        // The raw packet fits v0. The encrypted wallet URL exceeds its separate byte limit.
         let largeWire = makeRawUnsignedTransaction(byteLength: 1050, signerPubKey: peer.signingKey.publicKey.rawRepresentation)
         XCTAssertThrowsError(try manager.preflightPayloadSize(largeWire)) { err in
-            guard case SignWalletError.payloadTooLarge(let len, let limit) = err else {
-                return XCTFail("Expected payloadTooLarge, got \(err)")
+            guard case SignWalletError.linkTooLarge(let len, let limit) = err else {
+                return XCTFail("Expected linkTooLarge, got \(err)")
             }
             XCTAssertGreaterThan(len, 2048)
             XCTAssertEqual(limit, 2048)
+            XCTAssertTrue(err.localizedDescription.contains("encrypted wallet link is \(len) bytes"))
+            XCTAssertFalse(err.localizedDescription.contains("transaction is"))
+            XCTAssertTrue(err.localizedDescription.contains("Nothing was sent"))
+            XCTAssertTrue(opener.openedURLs.isEmpty)
+            XCTAssertNil(manager.outstandingRequest)
         }
 
         do {
             _ = try await manager.signTransaction(largeWire)
-            XCTFail("Expected SignWalletError.payloadTooLarge")
-        } catch SignWalletError.payloadTooLarge(let len, let limit) {
+            XCTFail("Expected SignWalletError.linkTooLarge")
+        } catch SignWalletError.linkTooLarge(let len, let limit) {
             XCTAssertGreaterThan(len, limit)
             XCTAssertEqual(limit, 2048)
         }

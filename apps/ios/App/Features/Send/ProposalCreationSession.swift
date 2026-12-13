@@ -194,6 +194,7 @@ final class ProposalCreationSession: ObservableObject {
         return nil
     }
     @Published private(set) var walletName = ""
+    private(set) var proposalHistory: URL?
 
     private let wallet: any SignWallet
     private let journal: CreationJournal
@@ -236,7 +237,10 @@ final class ProposalCreationSession: ObservableObject {
         case let error as LiveCompositionError: return error.localizedDescription
         case let error as SignWalletError:
             switch error {
-            case .notConnected, .sessionBusy, .payloadTooLarge, .declined: return error.localizedDescription
+            case .notConnected, .sessionBusy, .declined: return error.localizedDescription
+            case .linkTooLarge, .payloadTooLarge:
+                return error.localizedDescription +
+                    " Check Proposals on \(ShellRegistry.webHost) for an earlier submission. If none landed, rebuild and review the full proposal there with a browser wallet."
             case .invalidReturn: return "The returned signature or transaction did not match this review."
             case .failed: return "The wallet request failed. Reconnect and start a new review."
             }
@@ -244,6 +248,22 @@ final class ProposalCreationSession: ObservableObject {
         case is TransactionBuildError: return "These instructions cannot be proposed safely in one transaction."
         default: return "Couldn’t verify the proposal on both providers. Check your connection and RPC settings."
         }
+    }
+
+    private func fail(_ error: Error) {
+        if let walletError = error as? SignWalletError, (try? Base58.decodePublicKey(intent.multisig)) != nil {
+            switch walletError {
+            case .linkTooLarge, .payloadTooLarge:
+                // Send neither a draft nor any signature to the web app.
+                var link = URLComponents()
+                link.scheme = "https"
+                link.host = ShellRegistry.webHost
+                link.path = "/s/\(intent.multisig)/proposals"
+                proposalHistory = link.url
+            default: break
+            }
+        }
+        phase = .failed(Self.explain(error))
     }
 
     private func checkScope() throws {
@@ -313,7 +333,7 @@ final class ProposalCreationSession: ObservableObject {
             prepared = checked
             phase = .ready
         } catch {
-            if !foreground.cancelled { phase = .failed(Self.explain(error)) }
+            if !foreground.cancelled { fail(error) }
         }
     }
 
@@ -397,7 +417,7 @@ final class ProposalCreationSession: ObservableObject {
                 if let walletError = error as? SignWalletError, walletError == .declined {
                     phase = .cancelled
                 } else {
-                    phase = .failed(Self.explain(error))
+                    fail(error)
                 }
             }
         }

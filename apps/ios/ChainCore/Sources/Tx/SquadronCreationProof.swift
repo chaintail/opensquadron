@@ -110,7 +110,9 @@ public extension SquadronCreationComposer {
             ])
         ])
         try Task.checkCancellation()
-        guard history.0["transaction"] == history.1["transaction"],
+        // Only our original two-signer v0 message can recover this receipt.
+        guard history.0["version"] == .int(0), history.1["version"] == .int(0),
+              history.0["transaction"] == history.1["transaction"],
               history.0["slot"] == history.1["slot"],
               let slot = history.0["slot"]?.numberLexeme.flatMap(UInt64.init), slot >= proof.slot,
               history.0["meta"]?["err"] == .null, history.1["meta"]?["err"] == .null,

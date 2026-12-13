@@ -69,6 +69,17 @@ private final class RegistrationHarness {
 
 @MainActor
 final class RegistrationTests: XCTestCase {
+    func testOversizedEncryptedLinkNeverClaimsCreationOrAProposal() {
+        let issue = SignWalletError.linkTooLarge(byteLength: 2_410, limit: 2_048)
+        let notice = RegistrationSession.explain(issue)
+        XCTAssertTrue(notice.contains("encrypted wallet link is 2410 bytes"))
+        XCTAssertTrue(notice.contains("Nothing was sent"))
+        XCTAssertTrue(notice.contains("wallet history"))
+        XCTAssertTrue(notice.contains("\(ShellRegistry.webHost)/create"))
+        XCTAssertTrue(notice.contains("members and threshold"))
+        XCTAssertFalse(notice.contains("proposal"))
+    }
+
     func testDraftImportIsAtomicAndPreservesCreatorAndChosenThreshold() async throws {
         let one = RegistrationWalletDouble().key
         let two = RegistrationWalletDouble().key

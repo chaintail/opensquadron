@@ -73,6 +73,7 @@ public enum SignBlockReason: Equatable, Sendable {
     case executeCheck(detail: String?)
     case locked(releaseAtMs: Int64)
     case tooLarge(walletName: String, byteLength: Int, limit: Int, webURL: URL)
+    case linkTooLarge(walletName: String, byteLength: Int, limit: Int, webURL: URL)
     case pendingSubmissionUnreadable(
         detail: String,
         signature: String?,
@@ -686,10 +687,25 @@ public enum SignRules {
     }
 
     public static func webProposalURL(host: String? = nil, multisig: String, index: String) -> URL {
-        let resolvedHost = host ?? ShellRegistry.webHost
-        let encodedMultisig = multisig.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? multisig
-        let encodedIndex = index.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? index
-        return URL(string: "https://\(resolvedHost)/s/\(encodedMultisig)/p/\(encodedIndex)")!
+        // Only the configured web origin is trusted. The native /p/ shortcut
+        // does not select a proposal in the web router.
+        let trusted = ShellRegistry.webHost
+        let base = URL(string: "https://\(trusted)")!
+        guard host == nil || host?.lowercased() == trusted.lowercased(),
+              (try? Base58.decodePublicKey(multisig)) != nil,
+              let n = UInt64(index), n > 0, String(n) == index else { return base }
+        return base.appendingPathComponent("s").appendingPathComponent(multisig)
+            .appendingPathComponent("proposals").appendingPathComponent(index)
+    }
+
+    static func handoffNotice(_ reason: SignBlockReason) -> String {
+        let refusal: SignWalletError
+        switch reason {
+        case .tooLarge(_, let bytes, let limit, _): refusal = .payloadTooLarge(byteLength: bytes, limit: limit)
+        case .linkTooLarge(_, let bytes, let limit, _): refusal = .linkTooLarge(byteLength: bytes, limit: limit)
+        default: return ""
+        }
+        return refusal.localizedDescription + " Review this same proposal on \(ShellRegistry.webHost) with a browser wallet."
     }
 
     public static func explorerTransactionURL(_ signature: String) -> URL {

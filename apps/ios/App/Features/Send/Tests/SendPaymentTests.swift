@@ -239,9 +239,15 @@ final class SendPaymentTests: XCTestCase {
             let form = PaymentFormContext()
             let session = try await start(rpc, wallet, context: form)
             if scenario == 0 {
-                guard case .failed = session.phase else { return XCTFail("Bypassed wallet size limit") }
+                guard case .failed(let message) = session.phase else { return XCTFail("Bypassed wallet size limit") }
+                XCTAssertTrue(message.contains("Nothing was sent"))
+                XCTAssertTrue(message.contains("earlier submission"))
+                XCTAssertTrue(message.contains("full proposal"))
+                XCTAssertEqual(session.proposalHistory?.absoluteString,
+                               "https://\(ShellRegistry.webHost)/s/\(SendFixture.multisig)/proposals")
             } else {
                 XCTAssertEqual(session.phase, .ready)
+                XCTAssertNil(session.proposalHistory)
                 if scenario == 1 { session.close() }
                 session.confirm()
                 await session.task?.value
@@ -252,5 +258,16 @@ final class SendPaymentTests: XCTestCase {
             XCTAssertTrue(sends.isEmpty)
             XCTAssertEqual(form.draft.lines[1].amount, "2.001")
         }
+    }
+
+    func testEncryptedWalletLinkRefusalDirectsToHistoryBeforeRebuilding() {
+        let link = SignWalletError.linkTooLarge(byteLength: 2_350, limit: 2_048)
+        let message = ProposalCreationSession.explain(link)
+        XCTAssertTrue(message.contains("encrypted wallet link is 2350 bytes"))
+        XCTAssertTrue(message.contains("2048 bytes"))
+        XCTAssertTrue(message.contains("Nothing was sent"))
+        XCTAssertTrue(message.contains("full proposal"))
+        XCTAssertTrue(message.contains(ShellRegistry.webHost))
+        XCTAssertFalse(message.contains("transaction is 2350"))
     }
 }

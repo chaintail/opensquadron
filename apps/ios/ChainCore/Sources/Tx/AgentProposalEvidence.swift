@@ -38,6 +38,8 @@ public struct AgentProposalEvidence: Equatable, Sendable {
         let proposal = try SquadsPda.proposal(multisig: multisig, index: index).address
         let vault = try SquadsPda.vault(multisig: multisig, index: vaultIndex).address
         try await rpc.verifyMainnet()
+        // The proposal-only writer has a pinned v0 envelope and fee policy.
+        // A readable v1 activity record cannot establish that writer's proof.
         let (a, b) = try await rpc.historyPair(.getTransaction, params: [
             .string(signature),
             .object(["commitment": .string("finalized"), "encoding": .string("base64"),

@@ -1221,6 +1221,11 @@ public final class SignSessionController: ObservableObject {
                         webURL: SignRules.webProposalURL(host: webHost, multisig: multisig, index: index)
                     )
                 )
+            case .linkTooLarge(let bytes, let limit):
+                phase = .blocked(read: activeRead, reason: .linkTooLarge(
+                    walletName: identity.walletName, byteLength: bytes, limit: limit,
+                    webURL: SignRules.webProposalURL(host: webHost, multisig: multisig, index: index)
+                ))
             default:
                 phase = .failed(
                     read: activeRead,
@@ -1949,6 +1954,12 @@ public final class SignSessionController: ObservableObject {
             try wallet.preflightPayloadSize(transaction)
             return nil
         } catch let walletErr as SignWalletError {
+            if case .linkTooLarge(let bytes, let limit) = walletErr {
+                return .linkTooLarge(
+                    walletName: identity.walletName, byteLength: bytes, limit: limit,
+                    webURL: SignRules.webProposalURL(host: webHost, multisig: multisig, index: index)
+                )
+            }
             if case .payloadTooLarge(let byteLength, let limit) = walletErr {
                 return .tooLarge(
                     walletName: identity.walletName,

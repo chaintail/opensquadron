@@ -377,7 +377,7 @@ public struct SignSheetView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .kitTestId("s11-blocked")
 
-                case .tooLarge(let walletName, _, _, let webURL):
+                case .tooLarge(let walletName, _, _, let webURL), .linkTooLarge(let walletName, _, _, let webURL):
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
@@ -388,11 +388,11 @@ public struct SignSheetView: View {
                                 .foregroundStyle(.primary)
                         }
                         .kitTestId("s11-too-large")
-                        Text("This transaction exceeds \(walletName)'s deeplink size limit. Continue in the web app to sign it.")
+                        Text(SignRules.handoffNotice(reason))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        KitButton("Continue in web app", tone: .primary, wide: true, testId: "s11-open-web") {
+                        KitButton("Review on the web", tone: .primary, wide: true, testId: "s11-open-web") {
                             if let onOpenURL {
                                 onOpenURL(webURL)
                             } else {
