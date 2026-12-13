@@ -8,6 +8,8 @@ import { Keypair, PublicKey, TransactionMessage, VersionedTransaction } from "@s
 import type { Address, PreparedTx, Sig, SignatureStatus, U64 } from "@opensquadron/contracts";
 import { EndpointBehindError, RpcError, TransactionExpiredError } from "@opensquadron/solana";
 import { multisigPda, proposalPda, transactionPda, vaultPda } from "@opensquadron/squads";
+import { GENESIS_HASH, verifySigningNetwork } from "../../app/cluster.ts";
+import { defaultSettings } from "../../app/settings.ts";
 import { createSignEngine } from "./engine.ts";
 import type { SheetAction, SignEngine, SignatureDecision, SigningRead, SigningRpc } from "./engine.ts";
 import { writeClock, writeMultisig, writeProposal, writeVaultTransaction } from "./fixture/accounts.ts";
@@ -2802,6 +2804,8 @@ async function pendingVote() {
   await writing.confirm();
   assert.equal(writing.phase().p, "unsettled");
   writing.dispose();
+  assert.equal(calls.verified, 2, "network checked before sending and again before confirmation");
+  calls.verified = 0;
   const raw = storage.getItem(key)!;
   assert.ok(raw);
   env.setDecide(async () => { calls.decisions++; return { state: "expired" }; });
@@ -2843,7 +2847,7 @@ test("a Mainnet vote survives Devnet expiration and provider failure until Mainn
   await online.start();
   assert.equal(online.phase().p, "failed");
   assert.equal(storage.getItem(key), null);
-  assert.deepEqual(calls, { decisions: 1, wallet: 1, send: 1, verified: 2 });
+  assert.deepEqual(calls, { decisions: 1, wallet: 1, send: 1, verified: 3 });
   online.dispose();
 });
 
@@ -2864,7 +2868,7 @@ test("a receipt from before network labels needs the original network confirmed 
   assert.equal(calls.verified, 0);
   await reader.retry();
   assert.equal(storage.getItem(key), null);
-  assert.deepEqual(calls, { decisions: 1, wallet: 1, send: 1, verified: 1 });
+  assert.deepEqual(calls, { decisions: 1, wallet: 1, send: 1, verified: 2 });
   reader.dispose();
 });
 
@@ -2910,6 +2914,8 @@ test("the same proposal under another signer, action or network cannot release a
   await original.confirm();
   const phase = original.phase();
   assert.ok(phase.p === "blocked" && phase.block.kind === "pendingPersist" && phase.block.hasSignedTx);
+  assert.equal(decisions, 1, "the original release checked the signed action");
+  decisions = 0;
   full = false;
   for (const other of [
     open("approveAndExecute", env.member, "devnet"),
@@ -2927,7 +2933,7 @@ test("the same proposal under another signer, action or network cannot release a
     other.dispose();
   }
   await original.retry();
-  assert.equal(decisions, 1);
+  assert.equal(decisions, 3, "retry checks before send, before lookup and after terminal status");
   assert.equal(wallet, 1);
   assert.equal(env.sendCalls(), 1);
   original.dispose();
@@ -2943,3 +2949,142 @@ test("a combined execution with conflicting saved networks stays locked", async 
   const store = new PendingStore({ storage, locks: null });
   assert.equal(store.lookup(multisig, index, combined.action, signer).status, "corrupt");
 });
+
+function receiptFlow(action: "approve" | "execute" | "approveAndExecute" = "approve") {
+  const env = makeEnv({ status: action === "execute" ? "approved" : "active", threshold: 1 });
+  const storage = new MemoryStorage();
+  const signer = env.member.publicKey.toBase58();
+  const key = action === "approve" ? pendingStorageKey(env.multisig, signer) : pendingExecuteStorageKey(env.multisig, env.index);
+  const controls = { switched: false, offline: false, wallet: 0, probes: 0, settled: 0, status: 0, resends: 0 };
+  const settings = { ...defaultSettings({ serverUrl: "" }), rpcPrimary: A, rpcSecondary: B };
+  const verify = async () => {
+    controls.probes++;
+    await verifySigningNetwork(settings, async (url, init) => {
+      const { id, method } = JSON.parse(String(init?.body));
+      assert.equal(method, "getGenesisHash");
+      const secondary = String(url).startsWith(B);
+      if (controls.offline && secondary) throw new Error("Provider request with private diagnostics");
+      const result = GENESIS_HASH[controls.switched && secondary ? "devnet" : "mainnet-beta"];
+      return Response.json({ jsonrpc: "2.0", id, result });
+    });
+  };
+  const decide = env.engine.decideSignature!;
+  env.engine.decideSignature = (sig, height, options) => {
+    controls.status++;
+    if (options?.signedB64 !== undefined) controls.resends++;
+    return decide(sig, height, options);
+  };
+  const open = (other = false) => createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action, signer: other ? env.other.publicKey.toBase58() : signer,
+    store: new PendingStore({ storage, locks: null }), signTransaction: realSigner(env.member, () => controls.wallet++),
+    recovery: { network: "mainnet-beta", verify }, now: () => Number(NOW_S) * 1000, onPhase: () => undefined,
+    onSettled: () => controls.settled++,
+  });
+  const send = async () => {
+    const controller = open();
+    await controller.start();
+    assert.equal(controller.phase().p, "ready");
+    await controller.confirm();
+    return controller;
+  };
+  const pending = async () => {
+    env.setDecide(async () => ({ state: "undecided", message: "Waiting." }));
+    const first = await send();
+    assert.equal(first.phase().p, "unsettled");
+    first.dispose();
+    return storage.getItem(key)!;
+  };
+  return { env, storage, controls, key, open, send, pending };
+}
+
+test("the original network is required before releasing a fresh signature and again before looking it up", async () => {
+  const before = receiptFlow();
+  before.controls.switched = true;
+  const prevented = await before.send();
+  assert.equal(prevented.phase().p, "failed");
+  assert.equal(before.env.sendCalls(), 0);
+  assert.equal(before.env.decideCalls(), 0);
+  assert.equal(before.storage.getItem(before.key), null);
+  prevented.dispose();
+
+  const during = receiptFlow("execute");
+  during.env.setSend(async () => { during.controls.switched = true; throw new Error("Ambiguous send"); });
+  const sent = await during.send();
+  assert.equal(sent.phase().p, "unsettled");
+  assert.equal(during.env.decideCalls(), 0);
+  const raw = during.storage.getItem(during.key);
+  assert.ok(raw);
+  await sent.retry();
+  assert.equal(sent.phase().p, "blocked");
+  assert.equal(during.storage.getItem(during.key), raw);
+  assert.equal(during.env.decideCalls(), 0);
+  during.controls.switched = false;
+  await sent.retry();
+  assert.equal(sent.phase().p, "done");
+  assert.equal(during.env.sendCalls(), 1);
+  assert.equal(during.controls.wallet, 1);
+  assert.equal(during.controls.resends, 0);
+  assert.equal(during.storage.getItem(during.key), null);
+  sent.dispose();
+});
+
+for (const kind of ["confirmed", "failed", "expired"] as const)
+  for (const resume of [false, true]) test((resume ? "recovered " : "fresh ") + kind + " receipt cannot settle across a provider change", async () => {
+    const { env, storage, controls, key, open, send, pending } = receiptFlow(resume ? "execute" : "approve");
+    const saved = resume ? await pending() : undefined;
+    env.setDecide(async (signature) => {
+      controls.switched = kind !== "failed";
+      controls.offline = kind === "failed";
+      if (kind === "expired") return { state: "expired" };
+      return { state: kind, status: { signature, slot: SLOT, confirmationStatus: "confirmed", err: kind === "failed" ? "Failed" : null } };
+    });
+    const controller = resume ? open(true) : await send();
+    if (resume) await controller.start();
+    const phase = controller.phase();
+    assert.ok(phase.p === "unsettled" && /both providers/.test(phase.message));
+    assert.doesNotMatch(JSON.stringify(phase), /private diagnostics/);
+    assert.equal(controls.settled, 0);
+    assert.ok(storage.getItem(key));
+    if (saved) assert.equal(storage.getItem(key), saved);
+    controls.switched = controls.offline = false;
+    env.setDecide(async () => ({ state: "expired" }));
+    await controller.retry();
+    assert.equal(controller.phase().p, "failed");
+    assert.equal(storage.getItem(key), null);
+    assert.equal(env.sendCalls(), 1);
+    assert.equal(controls.wallet, 1);
+    assert.equal(controls.resends, 1, "only the original send can carry signed bytes");
+    controller.dispose();
+  });
+
+for (const fault of ["signature", "status", "error", "height", "network", "storage", "closed"] as const)
+  test("status lookup preserves a pending vote on a changed " + fault, async () => {
+    const { env, storage, controls, key, open, pending } = receiptFlow();
+    const raw = await pending();
+    const controller = open();
+    let current = raw;
+    const read = storage.getItem.bind(storage);
+    env.setDecide(async (signature) => {
+      if (fault === "closed") controller.dispose();
+      if (fault === "height" || fault === "network") {
+        const [receipt] = JSON.parse(raw);
+        if (fault === "height") receipt.lastValidBlockHeight++;
+        else receipt.network = "devnet";
+        current = JSON.stringify([receipt]);
+        storage.setItem(key, current);
+      }
+      if (fault === "storage") storage.getItem = () => { throw new Error("Read denied"); };
+      return { state: "confirmed", status: {
+        signature: fault === "signature" ? "wrong" : signature, slot: SLOT,
+        confirmationStatus: fault === "status" ? "processed" : "finalized", err: fault === "error" ? "Failed" : null,
+      } };
+    });
+    await controller.start();
+    assert.equal(read(key), current);
+    assert.equal(controls.settled, 0);
+    assert.equal(controls.wallet, 1);
+    assert.equal(env.sendCalls(), 1);
+    assert.equal(controls.resends, 1);
+    if (fault !== "closed") assert.equal(controller.phase().p, "unsettled");
+    controller.dispose();
+  });

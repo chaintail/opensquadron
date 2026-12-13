@@ -537,7 +537,7 @@ for (const mode of ["existing", "create", "changed", "fee"] as const) test("stor
     (window as unknown as { storedCheck: { sent: string[] } }).storedCheck.sent.length)).toBe(mode === "changed" ? 0 : 1);
 });
 
-for (const mode of ["pair", "repeat", "changed"] as const) test("stored two-payment review " + mode, async ({ page }) => {
+for (const mode of ["pair", "repeat", "changed", "provider switch"] as const) test("stored two-payment review " + mode, async ({ page }) => {
   await boot(page);
   await page.addInitScript(value => { Object.assign(window, { storedPayment: value }); }, mode === "repeat" ? "repeat" : "pair");
   await page.route("**/features/sign/devStack.ts*", route => route.fulfill({
@@ -559,8 +559,36 @@ for (const mode of ["pair", "repeat", "changed"] as const) test("stored two-paym
     expect(await signed(page)).toBe(0);
     return;
   }
-  type Browser = { storedCheck: { sent: string[]; changeRecipient(): void } };
+  type Browser = { storedCheck: { sent: string[]; statusReads: number; changeRecipient(): void }; restoreProvider: () => void };
+  if (mode === "provider switch") await page.evaluate(() => {
+    const browser = window as unknown as Browser;
+    const original = window.fetch;
+    browser.restoreProvider = () => { window.fetch = original; };
+    window.fetch = async (input, init) => {
+      if (browser.storedCheck.statusReads > 0 && String(input) === "https://test-vault-b.invalid") {
+        const { id } = JSON.parse(String(init?.body));
+        return Response.json({ jsonrpc: "2.0", id, result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" });
+      }
+      return original(input, init);
+    };
+  });
   await hold(page);
+  if (mode === "provider switch") {
+    const receipt = () => page.evaluate(() => Object.keys(localStorage)
+      .filter(k => k.startsWith("opensquadron.sign.pending.v1:")).map(k => localStorage.getItem(k)));
+    await expect(page.getByTestId("s11-error-line")).toContainText("Check both providers", { timeout: 15_000 });
+    const saved = await receipt();
+    expect(saved).toHaveLength(1);
+    await page.getByTestId("s11-check-status").click();
+    await expect(page.getByTestId("s11-pending-network")).toContainText("Couldn’t verify the network");
+    expect(await receipt()).toEqual(saved);
+    expect(await page.evaluate(() => (window as unknown as Browser).storedCheck.statusReads)).toBe(1);
+    await page.evaluate(() => (window as unknown as Browser).restoreProvider());
+    await page.getByTestId("s11-recheck").click();
+    await expect(page.getByTestId("s11-result")).toContainText("Voted to approve");
+    expect(await page.evaluate(() => (window as unknown as Browser).storedCheck.statusReads)).toBe(2);
+    expect(await receipt()).toEqual([]);
+  }
   if (mode === "changed") {
     await expect(page.getByTestId("s11-wallet")).toBeVisible();
     await page.evaluate(() => (window as unknown as Browser).storedCheck.changeRecipient());
