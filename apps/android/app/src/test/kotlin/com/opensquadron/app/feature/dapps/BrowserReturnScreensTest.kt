@@ -134,7 +134,7 @@ class BrowserReturnScreensTest {
             compose.onNodeWithText(detail, substring = true).assertDoesNotExist()
         }
         action("apps-recent-check")
-        assertEquals(listOf(ResultRoute.Open("proposal/${p.multisig}/${p.index}")), routes)
+        assertEquals(ResultRoute.Open("proposal/${p.multisig}/${p.index}"), routes.single())
         compose.runOnIdle { inApps = true }
         visible("Payment proposal #${p.index}")
         visible("Hide")
