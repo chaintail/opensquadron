@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { captureReviewSigner } from "../../app/reviewSigner.ts";
 import type { Exact, PerpMarket, SquadronSnapshot, VenueId, VenueStatus } from "@opensquadron/contracts";
 import { compare, multiply } from "@opensquadron/risk";
 import {
@@ -536,13 +537,35 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   const reviewedBalances = useRef("");
   const setupValid = useRef(false);
   const generation = useRef(0);
+  const [ended, setEnded] = useState<"proposal" | "setup">();
+  const review = useRef<{
+    kind: "proposal" | "setup"; run: number; signing: ReturnType<typeof captureReviewSigner>;
+    started: boolean; submitted: boolean;
+  } | null>(null);
+  const beginReview = (kind: "proposal" | "setup") => {
+    const run = ++generation.current;
+    const signing = captureReviewSigner(wallet.signTransaction, () => run === generation.current);
+    review.current = { kind, run, signing, started: false, submitted: false };
+    setEnded(undefined);
+    return review.current;
+  };
   const sendAbort = useRef<AbortController | null>(null);
   const invalidate = useCallback(() => {
     generation.current++;
+    review.current = null;
     sendAbort.current?.abort();
   }, []);
   const closeSign = useCallback(() => { invalidate(); setSign({ phase: "closed" }); }, [invalidate]);
   const closeSetup = useCallback(() => { invalidate(); setSetup({ phase: "closed" }); }, [invalidate]);
+  // A proposal and its venue registration are separate reviews. The receipt,
+  // once saved, no longer depends on a signing session.
+  useLayoutEffect(() => {
+    const active = review.current;
+    if (!active || active.submitted || active.signing.current()) return;
+    setEnded(active.kind);
+    if (active.kind === "setup") closeSetup();
+    else closeSign();
+  });
   useLayoutEffect(() => {
     setSign({ phase: "closed" });
     setSetup({ phase: "closed" });
@@ -564,15 +587,17 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     sign, request, now, closeSign, setup.phase, closeSetup]);
   const isCurrent = (run: number) => generation.current === run && walletReady && !!me &&
     adapter?.connected && adapter.publicKey?.toBase58() === me && currentSuggestion(location, multisig, "open");
+  const active = review.current;
   const prepare = async () => {
     if (!canCreate || !engine || !loaded || !me || !quote.data || !receipt.active() || !currentSuggestion(location, multisig, "open") ||
         !usable(loaded.priceReading, Date.now()) || !usable(loaded.market.mark, Date.now())) return;
-    const mine = ++generation.current;
+    const { run: mine, signing: session } = beginReview("proposal");
     const selected = quote.data;
     reviewedBalances.current = balanceKey;
     setSign({ phase: "preparing" });
     try {
       const { prepareHedgeProposal, PrepareError } = await signing();
+      if (!session.current()) return;
       try {
         const prepared = await prepareHedgeProposal({
           rpc: engine.rpc(), now: engine.now(), snapshot: loaded.snapshot, quote: selected, creator: me,
@@ -581,7 +606,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
         if (handoff && (prepared.step !== "open" || !request || prepared.quote.venue !== venue || !exactOpenQuote(request, prepared.quote))) {
           throw new Error("An exact open requires enough existing margin. Review any separate setup or deposit in the planner.");
         }
-        if (isCurrent(mine)) setSign({ phase: "ready", prepared });
+        if (session.current() && isCurrent(mine)) setSign({ phase: "ready", prepared });
       } catch (e) {
         if (e instanceof PrepareError) {
           if (mine === generation.current) setSign({ phase: "failed", failure: e.failure });
@@ -594,7 +619,8 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     }
   };
   const confirm = async () => {
-    const signTransaction = wallet.signTransaction;
+    if (active?.kind !== "proposal" || active.started || !active.signing.current()) return;
+    const signTransaction = active.signing.signTransaction;
     if (sign.phase !== "ready" || !engine || !signTransaction || !walletReady || receipt.blocked) return;
     if (!loaded || !canCreate || !reviewValid.current || !request || !sameRequest(request, sign.prepared.quote.request) ||
         !currentSuggestion(location, multisig, "open") || (handoff && !exactOpenQuote(request, sign.prepared.quote))) {
@@ -602,25 +628,30 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
       return;
     }
     const prepared = sign.prepared;
-    const mine = ++generation.current;
+    active.started = true;
+    const mine = active.run;
     const abort = new AbortController();
     sendAbort.current = abort;
     setSign({ phase: "sending", prepared });
     let entry: Receipt | undefined;
     try {
       const { submitHedgeProposal, HedgeSubmitError } = await signing();
+      if (!active.signing.current()) return;
       await receipt.lock(async () => {
+        if (!active.signing.current()) return;
         try {
           const result = await submitHedgeProposal({
             rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), prepared, signTransaction, settings,
             now: engine.now, pollMs: engine.confirmPollMs, signal: abort.signal,
-            current: () => Boolean(isCurrent(mine) && (entry ? receipt.matches(entry) : receipt.active() && reviewValid.current &&
+            current: () => Boolean(isCurrent(mine) && (entry ? receipt.matches(entry) : active.signing.current() && receipt.active() && reviewValid.current &&
               usable(loaded.priceReading, Date.now()) && usable(loaded.market.mark, Date.now()))),
             onSigned: ({ signature, lastValidBlockHeight }) => {
+              if (!active.signing.current()) throw new Error("Your wallet connection changed. Review the hedge again.");
               const pending: Receipt = { signature, lastValidBlockHeight, index: prepared.index, step: prepared.step,
                 venue: prepared.quote.venue === "phoenix" ? "phoenix" : "jupiter" };
               receipt.save(pending);
               entry = pending;
+              active.submitted = true;
             },
           });
           if (entry && isCurrent(mine) && entry.signature === result.signature) receipt.settle(entry, true);
@@ -641,39 +672,48 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   };
   const openSetup = () => {
     if (!setupReceipt.pending && !availableSetup) return;
+    if (!setupReceipt.pending) beginReview("setup");
     setReviewedSetup(setupReceipt.pending ? undefined : availableSetup);
     setSetup({ phase: "ready" });
   };
   const runSetup = async () => {
     if (!engine || !mainnet || !vault0 || setupReceipt.problem ||
         (!setupReceipt.pending && (!setupValid.current || !me || !reviewedSetup))) return;
-    const mine = ++generation.current;
+    const setupReview = setupReceipt.pending ? null : active;
+    if (!setupReceipt.pending && (setupReview?.kind !== "setup" || setupReview.started || !setupReview.signing.current())) return;
+    if (setupReview) setupReview.started = true;
+    const mine = setupReview?.run ?? ++generation.current;
     const abort = new AbortController();
     sendAbort.current = abort;
     let pending = setupReceipt.pending;
     const current = () => mine === generation.current && (pending ? setupReceipt.matches(pending) :
-      !!isCurrent(mine) && setupValid.current && setupReceipt.active());
+      !!setupReview?.signing.current() && !!isCurrent(mine) && setupValid.current && setupReceipt.active());
     const update = (next: SetupState) => { if (mine === generation.current) setSetup(next); };
     update({ phase: pending ? "waiting" : "building" });
     try {
       const { confirmPhoenixRegistration, registerPhoenixVault, RegistrationFailed } = await onboardingModule();
+      if (!current()) return;
       const run = { rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), settings, vault: vault0, signal: abort.signal, current };
       await setupReceipt.lock(async () => {
+        if (!current()) return;
         try {
           if (pending) await confirmPhoenixRegistration({ ...run, ...pending });
           else await registerPhoenixVault({
             ...run, multisig, feePayer: me!, expected: reviewedSetup!,
             signTransaction: async tx => {
-              if (!wallet.signTransaction) throw new Error(W.setupNoSigner);
+              if (!setupReview?.signing.signTransaction || !current()) throw new Error(W.setupNoSigner);
               update({ phase: "signing" });
-              const signed = await wallet.signTransaction(tx);
+              const signed = await setupReview.signing.signTransaction(tx);
+              if (!current()) throw new Error("Your wallet connection changed. Review setup again.");
               update({ phase: "waiting" });
               return signed;
             },
             onSubmitted: receipt => {
+              if (!setupReview || !current()) throw new Error("Your wallet connection changed. Review setup again.");
               const record: Receipt = { ...receipt, index: "0", venue: "phoenix", step: "register" };
               setupReceipt.save(record);
               pending = record;
+              setupReview.submitted = true;
             },
           });
           if (!pending || !current() || !setupReceipt.settle(pending, true)) {
@@ -690,6 +730,8 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
       void stP.refetch();
     } catch (e) {
       update({ phase: "failed", message: errorMessage(e) });
+    } finally {
+      if (setupReview) setupReview.started = false;
     }
   };
   const venueActions: VenueActions = {
@@ -834,6 +876,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
         </div>
         </>)}
         <div ref={createRef} className="s20-res" style={{ gap: "var(--spacing-2)" }}>
+          {ended === "proposal" && <p role="status" className="os-t-body-small">Your wallet connection changed. Review the hedge again to continue.</p>}
           {editing || whatIf !== null ? <div className="s20-block os-t-body">This amount is for preview only. Reset to vault holdings to create a proposal.</div> :
             receipt.pending ? <div className="s20-block os-t-body">Check the pending transaction above before creating another proposal.</div> :
             !mainnet ? <div className="s20-block os-t-body">Select mainnet and two independent endpoints in settings to trade.</div> :
@@ -1008,6 +1051,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
 
           <section className="s20-sec" aria-labelledby="s20-h-venues">
             <SectionHead no="03" title={W.secVenues} id="s20-h-venues" />
+            {ended === "setup" && <p role="status" className="os-t-body-small">Your wallet connection changed. Open Phoenix setup again to continue.</p>}
             {desktop ? <VenueTable rows={rows} pending={markets.isPending} actions={venueActions} /> : <VenueCards rows={rows} pending={markets.isPending} actions={venueActions} />}
           </section>
         </div>

@@ -15,21 +15,32 @@ export async function injectWallet(page: Page, address: string, holdSign = false
   await page.addInitScript(({ address, replace, name, holdSign }) => {
     Object.assign(window, { __s20Member: { address, replace } });
     const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-    let n = 0n;
-    for (const c of address) n = n * 58n + BigInt(ALPHABET.indexOf(c));
-    const publicKey = new Uint8Array(32);
-    for (let i = 31; i >= 0; i--) { publicKey[i] = Number(n & 0xffn); n >>= 8n; }
+    const bytes = (key: string) => {
+      let n = 0n;
+      for (const c of key) n = n * 58n + BigInt(ALPHABET.indexOf(c));
+      const publicKey = new Uint8Array(32);
+      for (let i = 31; i >= 0; i--) { publicKey[i] = Number(n & 0xffn); n >>= 8n; }
+      return publicKey;
+    };
+    const publicKey = bytes(address);
     const chains = ["solana:mainnet", "solana:devnet"] as const;
     const account = { address, publicKey, chains, features: ["solana:signTransaction"], label: name };
     const listeners: Record<string, ((...a: unknown[]) => void)[]> = {};
     const w = window as unknown as { __s20Signed: string[]; __signPerp: (data: string) => Promise<string>; __s20Corrupt?: boolean; __s20Release?: () => void };
     w.__s20Signed = [];
     let connected = false;
+    let selected = account;
+    const change = (next: typeof account) => {
+      selected = next;
+      (listeners.change ?? []).forEach(listener => listener({ accounts: [next] }));
+    };
+    const probe = { prompts: 0, cycle() { change({ ...account, address: replace, publicKey: bytes(replace) }); change(account); } };
+    Object.assign(window, { __s20Probe: probe });
     const wallet = {
       version: "1.0.0", name,
       icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHZpZXdCb3g9JzAgMCAxIDEnLz4=",
       chains,
-      get accounts() { return connected ? [account] : []; },
+      get accounts() { return connected ? [selected] : []; },
       features: {
         "standard:connect": { version: "1.0.0", connect: async () => { connected = true; (listeners.change ?? []).forEach((l) => l({ accounts: [account] })); return { accounts: [account] }; } },
         "standard:disconnect": { version: "1.0.0", disconnect: async () => { connected = false; } },
@@ -37,6 +48,7 @@ export async function injectWallet(page: Page, address: string, holdSign = false
         "solana:signTransaction": {
           version: "1.0.0", supportedTransactionVersions: ["legacy", 0],
           signTransaction: async (...inputs: { transaction: Uint8Array }[]) => {
+            probe.prompts++;
             if (holdSign) await new Promise<void>((r) => { w.__s20Release = r; });
             return Promise.all(inputs.map(async ({ transaction }) => {
               const data = btoa(String.fromCharCode(...transaction));
