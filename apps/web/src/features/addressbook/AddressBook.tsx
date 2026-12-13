@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button, IconButton, KitStyles, shortKey } from "@opensquadron/ui-web";
 import { isAddress, Link, useStickyParams } from "../../app/index.ts";
+import { useVaultReturn } from "../assets/vaultReturn.ts";
 import { useSquadron } from "../../data/api/index.ts";
 import { MAX_FILE_BYTES, mergeBook, searchEntries, serializeBook } from "./book.ts";
 import type { Entry } from "./book.ts";
@@ -45,7 +46,7 @@ export function AddressBook() {
   return <Directory key={store.scope} {...store} />;
 }
 
-function Directory({ book, save, reread, identity, network }: ReturnType<typeof useAddressBook>) {
+function Directory({ book, save, reread, scope, identity, network }: ReturnType<typeof useAddressBook>) {
   const legacy = useEarlierBook();
   const ready = book.state === "ready";
   const entries = ready ? book.entries : [];
@@ -77,15 +78,11 @@ function Directory({ book, save, reread, identity, network }: ReturnType<typeof 
   // Only an active, listed squadron and a connected proposer can offer a vault-specific Send link.
   const { multisig = "" } = useStickyParams();
   const squadron = useSquadron({ multisig }, { enabled: isAddress(multisig) && identity.mode === "wallet" });
-  const maySend = identity.mode === "wallet" && isAddress(multisig) && !squadron.isError &&
+  const maySend = identity.mode === "wallet" && isAddress(multisig) && !squadron.isError && squadron.fetchStatus !== "paused" &&
     squadron.data?.multisig === multisig && squadron.data.members.some((m) => m.key === identity.key && m.initiate);
   const vaults = maySend ? squadron.data!.vaults : [];
-  const [selected, setSelected] = useState<number>();
-  const first = vaults[0]?.index;
-  useEffect(() => {
-    if (first !== undefined && selected === undefined) setSelected(first);
-  }, [first, selected]);
-  const vault = vaults.find((v) => v.index === selected);
+  const source = useVaultReturn("osBookVault", scope + ":" + multisig, vaults);
+  const vault = source.selected === undefined ? vaults[0] : vaults.find(v => v.index === source.selected);
 
   async function keep(next: Entry[]): Promise<boolean> {
     if (lock.current || !ready) return false;
@@ -240,11 +237,14 @@ function Directory({ book, save, reread, identity, network }: ReturnType<typeof 
             {vaults.length > 0 && <label className="ab-source os-t-caption">
               Send from {shortKey(multisig)}
               <select aria-label="Source vault" value={vault?.index ?? ""} className="ab-vault os-t-label" data-testid="ab-vault"
-                onChange={(e) => setSelected(Number(e.target.value))}>
+                onChange={(e) => source.choose(Number(e.target.value))}>
                 {!vault && <option disabled value="">Choose a vault</option>}
                 {vaults.map((v) => <option key={v.index} value={v.index}>Vault {v.index}</option>)}
               </select>
             </label>}
+            {vaults.length > 0 && !vault ? <p className="ab-note os-t-caption" role="alert" data-testid="ab-select-source">
+              Confirm the source vault before sending from this account.
+            </p> : null}
             {matches.length === 0 ? <div className="ab-note ab-note--row" role="status">
               <p>No matching contacts.</p>
               <Button small onClick={() => setSearch("")}>Clear search</Button>
@@ -258,6 +258,10 @@ function Directory({ book, save, reread, identity, network }: ReturnType<typeof 
                 <CopyButton entry={e} fallback={() => setManual(e)} />
                 {vault && e.address !== vault.address && e.address !== multisig && <Link
                   to={`/s/${encodeURIComponent(multisig)}/send?vault=${vault.index}&recipient=${encodeURIComponent(e.address)}`}
+                  onClick={event => {
+                    // Pin even a first-use default before following the link.
+                    if (source.selected === undefined && !source.choose(vault.index)) event.preventDefault();
+                  }}
                   className="ab-send os-t-label" aria-label={`Send to ${e.label}`} data-testid="ab-send">Send</Link>}
               </li>)}
             </ul>}

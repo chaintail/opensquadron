@@ -176,6 +176,7 @@ test.describe("isolation and recovery", () => {
   });
 
   test("wallet and network switches isolate lists, close an edit and carry the selected source and recipient into Send", async ({ page }) => {
+    await page.route(url => url.hostname !== "localhost", route => route.abort());
     const walletKey = scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER });
     const devnetKey = scopedKey("devnet", { mode: "wallet", key: TREASURER });
     await page.addInitScript(walletInit, { address: TREASURER });
@@ -194,6 +195,17 @@ test.describe("isolation and recovery", () => {
     await expect(page.getByTestId("ab-row")).not.toContainText("Local");
     await page.getByTestId("ab-vault").selectOption("1");
     await expect(page.getByTestId("ab-send")).toHaveAttribute("href", `/s/${MULTISIG}/send?vault=1&recipient=${A}`);
+    const before = await page.evaluate(() => history.state);
+    expect(before.osPrev).toBe(`/s/${MULTISIG}/assets`);
+    expect(JSON.stringify(before)).not.toContain(TREASURER);
+    expect(JSON.stringify(before)).not.toContain(A);
+    expect(JSON.stringify(before)).not.toContain("Main");
+    await page.getByTestId("ab-send").click();
+    await expect(page).toHaveURL(`/s/${MULTISIG}/send?vault=1&recipient=${A}`);
+    await page.goBack();
+    await expect(page.getByTestId("ab-vault")).toHaveValue("1");
+    await expect(page.getByTestId("ab-send")).toHaveAttribute("href", `/s/${MULTISIG}/send?vault=1&recipient=${A}`);
+    expect(await page.evaluate(() => history.state)).toEqual(before);
     await page.getByRole("button", { name: "Edit Main" }).click();
     await page.evaluate(() => {
       const key = "opensquadron.settings.v1";
@@ -204,6 +216,12 @@ test.describe("isolation and recovery", () => {
     await expect(page.getByTestId("ab-row")).toContainText("Devnet");
     await expect(page.getByTestId("ab-edit")).toHaveCount(0);
     await expect(page.getByTestId("ab-row")).not.toContainText(A);
+    await expect(page.getByTestId("ab-select-source")).toBeVisible();
+    await expect(page.getByTestId("ab-vault")).toHaveValue("");
+    await expect(page.getByTestId("ab-send")).toHaveCount(0);
+    await page.getByTestId("ab-vault").selectOption("0");
+    await expect(page.getByTestId("ab-select-source")).toHaveCount(0);
+    await expect(page.getByTestId("ab-send")).toHaveAttribute("href", `/s/${MULTISIG}/send?vault=0&recipient=${C}`);
   });
 
   test("a failed save retains the draft and an operator can retry it", async ({ page }) => {
