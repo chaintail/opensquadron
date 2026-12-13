@@ -7,7 +7,7 @@ import { routes } from "./discover.ts";
 import { useIdentity } from "./identity.tsx";
 import { findDestinations } from "./quickFind.ts";
 import type { Destination, FindScope } from "./quickFind.ts";
-import { navigate, useLocation, useMatch } from "./router.tsx";
+import { Link, navigate, useLocation, useMatch } from "./router.tsx";
 import { useSettings } from "./SettingsProvider.tsx";
 import "./quickFind.css";
 
@@ -110,6 +110,7 @@ function Finder({ scope, name, opener, close }: { scope: FindScope; name: string
   const active = options[selected];
   const short = scope.multisig && shortAddress(scope.multisig);
   const help = groups[0]?.label === "Getting started";
+  const settings = help && options.find(item => item.feature === "settings" && item.href === "/settings");
   const fallback = !active && findDestinations(routes, scope, "").flatMap(g => g.options)
     .find(item => item.feature === (short ? "proposals" : "squadrons"));
   const describe = scope.multisig ? "Find a page or proposal #" : "Find a page";
@@ -123,7 +124,7 @@ function Finder({ scope, name, opener, close }: { scope: FindScope; name: string
     if (!dialog) return;
     const tab = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) return;
-      const stops = Array.from(dialog.querySelectorAll<HTMLElement>("input,button:not([tabindex='-1'])"));
+      const stops = Array.from(dialog.querySelectorAll<HTMLElement>("input,a[href],button:not([tabindex='-1'])"));
       const next = stops.indexOf(document.activeElement as HTMLElement) + (event.shiftKey ? -1 : 1);
       event.preventDefault();
       stops[(next + stops.length) % stops.length]?.focus();
@@ -194,10 +195,14 @@ function Finder({ scope, name, opener, close }: { scope: FindScope; name: string
             onChange={e => change(e.currentTarget.value)} onKeyDown={onKeyDown} />
           {query && <button type="button" aria-label="Clear search" onClick={() => change("")}><Glyph name="close" /></button>}
         </div>
-        {help &&
-          <p className="os-find-tip os-t-caption">{scope.multisig
-            ? "Type # and a proposal number to open it. Use Search in Proposals for a memo, address or amount."
-            : "Open Squadrons to add a multisig by address. You can explore it without connecting a wallet."}</p>}
+        {help && (
+          <div className="os-find-tip os-t-caption">
+            <p>{scope.multisig
+              ? "Type # and a proposal number to open it. Use Search in Proposals for a memo, address or amount."
+              : "Open Squadrons to add a multisig by address. You can explore it without connecting a wallet."}</p>
+            {settings && <Link to={settings.href + "?help=setup"}>Help and setup</Link>}
+          </div>
+        )}
         <div className="os-sr" role="status">{options.length === 1 ? "1 result" : options.length + " results"}</div>
         <div className="os-find-list" ref={list} id={id} role="listbox" aria-label="Destinations">
           {groups.map(g => (

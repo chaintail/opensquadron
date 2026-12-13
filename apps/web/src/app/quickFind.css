@@ -185,7 +185,24 @@
   overflow: auto;
 }
 .os-find-empty p { margin-block: var(--spacing-2); }
-.os-find-tip { color: var(--color-text-secondary); }
+.os-find-tip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-3);
+  color: var(--color-text-secondary);
+}
+.os-find-tip a {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 42%;
+  min-height: var(--layout-touch-target-ios);
+  color: var(--color-you-text);
+  font-weight: var(--font-weight-semibold);
+  text-decoration: underline;
+  text-underline-offset: var(--spacing-1);
+}
 @media (width < 720px), (pointer: coarse), (height < 560px) {
   .os-find-keys { display: none; }
 }

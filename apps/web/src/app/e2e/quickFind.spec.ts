@@ -119,13 +119,50 @@ test("private searches stay local, help and read-only pages are useful without a
   await expect(page.locator("dialog[open]")).toHaveCount(0);
 });
 
+test("Help and setup opens the guide by keyboard and touch, then leaves search ready @compact", async ({ page }) => {
+  await open(page, "/squadrons");
+  await invoke(page);
+  const guide = dialog(page).getByRole("link", { name: "Help and setup", exact: true });
+  const help = dialog(page).getByRole("button", { name: "Help", exact: true });
+  await expect(guide).toHaveCount(0);
+  await help.click();
+  await expect(guide).toHaveAttribute("href", "/settings?help=setup");
+  await help.click();
+  await expect(guide).toHaveCount(0);
+  await expect(box(page)).toHaveValue("");
+  await box(page).fill("guide");
+  await expect(selected(page)).toContainText("Squadrons");
+  await expect(guide).toBeInViewport({ ratio: 1 });
+  expect(await smallTargets(page, 'dialog[data-testid="quick-find"]')).toEqual([]);
+  await page.keyboard.press("Tab");
+  await expect(dialog(page).getByRole("button", { name: "Clear search" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(guide).toBeFocused();
+  if (mobile(page)) await guide.tap();
+  else await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/settings\?help=setup$/);
+  await expect(dialog(page)).toHaveCount(0);
+  const sheet = page.getByRole("dialog", { name: "Help and setup", exact: true });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).toHaveAttribute("data-testid", "s02-help-sheet");
+  expect(await claimed(page, "main")).toBe(false);
+  await page.keyboard.press("Escape");
+  await expect(sheet).not.toBeVisible();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.keyboard.press("Control+k");
+  await expect(box(page)).toHaveValue("");
+  await expect(guide).toHaveCount(0);
+});
+
 test("proposal numbers stay scoped and native Back follows the original route", async ({ page }) => {
   await open(page, root + "/assets", { storage: names });
   await page.keyboard.press("Meta+k");
   await expect(box(page)).toBeFocused();
   await box(page).fill("help");
   await expect(dialog(page)).toContainText("Use Search in Proposals");
+  await expect(dialog(page).getByRole("link", { name: "Help and setup" })).toHaveAttribute("href", "/settings?help=setup");
   await box(page).fill("#6");
+  await expect(dialog(page).getByRole("link")).toHaveCount(0);
   await expect(selected(page)).toContainText("Proposal #6");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(new RegExp(root + "/proposals/6$"));
