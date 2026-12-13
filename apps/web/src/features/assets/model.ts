@@ -7,7 +7,7 @@ import type { Address, Exact, PerpPosition, Reading, SquadronSnapshot, ValuedBal
 import { venueTotals } from "../../data/live/equity.ts";
 import { compare, divide, multiply, sum } from "@opensquadron/risk";
 import { NBSP, decimalParts, percent, rawToExact, tokenFromRaw, tokenPlaces, usd } from "@opensquadron/ui-web";
-import { PRICE_FRESH_MS as FRESH_MS, comparePriceExpiry, outdated, positive } from "../../data/market/prices.ts";
+import { PRICE_FRESH_MS as FRESH_MS, balanceReadings, comparePriceExpiry, outdated, positive, priceKey } from "../../data/market/prices.ts";
 import { isAddress, shortAddress } from "../../app/address.ts";
 import { verifiedSymbol, verifiedToken, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
 
@@ -87,6 +87,28 @@ export interface Holdings {
   unpriced: number;
   total: Exact;
   totalText: string;
+}
+
+/** The comparison is evidence about the selected holdings, never an input to their value.
+ * Exclude a different vault's quote even when both vaults hold the same mint. */
+export function holdingPrices(rows: readonly AssetRow[], balances: readonly ValuedBalance[], selection: Selection) {
+  const assets = rows.flatMap(({ key: mint, decimals }) => {
+    const token = verifiedToken(mint);
+    return priceKey(mint) && (!token || token.decimals === decimals) ? [{ mint, decimals }] : [];
+  });
+  const visible = new Set(assets.map(a => a.mint));
+  const local = balances.filter(b => b.holder === "vault" && inSelection(selection, b.vaultIndex)
+    && b.amount !== "0" && visible.has(b.asset.mint));
+  const lessLiquid = new Set(local.flatMap(b => {
+    const adjusted = b.liquidityAdjustedUsd;
+    return positive(b.valueUsd) && adjusted !== undefined && (positive(adjusted) || /^0(?:\.0+)?$/.test(adjusted))
+      && compare(adjusted, b.valueUsd) < 0 ? [b.asset.mint] : [];
+  }));
+  return {
+    assets, mints: [...visible], observed: balanceReadings(local), lessLiquid,
+    prices: Object.fromEntries(rows.filter(row => visible.has(row.key)).map(row => [row.key, row.reading])),
+    excluded: rows.length - assets.length,
+  };
 }
 
 function priceText(value: Exact): string {
