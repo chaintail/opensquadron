@@ -712,3 +712,43 @@ test("unsupported perps, oversized closes and misplaced collateral are refused",
   assert.deepEqual(card.actions, []);
   await assert.rejects(f.tools.submitProposal(card.request, f.context), refusal("invalidDraft"));
 });
+
+test("hosted proposal reads show whole transfers, source changes and repeated destinations", async () => {
+  const { tools, context, multisig, proposal, key, vault, agentKey } = fixture();
+  const list = async () => (await tools.list_proposals({ multisig }, context)).structuredContent.proposals[0]!;
+  const analyze = async () => ProposalCardSchema.parse((await tools.analyze_proposal({ multisig, index: proposal.index }, context)).structuredContent);
+  const send = proposal.actions[0]!;
+  assert.ok(send.kind === "transfer");
+  assert.match((await list()).title, /^Send 0\.1 SOL to /);
+  const first = { ...send, amount: "0.000000001" };
+  const second = { ...send, amount: "2.001", to: agentKey };
+  const memo = { kind: "memo" as const, detail: "One payment" };
+  proposal.actions = [memo, first, second];
+  assert.equal((await list()).title, "2 transfers to 2 addresses · 2.001000001 SOL total");
+  assert.deepEqual((await analyze()).actions, proposal.actions);
+  proposal.stale = true;
+  proposal.actions = [memo, first, { ...second, to: key }];
+  assert.match((await list()).title, /^Stale · 2 transfers to 1 address · 2\.001000001 SOL total · A destination appears more than once/);
+  proposal.stale = false;
+  const token = { ...send, amount: "100.00", asset: { mint: USDC_MINT, decimals: 6, symbol: "Pretend" } };
+  const setup = { kind: "token.account.create" as const, detail: "Associated with a celebrity" };
+  proposal.actions = [setup, token, { ...token, amount: "0.000001", to: agentKey }];
+  const title = (await list()).title;
+  assert.match(title, /^2 transfers to 2 token accounts · 100\.000001 USDC total/);
+  assert.doesNotMatch(title, /Pretend|celebrity/);
+  const detail = await analyze();
+  assert.deepEqual(detail.actions.map(a => a.kind), ["token.account.create", "transfer", "transfer"]);
+  const payment = detail.actions[1]!;
+  assert.ok(payment.kind === "transfer");
+  assert.equal(payment.amount, "100.00");
+  assert.deepEqual(payment.asset, { mint: USDC_MINT, decimals: 6 });
+  assert.equal(token.asset.symbol, "Pretend");
+  for (const extra of [token, { ...second, from: key }, { ...second, to: vault }, { kind: "unknown" as const, programId: key, accounts: [], dataHex: "ff" }]) {
+    proposal.actions = [memo, first, extra];
+    const title = (await list()).title;
+    assert.doesNotMatch(title, /total|Pretend|One payment/);
+    assert.ok(title.includes(first.amount));
+    if (extra.kind === "transfer") assert.ok(title.includes(extra.amount));
+    else assert.match(title, /and 1 other action/);
+  }
+});

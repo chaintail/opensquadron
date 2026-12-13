@@ -1,8 +1,7 @@
 import type { Address, Finding, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import { runIdFromMemo, worstVerdict } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord, ProposalCard, ProposalListItem, RiskCard } from "@opensquadron/contracts/agentic";
-import { describe } from "@opensquadron/decode";
-import { HostToolRefusal } from "@opensquadron/mcp";
+import { displayAction, HostToolRefusal, proposalTitle } from "@opensquadron/mcp";
 import type { ToolContext } from "@opensquadron/mcp";
 import { calculateTreasuryValuation } from "@opensquadron/risk";
 import type { McpServices } from "../mcp-host/endpoint/index.ts";
@@ -40,8 +39,7 @@ function runFor(reader: HostedTools, proposal: ProposalView) {
 async function listItem(reader: HostedTools, snapshot: SquadronSnapshot, row: ProposalView): Promise<ProposalListItem> {
   // The raw Squads listing has no actions. A failed decode must stay visible as such.
   const view = row.actions.length ? row : await decodeProposalView(reader.rpc, snapshot, row).catch(() => undefined);
-  const first = view?.actions[0];
-  const title = first ? describe(first).title : row.kind === "batch" ? "Batch proposal" : "Proposal not decoded";
+  const title = proposalTitle(view?.actions ?? [], row.kind);
   return {
     index: row.index, status: row.status, kind: row.kind, title: row.stale ? "Stale · " + title : title,
     creator: row.creator, byAgent: isAgent(snapshot, row), approvals: row.approved.length,
@@ -97,7 +95,7 @@ async function analyze(reader: HostedTools, multisig: Address, index: string, co
   return {
     kind: "proposal", multisig, index, status: proposal.status, proposalKind: proposal.kind,
     creator: proposal.creator, byAgent, ...(runId && { runId }),
-    actions: proposal.actions, flags: proposal.flags, verdict: worstVerdict(findings),
+    actions: proposal.actions.map(displayAction), flags: proposal.flags, verdict: worstVerdict(findings),
     findings: findings.map(f => ({ ...f, sources: f.sources.map(({ endpoint: _endpoint, ...source }) => source) })),
     approvals: { approved: proposal.approved.length, rejected: proposal.rejected.length, threshold: proposal.threshold },
     ...(proposal.executableAt !== undefined && { executableAt: proposal.executableAt }),
