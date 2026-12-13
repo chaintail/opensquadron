@@ -30,6 +30,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import opensquadron.chaincore.accounts.BatchAccount
 import opensquadron.chaincore.accounts.ConfigTransactionAccount
 import opensquadron.chaincore.accounts.MultisigAccount
 import opensquadron.chaincore.accounts.SquadsAccounts
@@ -571,8 +572,16 @@ class LiveSignChainGateway(
             return SignReadResult.Failure("DECODE_ERROR", error.message ?: "Could not decode transaction.")
         }
 
-        val extracted = try {
-            SignCrypto.extractCanonicalPayload(txBytes)
+        val payload = if (storedTx is BatchAccount) {
+            // The verified header may be inspected. It is never a signable message.
+            if (proposalView.kind != ProposalViewKind.V_batch || proposalView.multisig != multisig ||
+                proposalView.index != index || storedTx.multisig != multisig.value || storedTx.index != index.value ||
+                storedTx.creator != proposalView.creator.value || storedTx.vaultIndex.toLong() != proposalView.vaultIndex ||
+                multisigInfo.executable || txInfo.executable || proposalInfo.executable
+            ) return SignReadResult.Failure("INVALID_ACCOUNT", "Batch proposal changed. Refresh to review it.")
+            ByteArray(0)
+        } else try {
+            SignCrypto.extractCanonicalPayload(txBytes).payload
         } catch (error: Exception) {
             return SignReadResult.Failure("DECODE_ERROR", error.message ?: "Could not extract canonical payload.")
         }
@@ -637,7 +646,7 @@ class LiveSignChainGateway(
             members = multisigAccount.members.map { Address(it.key) },
             timeLockSec = multisigAccount.timeLock,
             slot = maxOf(maxSlot, multisigInfo.slot, txInfo.slot),
-            payload = extracted.payload,
+            payload = payload,
             transactionAccountBytes = txBytes,
             lookupTables = lookupTables,
             configActions = configActions,
@@ -653,6 +662,9 @@ class LiveSignChainGateway(
         member: Address,
     ): BuildTransactionResult {
         val view = snapshot.proposal
+        if (view.kind == ProposalViewKind.V_batch) {
+            return BuildTransactionResult.Failure("Batch proposals are read only on Android.")
+        }
         if (!view.read.match) {
             return BuildTransactionResult.EndpointMismatch(view.read.endpoints, view.read)
         }

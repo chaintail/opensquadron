@@ -4,6 +4,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import org.junit.jupiter.api.DynamicTest
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestFactory
@@ -26,15 +27,18 @@ class WireTest {
     }
 
     @TestFactory fun pdaVectors(): List<DynamicTest> {
-        val derivations = setOf("getTransactionPda", "getProposalPda", "getVaultPda", "getEphemeralSignerPda")
+        val derivations = setOf("getTransactionPda", "getProposalPda", "getVaultPda", "getEphemeralSignerPda", "getBatchTransactionPda")
         val cases = vectorCases("pda").filter { it.obj("input").text("derivation") in derivations }
-        assertEquals(14, cases.size)
+        assertEquals(16, cases.size)
         return cases.map { case -> DynamicTest.dynamicTest(case.text("name")) {
             val input = case.obj("input")
             val args = input.obj("parameters")
             val actual = when (input.text("derivation")) {
                 "getTransactionPda" -> SquadsPda.transaction(args.text("multisigPda"), args.text("index"))
                 "getProposalPda" -> SquadsPda.proposal(args.text("multisigPda"), args.text("transactionIndex"))
+                "getBatchTransactionPda" -> SquadsPda.batchTransaction(
+                    args.text("multisigPda"), args.text("batchIndex"), args.getValue("transactionIndex").jsonPrimitive.long,
+                )
                 "getVaultPda" -> SquadsPda.vault(args.text("multisigPda"), args.getValue("index").jsonPrimitive.int)
                 else -> SquadsPda.ephemeral(args.text("transactionPda"), args.getValue("ephemeralSignerIndex").jsonPrimitive.int)
             }
@@ -53,6 +57,9 @@ class WireTest {
     } }
 
     @Test fun exactBoundaries() {
+        for (ordinal in listOf(-1L, 0L, 4_294_967_296L)) {
+            assertFailsWith<IllegalArgumentException> { SquadsPda.batchTransaction("1".repeat(32), "1", ordinal) }
+        }
         assertContentEquals(byteArrayOf(127), shortVec(127))
         assertContentEquals(byteArrayOf(128.toByte(), 1), shortVec(128))
         assertContentEquals(byteArrayOf(255.toByte(), 255.toByte(), 3), shortVec(65535))

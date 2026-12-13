@@ -229,11 +229,12 @@ private fun SubmissionCard(notice: SubmissionNotice, open: () -> Unit) {
 
 @Composable
 private fun ProposalCard(view: ProposalView, now: Long, agent: Boolean, request: String?, open: () -> Unit) {
-    val heading = remember(view) { SignRules.summaryOf(view.actions) }
-    val amount = remember(view) { SignRules.amountOf(view.actions) }
-    val payments = remember(view) { paymentReview(view.actions) }
+    val batch = view.kind == ProposalViewKind.V_batch
+    val heading = remember(view) { if (batch) "Review batch progress" else SignRules.summaryOf(view.actions) }
+    val amount = remember(view) { if (batch) null else SignRules.amountOf(view.actions) }
+    val payments = remember(view) { if (batch) null else paymentReview(view.actions) }
     val scheme = MaterialTheme.colorScheme
-    val warning = view.warningLabel()
+    val warning = if (batch && view.hasPair()) null else view.warningLabel()
     val danger = view.flags.any { it.severity == Severity.V_danger } || SignRules.hasIncompleteDecode(view)
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
@@ -260,7 +261,7 @@ private fun ProposalCard(view: ProposalView, now: Long, agent: Boolean, request:
                 if (warning != null) ToneTag(if (danger) TagTone.Stop else TagTone.Review, warning)
                 if (view.rejected.isNotEmpty() && view.status == ProposalStatus.V_active) ToneTag(TagTone.Review, "${view.rejected.size} rejected")
             }
-            if (view.kind == ProposalViewKind.V_batch) Note("Batch · Read only on Android")
+            if (batch) Note("Read only on Android. Open to check each item.")
             if (view.status == ProposalStatus.V_approved) {
                 when {
                     !view.isOpen() -> Note("These settings can no longer run. Voters can still cancel.")

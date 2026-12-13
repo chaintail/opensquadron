@@ -56,10 +56,10 @@ class VerifiedProposalSnapshot(
     private val payloadBytes: ByteArray = payload.copyOf()
     private val accountBytes: ByteArray = transactionAccountBytes.copyOf()
 
-    /** The canonical bytes decoded and shown to the user; hashed into [SignIntent.payloadHash]. */
+    /** Canonical bytes for [SignIntent.payloadHash]. Empty for a read-only batch. */
     val payload: ByteArray get() = payloadBytes.copyOf()
 
-    /** Raw verified Squads transaction account bytes (VaultTransaction or ConfigTransaction). */
+    /** Raw verified Squads transaction account bytes, including read-only batch headers. */
     val transactionAccountBytes: ByteArray get() = accountBytes.copyOf()
 
     val payloadHashHex: String = SignCrypto.sha256Hex(payloadBytes)
