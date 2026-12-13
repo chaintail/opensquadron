@@ -5,6 +5,7 @@ interface Page {
   rows: ProposalView[];
   before: string | null;
   checkedOpen: boolean;
+  requestedAt: number;
 }
 
 function validCursor(index: string): boolean {
@@ -17,6 +18,7 @@ export async function historyPage(provider: DataProvider, multisig: string,
   if (beforeIndex !== null && !validCursor(beforeIndex)) throw new Error("Invalid proposal page");
   let before: string | null = null;
   let checkedOpen = true;
+  const requestedAt = Date.now();
   const rows = await provider.read("useProposals", { multisig }, {
     signal, history: { beforeIndex, report(next, checked) {
       if (next !== null && (!validCursor(next) || beforeIndex !== null && BigInt(next) >= BigInt(beforeIndex))) {
@@ -29,7 +31,7 @@ export async function historyPage(provider: DataProvider, multisig: string,
   signal.throwIfAborted();
   if (rows.some(row => row.multisig !== multisig || !validCursor(row.index) ||
     (beforeIndex !== null && BigInt(row.index) >= BigInt(beforeIndex)))) throw new Error("Proposal page changed");
-  return { rows, before, checkedOpen };
+  return { rows, before, checkedOpen, requestedAt };
 }
 
 export function combineHistory(pages: readonly Page[]) {

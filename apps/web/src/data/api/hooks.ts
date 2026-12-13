@@ -39,7 +39,11 @@ export function useProposalHistory({ multisig }: DataHookParams<"useProposals">,
   });
   const pages = query.data?.pages;
   const data = useMemo(() => pages && combineHistory(pages), [pages]);
-  return { ...query, data, checkedOpen: !!pages?.length && (!!pages[0]?.checkedOpen || !query.hasNextPage) };
+  return { ...query, data,
+    firstPageAt: pages?.[0]?.requestedAt ?? 0,
+    nextBeforeIndex: pages?.at(-1)?.before ?? null,
+    checkedOpen: !!pages?.length && (!!pages[0]?.checkedOpen || !query.hasNextPage),
+  };
 }
 
 /** Retain successful rows even if a second treasury is unreadable. Show the unavailable set alongside them. */
