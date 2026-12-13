@@ -16,6 +16,9 @@ import type { AddressLookupTableAccount } from "@solana/web3.js";
 import { SolanaRpc } from "@opensquadron/solana";
 import { healthFindings, loadProposalContext, loadSquadron } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
+import { phoenixIdleBalance } from "@opensquadron/venue-phoenix";
+import type { IdleVenueEquity } from "@opensquadron/risk";
+import { idleBalances } from "./idle.ts";
 import { decodeConfigTransaction, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import type { DataProvider, DataReadContext, DataReaders } from "../api/provider.ts";
 import { abortable, LiveDataError, unavailable } from "./errors.ts";
@@ -288,6 +291,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       return once(`positions:${multisig}`, async () => {
         const s = await snapshot(multisig);
         const times = new Map<Address, PositionTime>();
+        const idleEquity: IdleVenueEquity[] = [];
         const rows = (await readVaults(s.vaults, vault => Promise.all(options.venues.list().map(async venue => {
           const c = { rpc, now: clock() };
           const read = venue.positionsWithEvidence
@@ -299,13 +303,19 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
           if (positions.some(p => p.owner !== vault.address || p.venue !== venue.id)) {
             throw new LiveDataError("INVALID_DATA", "Position owner or venue differs");
           }
+          if (venue.id === "phoenix") {
+            // Only the original paired observation can attest equity with no legs.
+            const trader = phoenixIdleBalance(read, vault.address);
+            if (trader) idleEquity.push({ ...trader, venue: "phoenix" });
+          }
           for (const account of new Set(positions.map(p => p.account))) {
             if (times.has(account)) throw new LiveDataError("INVALID_DATA", "Position account was reported by multiple owners or venues");
             times.set(account, { observedAt, ...(sourceAt === undefined ? {} : { sourceAt }) });
           }
           return positions;
         })), signal)).flat(2);
-        return { rows, times };
+        const idle = idleBalances(s, rows, idleEquity, clock(), rpc.endpoint);
+        return { rows, times, idleEquity, idle };
       });
     }
     function balances(multisig: Address, vaultIndex?: number) {
@@ -313,16 +323,17 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     }
     async function projection(multisig: Address, monthlySpendUsd?: string) {
       if (monthlySpendUsd !== undefined) ExactSchema.parse(monthlySpendUsd);
-      const [s, b, { rows: p, times }, { rows: ps, pendingScope }] = await Promise.all([snapshot(multisig), balances(multisig), positionRead(multisig), pendingSummary(multisig)]);
+      const [s, b, { rows: p, times, idle, idleEquity }, { rows: ps, pendingScope }] = await Promise.all([snapshot(multisig), balances(multisig), positionRead(multisig), pendingSummary(multisig)]);
       if (p.length && !options.venueBalances) unavailable("Complete venue account equity is required for NAV");
       const equity = options.venueBalances ? ValuedBalanceSchema.array().parse(await options.venueBalances(s, context, { rpc, positions: p, now: clock(), times })) : [];
+      equity.push(...idle);
       if (equity.some(row => row.holder === "vault" || !s.vaults.some(v => v.index === row.vaultIndex && v.address === row.owner))) throw new LiveDataError("INVALID_DATA", "Invalid venue equity attribution");
       if (p.some(position => !equity.some(row => row.owner === position.owner && row.holder === position.venue))) {
         unavailable("Missing venue equity for an open position.");
       }
       const completed = clock();
       if (completed < now || completed - now > 60_000) unavailable("The treasury read expired. Refresh balances and positions.");
-      const input: PortfolioInput = { snapshot: s, balances: [...b, ...equity], positions: p,
+      const input: PortfolioInput = { snapshot: s, balances: [...b, ...equity], positions: p, idleEquity,
         pendingCount: ps.filter(isPending).length, now: completed,
         ...(monthlySpendUsd === undefined ? {} : { monthlySpendUsd }) };
       // The treasury projection values every row it gets: it sees the balances NAV counts.
@@ -356,7 +367,11 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       useRisk: async ({ multisig, monthlySpendUsd }) => RiskReportSchema.parse((await projection(multisig, monthlySpendUsd)).risk),
       useProposals: ({ multisig }) => proposals(multisig),
       useProposal: ({ multisig, index }) => proposal(multisig, index),
-      usePositions: async ({ multisig }) => (await positionRead(multisig)).rows,
+      usePositions: async ({ multisig }) => {
+        const { rows, idle } = await positionRead(multisig);
+        context.idleBalances?.(idle);
+        return rows;
+      },
       async useSettlement({ multisig, index }) {
         const p = await proposal(multisig, index);
         const venues = [...new Set(p.actions.flatMap(a => "venue" in a ? [a.venue] : []))];
