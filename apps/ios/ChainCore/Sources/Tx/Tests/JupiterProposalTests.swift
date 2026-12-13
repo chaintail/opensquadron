@@ -4,6 +4,28 @@ import XCTest
 final class JupiterProposalTests: XCTestCase {
     typealias E = SwapExample
 
+    func testDirectVaultDiscoveryAndPlanningScanUseIndependentConfirmedProviders() async throws {
+        for opening in [false, true] {
+            let bank = try JupiterBank(opening: opening)
+            let composer = try bank.composer()
+            let vault = try await composer.inventory(multisig: E.squad, vaultIndex: 0)
+            XCTAssertEqual(vault.endpoints.count, 2)
+            XCTAssertEqual(vault.vault, E.vault)
+            XCTAssertEqual(vault.positions.compactMap(\.target), opening ? [] : [bank.target])
+            let preview = try await composer.desk(bank.target)
+            try await composer.checkOutstanding(preview)
+            await bank.change(.waiting)
+            do { try await composer.checkOutstanding(preview); XCTFail("Existing request") }
+            catch { XCTAssertEqual(error as? JupiterPositionError, .waiting) }
+            await bank.change(.network)
+            do { _ = try await composer.inventory(multisig: E.squad, vaultIndex: 0); XCTFail("Wrong network") }
+            catch {}
+            let (simulations, _, unknown) = await bank.counts()
+            XCTAssertEqual(simulations, 0)
+            XCTAssertEqual(unknown, 0)
+        }
+    }
+
     private func plan(_ bank: JupiterBank) async throws -> JupiterPlan {
         let desk = try await bank.composer().desk(bank.target)
         XCTAssertEqual(desk.heldSOL, "20")

@@ -124,12 +124,13 @@ struct JupiterHoldingState: Equatable, Sendable {
     let margin: JupiterUnits
     let interest: JupiterUnits
 
-    init(_ row: RpcAccountInfo, owner: String, market: JupiterMarket) throws {
+    init(_ row: RpcAccountInfo, owner: String, market: JupiterMarket, usdt: Bool = false) throws {
         let reader = try JupiterWire(row, minimum: 210, discriminator: [170,188,143,228,122,64,247,208])
-        let address = try market.position(owner)
+        let address = try market.position(owner, usdt: usdt)
         guard row.address == address.address, reader.bytes[209] == address.bump, reader.key(8) == owner,
               reader.key(40) == JupiterPerpsDecoder.pool, reader.key(72) == market.custody,
-              reader.key(104) == market.collateral, reader.bytes[152] == market.tag else { throw JupiterPositionError.account }
+              reader.key(104) == (usdt ? JupiterMarket.usdt : market.collateral),
+              reader.bytes[152] == market.tag, !usdt || market.side == .short else { throw JupiterPositionError.account }
         opened = reader.int(136)
         updated = reader.int(144)
         price = reader.units(153)
