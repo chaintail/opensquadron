@@ -519,3 +519,53 @@ for (const mode of ["pair", "repeat", "changed"] as const) test("stored two-paym
   expect(await signed(page)).toBe(1);
   expect(await page.evaluate(() => (window as unknown as Browser).storedCheck.sent.length)).toBe(mode === "changed" ? 0 : 1);
 });
+
+test("phone review expands every action above a stable hold and preserves the reviewed state", async ({ page }, info) => {
+  await boot(page);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
+  const panel = page.getByTestId("s11");
+  const expand = page.getByTestId("s11-expand");
+  const confirm = page.getByTestId("s11-hold");
+  const details = page.getByRole("region", { name: "Proposal details and warnings" });
+  await expect(confirm).toBeEnabled({ timeout: 25_000 });
+  if (info.project.name === "desktop") {
+    await expect(expand).toBeHidden();
+    await expect(panel).toContainText("Close a short SOL-PERP position on Jupiter");
+    await expect(details).toContainText("Size 241.85 USD");
+    return;
+  }
+  await expect(expand).toBeVisible();
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  const viewport = page.viewportSize()!;
+  const sheet = (await panel.boundingBox())!;
+  expect(sheet.height).toBeLessThanOrEqual(0.52 * viewport.height);
+  expect(sheet.y + sheet.height).toBeCloseTo(viewport.height, 0);
+  const button = (await confirm.boundingBox())!;
+  expect(button.y + button.height / 2).toBeGreaterThanOrEqual(viewport.height * 0.8);
+  expect(button.height).toBeGreaterThanOrEqual(48);
+  expect((await expand.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const checkReview = async () => {
+    const body = (await details.boundingBox())!;
+    const control = (await confirm.boundingBox())!;
+    expect(body.height).toBeGreaterThanOrEqual(72);
+    expect(body.y + body.height).toBeLessThanOrEqual(control.y + 1);
+    expect(control.y + control.height).toBeLessThanOrEqual(page.viewportSize()!.height + 1);
+    expect(await details.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await details.evaluate(el => { el.scrollTop = el.scrollHeight; });
+    expect(await details.evaluate(el => el.clientHeight + el.scrollTop >= el.scrollHeight - 1)).toBe(true);
+    await details.evaluate(el => { el.scrollTop = 0; });
+    await expect(confirm).toBeEnabled();
+  };
+  await checkReview();
+  await expand.tap();
+  await expect(expand).toHaveAttribute("aria-expanded", "true");
+  expect((await panel.boundingBox())!.height).toBeGreaterThan(sheet.height);
+  await checkReview();
+  await expand.tap();
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await page.setViewportSize({ width: 320, height: 568 });
+  await checkReview();
+  await expand.tap();
+  await checkReview();
+  expect(await signed(page)).toBe(0);
+});

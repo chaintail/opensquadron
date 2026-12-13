@@ -387,6 +387,9 @@ export function SignSheet(props: SignSheetProps) {
   const { open, action, index, phase, projection, signer, settlement, explorer, onConfirm, onRetry, onContinueMemoryOnly, onClose, connect } = props;
   const { price, checkingPrice, priceIssue } = props;
   const [acceptedKey, setAcceptedKey] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const reviewId = useId();
+  useEffect(() => { setExpanded(false); }, [open, index, action]);
   const coarse = useCoarsePointer();
   const read: SigningRead | undefined = "read" in phase ? phase.read : undefined;
   const actions = read?.actions ?? projection?.actions ?? [];
@@ -437,8 +440,9 @@ export function SignSheet(props: SignSheetProps) {
       afterText = settlesByKeeper(actions) ? "Request sent to keeper" : "Executes on chain";
     }
   }
+  const payments = paymentReview(actions);
   const rows: [string, React.ReactNode][] = [];
-  if (amount) rows.push([(paymentReview(actions)?.lines.length ?? 0) > 1 ? "Transfer total" : "Amount", amount]);
+  if (amount) rows.push([(payments?.lines.length ?? 0) > 1 ? "Transfer total" : "Amount", amount]);
   if (vault !== null) rows.push(["From", `Vault ${vault}`]);
   if (read?.status === "approved" && (action === "cancel" || action === "execute")) {
     if (read.txKind === "config" && read.stale) rows.push(["Execution", "Blocked by a settings change"]);
@@ -458,34 +462,53 @@ export function SignSheet(props: SignSheetProps) {
       </div>
     );
   } else if (phase.p === "checking" || phase.p === "ready" || phase.p === "blocked" || phase.p === "error") {
+    const warning = changed || needs || priceIssue || !!price.blocked || flags.length > 0 || !!payments?.notes.length;
+    const count = actions.length === 1 ? "1 action" : actions.length + " actions";
     body = (
-      <div className="sg-stack">
-        {changed ? (
-          <StatusBlock glyph="bang" wrap testId="s11-changed">
-            This proposal changed. Read it again before you hold.
-          </StatusBlock>
+      <div className={phase.p === "ready" ? "sg-stack sg-review" : "sg-stack"} data-expanded={expanded}>
+        {phase.p === "ready" ? (
+          <button
+            type="button" className="sg-expand os-t-label" data-testid="s11-expand"
+            aria-controls={reviewId} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}
+          >
+            <span>{expanded ? "Compact review" : "Expand review"}</span>
+            <span className={warning ? "sg-expand__warning os-t-caption" : "os-t-caption"}>
+              {changed ? "Proposal changed" : payments?.repeated ? "Repeated destination" :
+                warning ? needs && acknowledged ? "Warning reviewed" : "Check warnings" : count}
+            </span>
+          </button>
         ) : null}
-        {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
-        {read ? <ActionList actions={read.actions} blocked={unknownBlock !== undefined} /> : null}
-        <SimulationTags projection={projection} earlier={earlier} action={action} executeChecked={phase.p === "ready"} />
-        {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
-        {phase.p === "ready" && phase.storageNotice ? (
-          <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
-            {phase.storageNotice}
-          </StatusBlock>
-        ) : null}
-        {phase.p === "ready" && priceIssue && (
-          <StatusBlock glyph="bang" wrap testId="s11-price-changed">
-            {priceIssue === "expired" ? "The price check didn’t finish. Check your connection, then hold again."
-              : "The price check changed. Review it before holding again."}
-          </StatusBlock>
-        )}
-        {phase.p === "ready" && (price.message || checkingPrice) && (
-          <StatusBlock glyph="bang" wrap testId="s11-price">
-            {checkingPrice ? "Checking prices again…" : price.message}
-          </StatusBlock>
-        )}
-        {phase.p === "ready" && needs && !waitingPrice ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
+        <div
+          id={reviewId} className="sg-review__details sg-stack"
+          role="region" aria-label="Proposal details and warnings" tabIndex={phase.p === "ready" ? 0 : undefined}
+        >
+          {changed ? (
+            <StatusBlock glyph="bang" wrap testId="s11-changed">
+              This proposal changed. Read it again before you hold.
+            </StatusBlock>
+          ) : null}
+          {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
+          {read ? <ActionList actions={read.actions} blocked={unknownBlock !== undefined} /> : null}
+          <SimulationTags projection={projection} earlier={earlier} action={action} executeChecked={phase.p === "ready"} />
+          {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
+          {phase.p === "ready" && phase.storageNotice ? (
+            <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
+              {phase.storageNotice}
+            </StatusBlock>
+          ) : null}
+          {phase.p === "ready" && priceIssue && (
+            <StatusBlock glyph="bang" wrap testId="s11-price-changed">
+              {priceIssue === "expired" ? "The price check didn’t finish. Check your connection, then hold again."
+                : "The price check changed. Review it before holding again."}
+            </StatusBlock>
+          )}
+          {phase.p === "ready" && (price.message || checkingPrice) && (
+            <StatusBlock glyph="bang" wrap testId="s11-price">
+              {checkingPrice ? "Checking prices again…" : price.message}
+            </StatusBlock>
+          )}
+          {phase.p === "ready" && needs && !waitingPrice ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
+        </div>
         <div className="sg-foot">
           {phase.p === "blocked" ? (
             <BlockView phase={phase} onRetry={onRetry} onContinueMemoryOnly={onContinueMemoryOnly} />

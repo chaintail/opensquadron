@@ -96,3 +96,8 @@ a signature kept in memory after a storage error. A change to the reviewed bytes
 the signer's eligibility or the relevant vote requires a fresh review. The
 two-payment cases in the browser suite use local account bytes and a temporary
 test wallet. They never send a transaction to a public cluster.
+
+The phone review opens as a compact sheet in portrait. Expand review gives
+the details more room, with warnings, amounts and individual actions in the
+same scroll region. The hold control and member stay in reach as you scroll.
+In landscape the whole sheet scrolls to make room for shorter screens.
