@@ -148,8 +148,15 @@ internal fun simulatedDiffs(
 
 internal fun transfersAgree(actions: List<DecodedAction>, changes: List<SimulationCheckDiffsItem>): Boolean {
     val expected = mutableMapOf<Pair<Address, AssetMint>, BigInteger>()
+    val precision = mutableMapOf<AssetMint, Long>()
     for (transfer in actions.filterIsInstance<DecodedActionTransfer>()) {
-        val raw = transfer.amount.value.toBigDecimal().movePointRight(transfer.asset.decimals.toInt()).toBigIntegerExact()
+        val asset = transfer.asset
+        if (asset.decimals !in 0L..255L || precision.getOrPut(asset.mint) { asset.decimals } != asset.decimals ||
+            transfer.amount.value.length > 276) return false
+        val raw = try {
+            transfer.amount.value.toBigDecimal().movePointRight(asset.decimals.toInt()).toBigIntegerExact()
+        } catch (_: ArithmeticException) { return false }
+        if (raw.signum() < 0 || raw.bitLength() > 64) return false
         fun add(key: Address, delta: BigInteger) {
             val id = key to transfer.asset.mint
             expected[id] = (expected[id] ?: BigInteger.ZERO) + delta
@@ -158,7 +165,10 @@ internal fun transfersAgree(actions: List<DecodedAction>, changes: List<Simulati
         add(transfer.to, raw)
     }
     return expected.all { (id, value) ->
-        val change = changes.firstOrNull { it.account == id.first && it.asset.mint == id.second }
+        val matching = changes.filter { it.account == id.first && it.asset.mint == id.second }
+        if (matching.size > 1) return@all false
+        val change = matching.singleOrNull()
+        if (change != null && change.asset.decimals != precision[id.second]) return@all false
         val observed = change?.let { it.after.value.toBigInteger() - it.before.value.toBigInteger() } ?: BigInteger.ZERO
         observed == value
     }

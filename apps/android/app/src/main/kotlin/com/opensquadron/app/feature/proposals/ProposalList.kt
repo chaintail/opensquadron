@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import com.opensquadron.app.feature.sign.SignRules
+import com.opensquadron.app.feature.sign.paymentReview
 import com.opensquadron.app.feature.squadrons.*
 import com.opensquadron.app.shell.theme.OsSpacing
 import com.opensquadron.app.ui.kit.*
@@ -164,6 +165,7 @@ private fun <T> FilterMenu(all: String, options: List<T>, selected: T?, label: (
 private fun ProposalCard(view: ProposalView, now: Long, agent: Boolean, request: String?, open: () -> Unit) {
     val heading = remember(view) { SignRules.summaryOf(view.actions) }
     val amount = remember(view) { SignRules.amountOf(view.actions) }
+    val payments = remember(view) { paymentReview(view.actions) }
     val scheme = MaterialTheme.colorScheme
     val warning = view.warningLabel()
     val danger = view.flags.any { it.severity == Severity.V_danger } || SignRules.hasIncompleteDecode(view)
@@ -180,7 +182,11 @@ private fun ProposalCard(view: ProposalView, now: Long, agent: Boolean, request:
                 Note(view.age(now))
             }
             Text(heading, style = MaterialTheme.typography.titleMedium)
-            if (amount != null) Text(amount, style = MaterialTheme.typography.titleLarge, color = scheme.primary)
+            if (amount != null) {
+                val detail = if (payments?.heading != null) "$amount total" else amount
+                Text(detail, style = MaterialTheme.typography.titleLarge, color = scheme.primary)
+            }
+            if (payments?.needsCare == true) Note(payments.notes.first())
             TagRow {
                 ToneTag(if (view.status == ProposalStatus.V_executed) TagTone.Pass else TagTone.Muted, view.stateLabel(now))
                 request?.let { ToneTag(TagTone.You, it) }
