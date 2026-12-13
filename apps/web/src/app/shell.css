@@ -267,6 +267,20 @@ body {
   border-radius: var(--radius-sm);
   background: var(--color-surface-raised);
 }
+.os-queue-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  margin: var(--spacing-3) 0;
+  padding: var(--spacing-3) var(--spacing-4);
+  background: var(--color-surface-raised);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+}
+.os-queue-status > div {
+  flex: 1 1 16rem;
+}
 .os-app[data-pushed] .os-main {
   padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
 }
@@ -356,6 +370,11 @@ body {
   line-height: 20px;
   text-align: center;
   font-variant-numeric: var(--font-numeric);
+}
+.os-tab__badge[data-state]:not([data-state="known"]),
+.os-nav__badge[data-state]:not([data-state="known"]) {
+  background: var(--color-you-wash);
+  color: var(--color-text-primary);
 }
 .os-tab__badge {
   position: absolute;
