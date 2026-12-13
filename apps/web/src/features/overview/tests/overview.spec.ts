@@ -232,6 +232,17 @@ test("a connected nonmember can switch wallets, never sees personal votes or a p
   await expect(queue).not.toContainText("Needs you");
 });
 
+test("a stale settings change stays blocked without a current agent label", async ({ page }) => {
+  for (const name of ["former-config", "former-config-watch"]) {
+    await open(page, name);
+    const row = page.getByTestId("s05-needs-row-0");
+    await expect(row).toContainText("Stale settings change");
+    await expect(row).not.toContainText("Treasury agent");
+    await expect(row).not.toHaveClass(/os-strip--agent/);
+    await expect(row).toHaveAttribute("href", /proposals\/5\?tab=active$/);
+  }
+});
+
 for (const state of ["blocked", "locked"]) {
   test(`${state} shows an honest review and no request to sign`, async ({ page }) => {
     await open(page, state);

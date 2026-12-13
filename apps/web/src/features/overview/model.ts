@@ -17,6 +17,7 @@ import type {
   UnixMs,
   ValuedBalance,
 } from "@opensquadron/contracts";
+import { isConfigRecord } from "@opensquadron/decode";
 import { compare, divide, multiply, normalize, sum } from "@opensquadron/risk";
 import { NBSP, PATTERNS, age, decimalParts, percent, tokenAmount, usd } from "@opensquadron/ui-web";
 import type { FormationInput, Pattern, StripState } from "@opensquadron/ui-web";
@@ -374,7 +375,7 @@ function formationOf(p: ProposalView, snapshot: SquadronSnapshot, yourTurn: bool
 }
 
 function proposalStrip(p: ProposalView, snapshot: SquadronSnapshot, now: UnixMs, mine: boolean, actionable: boolean): StripModel {
-  const creator = snapshot.members.find((m) => m.key === p.creator);
+  const creator = isConfigRecord(p) ? undefined : snapshot.members.find((m) => m.key === p.creator);
   const index = `#${p.index}`;
   const lead = leadAction(p);
   const title = lead ? actionHeading(p) : `Proposal ${p.index}`;

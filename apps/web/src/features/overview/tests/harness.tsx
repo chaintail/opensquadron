@@ -32,7 +32,7 @@ const WALLET_NAME = "Browser wallet";
 
 const q = new URLSearchParams(location.search);
 const state = q.get("state") ?? "default";
-const wallet = state === "watch" || state === "watch-key" ? null : (q.get("wallet") ?? CONTROLLER);
+const wallet = state === "watch" || state === "watch-key" || state === "former-config-watch" ? null : (q.get("wallet") ?? CONTROLLER);
 
 /** The offline data set, moved to the present so ages read as they would live. */
 function dataFor(name: string): FixtureData {
@@ -73,6 +73,13 @@ function dataFor(name: string): FixtureData {
     d.proposals = [{ ...pending, actions: [{ ...line, amount: "0.000000001" }, { ...line, amount: "3" }] }];
   }
   if (name === "blocked" || name === "locked") d.proposals = d.proposals.filter(p => p.index === "5");
+  if (name === "former-config" || name === "former-config-watch") {
+    const creator = d.snapshot.members.find(member => member.kind === "agent")!.key;
+    d.proposals = [{
+      ...d.proposals.find(p => p.index === "5")!, creator, kind: "config", stale: true, vaultIndex: undefined,
+      actions: [{ kind: "config", op: "changeThreshold", before: "", after: "2 approvals" }],
+    }];
+  }
   Object.assign(d.overview, { dayChangeUsd: "-212.40", dayChangePct: "-1.26", monthlySpendUsd: "2000", runwayMonths: "7.615" });
   if (["empty", "unfunded", "health-error"].includes(name)) d.proposals = d.proposals.filter((p) => p.status !== "active" && p.status !== "approved");
   if (name === "unfunded" || name === "unpriced") {
@@ -289,7 +296,7 @@ function registerWallet(address: string): void {
 }
 
 const data = dataFor(state);
-if (state === "watch-key") localStorage.setItem(WATCH_STORAGE_KEY, CONTROLLER);
+if (state === "watch-key" || state === "former-config-watch") localStorage.setItem(WATCH_STORAGE_KEY, CONTROLLER);
 if (wallet) {
   localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify(WALLET_NAME));
   registerWallet(wallet);

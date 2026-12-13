@@ -299,6 +299,29 @@ test("local spend on Risk replaces the remote projection, rounded down", () => {
   assert.equal(metrics(ov, d.snapshot, sol, d.snapshot.multisig, "0").runway.value, "Set spend");
 });
 
+test("the current roster cannot name a past proposer as an agent on a stale settings change", () => {
+  const { d, now } = data();
+  const approved = d.proposals.find(p => p.index === "5")!;
+  const record = {
+    ...approved, creator: AGENT, kind: "config" as const, stale: true, vaultIndex: undefined,
+    statusAt: now - d.snapshot.timeLockSec * 1000, executableAt: now, executeCheck: undefined,
+    actions: [{ kind: "config" as const, op: "changeThreshold" as const, before: "", after: "2 approvals" }],
+  };
+  for (const viewer of [{ key: CONTROLLER, canSign: true }, { key: null, canSign: false }]) {
+    const queue = needs([record], [], d.snapshot, viewer, now);
+    const row = queue.strips[0]!;
+    assert.equal(row.agent, undefined);
+    assert.equal(record.creator, AGENT);
+    assert.equal(queue.actionableCount, 0);
+    assert.equal(row.state, "flagged");
+    assert.equal(row.action, viewer.canSign ? "Review" : undefined);
+    assert.equal(row.href, `/s/${d.snapshot.multisig}/proposals/5?tab=active`);
+    assert.deepEqual(row.end, { type: "text", text: "Stale settings change", tone: "stop" });
+    const current = { ...record, stale: false };
+    assert.equal(needs([current], [], d.snapshot, viewer, now).strips[0]?.agent, "Treasury agent");
+  }
+});
+
 test("blocked reviews stay visible without adding to the number of signatures due", () => {
   const { d, now } = data();
   const p5 = d.proposals.find((p) => p.index === "5")!;
