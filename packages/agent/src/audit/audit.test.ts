@@ -24,13 +24,13 @@ import {
 } from "@opensquadron/contracts";
 import type {
   AccountInfo, Address, DecodedAction, Notification, NotificationSink, PoolLiquidity, ProposalView,
-  PushPayload, Reading, SquadronSnapshot, U64, ValuedBalance, VerifiedRead,
+  PushPayload, Reading, Rpc, SquadronSnapshot, U64, ValuedBalance, VerifiedRead,
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema } from "@opensquadron/contracts/agentic";
 import { describePush } from "@opensquadron/decode";
 import type { CoinGeckoTokenSource, PriceReading } from "@opensquadron/intel";
 import type { OnchainTokenInfo } from "@opensquadron/market";
-import { accountFilters, transactionPda } from "@opensquadron/squads";
+import { accountFilters, loadProposals, spendingLimitView, squadronSnapshot, transactionPda } from "@opensquadron/squads";
 import {
   TOKEN, USDC, advance, approve, associatedTokenAddress, createVaultTransaction, execute,
   fundVaultUsdc, makeSvm, nextTxPda, propose, requireSuccess, sendV0, setupMultisig, systemTransferData,
@@ -49,6 +49,7 @@ import {
   createProposalAuditor,
   createSinkNotificationPublisher,
   createStoreNotificationPublisher,
+  decodeAuditProposal,
   isAuditableProposal,
   sanitizeNotificationText,
   summarizeAuditFindings,
@@ -1258,6 +1259,91 @@ test("an audit uses a paired lookup table to resolve the actual recipient and ne
   assert.equal(action.to, recipient.toBase58());
   assert.deepEqual(proposal.read.accounts.map(r => r.address),
     [address, tx.proposalPda.toBase58(), tx.transactionPda.toBase58(), key.toBase58()]);
+});
+
+test("audit history keeps the original grant through revocation and warns only on the live agent proposal", async () => {
+  const svm = makeSvm();
+  const human = Keypair.generate(), agent = Keypair.generate();
+  const member = human.publicKey, creator = agent.publicKey;
+  svm.airdrop(creator, 5_000_000_000n);
+  const squad = setupMultisig(svm, {
+    member: human, members: [
+      { key: member, permissions: multisig.types.Permissions.all() },
+      { key: creator, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  const { multisigPda } = squad;
+  const address = multisigPda.toBase58(), createKey = Keypair.generate().publicKey;
+  const [spendingLimit] = multisig.getSpendingLimitPda({ multisigPda, createKey });
+  const recipient = Keypair.generate().publicKey;
+  const rpc = makeReadOnlySvmRpc(svm);
+  async function read(index: U64) {
+    const [account, limit] = await rpc.getAccounts([address, spendingLimit.toBase58()]);
+    assert.ok(account);
+    const snapshot = squadronSnapshot(account, limit ? [spendingLimitView(limit, address)] : [], [0], [creator.toBase58()]);
+    // Mirror the auditor's read-only use of the public Squads loader.
+    const raw = (await loadProposals(rpc as Rpc, address)).find(row => row.index === index);
+    assert.ok(raw);
+    const { proposal } = await decodeAuditProposal(rpc, snapshot, raw, { now: NOW });
+    const action = proposal.actions[0];
+    assert.ok(action?.kind === "config");
+    return { snapshot, raw, proposal, action };
+  }
+  function executeChange() {
+    const ix = multisig.instructions.configTransactionExecute({
+      multisigPda, transactionIndex: squad.index, member, rentPayer: member, spendingLimits: [spendingLimit],
+    });
+    requireSuccess(sendV0(svm, human, [human], [
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 300_000 }),
+      ComputeBudgetProgram.requestHeapFrame({ bytes: 262_144 }), ix,
+    ], "config_transaction_execute"));
+    advance(svm);
+  }
+  type Grant = Extract<multisig.types.ConfigAction, { __kind: "AddSpendingLimit" }>;
+  const grant = createConfigProposalByMember(svm, squad, agent, [{
+    __kind: "AddSpendingLimit", createKey, vaultIndex: 0, mint: PublicKey.default,
+    // Pinned Beet writes bigint for u64 while its older declarations omit it.
+    amount: 25_000_001n as unknown as Grant["amount"], period: multisig.types.Period.Week,
+    members: [member], destinations: [recipient],
+  }]);
+  requireSuccess(approve(svm, squad));
+  const approved = await read(grant);
+  assert.equal(approved.proposal.status, "approved");
+  assert.equal(approved.action.before, "0 spending limits");
+  assert.ok(approved.proposal.flags.some(flag => flag.code === "AGENT_CONFIG_PROPOSAL"));
+  executeChange();
+  const recorded = await read(grant);
+  assert.equal(recorded.snapshot.spendingLimits.length, 1);
+  assert.equal(recorded.proposal.status, "executed");
+  assert.equal(recorded.action.before, "");
+  assert.ok(recorded.action.after.startsWith("0.025000001 SOL per week (7 days) from vault 0"));
+  for (const key of [spendingLimit, createKey, member, recipient]) assert.ok(recorded.action.after.includes(key.toBase58()));
+  assert.deepEqual(recorded.proposal.flags, []);
+
+  const revoke = createConfigProposalByMember(svm, squad, human, [{ __kind: "RemoveSpendingLimit", spendingLimit }]);
+  requireSuccess(approve(svm, squad));
+  executeChange();
+  const removed = await read(revoke);
+  assert.equal(removed.snapshot.spendingLimits.length, 0);
+  assert.equal(removed.proposal.status, "executed");
+  assert.deepEqual(removed.action, { kind: "config", op: "removeSpendingLimit", before: "", after: spendingLimit.toBase58() });
+  assert.deepEqual((await read(grant)).action, recorded.action);
+  const conflict = makeReadOnlySvmRpc(svm, { mismatchAddresses: new Set([removed.raw.pdas.transaction]) });
+  await assert.rejects(decodeAuditProposal(conflict, removed.snapshot, removed.raw, { now: NOW }));
+  await assert.rejects(decodeAuditProposal(rpc, removed.snapshot, { ...removed.raw, multisig: recipient.toBase58() },
+    { now: NOW }), /different squadron/);
+
+  const live = createConfigProposalByMember(svm, squad, agent, [{ __kind: "ChangeThreshold", newThreshold: 1 }]);
+  const deliveries: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: address, rpc, store: new FileAuditStore(join(tempDir("agt05-records-"), "audit")),
+    webOrigin: WEB_ORIGIN, now: () => NOW, agentKeys: [creator.toBase58()],
+    notify: delivery => { deliveries.push(delivery); return true; },
+  });
+  const scan = await auditor.scan("manual");
+  assert.deepEqual(scan.errors, []);
+  assert.deepEqual(deliveries.map(row => row.index), [live]);
+  assert.match(deliveries[0]!.notification.body, /^Stop .*An agent key proposed/s);
 });
 
 test("a changed configuration is never retried within an audit or recorded as a delivery", async () => {
