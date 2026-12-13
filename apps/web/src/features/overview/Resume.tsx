@@ -3,7 +3,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { Glyph } from "@opensquadron/ui-web";
 import { Link, useIdentity, useSettings } from "../../app/index.ts";
 import { onWalletChange, walletCurrent } from "../connect/walletCurrent.ts";
-import { returnIndex, returnKeys, type ReturnKey } from "./returns.ts";
+import { creationMatches, returnIndex, returnKeys, type ReturnKey } from "./returns.ts";
 import "./resume.css";
 
 const nothing = () => null;
@@ -25,8 +25,7 @@ function useCreator(key: string | undefined) {
   return useSyncExternalStore(account.subscribe, account.read, nothing);
 }
 
-function useIndex(kind: ReturnKey["kind"], key?: string) {
-  const read = useCallback(() => key ? returnIndex({ kind, key }) : null, [kind, key]);
+function useReceipt(key: string | undefined, read: () => string | null) {
   const subscribe = useCallback((refresh: () => void) => {
     if (!key) return () => {};
     const changed = (event: StorageEvent) => {
@@ -47,14 +46,24 @@ function useIndex(kind: ReturnKey["kind"], key?: string) {
   return useSyncExternalStore(subscribe, read, nothing);
 }
 
-function CheckLink({ path, kind, index }: { path: string; kind: ReturnKey["kind"]; index: string }) {
+function useIndex(kind: ReturnKey["kind"], key?: string) {
+  const read = useCallback(() => key ? returnIndex({ kind, key }) : null, [kind, key]);
+  return useReceipt(key, read);
+}
+
+type CheckProps = { kind: "create" } | { path: string; kind: ReturnKey["kind"]; index: string };
+
+function CheckLink(props: CheckProps) {
+  const { kind } = props;
+  const path = kind === "create" ? "/create" : `${props.path}/${kind}`;
+  const action = kind === "create" ? "Review setup" : kind === "send" ? "Check in Send" : "Check in Swap";
   return (
-    <Link className="resume-check os-press" to={`${path}/${kind}`} data-testid={`resume-${kind}`}>
+    <Link className="resume-check os-press" to={path} data-testid={`resume-${kind}`}>
       <span className="resume-label">
-        <span className="os-t-label">Proposal <bdi>#{index}</bdi></span>
+        <span className="os-t-label">{kind === "create" ? "Squadron creation" : <>Proposal <bdi>#{props.index}</bdi></>}</span>
         <span className="os-t-caption">Saved here. Status unknown.</span>
       </span>
-      <span className="resume-action os-t-label">Check in {kind === "send" ? "Send" : "Swap"}<Glyph name="right" /></span>
+      <span className="resume-action os-t-label">{action}<Glyph name="right" /></span>
     </Link>
   );
 }
@@ -63,16 +72,20 @@ function CheckLink({ path, kind, index }: { path: string; kind: ReturnKey["kind"
 export const Resume = memo(function Resume({ multisig }: { multisig: string }) {
   const { settings, pair } = useSettings();
   const { identity } = useIdentity();
-  const creator = useCreator(settings.network === "mainnet-beta" && pair.ok && identity.mode === "wallet" ? identity.key : undefined);
+  const creator = useCreator(identity.mode === "wallet" ? identity.key : undefined);
   const keys = returnKeys(settings.network, multisig, creator, pair.ok);
   const send = useIndex("send", keys.send);
   const swap = useIndex("swap", keys.swap);
-  if (!send && !swap) return null;
+  const readCreation = useCallback(() => keys.create && creator && creationMatches(settings.network, creator, multisig)
+    ? multisig : null, [keys.create, settings.network, creator, multisig]);
+  const creation = useReceipt(keys.create, readCreation);
+  if (!send && !swap && !creation) return null;
   const path = `/s/${encodeURIComponent(multisig)}`;
   return (
     <div className="resume-local" role="group" aria-label="Saved on this device" data-testid="resume-local">
       {send && <CheckLink path={path} kind="send" index={send} />}
       {swap && <CheckLink path={path} kind="swap" index={swap} />}
+      {creation && <CheckLink kind="create" />}
     </div>
   );
 });
