@@ -9,7 +9,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { forgetSharedReads } from "@opensquadron/solana";
-import { forgetSubmission, readSubmission, RECEIPT_REQUIRED, reserveSubmission } from "./pending.ts";
+import { readSubmission, RECEIPT_REQUIRED, reserveSubmission, transferReceipt } from "./pending.ts";
+import { clearReceipt, matchSubmission, ReceiptError, settleReceipt } from "./settlement.ts";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { describe } from "@opensquadron/decode";
 import { Sheet, Tag, shortKey, NBSP } from "@opensquadron/ui-web";
@@ -29,7 +30,7 @@ import { HoldCreate } from "./HoldCreate.tsx";
 import { showToast } from "./toast.ts";
 import { ADDED, WORDS } from "./words.ts";
 
-export type SignedTransfer = PendingSend<Prepared>;
+export type SignedTransfer = Pick<PendingSend<Prepared>, "value" | "signature">;
 
 type Phase =
   | { at: "preparing" }
@@ -76,13 +77,13 @@ export function CreateSheet(props: {
   const adapter = useRef(wallet.wallet?.adapter);
   const latest = useRef(wallet);
   latest.current = wallet;
-  const walletMatches = useCallback(() => {
+  const walletMatches = useCallback((statusOnly = false) => {
     const w = latest.current;
     const active = w.wallet?.adapter;
-    return callbacks.current.current && sameConnection(connection.current, latestSettings.current) &&
+    return (statusOnly || callbacks.current.current) && sameConnection(connection.current, latestSettings.current) &&
       active !== undefined && active === adapter.current &&
       active.name === walletName && active.connected && active.publicKey?.toBase58() === input.creator &&
-      w.connected && !w.disconnecting && w.publicKey?.toBase58() === input.creator && Boolean(w.signTransaction);
+      w.connected && !w.disconnecting && w.publicKey?.toBase58() === input.creator && (statusOnly || Boolean(w.signTransaction));
   }, [input.creator, walletName]);
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const run = useRef(0);
@@ -91,32 +92,24 @@ export function CreateSheet(props: {
   const sendAbort = useRef<AbortController | null>(null);
 
   const settle = useCallback(
-    async (entry: SignedTransfer, resumeOnly: boolean) => {
+    async (entry: SignedTransfer, wire?: string) => {
+      const resumeOnly = wire === undefined;
       const mine = ++run.current;
       sendAbort.current?.abort();
       const abort = new AbortController();
       sendAbort.current = abort;
       setPhase({ at: "sending", value: entry.value });
       try {
-        if (resumeOnly) {
-          await verifySigningNetwork(connection.current);
-          if (mine !== run.current || abort.signal.aborted) return;
-          if (!sameConnection(connection.current, latestSettings.current)) {
-            throw new SigningNetworkError("session", connection.current.network);
-          }
-        }
-        const outcome = await broadcastPreparedTransfer({
-          rpc,
-          broadcast,
-          signedB64: resumeOnly ? "" : entry.signedB64,
-          signature: entry.signature,
-          lastValidBlockHeight: entry.value.prepared.lastValidBlockHeight,
-          resumeOnly,
-          signal: abort.signal,
+        const active = () => mine === run.current && !abort.signal.aborted && walletMatches(true);
+        const outcome = await settleReceipt({
+          key: receiptKey, receipt: transferReceipt(entry), settings: connection.current, current: active, resumeOnly,
+          broadcast: () => broadcastPreparedTransfer({
+            rpc, broadcast, signedB64: wire ?? "", signature: entry.signature,
+            lastValidBlockHeight: entry.value.prepared.lastValidBlockHeight, resumeOnly, signal: abort.signal,
+          }),
         });
-        if (run.current !== mine || abort.signal.aborted || outcome.state === "cancelled") return;
+        if (!active() || outcome.state === "cancelled") return;
         if (outcome.state === "confirmed") {
-          forgetSubmission(receiptKey, entry.signature);
           callbacks.current.onPendingChange(null);
           forgetSharedReads();
           void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] });
@@ -130,7 +123,6 @@ export function CreateSheet(props: {
           return;
         }
         // Proven not landed (notSent, on-chain failed, or expired on both endpoints) -> safe to rebuild.
-        forgetSubmission(receiptKey, entry.signature);
         callbacks.current.onPendingChange(null);
         const message =
           outcome.state === "expired" ? BROADCAST_EXPIRED_MESSAGE
@@ -139,12 +131,17 @@ export function CreateSheet(props: {
         setPhase({ at: "failed", value: entry.value, message, pending: null });
       } catch (error) {
         if (run.current !== mine || abort.signal.aborted) return;
-        const message = error instanceof SigningNetworkError
+        if (!matchSubmission(readSubmission(receiptKey), transferReceipt(entry))) {
+          callbacks.current.onPendingChange(null);
+          callbacks.current.onClose();
+          return;
+        }
+        const message = error instanceof SigningNetworkError || error instanceof ReceiptError
           ? error.message : "Check this signature again when connected.";
         setPhase({ at: "failed", value: entry.value, message, pending: entry });
       }
     },
-    [rpc, broadcast, routeMultisig, queries, receiptKey],
+    [rpc, broadcast, routeMultisig, queries, receiptKey, walletMatches],
   );
 
   const prepare = useCallback(async () => {
@@ -175,7 +172,7 @@ export function CreateSheet(props: {
   }, []);
 
   useEffect(() => {
-    if (initialPending.current) void settle(initialPending.current, true);
+    if (initialPending.current) void settle(initialPending.current);
     else void prepare();
   }, [prepare, settle]);
 
@@ -209,7 +206,7 @@ export function CreateSheet(props: {
       return;
     }
     setPhase({ at: "wallet", value });
-    let entry: SignedTransfer;
+    let entry: PendingSend<Prepared>;
     try {
       const request = latest.current.signTransaction;
       if (!request || !walletMatches()) throw new Error(ADDED.changed);
@@ -239,7 +236,7 @@ export function CreateSheet(props: {
         throw new SendStop("planChanged", RECEIPT_REQUIRED);
       }
       if (!current()) {
-        forgetSubmission(receiptKey, entry.signature);
+        clearReceipt(receiptKey, transferReceipt(entry));
         throw new SendStop("planChanged", ADDED.changed);
       }
     } catch (error) {
@@ -249,8 +246,9 @@ export function CreateSheet(props: {
       setPhase({ at: "stopped", message });
       return;
     }
-    callbacks.current.onPendingChange(entry);
-    await settle(entry, false);
+    const pending = { signature: entry.signature, value: entry.value };
+    callbacks.current.onPendingChange(pending);
+    await settle(pending, entry.signedB64);
   };
 
   const busy = phase.at === "wallet" || phase.at === "sending";
@@ -325,7 +323,7 @@ export function CreateSheet(props: {
       {phase.at === "failed" ? (
         <>
           <div className="os-block s07-failed" role="alert" data-testid="s07-sign-failed"><span>{phase.pending ? "Confirmation pending" : ADDED.notSent}</span><span className="os-t-caption">{phase.message}</span></div>
-          <button type="button" className="os-btn os-btn--primary os-btn--wide s07-retry" onClick={() => void (phase.pending ? settle(phase.pending, true) : prepare())} data-testid="s07-sign-retry">{phase.pending ? "Check status" : ADDED.tryAgain}</button>
+          <button type="button" className="os-btn os-btn--primary os-btn--wide s07-retry" onClick={() => void (phase.pending ? settle(phase.pending) : prepare())} data-testid="s07-sign-retry">{phase.pending ? "Check status" : ADDED.tryAgain}</button>
         </>
       ) : null}
       {value ? <p className="s07-keyline os-t-mono-small">{WORDS.signsWith(walletName, shortKey(input.creator))}</p> : null}
