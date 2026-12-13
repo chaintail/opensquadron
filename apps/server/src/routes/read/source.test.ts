@@ -151,6 +151,7 @@ test('the mark clock covers every contributing vault, omitting unknown and empty
     };
     const source = createChainReadSource(rpc, {
       now: () => instant,
+      coverage: 'jupiter',
       venue: mode === 'legacy' ? { positions } : {
         positions,
         positionsWithEvidence: async (context, vault) => ({
