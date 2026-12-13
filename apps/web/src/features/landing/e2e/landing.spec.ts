@@ -123,6 +123,14 @@ test("a public preview keeps setup visible and proof lists every fixture explore
   await expect(page.getByTestId("landing-nav")).toHaveAttribute("aria-label", "$16,587.43");
   await layout(page);
   await enter(page, "proof", "/proof", "proof");
+  await expect(page.getByTestId("proof").getByRole("note")).toContainText("Local preview only.");
+  await expect(page.getByTestId("proof-rehearsal")).toHaveCount(0);
+  const failed = page.getByTestId(/^proof-refused-/);
+  await expect(failed).toHaveCount(1);
+  await expect(failed).toHaveText("Failed · TimeLockNotReleased");
+  await expect(page.getByTestId("proof").getByText("Succeeded", { exact: true })).toHaveCount(11);
+  await expect(page.getByTestId("proof-open-demo")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const links = page.getByTestId(/^proof-explorer-/);
   await expect(links).toHaveCount(12);
   const urls = await links.evaluateAll((items) => items.map((item) => item.getAttribute("href")));

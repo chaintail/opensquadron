@@ -152,7 +152,7 @@ export function extractSignatures(doc: unknown, file: string): ProofSignature[] 
           signature: child,
           ...(isAddressLike(value.programId) ? { programId: value.programId } : {}),
           ...(isAddressLike(value.signer) ? { signer: value.signer } : {}),
-          expectedError: Object.hasOwn(value, "expectedError") ? value.expectedError : null,
+          expectedError: value.expectedError,
           ...(typeof value.expectedErrorName === "string" ? { expectedErrorName: value.expectedErrorName } : {}),
           label: labelFor(value, key, steps),
           ...(venue === undefined ? {} : { venue }),
@@ -178,14 +178,11 @@ export interface ProofFile {
   squadron?: string;
 }
 
-/**
- * `proof/cut1/signatures.json` records the rehearsal squadron; every other file in that folder
- * records the live squadron. The live one is listed first.
- */
+/** The two offline files describe different preview journeys. Neither is a live receipt. */
 const REHEARSAL = "signatures";
 
 export function groupTitle(stem: string): string {
-  return stem === REHEARSAL ? "Rehearsal squadron" : "Live squadron";
+  return stem === REHEARSAL ? "Rehearsal preview" : "Proposal preview";
 }
 
 export function stemOf(path: string): string {
@@ -193,7 +190,7 @@ export function stemOf(path: string): string {
   return name.replace(/\.json$/i, "");
 }
 
-/** Parsed documents by path to the files that hold signatures, live squadron first. */
+/** Parsed documents by path to the files that hold signatures, proposal preview first. */
 export function readProofFiles(documents: Record<string, unknown>): ProofFile[] {
   const files = Object.entries(documents).map(([path, doc]) => {
     const stem = stemOf(path);
@@ -206,7 +203,7 @@ export function readProofFiles(documents: Record<string, unknown>): ProofFile[] 
     .sort((a, b) => Number(a.stem === REHEARSAL) - Number(b.stem === REHEARSAL) || a.stem.localeCompare(b.stem));
 }
 
-/** The first squadron the proof files record: the one a visitor can open without a wallet. */
+/** The first squadron a developer can open from the preview files. */
 export function proofSquadron(files: readonly ProofFile[]): string | undefined {
   return files.find((f) => f.squadron !== undefined)?.squadron;
 }
