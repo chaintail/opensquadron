@@ -12,7 +12,7 @@
  * Data comes only through the hooks of src/data/api. Every state is built here: loading (the real
  * rows as stand-ins), empty, empty under filters, error with retry, stale, watch-only (no Reclaim).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWallet } from "@solana/wallet-adapter-react";
@@ -116,6 +116,14 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   const squadron = useSquadron({ multisig });
   const history = useProposalHistory({ multisig });
   const [requested, setRequested] = useState(false);
+  const meter = useRef<HTMLDivElement>(null);
+  const restoreRead = useRef(false);
+  useEffect(() => {
+    if (!requested && restoreRead.current) {
+      restoreRead.current = false;
+      meter.current?.querySelector("button")?.focus();
+    }
+  }, [requested]);
   // A window can include old open decisions, skip gaps and span different
   // observations. Even the final cursor cannot substitute for a strict read.
   const needAll = requested || (!!history.data && !history.hasNextPage);
@@ -130,6 +138,12 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   });
   const ledger = useMemo(() => needAll && full.data && validLedger(multisig, full.data)
     ? full.data : undefined, [needAll, multisig, full.data]);
+  const progress = full.progress;
+  const working = needAll && full.fetchStatus !== "idle";
+  const canStop = working && requested && history.hasNextPage && !ledger;
+  const progressLabel = progress?.phase === "indexes" ? "Checking proposal numbers"
+    : progress?.phase === "transactions" ? "Verifying transactions"
+    : "Finishing history checks…";
   const fullFailure = readFailure(full);
   const fullError = needAll && (fullFailure.failed || (!!full.data && !ledger));
   const complete = !!ledger && !fullError;
@@ -187,7 +201,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
     setSearching(false);
     navigate(next.size ? `${pathname}?${next}` : pathname, { replace: true });
   };
-  const days = useMemo(() => groupByDay(shown, now), [shown, now]);
+  const today = new Date(now).setHours(0, 0, 0, 0);
 
   // ---- exports ----
   const exportAs = (ext: "csv" | "json") =>
@@ -225,6 +239,17 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   );
   const explorer = useCallback((k: "tx" | "address", value: string) => explorerUrl(settings, k, value), [settings]);
 
+  // The local day changes a header. Ticks and scan progress should leave the list alone.
+  const renderedRows = useMemo(() =>
+    groupByDay(shown, today).flatMap((d) => [
+      <li key={`h-${d.key}`} className="s15-dayhead os-t-placard" role="presentation" data-testid="s15-day">
+        {d.header}
+      </li>,
+      ...d.rows.map((row) => (
+        <ActivityRowView key={row.index} row={row} multisig={multisig} explorer={explorer} onLabel={setLabeling} />
+      )),
+    ]), [shown, today, multisig, explorer, setLabeling]);
+
   // ---- states ----
   const loading = squadron.isPending || (!showingLedger && history.isPending);
   const squadronFailure = readFailure(squadron);
@@ -239,6 +264,21 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
     void squadron.refetch({ cancelRefetch: false });
     if (!showingLedger || proposalsFailure.failed) void history.refetch({ cancelRefetch: false });
     if (needAll) void full.refetch({ cancelRefetch: false });
+  };
+  const requestHistory = () => {
+    if (needAll) {
+      retry();
+      return;
+    }
+    // The user can leave the first page open indefinitely. Let stale scope reads
+    // settle before starting a long scan so one click can unlock exports.
+    const at = Date.now();
+    if (readFailed || !freshLedger(at, squadron.dataUpdatedAt, history.firstPageAt) ||
+        at - Math.min(squadron.dataUpdatedAt, history.firstPageAt) > 15_000) {
+      void squadron.refetch({ cancelRefetch: false });
+      void history.refetch({ cancelRefetch: false });
+    }
+    setRequested(true);
   };
   const ready = !loading && !failed && squadron.data !== undefined && proposals !== undefined;
   const showFilters = ready && (rows.length > 0 || browsing || filtered || batches.length > 0);
@@ -376,18 +416,30 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
               inline
             /> : null}
           {browsing && <HistoryControls query={history} screen="s15" onRefresh={retry} />}
-          {!complete && <div className="s15-ledger os-t-body-small" data-testid="s15-ledger">
+          {(!complete || working) && <div ref={meter} className="s15-ledger os-t-body-small" data-testid="s15-ledger">
             {fullError ? <span role="alert">
               <ReadErrorText error={fullFailure.error} retrying={fullFailure.retrying} fallback="Couldn’t verify the full history." />
               {showingLedger ? " Showing the previous read." : ""} Exports and rent checks are paused.
-            </span> : <span role="status">
+            </span> : working && progress ? (
+              <div className="s15-work" data-testid="s15-history-progress">
+                <span role="status">{progressLabel}</span>
+                {progress.phase !== "final" && <>
+                  <progress aria-label={progressLabel} max={progress.total} value={progress.checked} />
+                  <span className="os-t-caption">{progress.checked.toLocaleString("en-US")} of {progress.total.toLocaleString("en-US")}</span>
+                </>}
+              </div>
+            ) : <span role="status">
               {needAll ? "Checking full history for exports and rent…" : "Exports and rent checks need the full history."}
             </span>}
-            {(!needAll || fullError) && <Button small disabled={full.isFetching}
-              testId="s15-read-all" onClick={() => {
-                if (needAll) void full.refetch({ cancelRefetch: false });
-                else setRequested(true);
-              }}>{needAll ? "Retry full history" : "Read full history"}</Button>}
+            {canStop && <Button small testId="s15-stop-history" onClick={() => {
+              restoreRead.current = true;
+              setRequested(false);
+              void full.stop();
+            }}>Stop checking</Button>}
+            {(!needAll || (fullError && !working)) && <Button small disabled={full.isFetching}
+              testId="s15-read-all" onClick={requestHistory}>
+              {needAll ? "Retry full history" : "Read full history"}
+            </Button>}
           </div>}
           {batchScope && <BatchNotice pending={pendingBatches} />}
           {batchOnly ? null : rows.length === 0 && !filtered ? (
@@ -413,14 +465,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
           ) : (
             <section className="s15-group" aria-label={W.title}>
               <ul className="s15-list" data-testid="s15-list">
-                {days.flatMap((d) => [
-                  <li key={`h-${d.key}`} className="s15-dayhead os-t-placard" role="presentation" data-testid="s15-day">
-                    {d.header}
-                  </li>,
-                  ...d.rows.map((row) => (
-                    <ActivityRowView key={row.index} row={row} multisig={multisig} explorer={explorer} onLabel={setLabeling} />
-                  )),
-                ])}
+                {renderedRows}
               </ul>
             </section>
           )}

@@ -795,8 +795,9 @@ test("all payment lines are searchable and exported in order, with a total only 
 });
 test.describe("paged activity", () => {
   type Harness = { historyFixture: HistorySteering };
-  async function setup(page: Page, options: HistorySteering = {}) {
+  async function setup(page: Page, options: HistorySteering = {}, pauseArchive = false) {
     await boot(page);
+    if (pauseArchive) await page.addInitScript(() => Object.assign(window, { pauseNextArchive: true }));
     await page.addInitScript(state => { Object.assign(window, { historyFixture: state }); }, options);
     // Use the real screen and query hooks. Substitute only its development
     // provider. Production builds cannot load this source.
@@ -806,7 +807,28 @@ test.describe("paged activity", () => {
         import { historyProvider } from "/src/features/proposals/tests/historyFixture.ts";
         let stack;
         export function createLocalStack() {
-          return stack ??= { port: local().port, provider: historyProvider(window.historyFixture) };
+          if (stack) return stack;
+          const original = historyProvider(window.historyFixture);
+          return stack = { port: local().port, provider: {
+            async read(hook, params, ctx) {
+              if (hook === "useProposals" && ctx.archiveProgress && window.pauseNextArchive) {
+                window.pauseNextArchive = false;
+                ctx.archiveProgress({ phase: "indexes", checked: 100, total: 1001 });
+                await new Promise((resolve, reject) => {
+                  window.continueArchive = resolve;
+                  ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), { once: true });
+                });
+                ctx.archiveProgress({ phase: "transactions", checked: 4, total: 51 });
+                await new Promise((resolve, reject) => {
+                  ctx.signal.addEventListener("abort", () => {
+                    window.archiveStopped = true;
+                    reject(ctx.signal.reason);
+                  }, { once: true });
+                });
+              }
+              return original.read(hook, params, ctx);
+            }
+          }};
         }`,
     }));
     await open(page);
@@ -870,6 +892,31 @@ test.describe("paged activity", () => {
       .toEqual(await page.locator("#root .s15-list .s15-row").evaluateAll(list => list.map(row => row.getAttribute("data-testid")?.slice(8))));
   });
 
+  test("full history reports work, stops without discarding the visible window and can restart", async ({ page }) => {
+    await setup(page, {}, true);
+    const read = page.getByTestId("s15-read-all");
+    await read.click();
+    const progress = page.getByTestId("s15-history-progress");
+    await expect(progress).toContainText("100 of 1,001");
+    await expect(progress.getByRole("progressbar", { name: "Checking proposal numbers" })).toHaveAttribute("max", "1001");
+    await browsingOnly(page);
+    await page.evaluate(() => (window as unknown as { continueArchive(): void }).continueArchive());
+    await expect(progress).toContainText("4 of 51");
+    await expect(progress.getByRole("progressbar", { name: "Verifying transactions" })).toHaveAttribute("value", "4");
+    await page.getByTestId("s15-stop-history").press("Enter");
+    await expect(read).toBeFocused();
+    expect(await page.evaluate(() => (window as unknown as { archiveStopped: boolean }).archiveStopped)).toBe(true);
+    await expect(page.getByTestId("s15-earlier")).toBeVisible();
+    await expect(page.getByTestId("s15-row-1")).toHaveCount(0);
+    await expect(progress).toHaveCount(0);
+    await browsingOnly(page);
+    await read.press("Enter");
+    await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+    await expect(page.getByTestId("s15-observed-age")).toBeVisible();
+    expect((await state(page)).completed).toBe(1);
+  });
+
   test("an empty first range makes no all-done claim and a full read sees a concurrent execution", async ({ page }) => {
     await setup(page, { emptyStart: true, completeError: true });
     await expect(page.getByTestId("s15-empty")).toContainText("No executions in the loaded history");
@@ -889,6 +936,17 @@ test.describe("paged activity", () => {
     expect((await state(page)).requests).not.toContain("51");
   });
 
+  test("full history after leaving Activity open refreshes the squadron and ledger together", async ({ page }) => {
+    await setup(page);
+    const read = page.getByTestId("s15-read-all");
+    await expect(read).toBeVisible();
+    await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 61_001);
+    await read.click();
+    await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+    expect((await state(page)).completed).toBe(1);
+  });
+
   test("a stalled full refresh keeps all executed rows visible without unlocking stale exports or rent", async ({ page }) => {
     await setup(page);
     await page.getByTestId("s15-read-all").click();
@@ -902,6 +960,8 @@ test.describe("paged activity", () => {
     await expect(page.getByTestId("s15-count")).toHaveText("51 executions loaded");
     await expect(page.getByTestId("s15-row-1")).toBeVisible();
     await browsingOnly(page);
+    // A user may return well after the failed read. Retry must refresh both clocks.
+    await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 61_001);
     await change(page, { completeError: false, closed: true });
     await page.getByTestId("s15-read-all").click();
     await expect(page.getByTestId("s15-count")).toHaveText("52 executed");
