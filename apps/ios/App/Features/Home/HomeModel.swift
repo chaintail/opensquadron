@@ -302,13 +302,17 @@ public enum HomeLogic {
     }
 
     public static func mainAction(of proposal: ProposalView) -> DecodedAction? {
-        proposal.actions.first(where: { !helperKinds.contains($0.kind) })
+        guard VaultPaymentSummary(proposal.actions)?.grouped != true else { return nil }
+        return proposal.actions.first(where: { !helperKinds.contains($0.kind) })
             ?? proposal.actions.first(where: { $0.kind != "compute.budget" })
             ?? proposal.actions.first
     }
 
     public static func kindWord(of proposal: ProposalView) -> String {
         if proposal.kind == .config { return "Settings change" }
+        if let payments = VaultPaymentSummary(proposal.actions), payments.grouped {
+            return payments.hasOtherActions ? "Mixed actions" : "Send"
+        }
         guard let action = mainAction(of: proposal) else { return "Unknown" }
         switch action {
         case .transfer: return "Send"
@@ -321,10 +325,11 @@ public enum HomeLogic {
     }
 
     public static func amountText(of proposal: ProposalView) -> String? {
+        if let payments = VaultPaymentSummary(proposal.actions), payments.grouped { return payments.total }
         guard let action = mainAction(of: proposal) else { return nil }
         switch action {
         case .transfer(let p):
-            return try? KitNumber.tokenAmount(p.amount.value, symbol: symbol(of: p.asset), decimals: Int(p.asset.decimals), round)
+            return VaultPaymentSummary.amount(p)
         case .swap(let p):
             return try? KitNumber.tokenAmount(p.sellAmount.value, symbol: symbol(of: p.sell), decimals: Int(p.sell.decimals), round)
         case .perpCollateral(let p):
@@ -349,6 +354,7 @@ public enum HomeLogic {
     }
 
     public static func title(of proposal: ProposalView, renderer: WordingRenderer = WordingRenderer()) -> String {
+        if VaultPaymentSummary(proposal.actions) != nil { return ProposalModel.title(proposal) }
         guard let action = mainAction(of: proposal),
               let rendered = try? renderer.describe(action)
         else {
