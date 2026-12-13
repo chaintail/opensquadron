@@ -5,9 +5,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import "@opensquadron/ui-tokens/tokens.css";
+import { U64Schema } from "@opensquadron/contracts";
 import type { ProposalView } from "@opensquadron/contracts";
 import { Button, EmptyState, Glyph, KitStyles, Tabs } from "@opensquadron/ui-web";
-import { ReadErrorText, navigate, readFailure, useLocation, useParams } from "../../app/index.ts";
+import { ReadErrorText, isAddress, navigate, readFailure, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { useProposalHistory, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { firstPageFailure, HistoryControls } from "./HistoryControls.tsx";
@@ -73,6 +74,24 @@ export function ProposalsScreen() {
   const params = useParams();
   const multisig = params.multisig ?? "";
   const viewer = useViewer();
+  const { settings } = useSettings();
+  const query = new URLSearchParams(useLocation().search);
+  if (params.index !== undefined && query.getAll("review").includes("nested")) {
+    const index = params.index;
+    const sameNetwork = query.getAll("network").length === 1 && query.get("network") === settings.network;
+    // A direct, independent, read-only inspection. Do not add the squadron, fetch its inbox,
+    // expose another linked vote or inherit the connected wallet's actions on this route.
+    return <div className="pp pd-vote-page" data-testid="s10-linked-page">
+      <KitStyles />
+      <ProposalsStyles />
+      <header className="os-t-label">Linked proposal · Read-only</header>
+      {!sameNetwork ? <p role="alert">Check the network in Settings before opening this linked proposal.</p> :
+        !isAddress(multisig) || !index || index === "0" || index.length > 20 || !U64Schema.safeParse(index).success
+          ? <p role="alert">This link is missing a valid squadron or proposal number.</p>
+          : <ProposalDetail key={multisig + ":" + index} multisig={multisig} index={index}
+              viewer={{ key: null, canSign: false }} walletName={null} listHref={proposalsHref(multisig)} showBack={false} readOnly />}
+    </div>;
+  }
   return <Inbox key={JSON.stringify([multisig, viewer.key, viewer.canSign])} multisig={multisig} index={params.index} viewer={viewer} />;
 }
 

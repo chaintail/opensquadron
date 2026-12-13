@@ -16,6 +16,7 @@ import { KEYS, OBSERVED_AT } from "./support.ts";
 import type { Scenario } from "./support.ts";
 import { batchProvider } from "./batchFixture.ts";
 import type { BatchSteering } from "./batchFixture.ts";
+import { nestedProvider, type NestedFixture } from "./nestedFixture.ts";
 import { historyProvider } from "./historyFixture.ts";
 import type { HistorySteering } from "./historyFixture.ts";
 
@@ -138,6 +139,7 @@ function edit(scenario: HarnessScenario): FixtureData {
 }
 
 function provider(scenario: HarnessScenario): DataProvider {
+  if (scenario === "nested") return nestedProvider((window as unknown as { nestedFixture: NestedFixture }).nestedFixture);
   if (scenario === "batch") return batchProvider((window as unknown as { batchFixture: BatchSteering }).batchFixture);
   if (scenario === "paged") return historyProvider((window as unknown as { historyFixture: HistorySteering }).historyFixture);
   const inner = createFixtureProvider(edit(scenario));

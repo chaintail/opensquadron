@@ -31,7 +31,7 @@ export async function geometry(page: Page, mode: string, state: string) {
     const targets: { item: string; width: number; height: number }[] = [];
     const name = (el: Element) => el.tagName.toLowerCase() + "." + String(el.className);
     const bounds = container.getBoundingClientRect();
-    const watched = ".pp-head, .pp-search, .pp-filters, .pp-groups, .pd-timing, .pd-dock, .pd-refresh, .pd-batch-vote";
+    const watched = ".pp-head, .pp-search, .pp-filters, .pp-groups, .pd-timing, .pd-dock, .pd-refresh, .pd-batch-vote, .pd-vote";
     // On phones the dock deliberately bleeds through both gutters to reach the screen edges.
     if (bounds.left < 0 || bounds.right > window.innerWidth + 1 || document.documentElement.scrollWidth > window.innerWidth + 1) clipping.push("bounds");
     for (const element of container.querySelectorAll(watched)) {
