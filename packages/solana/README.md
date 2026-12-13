@@ -88,7 +88,12 @@ differ. It returns `{ ok: true, domains }` or `{ ok: false, problem }` with
 read would refuse.
 
 Ordinary reads retry network errors, HTTP 408/429/5xx and transient node errors,
-then try the next provider. Malformed JSON or invalid batch IDs move directly to
+then try the next provider. Display readers with `projectionReads: true` skip
+the remaining retries on an endpoint that returns HTTP 429 with a positive
+`Retry-After`. An unpinned read may still try the next provider. A pinned read
+reports `RateLimitedError.retryAt` to its caller. The transport schedules no
+background read. Absent, invalid or elapsed waits retain the ordinary retry budget.
+Malformed JSON or invalid batch IDs move directly to
 the next provider without retrying the malformed provider. Pinned calls reject
 protocol errors immediately. Invalid requests, authorization errors and
 transaction errors do not trigger failover. Simultaneous reads batch in one
@@ -135,6 +140,20 @@ The additional helpers implement the task's operations:
   sends once through `send`, then uses this read-only polling loop.
 - `getPriorityFee` returns an exact micro-lamport-per-compute-unit reading using
   an explicit nearest-rank percentile (default 75). Empty fee observations reject.
+
+### Reading transaction history
+
+`getTransactionVerified` requests JSON through transaction version 1 on both
+providers. The result keeps the same instruction and account projection for
+legacy, v0 and v1. A different envelope version, v1 header, recent blockhash
+or resource budget prevents a match. Unknown versions and inconsistent message
+shapes fail the read. The v1 priority fee is a total in lamports, compared at
+full integer precision. See the [RPC field definitions](https://solana.com/developers/docs/rpc/http/gettransaction)
+and the [versioned transaction formats](https://solana.com/developers/docs/core/transactions/versioned-transactions).
+
+This check establishes provider agreement about a historical record. It
+does not authorize a website request, determine an outgoing fee or add a
+wallet signing format.
 
 ## Validation
 

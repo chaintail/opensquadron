@@ -10,8 +10,9 @@ import type { ReactElement, ReactNode } from "react";
 import type { Exact, PoolLiquidity, Reading, UnixMs } from "@opensquadron/contracts";
 import { compare, divide, multiply, subtract } from "@opensquadron/risk";
 import { LiveValue, SectionHead, percent, shortKey } from "@opensquadron/ui-web";
+import { positive, quote } from "../../data/market/prices.ts";
 import { usePools, usePriceHistory, usePrices } from "../../data/api/index.ts";
-import { ROUND, WRAPPED_SOL, dayChange, fullMoney, oldest, priceText, shortMoney } from "./model.ts";
+import { ROUND, WRAPPED_SOL, dayChange, fullMoney, summaryReading, priceText, shortMoney } from "./model.ts";
 import type { HeldAsset } from "./model.ts";
 import { Attribution, ReadingChip } from "./parts.tsx";
 import { ErrorLine } from "./Strip.tsx";
@@ -56,20 +57,24 @@ function liquidityGap(mark: Exact, liquidity: Exact): string | null {
   return percent(gap, 1, ROUND, "always");
 }
 
-export function AssetMarketStats({ asset, known, now, title = "Market" }: { asset: HeldAsset; known: readonly HeldAsset[]; now: UnixMs; title?: string }): ReactElement {
-  const prices = usePrices({ mints: [asset.mint] });
+export function AssetMarketStats({ asset, known, now, title = "Market", batch }: { batch?: Record<string, Reading<Exact>>; asset: HeldAsset; known: readonly HeldAsset[]; now: UnixMs; title?: string }): ReactElement {
+  const prices = usePrices({ mints: [asset.mint] }, { enabled: !batch });
   const history = usePriceHistory({ mint: asset.mint, range: "1D" });
-  const pools = usePools({ mint: asset.mint === "SOL" ? WRAPPED_SOL : asset.mint });
+  const mint = asset.mint === "SOL" ? WRAPPED_SOL : asset.mint;
+  const pools = usePools({ mint });
 
-  const reading: Reading<Exact> | undefined = prices.data?.[asset.mint];
-  const change = history.data ? dayChange(history.data) : null;
-  const top = [...(pools.data ?? [])].sort((a, b) => compare(b.reserveUsd, a.reserveUsd)).slice(0, 3);
-  const gap = asset.liquidityUsd !== undefined ? liquidityGap(asset.valueUsd, asset.liquidityUsd) : null;
+  const reading: Reading<Exact> | undefined = quote((batch ?? prices.data)?.[asset.mint]) ?? undefined;
+  const change = history.data ? dayChange(history.data, now) : null;
+  const top = (pools.data ?? [])
+    .filter((p) => p.baseMint !== p.quoteMint && [p.baseMint, p.quoteMint].includes(mint)
+      && positive(p.reserveUsd) && (p.volume24hUsd === "0" || positive(p.volume24hUsd)))
+    .sort((a, b) => compare(b.reserveUsd, a.reserveUsd)).slice(0, 3);
+  const gap = asset.valueUsd !== undefined && asset.liquidityUsd !== undefined ? liquidityGap(asset.valueUsd, asset.liquidityUsd) : null;
   const shown: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">[] = [...(reading ? [reading] : []), ...top.map((p) => ({ source: p.source, observedAt: p.observedAt, stale: false }))];
-  const old = oldest(shown);
+  const old = summaryReading(shown, now);
   const coingecko = shown.some((r) => r.source === "coingecko");
-  const waiting = prices.isPending && !prices.isError;
-  const failed = prices.isError && !prices.data;
+  const waiting = !batch && prices.isPending && !prices.isError;
+  const failed = !batch && prices.isError && !prices.data;
 
   return (
     <section className="s16-stats" data-testid="s16-stats" aria-labelledby={`s16-stats-${asset.symbol}`} aria-busy={waiting || undefined}>
@@ -86,17 +91,17 @@ export function AssetMarketStats({ asset, known, now, title = "Market" }: { asse
               </>
             ) : waiting ? (
               <>
-                <span>$0.00</span>
-                <span className="os-src">CMC 0 s</span>
+                <span aria-hidden="true">···</span>
+                <span className="os-src" aria-hidden="true">···</span>
               </>
             ) : (
               <span className="os-faint">No price</span>
             )}
           </Row>
           <Row label="Day change" testId="s16-stats-change">
-            {change ? <span className={change.dir > 0 ? "s16-up" : change.dir < 0 ? "s16-down" : undefined}>{change.text}</span> : history.isPending ? <span>+0.0%</span> : <span className="os-faint">{" "}</span>}
+            {change ? <span className={change.dir > 0 ? "s16-up" : change.dir < 0 ? "s16-down" : undefined}>{change.text}</span> : history.isPending ? <span>Loading…</span> : <span className="os-muted">Unavailable</span>}
           </Row>
-          {asset.liquidityUsd !== undefined ? (
+          {asset.valueUsd !== undefined && asset.liquidityUsd !== undefined ? (
             <Row label="Mark value" testId="s16-stats-mark-value">
               {fullMoney(asset.valueUsd)}
             </Row>
@@ -108,6 +113,15 @@ export function AssetMarketStats({ asset, known, now, title = "Market" }: { asse
             </Row>
           ) : null}
         </dl>
+      )}
+      {(pools.isError || history.isError) && (
+        <div className="price-retry os-t-caption">
+          <span>{pools.isError && history.isError ? "History and pools unavailable." : pools.isError ? "Pools unavailable." : "History unavailable."}</span>
+          <button type="button" className="os-btn os-btn--secondary os-btn--small" onClick={() => {
+            if (pools.isError) void pools.refetch();
+            if (history.isError) void history.refetch();
+          }}>Try again</button>
+        </div>
       )}
       {top.length > 0 ? (
         <div className="s16-pools" data-testid="s16-stats-pools">
@@ -131,11 +145,11 @@ export function StatsSkeleton(): ReactElement {
       <SectionHead title="SOL" />
       <dl className="s16-rows s16-sk">
         <Row label="Price">
-          <span>$0.00</span>
-          <span className="os-src">CMC 0 s</span>
+          <span aria-hidden="true">···</span>
+          <span className="os-src" aria-hidden="true">···</span>
         </Row>
         <Row label="Day change">
-          <span>+0.0%</span>
+          <span>Loading…</span>
         </Row>
       </dl>
     </section>

@@ -1,9 +1,9 @@
 import { PublicKey } from "@solana/web3.js";
 import type { accounts } from "@sqds/multisig";
-import type { AccountInfo, Address, ConfigAction, SpendingLimitPeriod, SquadronSnapshot } from "@opensquadron/contracts";
-import { decodeSquadsAccount, transactionPda } from "@opensquadron/squads";
+import type { AccountInfo, Address, ConfigAction, ProposalView, SpendingLimitPeriod, SquadronSnapshot } from "@opensquadron/contracts";
+import { decodeSquadsAccount, proposalPda, transactionPda } from "@opensquadron/squads";
 import type { DecodeResult } from "../core/registry.ts";
-import { describeConfigActions } from "./actions.ts";
+import { describeConfigActions, isConfigRecord, recordedConfigAction } from "./actions.ts";
 import type { ConfigContext } from "./actions.ts";
 import { configProposalFlags } from "./flags.ts";
 
@@ -56,8 +56,12 @@ export type DecodedConfigTransaction = DecodeResult & { creator: Address; index:
 /**
  * Decodes a ConfigTransaction account read from chain. The account must belong to the snapshot's multisig and sit at the
  * address its index derives to; anything else throws and the caller shows the proposal as unreadable.
+ * Read surfaces pass the proposal checked by loadProposalContext. Signing and
+ * other current-state projections retain the default behavior without a view.
  */
-export function decodeConfigTransaction(info: AccountInfo, snapshot: SquadronSnapshot, context: ConfigContext = {}): DecodedConfigTransaction {
+export function decodeConfigTransaction(
+  info: AccountInfo, snapshot: SquadronSnapshot, context: ConfigContext & { proposal?: ProposalView } = {},
+): DecodedConfigTransaction {
   const account = decodeSquadsAccount(info, "ConfigTransaction");
   const index = account.index.toString();
   if (account.multisig.toBase58() !== snapshot.multisig || transactionPda(snapshot.multisig, index) !== info.address) {
@@ -65,5 +69,18 @@ export function decodeConfigTransaction(info: AccountInfo, snapshot: SquadronSna
   }
   const configActions = account.actions.map(configActionFromChain);
   const creator = account.creator.toBase58();
+  const view = context.proposal;
+  if (view) {
+    if (!view.read.match || view.kind !== "config" || view.pdas.transaction !== info.address ||
+        view.pdas.proposal !== proposalPda(snapshot.multisig, index) ||
+        view.index !== index || view.creator !== creator || view.multisig !== snapshot.multisig) {
+      throw new Error("Config transaction differs from verified proposal");
+    }
+    if (isConfigRecord(view)) {
+      // Current permissions cannot establish the creator's permissions at proposal time.
+      const actions = configActions.map(action => recordedConfigAction(action, snapshot.multisig));
+      return { creator, index, configActions, actions, flags: [] };
+    }
+  }
   return { ...decodeConfigProposal({ creator, actions: configActions, snapshot, context }), creator, index, configActions };
 }

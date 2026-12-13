@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'sha256-STYLE_HASH'; base-uri 'none'; form-action 'none'">
+  <title>Local payment rehearsal</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --canvas: #f2f2ec; --paper: #fffef9; --ink: #18221d; --quiet: #565f59;
+      --rule: #dedfd8; --accent: #14553c; --button: #fff;
+      font: 16px/1.45 system-ui, sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --canvas: #121713; --paper: #1c241e; --ink: #f4f7ee; --quiet: #b5bfb6;
+        --rule: #3b493e; --accent: #9fe3bc; --button: #102e21;
+      }
+    }
+    * { box-sizing: border-box }
+    body { margin: 0; background: var(--canvas); color: var(--ink) }
+    main { max-width: 38rem; padding: clamp(20px, 6vw, 52px) 16px; margin: auto }
+    h1, h2, p, ol { margin: 0 }
+    h1 { font-size: clamp(28px, 5vw, 36px); letter-spacing: -.04em; line-height: 1.2; margin: 4px 0 8px }
+    h2, li, p { font-size: .9rem }
+    p, li > span, code { color: var(--quiet) }
+    .kicker { color: var(--accent); font-weight: 650 }
+    section { margin: 18px 0; padding: 16px; border: 1px solid var(--rule); border-radius: 18px; background: var(--paper) }
+    ol { padding: 0; list-style: none }
+    li, .sum, .controls { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px }
+    li { padding: 12px 0; border-top: 1px solid var(--rule) }
+    li:last-child { padding-bottom: 0 }
+    .sum { margin-bottom: 12px }
+    strong { font-variant-numeric: tabular-nums }
+    code { display: block; font: .8rem/1.5 ui-monospace, monospace; overflow-wrap: anywhere; width: 100%; user-select: all }
+    #address { margin: 6px 0 12px }
+    button { font: inherit; font-size: .91rem; font-weight: 650; padding: 10px 14px; min-height: 44px; border-radius: 13px; cursor: pointer; background: var(--accent); color: var(--button); border: 0 }
+    button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+    button:disabled { background: var(--rule); color: var(--quiet); cursor: default }
+    .controls button { flex: 1 0 auto }
+    #review { width: 100%; min-height: 50px }
+    #status { margin-top: 10px; text-align: center }
+    @media (max-width: 365px) { .controls { gap: 8px } .controls button { width: 100% } }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="kicker">Offline rehearsal</p>
+    <h1>Four payments</h1>
+    <p>One proposed transaction for three recipients. This local example uses a test wallet and no real funds.</p>
+    <section aria-label="Vault">
+      <h2>Selected vault</h2>
+      <code id="address">No vault connected</code>
+      <div class="controls">
+        <button id="connect" disabled>Connect vault</button>
+        <button id="disconnect" disabled>Disconnect</button>
+      </div>
+    </section>
+    <section aria-label="Requested payments">
+      <div class="sum"><h2>Total requested</h2><strong id="total"></strong></div>
+      <ol id="payments"></ol>
+    </section>
+    <button id="review" disabled>Review in OpenSquadron</button>
+    <p id="status" role="status">This sample only runs in the local rehearsal.</p>
+  </main>
+  <script>CLIENT_JS</script>
+</body>
+</html>

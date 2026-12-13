@@ -12,7 +12,7 @@ import { Link, ReadErrorText } from "../../app/index.ts";
 import type { Exact, GlobalMetrics, Reading, UnixMs } from "@opensquadron/contracts";
 import { Button, Explain, Glyph, LiveValue, SectionHead } from "@opensquadron/ui-web";
 import { usePriceHistory } from "../../data/api/index.ts";
-import { dayChange, fearStep, fearText, fullMoney, oldest, peg, priceText, shareText, shortMoney } from "./model.ts";
+import { chipText, assetRoute, isOld, dayChange, fearStep, fearText, fullMoney, summaryReading, peg, priceText, shareText, shortMoney } from "./model.ts";
 import type { HeldAsset } from "./model.ts";
 import { Attribution, ReadingChip, useNow } from "./parts.tsx";
 import { useMarket } from "./useMarket.ts";
@@ -24,9 +24,10 @@ function ChangeText({ dir, text }: { dir: -1 | 0 | 1; text: string }): ReactElem
   return <span className={dir > 0 ? "s16-chg os-t-caption s16-up" : dir < 0 ? "s16-chg os-t-caption s16-down" : "s16-chg os-t-caption"}>{text}</span>;
 }
 
-function AssetCell({ asset, reading, href }: { asset: HeldAsset; reading: Reading<Exact> | undefined; href: string }): ReactElement {
-  const history = usePriceHistory({ mint: asset.mint, range: "1D" }, { enabled: reading !== undefined });
-  const change = history.data ? dayChange(history.data) : null;
+function AssetCell({ asset, reading, href, now }: { now: number; asset: HeldAsset; reading: Reading<Exact> | undefined; href: string }): ReactElement {
+  const old = reading && isOld(reading, now);
+  const history = usePriceHistory({ mint: asset.mint, range: "1D" }, { enabled: reading !== undefined && !old });
+  const change = history.data ? dayChange(history.data, now) : null;
   return (
     <Link to={href} className="s16-cell" data-testid={`s16-cell-${asset.symbol}`}>
       <span className="s16-sym os-t-label">{asset.symbol}</span>
@@ -37,7 +38,7 @@ function AssetCell({ asset, reading, href }: { asset: HeldAsset; reading: Readin
       ) : (
         <span className="s16-val os-t-caption os-faint">No price</span>
       )}
-      {change ? <ChangeText dir={change.dir} text={change.text} /> : history.isPending && reading ? <span className="s16-chg os-t-caption s16-sk-text">+0.0%</span> : <span className="s16-chg os-t-caption">{" "}</span>}
+      {old ? <span className="s16-chg os-t-caption s16-old">Old</span> : change ? <ChangeText dir={change.dir} text={change.text} /> : history.isPending && reading ? <span className="s16-chg os-t-caption s16-sk-text" aria-hidden="true">···</span> : <span className="s16-chg os-t-caption">{" "}</span>}
     </Link>
   );
 }
@@ -120,8 +121,8 @@ export function ErrorLine({ onRetry, testId, error, retrying = false }: { onRetr
   );
 }
 
-function Pegs({ held, prices }: { held: HeldAsset[]; prices: Record<string, Reading<Exact>> }): ReactElement | null {
-  const rows = held.flatMap((a) => (a.stable && prices[a.mint] ? [{ asset: a, price: prices[a.mint]!.value }] : []));
+function Pegs({ held, prices, now }: { now: number; held: HeldAsset[]; prices: Record<string, Reading<Exact>> }): ReactElement | null {
+  const rows = held.flatMap((a) => (a.stable && prices[a.mint] && !isOld(prices[a.mint]!, now) ? [{ asset: a, price: prices[a.mint]!.value }] : []));
   if (rows.length === 0) return null;
   return (
     <ul className="s16-pegs">
@@ -133,7 +134,7 @@ function Pegs({ held, prices }: { held: HeldAsset[]; prices: Record<string, Read
               {asset.symbol} <span className="s16-peg__price">{p.text}</span>
             </span>
             {p.inside ? (
-              <span className="s16-peg__mark s16-peg__mark--ok os-t-label" role="img" aria-label="Passed">
+              <span className="s16-peg__mark s16-peg__mark--ok os-t-label" role="img" aria-label="Within 0.5% of one dollar">
                 <Glyph name="check" />
               </span>
             ) : (
@@ -153,15 +154,15 @@ function Pegs({ held, prices }: { held: HeldAsset[]; prices: Record<string, Read
 export function StripView({ market, multisig, now }: { market: MarketState; multisig: string; now: UnixMs }): ReactElement | null {
   if (market.status === "empty") return null;
   const loading = market.status === "loading";
-  const readings = market.held.flatMap((a) => (market.prices[a.mint] ? [market.prices[a.mint]!] : []));
-  const old = oldest(readings);
+  const readings = market.held.slice(0, 4).flatMap((a) => (market.prices[a.mint] ? [market.prices[a.mint]!] : []));
+  const old = summaryReading(readings, now);
   const coingecko = readings.some((r) => r.source === "coingecko");
   return (
     <section className="s16-strip-section" data-testid="s16" aria-labelledby="s16-title" aria-busy={loading || undefined}>
-      <SectionHead title="Market" id="s16-title" action={old && !loading ? <ReadingChip reading={old} now={now} testId="s16-chip" /> : null} />
+      <SectionHead title="Top holdings" id="s16-title" action={old && !loading ? <ReadingChip reading={old} now={now} testId="s16-chip" /> : null} />
       {market.status === "error" ? (<>
         <ErrorLine onRetry={market.retry} testId="s16-error" error={market.error} />
-        {/* Global figures come from CoinGecko, not the chain: a failed squadron read does not hide them. */}
+        {/* A failed squadron read does not erase independently sourced figures. */}
         {market.global ? <div className="s16-strip"><div className="s16-globals"><Global metrics={market.global} /></div></div> : null}
       </>) : (
         <>
@@ -172,14 +173,17 @@ export function StripView({ market, multisig, now }: { market: MarketState; mult
               {loading ? (
                 <SkeletonCells count={STAND_IN_ASSETS.length} />
               ) : (
-                market.held.map((a) => <AssetCell key={a.mint} asset={a} reading={market.prices[a.mint]} href={assetHref(multisig, a.symbol)} />)
+                market.held.slice(0, 4).map((a) => <AssetCell now={now} key={a.mint} asset={a} reading={market.prices[a.mint]} href={assetHref(multisig, assetRoute(a))} />)
               )}
             </div>
             <div className="s16-globals">
               {market.global ? <Global metrics={market.global} /> : market.globalLoading || loading ? <SkeletonCells count={3} global /> : null}
             </div>
           </div>
-          {loading ? null : <Pegs held={market.held} prices={market.prices} />}
+          <div className="s16-foot">
+            {loading ? null : <Pegs now={now} held={market.held} prices={market.prices} />}
+            {!loading && market.global && <span className="os-t-caption os-muted">Global figures · {chipText({ source: "cmc", observedAt: market.global.observedAt, stale: false }, now)}</span>}
+          </div>
           {coingecko ? <Attribution testId="s16-attribution" /> : null}
         </>
       )}
@@ -192,7 +196,7 @@ export function StripView({ market, multisig, now }: { market: MarketState; mult
  * The overview adds it between its metric grid and "Needs you" (change request to WEB-04).
  */
 export function MarketStrip({ multisig }: { multisig: string }): ReactElement | null {
-  const market = useMarket(multisig);
   const now = useNow();
+  const market = useMarket(multisig, now);
   return <StripView market={market} multisig={multisig} now={now} />;
 }

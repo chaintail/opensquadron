@@ -21,7 +21,13 @@ import { decode as decodeJupiter } from "@opensquadron/venue-jupiter";
 import { decode as decodePercolator } from "@opensquadron/venue-percolator";
 import { createLiveEngine, livePayloadDecoder, livePrelude, venuesOf } from "./live.ts";
 import type { SigningVenue } from "./live.ts";
-import { blockFor, needsAck } from "./model.ts";
+import { blockFor, needsAck, sameShown } from "./model.ts";
+import { rememberAgent } from "../../data/live/agentAuthority.ts";
+import { walletHandoff } from "../../app/transactionGuard.ts";
+import { accessProblem, AGENT_ACCESS_BLOCK, grantKeys, permissionsFor, REVIEW_ACCESS, UNREADABLE_ACCESS } from "./authority.ts";
+import type { GrantReview } from "./authority.ts";
+import { createSignFlowController, PendingStore } from "./flow.ts";
+import type { SheetAction } from "./engine.ts";
 
 const A = "https://rpc.first-provider.example";
 const B = "https://rpc.second-provider.example";
@@ -873,3 +879,350 @@ test("FIX-SEND: two-endpoint expiry never triggers when only one endpoint passes
     assert.equal((await engine.decideSignature!(sig, 1_050)).state, "confirmed");
   }
 });
+
+// The packet was created outside OpenSquadron. Decode it from the same two-endpoint
+// account reader used by the production signer, including the complete spending limits.
+function newMember(key: PublicKey, mask: number): squads.generated.ConfigAction {
+  return { __kind: "AddMember", newMember: { key, permissions: { mask } } };
+}
+function directSpend(members: PublicKey[], destinations: PublicKey[] = []): squads.generated.ConfigAction {
+  return { __kind: "AddSpendingLimit", createKey: Keypair.generate().publicKey, vaultIndex: 0, mint: PublicKey.default,
+    amount: 500_000_000n as never, period: squads.types.Period.Day, members, destinations };
+}
+
+test("external grants derive all recipients and permissions from verified bytes, never labels", async () => {
+  const w = world(), next = new PublicKey(key()), agent = w.other.publicKey;
+  configTransaction(w, 1n, [newMember(next, 6), directSpend([w.human.publicKey, agent], [next])]);
+  const r = await readOk(w, "1");
+  const keys = [next, w.human.publicKey, agent].map(k => k.toBase58());
+  assert.deepEqual(grantKeys("approve", r), keys);
+  assert.equal(permissionsFor(r, next.toBase58()), "Vote · Execute");
+  assert.equal(permissionsFor(r, agent.toBase58()), "Spend directly");
+  const changed = { ...r, actions: r.actions.map(a => ({ ...a, after: "No change" })) };
+  for (const verb of ["approve", "approveAndExecute", "execute"] as const) {
+    for (const known of keys) {
+      assert.equal(accessProblem(verb, changed, () => ({ known: [known], reviewed: true })), AGENT_ACCESS_BLOCK);
+    }
+    assert.equal(accessProblem(verb, r), REVIEW_ACCESS);
+    assert.equal(accessProblem(verb, r, () => { throw new Error(); }), REVIEW_ACCESS);
+    assert.equal(accessProblem(verb, { ...r, configActions: [] }), UNREADABLE_ACCESS);
+    assert.equal(accessProblem(verb, { ...r, configActions: r.configActions!.slice(0, 1) }), UNREADABLE_ACCESS);
+  }
+  assert.equal(sameShown("approve", r, { ...r, initiators: [] }), false);
+  assert.equal(sameShown("execute", r, { ...r, configActions: [] }), false);
+  assert.equal(sameShown("approve", r, { ...r, voters: r.voters.slice(1) }), false);
+  w.pair.second = (address, raw) => address === transactionPda(w.multisig, "1") ? null : raw;
+  assert.equal((await engineFor(w).read(w.multisig, "1")).kind, "mismatch");
+});
+
+function authorityFlow(w: World, action: SheetAction, opts: {
+  review?: GrantReview;
+  beforeSign?: () => void; afterSign?: () => void; afterPersist?: () => void; storageFailure?: boolean;
+} = {}) {
+  const signer = w.human.publicKey.toBase58(), now = () => Number(NOW_S) * 1000;
+  const engine = createSignEngine({ rpc: w.pair, readers: w.pair.readers(), decode: livePayloadDecoder, now });
+  const count = { signed: 0, sent: 0, status: 0, network: 0 };
+  const storage = new Map<string, string>();
+  const store = new PendingStore({ now, locks: null, storage: {
+    getItem(k) { return storage.get(k) ?? null; },
+    setItem(k, v) {
+      if (opts.storageFailure && count.signed && k.startsWith("opensquadron.sign.pending.v1:")) throw new Error("Quota");
+      storage.set(k, v);
+      if (count.signed && k.startsWith("opensquadron.sign.pending.v1:")) opts.afterPersist?.();
+    },
+    removeItem(k) { storage.delete(k); },
+  } });
+  engine.send = async () => { count.sent++; return "Local acceptance"; };
+  engine.decideSignature = async (signature, _, options) => {
+    count.status++;
+    if (options?.signedB64) return { state: "undecided", message: "Check again" };
+    return { state: "confirmed", status: { signature, slot: SLOT, err: null, confirmationStatus: "confirmed" } };
+  };
+  const ctrl = createSignFlowController({
+    engine, store, multisig: w.multisig, index: "1", action, signer, now, postLandingDelaysMs: [],
+    recovery: { network: "mainnet-beta", async verify() { count.network++; } },
+    ...(opts.review ? { grantReview: opts.review } : {}),
+    onPhase() {},
+    async signTransaction(tx) {
+      opts.beforeSign?.();
+      return walletHandoff(tx, async current => {
+        count.signed++;
+        current.sign([w.human]);
+        opts.afterSign?.();
+        return current;
+      })();
+    },
+  });
+  return { ctrl, count, store, signer, async hold() {
+    await ctrl.start();
+    const state = ctrl.phase();
+    assert.equal(state.p, "ready", state.p === "blocked" ? JSON.stringify(state.block) : state.p === "error" ? state.message : state.p);
+    await ctrl.confirm();
+    return ctrl.phase();
+  } };
+}
+
+for (const [action, bits] of [["approve", 2], ["approveAndExecute", 4], ["execute", 7]] as const) {
+  test("external grants stop " + action + " to a known nonmember despite manual confirmation", async () => {
+    const w = world(), registered = new PublicKey(key());
+    configTransaction(w, 1n, [newMember(registered, bits)]);
+    if (action !== "execute") proposal(w, 1n);
+    const f = authorityFlow(w, action, { review: () => ({ known: [registered.toBase58()], reviewed: true }) });
+    const result = await f.hold();
+    assert.equal(result.p === "failed" && result.message, AGENT_ACCESS_BLOCK);
+    assert.deepEqual([f.count.signed, f.count.sent, f.count.status], [0, 0, 0]);
+    f.ctrl.dispose();
+  });
+}
+
+test("external grants refuse an agent among direct spenders and allow it as a destination only", async () => {
+  for (const included of [true, false]) {
+    const w = world(), registered = w.other.publicKey;
+    configTransaction(w, 1n, [directSpend(included ? [w.human.publicKey, registered] : [w.human.publicKey], [registered])]);
+    proposal(w, 1n);
+    const f = authorityFlow(w, "approve", { review: () => ({ known: [registered.toBase58()], reviewed: true }) });
+    const result = await f.hold();
+    if (included) assert.equal(result.p === "failed" && result.message, AGENT_ACCESS_BLOCK);
+    else assert.equal(result.p, "unsettled");
+    assert.deepEqual([f.count.signed, f.count.sent], included ? [0, 0] : [1, 1]);
+    f.ctrl.dispose();
+  }
+});
+
+test("external grants preserve proposal-only additions, revocations, rejection and cancellation without any directory", async () => {
+  for (const verb of ["propose", "revoke member", "revoke spending", "reject", "cancel"] as const) {
+    const w = world(), known = new PublicKey(key()), target = w.other.publicKey;
+    const change: squads.generated.ConfigAction = verb === "propose" ? newMember(known, 1)
+      : verb === "revoke member" ? { __kind: "RemoveMember", oldMember: target }
+      : verb === "revoke spending" ? { __kind: "RemoveSpendingLimit", spendingLimit: new PublicKey(spendingLimit(w, [target])) }
+      : newMember(known, 7);
+    configTransaction(w, 1n, [change]);
+    if (verb !== "cancel") proposal(w, 1n);
+    for (const key of [known, target]) rememberAgent({ multisig: w.multisig, network: "mainnet-beta", origin: A }, key.toBase58());
+    let consulted = false;
+    const f = authorityFlow(w, verb === "cancel" || verb === "reject" ? verb : "approve",
+      { review: () => { consulted = true; return null; } });
+    const result = await f.hold();
+    assert.equal(result.p, "unsettled", verb);
+    assert.deepEqual([consulted, f.count.signed, f.count.sent], [false, 1, 1]);
+    f.ctrl.dispose();
+  }
+});
+
+for (const step of ["missing", "unreviewed", "handoff", "wallet", "receipt"] as const) {
+  test("external grants require current permission review at " + step, async () => {
+    const w = world(), target = new PublicKey(key());
+    configTransaction(w, 1n, [newMember(target, 7)]);
+    proposal(w, 1n);
+    const observe = () => rememberAgent({ multisig: w.multisig, network: "mainnet-beta", origin: A }, target.toBase58());
+    const f = authorityFlow(w, "approve", {
+      ...(step === "missing" ? {} : { review: () => ({ known: [], reviewed: step !== "unreviewed" }) }),
+      ...(step === "handoff" ? { beforeSign: observe } : step === "wallet" ? { afterSign: observe }
+        : step === "receipt" ? { afterPersist: observe } : {}),
+    });
+    const result = await f.hold();
+    assert.equal(result.p, "failed");
+    if (result.p === "failed") assert.match(result.message, /Review|OpenSquadron/);
+    assert.deepEqual([f.count.signed, f.count.sent, f.count.status], [step === "wallet" || step === "receipt" ? 1 : 0, 0, 0]);
+    assert.equal(f.store.lookup(w.multisig, "1", "approve", f.signer, Number(NOW_S) * 1000).status, "none");
+    f.ctrl.dispose();
+  });
+}
+
+test("external grants recover a submitted signature even when a registration appears later", async () => {
+  const w = world(), target = new PublicKey(key());
+  configTransaction(w, 1n, [newMember(target, 3)]);
+  proposal(w, 1n);
+  let eligible = true;
+  const f = authorityFlow(w, "approve", { review: () => eligible ? { known: [], reviewed: true } : null });
+  assert.equal((await f.hold()).p, "unsettled");
+  eligible = false;
+  rememberAgent({ multisig: w.multisig, network: "mainnet-beta", origin: A }, target.toBase58());
+  await f.ctrl.retry();
+  assert.equal(f.ctrl.phase().p, "done");
+  assert.deepEqual([f.count.signed, f.count.sent, f.count.status], [1, 1, 2]);
+  assert.ok(f.count.network >= 3);
+  f.ctrl.dispose();
+});
+
+test("external grants discard an unsent permission change when receipt persistence fails", async () => {
+  const w = world(), target = new PublicKey(key());
+  configTransaction(w, 1n, [newMember(target, 7)]);
+  proposal(w, 1n);
+  const f = authorityFlow(w, "approve", { review: () => ({ known: [], reviewed: true }), storageFailure: true });
+  const result = await f.hold();
+  assert.equal(result.p === "blocked" && result.block.kind, "pendingPersist");
+  assert.equal(f.store.lookup(w.multisig, "1", "approve", f.signer, Number(NOW_S) * 1000).status, "none");
+  await f.ctrl.continueMemoryOnly();
+  assert.equal(f.ctrl.phase().p, "ready");
+  assert.deepEqual([f.count.signed, f.count.sent], [1, 0]);
+  f.ctrl.dispose();
+});
+
+test("external grants stop a signed vote if the roster changes only in proposal rights", async () => {
+  const w = world();
+  const snapshot = squadronSnapshot((await w.pair.getAccount(w.multisig))!, []);
+  configTransaction(w, 1n, [newMember(new PublicKey(key()), 3)]);
+  proposal(w, 1n);
+  const f = authorityFlow(w, "approve", { review: () => ({ known: [], reviewed: true }), afterSign() {
+    w.pair.store.set(w.multisig, { owner: SQUADS, data: writeMultisig({
+      createKey: snapshot.createKey, configAuthority: null, threshold: 1, timeLockSec: 0,
+      transactionIndex: 3n, staleTransactionIndex: 0n, rentCollector: null, bump: 255,
+      members: [{ key: w.human.publicKey.toBase58(), mask: 7 }, { key: w.other.publicKey.toBase58(), mask: 6 }],
+    }) });
+  } });
+  const result = await f.hold();
+  assert.equal(result.p, "failed");
+  if (result.p === "failed") assert.match(result.message, /proposal or signing details changed/);
+  assert.deepEqual([f.count.signed, f.count.sent, f.count.status], [1, 0, 0]);
+  f.ctrl.dispose();
+});
+
+
+/** A canonical three-account batch header. No child approval or payment instruction is involved. */
+function batchWorld(state: "active" | "approved", opts: { short?: boolean; stale?: boolean; noVote?: boolean } = {}) {
+  const w = world();
+  const index = 1n;
+  const multisigPda = new PublicKey(w.multisig);
+  const [ms] = squads.accounts.Multisig.deserialize(Buffer.from(w.pair.store.get(w.multisig)!.data));
+  const members = [w.human.publicKey, w.other.publicKey]
+    .sort((a, b) => Buffer.compare(a.toBuffer(), b.toBuffer()));
+  const [, mBump] = squads.getMultisigPda({ createKey: ms.createKey });
+  const [prop, pBump] = squads.getProposalPda({ multisigPda, transactionIndex: index });
+  const [parent, bump] = squads.getTransactionPda({ multisigPda, index });
+  const [, vaultBump] = squads.getVaultPda({ multisigPda, index: 3 });
+  w.pair.store.set(w.multisig, { owner: SQUADS, data: writeMultisig({
+    createKey: ms.createKey.toBase58(), configAuthority: null, threshold: opts.noVote ? 1 : 2, timeLockSec: 60,
+    transactionIndex: 3n, staleTransactionIndex: opts.stale ? 2n : 0n, rentCollector: null, bump: mBump,
+    members: members.map(k => ({ key: k.toBase58(), mask: opts.noVote && k.equals(w.human.publicKey) ? 1 : 7 })),
+  }) });
+  const votes = state === "active" ? [w.human.publicKey] : opts.noVote ? [w.other.publicKey] : members;
+  const payload = writeProposal({
+    multisig: w.multisig, transactionIndex: index, status: state, timestamp: NOW_S - 60n, bump: pBump,
+    approved: votes.map(k => k.toBase58()), rejected: [], cancelled: [],
+  });
+  const padded = new Uint8Array(70 + 96 * members.length);
+  padded.set(payload);
+  w.pair.store.set(prop.toBase58(), { owner: SQUADS, data: opts.short ? payload : padded });
+  const advance = (executed: number) => {
+    const data = squads.accounts.Batch.fromArgs({
+      multisig: multisigPda, index: index as never, creator: w.other.publicKey, vaultIndex: 3, vaultBump, bump,
+      size: 7, executedTransactionIndex: executed,
+    }).serialize()[0];
+    w.pair.store.set(parent.toBase58(), { owner: SQUADS, data });
+  };
+  advance(state === "approved" ? 3 : 0);
+  return { ...w, advance, parent: parent.toBase58(), signer: w.human.publicKey.toBase58() };
+}
+
+for (const [state, action] of [["active", "reject"], ["approved", "cancel"]] as const) {
+  test("batch header review verifies progress and prepares only " + action, async () => {
+    const w = batchWorld(state);
+    const read = await readOk(w, "1");
+    assert.equal(read.txKind, "batch");
+    assert.equal(read.vaultIndex, 3);
+    assert.equal(read.batch?.size, 7);
+    assert.equal(read.batch?.executed, action === "cancel" ? 3 : 0);
+    assert.deepEqual(read.actions, []);
+    assert.equal(blockFor(action, read, w.signer, Number(NOW_S) * 1000), null);
+    for (const other of ["approve", "approveAndExecute", "execute", action === "cancel" ? "reject" : "cancel"] as const) {
+      assert.ok(blockFor(other, read, w.signer, Date.now()));
+      await assert.rejects(engineFor(w).prepare(other, read, w.signer));
+    }
+    const f = authorityFlow(w, action);
+    try {
+      assert.equal((await f.hold()).p, "unsettled");
+      assert.deepEqual([f.count.signed, f.count.sent], [1, 1]);
+    } finally { f.ctrl.dispose(); }
+  });
+}
+
+
+test("batch review refuses wrong ownership, disagreement and altered header receipts", async () => {
+  const w = batchWorld("approved");
+  w.pair.second = (address, raw) => address === w.parent ? null : raw;
+  assert.equal((await engineFor(w).read(w.multisig, "1")).kind, "mismatch");
+  w.pair.second = undefined;
+  const stored = w.pair.store.get(w.parent)!;
+  w.pair.store.set(w.parent, { ...stored, owner: TOKEN });
+  await assert.rejects(readOk(w, "1"), /owner|program/i);
+  w.pair.store.set(w.parent, stored);
+  const read = w.pair.readVerified.bind(w.pair);
+  w.pair.readVerified = async (...args) => {
+    const value = await read(...args);
+    value.read.accounts[0]!.dataHash = "a".repeat(64);
+    return value;
+  };
+  await assert.rejects(readOk(w, "1"), /receipt/i);
+});
+
+test("stale approved batches still permit a cancellation, while active stale ones cannot receive a rejection", async () => {
+  const after = batchWorld("approved", { stale: true });
+  const approved = await readOk(after, "1");
+  assert.equal(approved.stale, true);
+  assert.equal(blockFor("cancel", approved, after.signer, Date.now()), null);
+  await engineFor(after).prepare("cancel", approved, after.signer);
+  const before = batchWorld("active", { stale: true });
+  const active = await readOk(before, "1");
+  assert.ok(blockFor("reject", active, before.signer, Date.now()));
+  await assert.rejects(engineFor(before).prepare("reject", active, before.signer));
+});
+
+for (const scenario of ["cannot vote", "extra rent", "known agent", "denied by snapshot"] as const) {
+  test("batch cancellation stays closed for " + scenario, async () => {
+    const w = batchWorld("approved", { short: scenario === "extra rent", noVote: scenario === "cannot vote" });
+    if (scenario === "known agent") rememberAgent({ network: "mainnet-beta", multisig: w.multisig, origin: A }, w.signer);
+    const f = authorityFlow(w, "cancel", {
+      review: () => ({ reviewed: true, known: scenario === "denied by snapshot" ? [w.signer] : [] }),
+    });
+    try {
+      await f.ctrl.start();
+      const phase = f.ctrl.phase();
+      assert.equal(phase.p, "blocked");
+      if (scenario === "extra rent") assert.match(JSON.stringify(phase.block), /rent/);
+      await f.ctrl.confirm();
+      assert.deepEqual([f.count.signed, f.count.sent], [0, 0]);
+    } finally { f.ctrl.dispose(); }
+  });
+}
+
+test("a changed batch makes the original hold invalid even with the same proposal status", async () => {
+  const w = batchWorld("approved");
+  const before = await readOk(w, "1");
+  w.advance(4);
+  const after = await readOk(w, "1");
+  assert.equal(after.status, before.status);
+  assert.equal(sameShown("cancel", before, after), false);
+  await assert.rejects(engineFor(w).prepare("cancel", before, w.signer));
+  const changed = structuredClone(after);
+  changed.batch!.reviewed.accounts[1]!.dataHash = "b".repeat(64);
+  assert.equal(sameShown("cancel", after, changed), false);
+});
+
+for (const event of ["before hold", "progress in wallet", "new role at handoff", "new role in wallet", "new role at persistence", "storage refused"] as const) {
+  test("no batch signature can leave the device after " + event, async () => {
+    const w = batchWorld("approved");
+    const flag = () => rememberAgent({ network: "mainnet-beta", multisig: w.multisig, origin: A }, w.signer);
+    const f = authorityFlow(w, "cancel", {
+      beforeSign: event === "new role at handoff" ? flag : undefined,
+      afterSign: event === "progress in wallet" ? () => w.advance(4) : event === "new role in wallet" ? flag : undefined,
+      afterPersist: event === "new role at persistence" ? flag : undefined,
+      storageFailure: event === "storage refused",
+    });
+    try {
+      if (event === "before hold") {
+        await f.ctrl.start();
+        assert.equal(f.ctrl.phase().p, "ready");
+        w.advance(4);
+        await f.ctrl.confirm();
+        const phase = f.ctrl.phase();
+        assert.equal(phase.p, "ready");
+        assert.equal(phase.changed, true);
+        assert.equal(phase.read.batch?.executed, 4);
+      } else await f.hold();
+      assert.equal(f.count.sent, 0);
+      assert.equal(f.count.signed, ["before hold", "new role at handoff"].includes(event) ? 0 : 1);
+      assert.equal(f.store.lookup(w.multisig, "1", "cancel", w.signer, Number(NOW_S) * 1000).status, "none");
+    } finally { f.ctrl.dispose(); }
+  });
+}

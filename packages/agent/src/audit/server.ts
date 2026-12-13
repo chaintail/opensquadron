@@ -10,10 +10,12 @@ export type { DecodeAuditProposalOptions, DecodedAuditProposal } from "./decode.
 export {
   DEFAULT_AUDIT_HISTORY_LIMIT,
   DEFAULT_AUDIT_INTERVAL_MS,
+  MAX_WATCHER_AUDIT_HINTS,
   ProposalAuditor,
   auditDedupeKey,
   createAuditNotification,
   createProposalAuditor,
   createSinkNotificationPublisher,
   createStoreNotificationPublisher,
+  watcherProposalIndex,
 } from "./auditor.ts";

@@ -1,4 +1,10 @@
+// Initialize the browser globals before any module that imports Squads decoders.
 import "./runtime.ts";
+import { EXACT_HISTORY_LIMIT, isPending, readArchiveRange, readHistory, type ProposalIndex } from "./proposalHistory.ts";
+import { readBatchReview } from "./batchReview.ts";
+import { readVaults } from "./vaultReads.ts";
+import { projectionRequest } from "./projection.ts";
+import { rosterRpc, type MemberCandidates } from "./discovery.ts";
 import {
   AddressSchema, ExactSchema, FindingSchema, PerpMarketSchema, PerpPositionSchema, RiskReportSchema,
   SettlementSchema, SettlementV14Schema, U64Schema, ValuedBalanceSchema,
@@ -7,30 +13,44 @@ import type {
   Address, DataHookName, DataHookParams, DataHookResult, Finding, Ix, PerpPosition, ProposalView, Rpc,
   SettlementBaseline, SettlementV14, Sig, SquadronSnapshot, U64, ValuedBalance,
 } from "@opensquadron/contracts";
-import { SolanaRpc, decodeLookupTable } from "@opensquadron/solana";
-import { healthFindings, loadProposals, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
+import type { AddressLookupTableAccount } from "@solana/web3.js";
+import { SolanaRpc } from "@opensquadron/solana";
+import { healthFindings, loadProposalContext, loadSquadron } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
+import { phoenixIdleBalance } from "@opensquadron/venue-phoenix";
+import type { IdleVenueEquity } from "@opensquadron/risk";
+import { idleBalances } from "./idle.ts";
 import { decodeConfigTransaction, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import type { DataProvider, DataReadContext, DataReaders } from "../api/provider.ts";
-import { abortable, LiveDataError, unavailable } from "./errors.ts";
-import { bytes, verifiedRpc } from "./verified.ts";
+import { abortable, LiveDataError, readGroupAccount, unavailable } from "./errors.ts";
+import { bytes, verifiedAddressLimit, verifiedRpc } from "./verified.ts";
 import { vaultBalances } from "./balances.ts";
 import type { LiveRpc } from "./balances.ts";
 import { liveMarket } from "./market.ts";
 import type { LiveMarketOptions } from "./market.ts";
+import { outdated } from "../market/prices.ts";
 import { portfolio, valuedInput } from "./portfolio.ts";
 import type { PortfolioInput, TreasuryProjection } from "./portfolio.ts";
 import { tokenMetadata } from "./metadata.ts";
 import { decodeWithVenues } from "./venueDecode.ts";
 
+export interface PositionTime {
+  observedAt: number;
+  sourceAt?: number;
+}
+
 export interface LiveProviderOptions extends LiveMarketOptions {
   /** Inject an RPC client, or supply two independent hosts to construct one per request. */
   rpc?: LiveRpc;
+  /** For injected transports, an independent index to corroborate archives above the scan limit. */
+  proposalIndexPeer?: ProposalIndex;
   rpcEndpoints?: [string, string];
   venues: ReturnType<typeof createVenueRegistry>;
-  /** Imported addresses; discovery can replace this supplier once its gate is settled. */
-  squadrons: readonly Address[] | ((context: DataReadContext) => Promise<Address[]>);
+  /** Imported addresses or a supplier of membership candidates. */
+  squadrons: readonly Address[] | ((context: DataReadContext) => Promise<Address[] | MemberCandidates>);
   vaultIndexes?: number[];
+  /** Browser-local discovery hints. Addresses are always derived from the chain-read multisig. */
+  vaultIndexesBySquadron?: (multisig: Address) => readonly number[];
   agentKeys?: Address[];
   now?: () => number;
   maxProposalPages?: number;
@@ -38,7 +58,7 @@ export interface LiveProviderOptions extends LiveMarketOptions {
   venueBalances?: (
     snapshot: SquadronSnapshot,
     context: DataReadContext,
-    verified?: { rpc: Rpc; positions: readonly PerpPosition[]; now: number },
+    verified?: { rpc: Rpc; positions: readonly PerpPosition[]; now: number; times: ReadonlyMap<Address, PositionTime> },
   ) => Promise<ValuedBalance[]>;
   treasury?: (input: PortfolioInput, context: DataReadContext) => Promise<TreasuryProjection>;
   intel?: (proposal: ProposalView, context: DataReadContext) => Promise<Finding[]>;
@@ -126,8 +146,8 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
   if (options.rpcEndpoints && new URL(options.rpcEndpoints[0]).hostname === new URL(options.rpcEndpoints[1]).hostname) {
     throw new Error("Verification requires independent RPC hosts");
   }
-  const maxPages = options.maxProposalPages ?? 20;
-  if (!Number.isSafeInteger(maxPages) || maxPages < 1) throw new RangeError("Invalid proposal page bound");
+  const maxPages = options.maxProposalPages;
+  if (maxPages !== undefined && (!Number.isSafeInteger(maxPages) || maxPages < 1)) throw new RangeError("Invalid proposal page bound");
   const settlementRechecks = options.settlementRechecks ?? DEFAULT_SETTLEMENT_RECHECKS;
   if (!Number.isSafeInteger(settlementRechecks) || settlementRechecks < 0) throw new RangeError("Invalid settlement re-check bound");
   const settlementRecheckDelayMs = options.settlementRecheckDelayMs ?? DEFAULT_SETTLEMENT_RECHECK_DELAY_MS;
@@ -137,25 +157,55 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
   const vaultIndexes = options.vaultIndexes ? [...options.vaultIndexes] : undefined;
   const agentKeys = options.agentKeys ? [...options.agentKeys] : undefined;
 
-  function readers(context: DataReadContext): DataReaders {
+  function readers(context: DataReadContext, name: DataHookName): DataReaders {
+    const range = context.archiveRange;
+    if (range !== undefined && (name !== "useProposals" || !range || typeof range.report !== "function" ||
+        Object.keys(context).some(key => key !== "signal" && key !== "archiveRange") ||
+        Object.keys(range).some(key => !["from", "to", "highest", "report"].includes(key)))) {
+      throw new LiveDataError("INVALID_DATA", "A proposal range must be checked on its own");
+    }
+    if (context.activityGroup !== undefined && (context.activityGroup !== true || name !== "useSquadron" ||
+        Object.keys(context).some(key => key !== "signal" && key !== "activityGroup"))) {
+      throw new LiveDataError("INVALID_DATA", "An Activity group check must run on its own");
+    }
+    // Explicit checks require new observations on both legs, including the same-origin relay.
+    // Keep sharing for ordinary summaries and list browsing.
+    const projectionReads = !range && !context.activityGroup && !context.decisionsOnly &&
+      name !== "useProposal" && name !== "useIntel" && name !== "useSettlement";
     const { signal } = context;
     const customFetch = options.fetch;
     const transport: typeof fetch = customFetch && customFetch !== globalThis.fetch
       ? (url, init) => customFetch(url, init)
       : (url, init) => globalThis.fetch(url, init);
-    const requestFetch: typeof fetch = (url, init) => transport(url, {
-      ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
-    });
+    const requestFetch: typeof fetch = (url, init) =>
+      transport(url, projectionRequest(url, init, projectionReads ? options.serverUrl : undefined, signal));
     const ordered = options.rpcEndpoints ? orderEndpointsForDiscovery(options.rpcEndpoints) : undefined;
-    const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal });
-    const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch, signal });
-    const rpc = verifiedRpc(discovery, signal, listing);
+    // Projection queries may coalesce. Signing flows always construct their own uncached clients.
+    const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal, projectionReads });
+    const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch, signal, projectionReads });
+    const verified = verifiedRpc(discovery, signal, listing);
+    // A cached address may now belong to a group that removed this member.
+    // Bypass both the projection transport and the relay cache for the pair.
+    const rpc = name === "useSquadrons" && typeof imported === "function" && !options.rpc
+      ? rosterRpc(verified, verifiedRpc(new SolanaRpc(ordered!, {
+        batchSize: 1, signal,
+        fetch: (url, init) => transport(url, projectionRequest(url, init, undefined, signal)),
+      }), signal))
+      : verified;
+    const maxKeys = verifiedAddressLimit(discovery);
     // SQ-01 treats its GPA rows as discovery only and verifies the selected page itself.
     const proposalRpc = { ...rpc, getProgramAccounts: (...args: Parameters<LiveRpc["getProgramAccounts"]>) => {
       signal.throwIfAborted();
       return listing.getProgramAccounts(...args);
     } };
-    const now = (options.now ?? Date.now)();
+    const listingPair = options.rpc
+      ? (options.proposalIndexPeer ? () => [options.rpc!, options.proposalIndexPeer!] as const : undefined)
+      : ordered!.some(isNoIndexedEndpoint) ? undefined : () => {
+          const client = (endpoint: string) => new SolanaRpc([endpoint], { batchSize: 1, fetch: requestFetch, signal, projectionReads });
+          return [client(ordered![0]), client(ordered![1])] as const;
+        };
+    const clock = options.now ?? Date.now;
+    const now = clock();
     const market = liveMarket({ ...options, keyless: { ...options.keyless, accounts: options.keyless?.accounts ?? {
       async read(addresses) {
         const accounts = await rpc.getAccounts([...addresses]);
@@ -170,103 +220,208 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     }
     function snapshot(multisig: Address) {
       AddressSchema.parse(multisig);
-      return once(`snapshot:${multisig}`, () => loadSquadron(rpc, multisig, { vaultIndexes, agentKeys }));
+      return once(`snapshot:${multisig}`, () => {
+        const extra = options.vaultIndexesBySquadron?.(multisig) ?? [];
+        if (extra.some(index => !Number.isInteger(index) || index < 0 || index > 255)) {
+          throw new LiveDataError("INVALID_DATA", "Invalid vault index");
+        }
+        // Query owns the one retry for the initial display read. Keep the
+        // same pair, slot reconciliation and receipt checks. Spending-limit
+        // discovery and verification still use the normal RPC below.
+        let group = rpc;
+        if (name === "useSquadron" && projectionReads && !options.rpc) {
+          const first = verifiedRpc(new SolanaRpc(ordered!, {
+            batchSize: 1, fetch: requestFetch, signal, projectionReads, retries: 0,
+          }), signal);
+          group = {
+            ...rpc,
+            getAccount: (address, opts) => readGroupAccount(first.getAccount(address, opts), signal),
+          };
+        }
+        return loadSquadron(group, multisig, { vaultIndexes: [...new Set([...(vaultIndexes ?? []), ...extra])], agentKeys });
+      });
     }
     async function decode(proposal: ProposalView): Promise<ProposalView> {
       if (proposal.kind === "config") {
-        // The ConfigTransaction itself, read from both endpoints, worded against the squadron as it
-        // stands now (members, threshold and spending limits); the proposer's rights raise their flags.
-        const minContextSlot = Math.max(0, ...proposal.read.accounts.map(a => a.slot));
-        const address = transactionPda(proposal.multisig, proposal.index);
-        const [squadron, info] = await Promise.all([snapshot(proposal.multisig), rpc.getAccount(address, { minContextSlot })]);
-        if (!info) throw new LiveDataError("NOT_FOUND", `Config transaction not found: ${address}`);
-        const decoded = decodeConfigTransaction(info, squadron);
-        if (decoded.index !== proposal.index) throw new LiveDataError("INVALID_DATA", `Config transaction index mismatch: ${address}`);
-        return { ...proposal, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
+        // Verify status, staleness and the transaction together. Only a change
+        // that can still take effect should be projected against today's settings.
+        const squadron = await snapshot(proposal.multisig);
+        const { transaction, read } = await loadProposalContext(rpc, proposal, {
+          minContextSlot: squadron.slot, expectedTransactionIndex: squadron.transactionIndex, signal,
+        });
+        const decoded = decodeConfigTransaction(transaction, squadron, { proposal });
+        if (decoded.index !== proposal.index) throw new LiveDataError("INVALID_DATA", "Config transaction index mismatch");
+        return { ...proposal, read, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
       }
       if (!proposal.innerMessageB64) {
-        // The batch decoder is a separate task. Preserve evidence and visibly flag the gap.
+        // Batch members retain their own boundaries, evidence and risk flags in the detail page.
+        // The parent has no single instruction message. Never flatten it into a signable transfer.
+        if (proposal.kind === "batch") {
+          if (context.batchReview) {
+            const page = await readBatchReview(proposal, context.batchReview.first, rpc, signal, decodeMessage);
+            context.batchReview.report(page);
+          }
+          return proposal;
+        }
         return { ...proposal, flags: [...proposal.flags, { code: "UNKNOWN_PROGRAM", severity: "danger", enforcement: "advisory",
           evidence: { kind: proposal.kind, reason: "Transaction actions have not been decoded" } }] };
       }
-      // SQ-01 serializes ProposalView.innerMessageB64 with transactionMessageBeet (SmallVec).
+      const slot = Math.max(0, ...proposal.read.accounts.map(a => a.slot));
       const message = parseStoredMessage(bytes(proposal.innerMessageB64), "compact");
-      const addresses = message.addressTableLookups.map(t => t.accountKey.toBase58());
-      const minContextSlot = Math.max(0, ...proposal.read.accounts.map(a => a.slot));
-      const tables = await once(`tables:${minContextSlot}:${addresses.join(",")}`, () => rpc.getAccounts(addresses, { minContextSlot }));
-      const lookupTables = tables.map((info, i) => {
-        if (!info) throw new LiveDataError("NOT_FOUND", `Lookup table not found: ${addresses[i]}`);
-        return decodeLookupTable(info);
-      });
-      const instructions = decompileStoredMessage(message, { lookupTables });
+      const { lookupTables, read } = message.addressTableLookups.length
+        ? await loadProposalContext(rpc, proposal, { minContextSlot: slot, signal })
+        : { lookupTables: [], read: proposal.read };
+      const floor = Math.max(slot, ...read.accounts.map(row => row.slot));
+      const decoded = await decodeInstructions(decompileStoredMessage(message, { lookupTables }), floor);
+      return { ...proposal, read, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
+    }
+    async function decodeMessage(encoded: string, minContextSlot: number, lookupTables: AddressLookupTableAccount[]) {
+      const message = parseStoredMessage(bytes(encoded), "compact");
+      return decodeInstructions(decompileStoredMessage(message, { lookupTables }), minContextSlot);
+    }
+    async function decodeInstructions(instructions: Ix[], minContextSlot: number) {
       const metadata = await once(`metadata:${minContextSlot}:${JSON.stringify(instructions.map(ix => [ix.programId, ...ix.keys.map(k => k.pubkey)]))}`,
         () => tokenMetadata(rpc, instructions, minContextSlot));
       const actions: ProposalView["actions"] = [];
-      const flags: ProposalView["flags"] = [...proposal.flags];
+      const flags: ProposalView["flags"] = [];
       const venues = options.venues.list().map(venue => (ix: Ix) => venue.decode(ix));
       for (const ix of instructions) {
         const result = decodeWithVenues(ix, venues, metadata);
         actions.push(...result.actions); flags.push(...result.flags);
       }
-      return { ...proposal, actions, flags };
+      return { actions, flags };
     }
-    function proposals(multisig: Address): Promise<ProposalView[]> {
-      return once(`proposals:${multisig}`, async () => {
-        const result: ProposalView[] = [];
-        let beforeIndex: U64 | undefined;
-        for (let page = 0; page < maxPages; page++) {
-          signal.throwIfAborted();
-          const values = await loadProposals(proposalRpc, multisig, { beforeIndex });
-          for (const value of values) result.push(await decode(value));
-          if (values.length < 50) return result;
-          beforeIndex = values.at(-1)!.index;
-        }
-        unavailable("Proposal page bound reached; narrow the imported account history");
+    function decisions(multisig: Address) {
+      return once("decisions:" + multisig, () => readHistory({ multisig, rpc: proposalRpc, maxKeys, context, maxPages, listingPair }, "decisions"));
+    }
+    // A limited display count is never a signing, health or export decision.
+    async function pendingSummary(multisig: Address) {
+      if (!listingPair && BigInt((await snapshot(multisig)).transactionIndex) > EXACT_HISTORY_LIMIT) {
+        const rows = await readHistory({ multisig, rpc: proposalRpc, maxKeys, context }, "recent");
+        return { rows, pendingScope: "recent" as const };
+      }
+      return { rows: await decisions(multisig), pendingScope: undefined };
+    }
+    async function decodeRows(rows: ProposalView[]) {
+      const result: ProposalView[] = [];
+      for (const value of rows) {
+        signal.throwIfAborted();
+        result.push(await decode(value));
+      }
+      return result;
+    }
+    async function proposals(multisig: Address): Promise<ProposalView[]> {
+      if (range) {
+        AddressSchema.parse(multisig);
+        const { report } = range;
+        const { rows, proof } = await readArchiveRange({ multisig, rpc, maxKeys, context, maxPages }, range);
+        const result = await decodeRows(rows);
+        signal.throwIfAborted();
+        report(proof);
+        signal.throwIfAborted();
+        return result;
+      }
+      return once("proposals:" + multisig, async () => {
+        const rows = context.decisionsOnly ? await decisions(multisig)
+          : await readHistory({ multisig, rpc: proposalRpc, maxKeys, context, maxPages, listingPair }, context.history ? "browse" : "complete");
+        return decodeRows(rows);
       });
     }
     async function proposal(multisig: Address, index: U64) {
       AddressSchema.parse(multisig); U64Schema.parse(index);
-      if (!await rpc.getAccount(proposalPda(multisig, index))) throw new LiveDataError("NOT_FOUND", "Proposal not found");
-      const beforeIndex = BigInt(index) === 0xffff_ffff_ffff_ffffn ? undefined : (BigInt(index) + 1n).toString();
-      const values = await loadProposals(proposalRpc, multisig, { beforeIndex, limit: 1 });
+      const values = await readHistory({ multisig, rpc: proposalRpc, maxKeys, context }, { index });
       if (values[0]?.index !== index) throw new LiveDataError("NOT_FOUND", "Proposal not found");
       return decode(values[0]);
     }
-    function positions(multisig: Address) {
+    function positionRead(multisig: Address) {
       return once(`positions:${multisig}`, async () => {
         const s = await snapshot(multisig);
-        return (await Promise.all(s.vaults.flatMap(vault => options.venues.list().map(async venue => {
-          const rows = PerpPositionSchema.array().parse(await venue.positions({ rpc, now }, vault.address));
-          if (rows.some(p => p.owner !== vault.address || p.venue !== venue.id)) throw new LiveDataError("INVALID_DATA", "Position owner or venue differs");
-          return rows;
-        })))).flat();
+        const times = new Map<Address, PositionTime>();
+        const idleEquity: IdleVenueEquity[] = [];
+        const rows = (await readVaults(s.vaults, vault => Promise.all(options.venues.list().map(async venue => {
+          const c = { rpc, now: clock() };
+          const read = venue.positionsWithEvidence
+            ? await venue.positionsWithEvidence(c, vault.address)
+            : { positions: await venue.positions(c, vault.address), observedAt: c.now, sourceAt: undefined };
+          const positions = PerpPositionSchema.array().parse(read.positions);
+          const { observedAt, sourceAt } = read;
+          if (outdated({ source: venue.id, observedAt, sourceAt, stale: false }, clock())) unavailable("The venue read expired. Refresh positions.");
+          if (positions.some(p => p.owner !== vault.address || p.venue !== venue.id)) {
+            throw new LiveDataError("INVALID_DATA", "Position owner or venue differs");
+          }
+          if (venue.id === "phoenix") {
+            // Only the original paired observation can attest equity with no legs.
+            const trader = phoenixIdleBalance(read, vault.address);
+            if (trader) idleEquity.push({ ...trader, venue: "phoenix" });
+          }
+          for (const account of new Set(positions.map(p => p.account))) {
+            if (times.has(account)) throw new LiveDataError("INVALID_DATA", "Position account was reported by multiple owners or venues");
+            times.set(account, { observedAt, ...(sourceAt === undefined ? {} : { sourceAt }) });
+          }
+          return positions;
+        })), signal)).flat(2);
+        const idle = idleBalances(s, rows, idleEquity, clock(), rpc.endpoint);
+        return { rows, times, idleEquity, idle };
       });
     }
     function balances(multisig: Address, vaultIndex?: number) {
-      return once(`balances:${multisig}:${vaultIndex}`, async () => vaultBalances(await snapshot(multisig), rpc, listing, market, vaultIndex));
+      return once(`balances:${multisig}:${vaultIndex}`, async () =>
+        vaultBalances(await snapshot(multisig), rpc, listing, market, vaultIndex, clock, signal,
+          name === "useBalances" ? context.tokenAccounts : undefined));
     }
     async function projection(multisig: Address, monthlySpendUsd?: string) {
       if (monthlySpendUsd !== undefined) ExactSchema.parse(monthlySpendUsd);
-      const [s, b, p, ps] = await Promise.all([snapshot(multisig), balances(multisig), positions(multisig), proposals(multisig)]);
+      const [s, b, { rows: p, times, idle, idleEquity }, { rows: ps, pendingScope }] = await Promise.all([snapshot(multisig), balances(multisig), positionRead(multisig), pendingSummary(multisig)]);
       if (p.length && !options.venueBalances) unavailable("Complete venue account equity is required for NAV");
-      const equity = options.venueBalances ? ValuedBalanceSchema.array().parse(await options.venueBalances(s, context, { rpc, positions: p, now })) : [];
-      if (equity.some(row => row.holder === "vault" || !s.vaults.some(v => v.index === row.vaultIndex))) throw new LiveDataError("INVALID_DATA", "Invalid venue equity attribution");
-      const input: PortfolioInput = { snapshot: s, balances: [...b, ...equity], positions: p,
-        pendingCount: ps.filter(p => !p.stale && ["draft", "active", "approved"].includes(p.status)).length, now,
+      const equity = options.venueBalances ? ValuedBalanceSchema.array().parse(await options.venueBalances(s, context, { rpc, positions: p, now: clock(), times })) : [];
+      equity.push(...idle);
+      if (equity.some(row => row.holder === "vault" || !s.vaults.some(v => v.index === row.vaultIndex && v.address === row.owner))) throw new LiveDataError("INVALID_DATA", "Invalid venue equity attribution");
+      if (p.some(position => !equity.some(row => row.owner === position.owner && row.holder === position.venue))) {
+        unavailable("Missing venue equity for an open position.");
+      }
+      const completed = clock();
+      if (completed < now || completed - now > 60_000) unavailable("The treasury read expired. Refresh balances and positions.");
+      const input: PortfolioInput = { snapshot: s, balances: [...b, ...equity], positions: p, idleEquity,
+        pendingCount: ps.filter(isPending).length, now: completed,
         ...(monthlySpendUsd === undefined ? {} : { monthlySpendUsd }) };
       // The treasury projection values every row it gets: it sees the balances NAV counts.
-      return portfolio(input, await options.treasury?.(valuedInput(input), context));
+      const value = portfolio(input, await options.treasury?.(valuedInput(input), context));
+      return pendingScope ? { ...value, overview: { ...value.overview, pendingScope } } : value;
     }
     return {
       async useSquadrons() {
-        const addresses = typeof imported === "function" ? await imported(context) : imported;
-        return Promise.all([...new Set(addresses)].map(async multisig => {
-          const [s, ps] = await Promise.all([snapshot(multisig), proposals(multisig)]);
+        const found = typeof imported === "function" ? await imported(context) : imported;
+        const candidates = "addresses" in found ? found : undefined;
+        const list = [...new Set("addresses" in found ? found.addresses : found)];
+        const readOne = async (multisig: Address) => {
+          const s = await snapshot(multisig);
+          const owner = candidates?.owner;
+          if (owner && !(owner.mode === "watch" && owner.key === multisig) && !s.members.some(m => m.key === owner.key)) {
+            context.discovery?.exclude(multisig);
+            return null;
+          }
+          const { rows: ps, pendingScope } = await pendingSummary(multisig);
           const health = healthFindings(s, { proposals: ps }, { now, endpoint: rpc.endpoint });
-          return { multisig, threshold: s.threshold, memberCount: s.members.length,
-            pendingCount: ps.filter(p => !p.stale && ["draft", "active", "approved"].includes(p.status)).length,
-            health: health.some(f => f.verdict === "stop") ? "danger" : health.some(f => f.verdict === "review") ? "warn" : "ok" };
-        }));
+          return { multisig, threshold: s.threshold, memberCount: s.members.length, pendingCount: ps.filter(isPending).length,
+            ...(pendingScope ? { pendingScope } : {}),
+            health: health.some(f => f.verdict === "stop") ? "danger" as const : health.some(f => f.verdict === "review") ? "warn" as const : "ok" as const };
+        };
+        if (!context.unavailableSquadron) {
+          const rows = await Promise.all(list.map(readOne));
+          candidates?.current();
+          return rows.filter(row => row !== null);
+        }
+        const results = await Promise.allSettled(list.map(readOne));
+        signal.throwIfAborted();
+        candidates?.current();
+        const available = results.flatMap(row => row.status === "fulfilled" && row.value ? [row.value] : []);
+        const step = context.discovery?.request.kind;
+        if (step !== "next" && step !== "retry" && results[0]?.status === "rejected" &&
+          results.every(row => row.status === "rejected")) throw results[0].reason;
+        for (const [i, row] of results.entries()) {
+          if (row.status === "rejected") context.unavailableSquadron(list[i]!);
+        }
+        return available;
       },
       useSquadron: ({ multisig }) => snapshot(multisig),
       useBalances: ({ multisig, vaultIndex }) => balances(multisig, vaultIndex),
@@ -274,7 +429,11 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       useRisk: async ({ multisig, monthlySpendUsd }) => RiskReportSchema.parse((await projection(multisig, monthlySpendUsd)).risk),
       useProposals: ({ multisig }) => proposals(multisig),
       useProposal: ({ multisig, index }) => proposal(multisig, index),
-      usePositions: ({ multisig }) => positions(multisig),
+      usePositions: async ({ multisig }) => {
+        const { rows, idle } = await positionRead(multisig);
+        context.idleBalances?.(idle);
+        return rows;
+      },
       async useSettlement({ multisig, index }) {
         const p = await proposal(multisig, index);
         const venues = [...new Set(p.actions.flatMap(a => "venue" in a ? [a.venue] : []))];
@@ -310,7 +469,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         return SettlementSchema.parse(observed);
       },
       async useHealth({ multisig }) {
-        const [s, ps] = await Promise.all([snapshot(multisig), proposals(multisig)]);
+        const [s, ps] = await Promise.all([snapshot(multisig), decisions(multisig)]);
         return healthFindings(s, { proposals: ps }, { now, endpoint: rpc.endpoint });
       },
       async useIntel({ multisig, index }) {
@@ -342,7 +501,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
   return {
     async read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
       return abortable(context.signal, async () => {
-        const read = readers(context)[name] as (p: DataHookParams<N>, c: DataReadContext) => DataHookResult<N> | Promise<DataHookResult<N>>;
+        const read = readers(context, name)[name] as (p: DataHookParams<N>, c: DataReadContext) => DataHookResult<N> | Promise<DataHookResult<N>>;
         return structuredClone(await read(structuredClone(params), context));
       });
     },

@@ -18,9 +18,11 @@ const ENDPOINTS = [
 ];
 
 test("the drawer lists each CoinMarketCap endpoint of the local server with a call time", async ({ page, request }) => {
-  const wire = (await (await request.get(`${SERVER}/v1/market/calls`)).json()) as { provider: string; endpoint: string }[];
+  const wire = (await (await request.get(`${SERVER}/v1/market/calls`)).json()) as { provider: string; endpoint: string; at: number }[];
   expect(wire.map((c) => new URL(c.endpoint).pathname).sort()).toEqual(ENDPOINTS);
 
+  // The replay executes at server startup. Keep both browser projects within its freshness window.
+  await page.clock.setFixedTime(Math.max(...wire.map(c => c.at)) + 4_000);
   await page.goto(`/src/features/market/e2e/harness.html?case=default&page=sources&server=${encodeURIComponent(SERVER)}`);
   const group = page.getByTestId("s17-group-cmc");
   await expect(group).toBeVisible();

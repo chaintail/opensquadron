@@ -29,6 +29,10 @@ api.opensquadron.com, sq-api.claude.do {
 		-Server
 	}
 
+	# OAuth and MCP have one issuer. Serve them only on the app origin.
+	@outside_api not path /v1 /v1/*
+	respond @outside_api 404
+
 	reverse_proxy 127.0.0.1:27461 {
 		header_up X-Real-IP {remote_host}
 		health_uri /v1/health
@@ -41,6 +45,4 @@ api.opensquadron.com, sq-api.claude.do {
 	}
 }
 
-# Once apps/server/src/mcp-host/ routes are mounted in server core, add
-# mcp.opensquadron.com (behind Cloudflare Access) with the same 127.0.0.1:27461
-# upstream. app.opensquadron.com is hosted on Cloudflare Pages, not this host.
+# apps/web/ops/Caddyfile owns /mcp and OAuth on app.opensquadron.com.

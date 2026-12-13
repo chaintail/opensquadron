@@ -465,7 +465,7 @@ export function ErrorRow({ at, onRetry, error }: { at: string | null; onRetry: (
 export function OldTag({ observedAt, now }: { observedAt: UnixMs; now: UnixMs }) {
   return (
     <ToneTag tone="review" glyph="clock" testId="s21-old">
-      {age(now - observedAt)} {W.old}
+      {observedAt > now ? "Report time invalid" : age(now - observedAt) + " " + W.old}
     </ToneTag>
   );
 }

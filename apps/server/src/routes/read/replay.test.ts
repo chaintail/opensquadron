@@ -17,7 +17,8 @@ const recording = JSON.parse(bytes.toString('utf8')) as {
   responses: Record<string, unknown>;
 };
 
-test('recorded public mainnet reads reproduce all four HTTP responses offline', async () => {
+test('recorded public mainnet reads reproduce all four HTTP responses offline', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: recording.observedAt });
   const key = (endpoint: string, request: Request) => JSON.stringify([endpoint, request.method, request.params]);
   const queues = new Map<string, string[]>();
   for (const row of recording.calls) {
@@ -36,7 +37,7 @@ test('recorded public mainnet reads reproduce all four HTTP responses offline', 
   };
   const endpoints = [...new Set(recording.calls.map(c => c.endpoint))];
   const rpc = new SolanaRpc(endpoints, { fetch: fetcher, retries: 0, batchSize: 1 });
-  const source = createChainReadSource(rpc, { now: () => recording.observedAt });
+  const source = createChainReadSource(rpc, { now: () => recording.observedAt, coverage: 'jupiter' });
   await withReadHttp(createReadRouter(source, () => recording.observedAt), async get => {
     for (const resource of ['overview', 'positions', 'risk', 'health']) {
       const result = await get(`/v1/squadrons/${recording.multisig}/${resource}`);

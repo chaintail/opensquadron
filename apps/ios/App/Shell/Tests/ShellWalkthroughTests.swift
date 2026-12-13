@@ -17,16 +17,29 @@ final class ShellWalkthroughTests: XCTestCase {
         )
 
         // Expected tab, toolbar, header, and pushed registrations (zero orphaned screens).
-        XCTAssertEqual(layout.tabs.map(\.id), ["home", "assets", "proposals"])
+        XCTAssertEqual(layout.tabs.map(\.id), ["home", "assets", "proposals", "apps", "more"])
         XCTAssertEqual(layout.toolbar.map(\.id), ["connect", "settings"])
         XCTAssertNotNil(layout.header)
         XCTAssertEqual(Set(layout.entries.map(\.id)), Set([
             "home",
             "assets",
             "proposals",
+            "apps",
+            "more",
+            "create",
+            "members",
+            "limits",
+            "activity",
+            "send",
+            "address-book",
             "squadrons",
             "connect",
             "settings",
+            "notifications",
+            "agents",
+            "swap",
+            "positions",
+            "risk",
             "proposal/{multisig}/{index}",
             "proposal/{multisig}/{index}/sign/{action}",
         ]))
@@ -35,14 +48,34 @@ final class ShellWalkthroughTests: XCTestCase {
         XCTAssertEqual(layout.entry("home")?.feature.glyph, .treasury)
         XCTAssertEqual(layout.entry("assets")?.feature.glyph, .assets)
         XCTAssertEqual(layout.entry("proposals")?.feature.glyph, .queue)
+        XCTAssertEqual(layout.entry("apps")?.feature.glyph, .navigator)
+        XCTAssertEqual(layout.entry("more")?.feature.glyph, .more)
         XCTAssertEqual(layout.entry("connect")?.feature.glyph, .wallet)
         XCTAssertEqual(layout.entry("settings")?.feature.glyph, .settings)
 
         let nav = ShellNavigator(layout: layout)
         XCTAssertEqual(nav.selectedTab, "home")
 
+        nav.open("more")
+        XCTAssertEqual(nav.selectedTab, "more")
+        for destination in ["address-book", "members", "limits", "activity", "create", "notifications", "agents", "swap", "positions", "risk"] {
+            nav.open(destination)
+            XCTAssertEqual(nav.paths["more"]?.last?.pattern, destination)
+            nav.back()
+            XCTAssertEqual(nav.selectedTab, "more")
+            XCTAssertTrue(nav.paths["more", default: []].isEmpty)
+        }
+        nav.open("apps")
+        XCTAssertEqual(nav.selectedTab, "apps")
         nav.open("assets")
         XCTAssertEqual(nav.selectedTab, "assets")
+        nav.open(SendFeature(), ["vault": "1", "mint": "SOL"])
+        XCTAssertEqual(nav.paths["assets"]?.last?.pattern, "send")
+        XCTAssertEqual(nav.paths["assets"]?.last?.args.optional("vault"), "1")
+        nav.back()
+        nav.open("address-book")
+        XCTAssertEqual(nav.paths["assets"]?.last?.pattern, "address-book")
+        nav.back()
 
         nav.open("proposals")
         XCTAssertEqual(nav.selectedTab, "proposals")
@@ -61,6 +94,14 @@ final class ShellWalkthroughTests: XCTestCase {
         nav.back()
 
         let multisig = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a"
+        XCTAssertTrue(nav.openLink(URL(string: "opensquadron://s/\(multisig)/agents")!))
+        XCTAssertEqual(nav.paths["more"]?.last?.args.values, ["multisig": multisig])
+        nav.back()
+        XCTAssertTrue(nav.openLink(URL(string: "opensquadron://s/\(multisig)/agents/runs/run-7")!))
+        XCTAssertEqual(nav.selectedTab, "more")
+        XCTAssertEqual(nav.paths["more"]?.last?.pattern, "agents")
+        XCTAssertEqual(nav.paths["more"]?.last?.args["multisig"], multisig)
+        XCTAssertEqual(nav.paths["more"]?.last?.args["runId"], "run-7")
         XCTAssertTrue(nav.openLink(URL(string: "opensquadron://s/\(multisig)/p/7")!))
         XCTAssertEqual(nav.selectedTab, "proposals")
         XCTAssertEqual(nav.paths["proposals"]?.last?.pattern, "proposal/{multisig}/{index}")
@@ -69,6 +110,28 @@ final class ShellWalkthroughTests: XCTestCase {
         nav.open("proposal/\(multisig)/6/sign/approve")
         XCTAssertEqual(nav.paths["proposals"]?.last?.pattern, "proposal/{multisig}/{index}/sign/{action}")
         XCTAssertEqual(nav.paths["proposals"]?.last?.args["action"], "approve")
+    }
+
+    @MainActor
+    func testWalkthroughKeepsPartialJupiterCloseReadOnly() async throws {
+        let store = ProposalsStore.debugDefault()
+        XCTAssertEqual(store.proposal(index: "2")?.status, .cancelled)
+        store.resetDebugFixtures(replayTransfer: true)
+        let partial = try XCTUnwrap(store.proposal(index: "6"))
+        let controller = store.makeSignController(for: ActiveSignRequest(proposal: partial, action: .approve))
+        defer { controller.invalidate() }
+        await controller.load()
+        guard case .blocked(_, let reason) = controller.phase else {
+            return XCTFail("A size-limited Jupiter close must be withheld.")
+        }
+        XCTAssertEqual(reason, .refused(JupiterPositionError.partial.localizedDescription))
+        let transfer = try XCTUnwrap(store.proposal(index: "2"))
+        XCTAssertEqual(transfer.status, .active)
+        XCTAssertEqual(transfer.approved.count, 1)
+        XCTAssertTrue(transfer.cancelled.isEmpty)
+        XCTAssertEqual(transfer.actions.first?.kind, "transfer")
+        store.resetDebugFixtures()
+        XCTAssertEqual(store.proposal(index: "2")?.status, .cancelled)
     }
 
     @MainActor
@@ -84,10 +147,11 @@ final class ShellWalkthroughTests: XCTestCase {
         let realLayout = ShellLayout(features: ShellRegistry.features, webHost: ShellRegistry.webHost)
         let startLayout = ShellLayout(features: [], webHost: ShellRegistry.webHost)
 
+        defer { ProposalsStore.shared.resetDebugFixtures() }
         for (mode, dark) in [("light", false), ("dark", true)] {
-            ProposalsStore.shared.resetDebugFixtures()
+            ProposalsStore.shared.resetDebugFixtures(replayTransfer: true)
             let multisig = try XCTUnwrap(ProposalsStore.shared.snapshot?.multisig.value)
-            let p6 = try XCTUnwrap(ProposalsStore.shared.proposal(index: "6"))
+            let transfer = try XCTUnwrap(ProposalsStore.shared.proposal(index: "2"))
 
             // 1. Start surface (empty tab build)
             try await withWindow(size: size, dark: dark, root: ShellView(layout: startLayout)) { window in
@@ -146,11 +210,11 @@ final class ShellWalkthroughTests: XCTestCase {
                 nav.back()
                 try await Task.sleep(nanoseconds: 850_000_000)
 
-                // 08. Proposal detail #6 -> open real S11 Sign Sheet at rest
-                nav.open("proposal/\(multisig)/6")
+                // 08. Open the S11 sheet for the invoice at its first vote.
+                nav.open("proposal/\(multisig)/\(transfer.index.value)")
                 try await Task.sleep(nanoseconds: 850_000_000)
                 ProposalsStore.shared.debugHoldProgressOverride = nil
-                ProposalsStore.shared.debugPresentedSignRequest = ActiveSignRequest(proposal: p6, action: .approve)
+                ProposalsStore.shared.debugPresentedSignRequest = ActiveSignRequest(proposal: transfer, action: .approve)
 
                 let controller = try await waitForSignControllerReady()
                 try await Task.sleep(nanoseconds: 650_000_000)
@@ -162,7 +226,9 @@ final class ShellWalkthroughTests: XCTestCase {
                 try saveShot(window: window, name: "09-sign-sheet-holding-\(mode)", to: outputDir)
 
                 // 10. Sign sheet done (complete real Ed25519 sign + verify + send -> Approved)
-                ProposalsStore.shared.debugHoldProgressOverride = nil
+                // Keep the preview mounted until the real confirmation replaces
+                // the footer. Clearing it before the await briefly mounts a new
+                // idle DragGesture and discards it in the same update.
                 await controller.confirmHold()
                 guard case .done = controller.phase else {
                     XCTFail("Expected real S11 confirmHold to finish in .done for \(mode), got \(controller.phase)")
@@ -171,22 +237,34 @@ final class ShellWalkthroughTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 500_000_000)
                 try saveShot(window: window, name: "10-sign-sheet-done-\(mode)", to: outputDir)
 
-                // Dismiss sheet cleanly before tearing down window
+                // Complete both transitions in the live window. SwiftUI's
+                // sheet and pushed detail own separate gesture recognizers.
+                ProposalsStore.shared.debugHoldProgressOverride = nil
                 ProposalsStore.shared.debugPresentedSignRequest = nil
-                try await Task.sleep(nanoseconds: 600_000_000)
+                for _ in 0..<60 {
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    if window.rootViewController?.presentedViewController == nil { break }
+                }
+                XCTAssertNil(window.rootViewController?.presentedViewController, mode)
+                nav.back()
+                try await Task.sleep(nanoseconds: 850_000_000)
+                XCTAssertTrue(nav.paths["proposals"]?.isEmpty == true, mode)
             }
         }
 
-        ProposalsStore.shared.resetDebugFixtures()
     }
 
     @MainActor
     private func waitForSignControllerReady() async throws -> SignSessionController {
         for _ in 0..<60 {
-            if let controller = ProposalsStore.shared.debugActiveSignController,
-               case .ready = controller.phase
-            {
-                return controller
+            if let controller = ProposalsStore.shared.debugActiveSignController {
+                switch controller.phase {
+                case .ready: return controller
+                case .blocked(_, let reason):
+                    XCTFail("Invoice approval was withheld. \(reason)")
+                    throw NSError(domain: "OpenSquadron.Walkthrough", code: 2)
+                default: break
+                }
             }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
@@ -214,6 +292,7 @@ final class ShellWalkthroughTests: XCTestCase {
         host.view.backgroundColor = dark ? .black : .systemBackground
 
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let previous = scene?.windows.first(where: \.isKeyWindow)
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(origin: .zero, size: size))
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.backgroundColor = dark ? .black : .systemBackground
@@ -222,8 +301,10 @@ final class ShellWalkthroughTests: XCTestCase {
         window.makeKeyAndVisible()
 
         defer {
+            window.endEditing(true)
             window.isHidden = true
             window.rootViewController = nil
+            previous?.makeKey()
         }
 
         try await body(window)

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import runJson from "@opensquadron/contracts/fixtures/agentic/agent-run.json" with { type: "json" };
 import { AgentRunRecordSchema } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord } from "@opensquadron/contracts/agentic";
-import { buildWhy, firedEvaluation, formatUnit, hasCoingecko, readingsFor, runIdOf, splitRule } from "./model.ts";
+import { buildWhy, firedEvaluation, formatUnit, hasCoingecko, hasStale, readingsFor, runIdOf, splitRule } from "./model.ts";
 
 const fixture = (): AgentRunRecord => structuredClone(AgentRunRecordSchema.parse(runJson));
 
@@ -78,9 +78,34 @@ test("a run with nothing to say gives no panel", () => {
   assert.equal(buildWhy(run), null);
 });
 
-test("readings: distinct sources first seen first, falling back to every input", () => {
+test("readings only use distinct sources matching the subject and pool", () => {
   const run = fixture();
   assert.deepEqual(readingsFor(run.inputs, "JUP").map((r) => r.name), ["price.JUP", "vault.0.JUP.amount"]);
-  assert.deepEqual(readingsFor(run.inputs, "ZZZ").map((r) => r.source), ["coingecko", "chain"]);
+  assert.deepEqual(readingsFor(run.inputs, "ZZZ"), []);
+  assert.deepEqual(readingsFor(run.inputs, "JUP", "pool."), []);
   assert.equal(readingsFor([], "SOL").length, 0);
+});
+
+test("a different asset’s pool limit never appears on the chosen effect", () => {
+  const run = fixture();
+  run.evaluations = [
+    { rule: "singleAsset:JUP", state: "breach", current: "18", limit: "10", onChain: false },
+    { rule: "poolImpact:SOL", state: "pass", current: "89", limit: "100", onChain: false },
+  ];
+  run.options[0]!.effect = { "singleAsset:JUP": "9.8", poolImpactBps: "98" };
+  run.chosen = { id: run.options[0]!.id, by: "rule", reason: "Reduce exposure." };
+  assert.equal(buildWhy(run)!.rows.at(-1)!.limit, undefined);
+});
+
+test("the stale header agrees with each historical source chip at the exact boundary", () => {
+  const model = buildWhy(fixture())!;
+  const first = model.shown[0]!;
+  first.sourceAt = first.observedAt - 60_000;
+  assert.equal(hasStale(model), false);
+  first.sourceAt -= 1;
+  assert.equal(hasStale(model), true);
+  first.sourceAt = first.observedAt + 1;
+  assert.equal(hasStale(model), true);
+  first.sourceAt = first.observedAt;
+  assert.equal(hasStale(model, first.observedAt - 1), true);
 });

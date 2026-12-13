@@ -10,7 +10,9 @@ import {
   AddressSchema,
   BRIEFING_BLOCKS,
   BriefingSchema,
+  ProposalViewSchema,
 } from "@opensquadron/contracts";
+import { hasDistinctHosts } from "@opensquadron/intel";
 import type {
   Address,
   AssetRef,
@@ -36,8 +38,7 @@ import { DEFAULT_STABLE_ASSETS, breaches as policyBreaches, evaluate } from "@op
 import {
   abs,
   add,
-  calculateExposure,
-  calculateNav,
+  calculateTreasuryValuation,
   calculateRunwayMonths,
   compare,
   divide,
@@ -48,6 +49,7 @@ import {
   sum,
   valueBalance,
 } from "@opensquadron/risk";
+import { isAuditableProposal } from "../audit/index.ts";
 import type { NamedLlmProvider } from "../llm/index.ts";
 import { DEFAULT_MAX_AGE_MS, USDC_MINT, assetKey } from "../tools/index.ts";
 import {
@@ -100,11 +102,25 @@ export function briefingIdFromTime(at: UnixMs): string {
   return `briefing-${y}-${m}-${day}-${hh}${mm}${ss}Z`;
 }
 
-function positionEquityUsd(position: PerpPosition): Exact {
-  if (position.equityUsd !== undefined) return normalize(position.equityUsd);
-  const gross = add(position.collateralUsd, position.unrealizedPnlUsd);
-  return position.accruedFeesUsd !== undefined ? subtract(gross, position.accruedFeesUsd) : gross;
+// The Squads reader verifies the account bytes. Keep evidence bound to this
+// squadron and proposal when a briefing source supplies or enriches a page.
+function proposalsWithEvidence(multisig: Address, rows: readonly ProposalView[]): ProposalView[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.index)) duplicates.add(row.index);
+    seen.add(row.index);
+  }
+  return rows.filter(p => {
+    if (!ProposalViewSchema.safeParse(p).success || p.multisig !== multisig || duplicates.has(p.index) ||
+        !p.read.match || !hasDistinctHosts(p.read.endpoints)) return false;
+    const addresses = [multisig, p.pdas.proposal, p.pdas.transaction];
+    return new Set(addresses).size === 3 &&
+      addresses.every(address => p.read.accounts.some(receipt => receipt.address === address));
+  });
 }
+
+const NO_DECISIONS = "No open votes or approvals in this snapshot.";
 
 function oldestAge(sources: readonly FigureProvenance[]): number | null {
   if (sources.length === 0) return null;
@@ -260,12 +276,12 @@ export function writeTemplateSummary(args: TemplateSummaryArgs): BriefingSummary
   if (args.pending === null) {
     parts.push("pending proposals are unavailable");
   } else if (args.pending.length === 0) {
-    parts.push("nothing waits");
+    parts.push("no open votes or approvals in this snapshot");
   } else if (args.pending.length === 1) {
     const p = args.pending[0]!;
-    parts.push(`proposal #${p.transactionIndex} waits (${p.status})`);
+    parts.push(`proposal #${p.transactionIndex} ${p.status === "approved" ? "is approved" : "awaits votes"}`);
   } else {
-    parts.push(`${args.pending.length} proposals wait`);
+    parts.push(`${args.pending.length} decisions appear in this snapshot`);
   }
 
   if (args.agent !== null && args.agent.length > 0) {
@@ -278,8 +294,7 @@ export function writeTemplateSummary(args: TemplateSummaryArgs): BriefingSummary
   }
 
   if (parts.length > 0) {
-    const joined = parts.join("; ");
-    sentences.push(`${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`);
+    for (const part of parts) sentences.push(`${part.charAt(0).toUpperCase()}${part.slice(1)}.`);
   }
 
   return { text: sentences.join(" "), writer: "template" };
@@ -322,44 +337,13 @@ export function renderBriefingText(rendered: Omit<RenderedBriefing, "text">): st
   return lines.join("\n");
 }
 
-function buildExposure(
-  valuedBalances: readonly ValuedBalance[],
-  positions: readonly PerpPosition[],
-  vaultNav: Exact,
-  navUsd: Exact,
-): ExposureLine[] {
+function exposureBetaMap(valuedBalances: readonly ValuedBalance[]) {
   const betaMap: Record<string, { asset: string; beta: Exact }> = {};
   for (const b of valuedBalances) {
     const key = assetKey(b.asset.mint);
     if (key !== b.asset.mint) betaMap[b.asset.mint] = { asset: key, beta: "1" };
   }
-  let exposure: ExposureLine[];
-  if (compare(vaultNav, "0") > 0) {
-    exposure = calculateExposure(valuedBalances, positions, betaMap, WORK_PRECISION);
-  } else if (positions.length > 0) {
-    const symbols = [...new Set(positions.map((p) => p.symbol))].sort();
-    exposure = symbols.map((asset) => {
-      const legs = positions.filter((p) => p.symbol === asset);
-      const perpUsd = sum(legs.map((p) => (p.side === "short" ? multiply(p.notionalUsd, "-1") : normalize(p.notionalUsd))));
-      return {
-        asset,
-        spotUsd: "0",
-        perpUsd,
-        netUsd: perpUsd,
-        grossUsd: sum(legs.map((p) => abs(p.notionalUsd))),
-        navSharePct: "0",
-      };
-    });
-  } else {
-    return [];
-  }
-  if (compare(navUsd, "0") > 0) {
-    return exposure.map((e) => ({
-      ...e,
-      navSharePct: divide(multiply(e.netUsd, "100"), navUsd, WORK_PRECISION),
-    }));
-  }
-  return exposure;
+  return betaMap;
 }
 
 /**
@@ -377,7 +361,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   if (!Number.isSafeInteger(at) || at < 0) {
     throw new RangeError("Briefing timestamp `at` must be a non-negative safe integer");
   }
-  const maxAgeMs = input.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
+  const maxAgeMs = Math.min(input.maxAgeMs ?? DEFAULT_MAX_AGE_MS, DEFAULT_MAX_AGE_MS);
   if (!Number.isSafeInteger(maxAgeMs) || maxAgeMs <= 0) {
     throw new RangeError("maxAgeMs must be a positive safe integer");
   }
@@ -394,6 +378,12 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const snapshot = input.snapshot !== undefined ? input.snapshot : (input.treasury?.snapshot ?? null);
   const rawBalances = input.balances !== undefined ? input.balances : (input.treasury?.balances ?? null);
   const rawPositions = input.positions !== undefined ? input.positions : (input.treasury?.positions ?? null);
+  const idleEquity = input.idleEquity ?? input.treasury?.idleEquity ?? [];
+  const proposals = input.proposals == null ? null : proposalsWithEvidence(multisig, input.proposals);
+  const proposalsIncomplete = proposals?.length !== input.proposals?.length;
+  const proposalsOld = input.proposalsObservedAt !== undefined && provenanceFromReading(
+    { source: "chain", observedAt: input.proposalsObservedAt, stale: false }, at, maxAgeMs,
+  ).stale;
   const treasuryObservedAt = input.treasuryObservedAt ?? input.treasury?.observedAt ?? at;
   const slot = snapshot?.slot;
 
@@ -409,6 +399,13 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   // ---- 1. NAV ----
 
   const navMissingReasons: string[] = [];
+  if (!snapshot || snapshot.multisig !== multisig || chainProvenance.stale) {
+    const reason = chainProvenance.stale
+      ? `Treasury readings are out of date (${chainProvenance.label}).`
+      : "A matching squadron snapshot is missing.";
+    navMissingReasons.push(reason);
+    gaps.push({ section: "nav", source: "snapshot", reason });
+  }
   const currentPrices = collectPrices(input.market, rawBalances);
   const valuedBalances: ValuedBalance[] = [];
   const priceProvenances: FigureProvenance[] = [];
@@ -439,7 +436,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
       }
       if (row.amount === "0") continue;
       const price = Object.hasOwn(currentPrices, row.asset.mint) ? currentPrices[row.asset.mint] : undefined;
-      if (price === undefined || compare(price.value, "0") < 0) {
+      if (price === undefined || compare(price.value, "0") <= 0) {
         const label = safeAssetLabel(row.asset);
         missingAssets.push(label);
         if (stableSet.has(assetKey(row.asset.mint))) unpricedStable = true;
@@ -447,6 +444,13 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
       }
       const prov = provenanceFromReading(price, at, maxAgeMs);
       priceProvenances.push(prov);
+      if (prov.stale) {
+        const reason = `The price for ${safeAssetLabel(row.asset)} is out of date (${prov.label}).`;
+        navMissingReasons.push(reason);
+        gaps.push({ section: "nav", source: "market", reason });
+        if (stableSet.has(assetKey(row.asset.mint))) unpricedStable = true;
+        continue;
+      }
       valuedBalances.push(valueBalance({ ...row, asset: sanitizeAssetRef(row.asset), price }));
     }
     if (missingAssets.length > 0 && input.market !== null) {
@@ -467,29 +471,36 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     gaps.push({ section: "nav", source: "positions", reason });
   }
 
-  const navMissing = navMissingReasons.length > 0;
-  let exactNavUsd: Exact | null = null;
-  let navUsd: Exact | null = null;
-  let vaultNav: Exact = "0";
-  let heldAtVenuesUsd: Exact = "0";
-  let navSources: FigureProvenance[] = [];
-  let priceSources: Source[] = [];
-
-  if (!navMissing && rawBalances !== null && rawPositions !== null) {
-    vaultNav = calculateNav(valuedBalances);
-    heldAtVenuesUsd = sum(rawPositions.map(positionEquityUsd));
-    exactNavUsd = add(vaultNav, heldAtVenuesUsd);
-    navUsd = formatExactFixed(exactNavUsd, 2, "halfEven");
-    const posProvenances = rawPositions.map((p) =>
-      provenanceFromReading(
-        { source: p.venue, observedAt: treasuryObservedAt, ...(slot !== undefined ? { slot } : {}), stale: false },
-        at,
-        maxAgeMs,
-      ),
-    );
-    navSources = dedupeProvenance([...priceProvenances, ...posProvenances, chainProvenance]);
-    priceSources = dedupeProvenance([...priceProvenances, chainProvenance]).map((p) => p.source);
+  const posProvenances = (rawPositions ?? []).map(p => provenanceFromReading({
+    source: p.venue, observedAt: treasuryObservedAt, ...(slot !== undefined ? { slot } : {}), stale: chainProvenance.stale,
+  }, at, maxAgeMs));
+  const idleSources = idleEquity.map(row => provenanceFromReading({
+    source: row.venue, observedAt: row.observedAt, slot: row.slot, stale: false,
+  }, at, maxAgeMs));
+  if (idleSources.some(source => source.stale)) {
+    const reason = "The Phoenix margin reading is out of date.";
+    navMissingReasons.push(reason);
+    gaps.push({ section: "nav", source: "positions", reason });
   }
+  const navSources = dedupeProvenance([...priceProvenances, ...posProvenances, ...idleSources, chainProvenance]);
+  const priceSources = dedupeProvenance([...priceProvenances, chainProvenance]).map(p => p.source);
+
+  let exactNavUsd: Exact | null = null;
+  let exposure: ExposureLine[] = [];
+  if (navMissingReasons.length === 0 && snapshot && rawPositions) {
+    try {
+      const valuation = calculateTreasuryValuation(snapshot, valuedBalances, rawPositions, at,
+        exposureBetaMap(valuedBalances), WORK_PRECISION, idleEquity);
+      exactNavUsd = valuation.navUsd;
+      exposure = valuation.exposure;
+    } catch {
+      const reason = "Net treasury equity cannot be verified. Check venue positions, accrued fees and settlement.";
+      navMissingReasons.push(reason);
+      gaps.push({ section: "nav", source: "valuation", reason });
+    }
+  }
+  const navUsd = exactNavUsd === null ? null : formatExactFixed(exactNavUsd, 2, "halfEven");
+  const navMissing = navUsd === null;
 
   const coingeckoUsed = priceSources.includes("coingecko");
   const rawAttr = input.market?.attribution;
@@ -516,6 +527,10 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const navRows: RenderedBriefingRow[] = [];
   if (navUsd !== null) {
     navRows.push({ label: "NAV", value: formatUsd(navUsd), sources: navSources });
+    if (idleEquity.length > 0) {
+      navRows.push({ label: "Included Phoenix margin", value: formatUsd(sum(idleEquity.map(row => row.valueUsd))),
+        sources: dedupeProvenance(idleSources) });
+    }
   }
   if (previous !== null) {
     if (navUsd !== null && previous.navUsd !== undefined && previous.navUsd !== null) {
@@ -558,7 +573,8 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   }
   let runwayMonths: Exact | undefined;
   let liquidReservesUsd: Exact | null = null;
-  if (rawBalances !== null && !unpricedStable && input.market !== null) {
+  if (rawBalances !== null && !unpricedStable && input.market !== null && snapshot?.multisig === multisig &&
+      !chainProvenance.stale && !gaps.some(g => g.source === "balances")) {
     const stableBalances = valuedBalances.filter((b) => stableSet.has(assetKey(b.asset.mint)));
     liquidReservesUsd = sum(stableBalances.map((b) => b.valueUsd!));
   }
@@ -649,8 +665,8 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
       changesMissingReasons.push(reason);
       gaps.push({ section: "changes", source: "positions", reason });
     }
-    if ((input.proposals === null || input.proposals === undefined) && previous.proposals !== undefined) {
-      const reason = "Proposal changes unavailable because proposals source is missing.";
+    if ((!proposals || proposalsIncomplete || proposalsOld) && previous.proposals !== undefined) {
+      const reason = "Proposal changes need a current, verified proposal list.";
       changesMissingReasons.push(reason);
       gaps.push({ section: "changes", source: "proposals", reason });
     }
@@ -822,11 +838,11 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     }
 
     // 2d. Proposal status changes
-    if (input.proposals !== undefined && input.proposals !== null) {
+    if (proposals && !proposalsIncomplete && !proposalsOld) {
       const prevPropMap = previous.proposals !== undefined
         ? new Map(previous.proposals.map((p) => [p.index, p]))
         : null;
-      const changedProps = input.proposals
+      const changedProps = proposals
         .filter((p) => {
           if (prevPropMap !== null) {
             const prev = prevPropMap.get(p.index);
@@ -845,7 +861,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
         };
         changes.push(change);
         const formatted = formatChangeRow(change);
-        const propSlot = p.read.accounts[0]?.slot;
+        const propSlot = p.read.accounts.find(receipt => receipt.address === p.pdas.proposal)?.slot;
         const prov = provenanceFromReading(
           {
             source: "chain",
@@ -892,7 +908,6 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     breachMissingReasons.push(reason);
     gaps.push({ section: "breaches", source: "valuation", reason });
   } else {
-    const exposure = buildExposure(valuedBalances, rawPositions, vaultNav, exactNavUsd);
     const valueByAsset: Record<string, Exact> = {};
     for (const b of valuedBalances) {
       const key = assetKey(b.asset.mint);
@@ -965,26 +980,30 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const pendingList: BriefingPending[] = [];
   const pendingRows: RenderedBriefingRow[] = [];
 
-  if (input.proposals === undefined || input.proposals === null) {
-    const reason = "Proposals source is missing.";
+  if (!proposals || proposalsIncomplete || proposalsOld) {
+    const reason = !proposals ? "Couldn’t verify the full proposal list. Refresh to try again."
+      : proposalsIncomplete ? "Some proposal accounts could not be verified. Refresh to check the full list."
+      : "The proposal list is out of date. Refresh before acting.";
     pendingMissingReasons.push(reason);
     gaps.push({ section: "pending", source: "proposals", reason });
-  } else {
-    const actionable = input.proposals
-      .filter((p): p is ProposalView & { status: "active" | "approved" } => !p.stale && (p.status === "active" || p.status === "approved"))
+  }
+  if (proposals) {
+    // Drafts count toward treasury totals. The briefing lists only votes and approvals.
+    const decisions = proposals
+      .filter(isAuditableProposal)
       .sort((a, b) => {
         if (a.status !== b.status) return a.status === "approved" ? -1 : 1;
         return BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0;
       });
-    for (const p of actionable) {
+    for (const p of decisions) {
       const item: BriefingPending = {
         transactionIndex: p.index,
         status: p.status,
         link: { to: "proposal", transactionIndex: p.index },
       };
       pendingList.push(item);
-      const formatted = formatPendingRow(item, p);
-      const propSlot = p.read.accounts[0]?.slot;
+      const formatted = formatPendingRow(item, p, proposalsOld || input.proposalsObservedAt === undefined ? undefined : at);
+      const propSlot = p.read.accounts.find(receipt => receipt.address === p.pdas.proposal)?.slot;
       const prov = provenanceFromReading(
         {
           source: "chain",
@@ -1005,7 +1024,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     status: pendingMissingReasons.length > 0 ? "missing" : pendingRows.length > 0 ? "ok" : "empty",
     missingReasons: pendingMissingReasons,
     rows: pendingRows,
-    ...(pendingMissingReasons.length === 0 && pendingRows.length === 0 ? { emptyText: "Nothing waits" } : {}),
+    ...(pendingMissingReasons.length === 0 && pendingRows.length === 0 ? { emptyText: NO_DECISIONS } : {}),
   };
 
   // ---- 5. Agent ----
@@ -1143,7 +1162,8 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   // ---- Contract Briefing (only when NAV is genuinely computable) ----
 
   const safeRunId = input.runId !== undefined ? escapeOutsideText(input.runId, 64) : undefined;
-  const briefing: Briefing | null = navUsd !== null
+  // The stored contract cannot mark a partial or expired pending list.
+  const briefing: Briefing | null = navUsd !== null && pendingMissingReasons.length === 0
     ? BriefingSchema.parse({
         id,
         multisig: input.multisig,
@@ -1214,7 +1234,8 @@ export function renderBriefing(
   const b = BriefingSchema.parse(rawBriefing);
   const coingeckoUsed = b.nav.priceSources.includes("coingecko");
   const attribution = coingeckoUsed ? (options.attribution ?? COINGECKO_ATTRIBUTION) : undefined;
-  const propByIndex = new Map((options.proposals ?? []).map((p) => [p.index, p]));
+  const propByIndex = new Map(proposalsWithEvidence(b.multisig, options.proposals ?? [])
+    .filter(p => p.statusAt <= b.at && isAuditableProposal(p)).map((p) => [p.index, p]));
 
   const navSources: FigureProvenance[] = b.nav.priceSources.map((source) =>
     provenanceFromReading({ source, observedAt: b.at, stale: false }, b.at, DEFAULT_MAX_AGE_MS),
@@ -1309,6 +1330,7 @@ export function renderBriefing(
     ...(breachRows.length === 0 ? { emptyText: "All rules hold" } : {}),
   };
 
+  const pendingMissingReasons = (options.gaps ?? []).filter(g => g.section === "pending").map(g => escapeOutsideText(g.reason));
   const pendingRows: RenderedBriefingRow[] = b.pending.map((p) => ({
     ...formatPendingRow(p, propByIndex.get(p.transactionIndex)),
     sources: [provenanceFromReading({ source: "chain", observedAt: b.at, stale: false }, b.at, DEFAULT_MAX_AGE_MS)],
@@ -1317,10 +1339,10 @@ export function renderBriefing(
   const pendingSection: RenderedBriefingSection = {
     id: "pending",
     title: BRIEFING_SECTION_TITLES.pending,
-    status: pendingRows.length > 0 ? "ok" : "empty",
-    missingReasons: [],
+    status: pendingMissingReasons.length > 0 ? "missing" : pendingRows.length > 0 ? "ok" : "empty",
+    missingReasons: pendingMissingReasons,
     rows: pendingRows,
-    ...(pendingRows.length === 0 ? { emptyText: "Nothing waits" } : {}),
+    ...(pendingMissingReasons.length === 0 && pendingRows.length === 0 ? { emptyText: NO_DECISIONS } : {}),
   };
 
   const agentRows: RenderedBriefingRow[] = b.agent.map((a) => ({
@@ -1337,7 +1359,7 @@ export function renderBriefing(
     ...(agentRows.length === 0 ? { emptyText: "No agent runs" } : {}),
   };
 
-  const summary: BriefingSummary = b.summary !== null
+  const summary: BriefingSummary = b.summary !== null && pendingMissingReasons.length === 0
     ? { text: sanitizeSummaryText(b.summary.text), writer: b.summary.writer }
     : writeTemplateSummary({
         previousAt: b.previousAt,
@@ -1345,7 +1367,7 @@ export function renderBriefing(
         changeUsd: b.nav.changeUsd,
         runwayMonths: b.nav.runwayMonths,
         breaches: b.breaches,
-        pending: b.pending,
+        pending: pendingMissingReasons.length > 0 ? null : b.pending,
         agent: b.agent,
         gaps: options.gaps ?? [],
       });

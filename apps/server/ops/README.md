@@ -10,9 +10,11 @@ Host facts come from `proof/gates/t0.json` and `docs/decisions/owner.json` (`dom
 
 - Local bind: `127.0.0.1:27461` (container binds `0.0.0.0:27461` and Docker publishes
   strictly to `127.0.0.1:27461:27461`).
-- API hostnames served: `api.opensquadron.com` and `sq-api.claude.do`.
-- Web origin (`SIWS_ORIGIN`): `https://app.opensquadron.com` (hosted on Cloudflare Pages).
-- MCP hostname: `mcp.opensquadron.com` (mounted in server core at `/mcp`, `/.well-known/oauth-*` and `/oauth/*`).
+- `api.opensquadron.com` and `sq-api.claude.do` serve `/v1` and its subpaths.
+- The [web proxy](../../web/ops/README.md#hosted-connections) serves
+  `https://app.opensquadron.com` over the app tunnel. The same origin hosts
+  `/mcp`, both OAuth discovery documents and the authorization flow.
+  `mcp.opensquadron.com` remains reserved.
 - Cloudflare Access protects `app.opensquadron.com`, `api.opensquadron.com` and
   `mcp.opensquadron.com` until launch.
 - Cloudflare Tunnel: `00000000-0000-0000-0000-000000000000`
@@ -33,6 +35,7 @@ Host facts come from `proof/gates/t0.json` and `docs/decisions/owner.json` (`dom
 | `health.sh` | Checks `127.0.0.1:27461/v1/health` and optional HTTPS hosts (with Cloudflare Access service-token headers); prints one `PASS` or `FAIL` line |
 | `deploy.sh` | Preflight (`--check`) and container deploy (`--apply`, supporting `--access-env PATH` and `--doh URL`); migrates state from `ops_opensquadron-state` to `opensquadron-server_opensquadron-state` with file-count and byte verification before starting the new container; never deletes the legacy volume or edits Caddy, cloudflared, DNS, systemd or firewall |
 | `ops.test.ts` | Offline verification suite run by `npm -w @opensquadron/server test` |
+| `routes.test.ts` | Local Caddy v2 round trip through the app proxy, including OAuth, MCP and API routes |
 
 ## Configuration
 
@@ -43,10 +46,17 @@ install -d -m 0700 /home/claude/.config/opensquadron
 install -m 0600 apps/server/ops/server.env.example /home/claude/.config/opensquadron/server.env
 ```
 
-Set at least `SIWS_ORIGIN=https://app.opensquadron.com` and any provider keys needed
+Set `SIWS_ORIGIN=https://app.opensquadron.com` and leave `MCP_ISSUER` empty to
+use that same HTTPS origin. With the app tunnel and loopback web proxy, set
+`MCP_TRUST_PROXY=true` so the provider issues secure cookies and uses HTTPS
+resume URLs. Enable proxy trust only when every OAuth route is behind a trusted
+TLS edge that replaces incoming forwarding headers. A Cloudflare Access login
+redirect can still prevent external connectors from discovering the service.
+
+Set any provider keys needed
 for your deployment (`HELIUS_RPC_URL`, `ORBITFLARE_RPC_URL`, `READ_RPC_SECONDARY`,
 `CMC_API_KEY`, `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `TELEGRAM_BOT_TOKEN`,
-`FCM_SERVICE_ACCOUNT_JSON` or `FCM_SERVICE_ACCOUNT_FILE`, `MCP_ISSUER`,
+`FCM_SERVICE_ACCOUNT_JSON` or `FCM_SERVICE_ACCOUNT_FILE`,
 `MCP_COOKIE_KEYS`, `AGENT_KEY_SECRET`, `AGENT_SQUADRONS`). `AGENT_SQUADRONS` is a
 comma-separated list of unique base58 multisig addresses served by the hosted agent
 (when empty or unset, the agent host serves no squadrons, even with `AGENT_KEY_SECRET`
@@ -78,7 +88,44 @@ Before starting the new container, `deploy.sh --apply` checks both volumes:
 - A complete volume (valid marker) that breaks the rule is reported by `--check` as `STATE-MIGRATION needs_ownership_repair files=<n> bytes=<n>` and changes nothing; `--apply` repairs and re-verifies it, prints `STATE-MIGRATION ownership_repaired files=<n> bytes=<n>`, and only then starts the server.
 - When the local health wait fails, `--apply` prints after the `FAIL local=...` line one `CONTAINER opensquadron-server state=<state> restarts=<n> exit_code=<n>` line and the container's last 5 log lines as `LOG ...`, with every run of 24 or more token characters replaced by `[redacted]`. The entrypoint stops with one line when the database directory is not writable, and a failed start names only the error class and short `code` (for example `ERR_SQLITE_ERROR`).
 
-## Host rollout (Director steps)
+## Use a recorded server image
+
+Use the [paired release procedure](../../../ops/deployment/README.md) with Node 24,
+Docker Compose v2, the independently trusted change digest and fresh inventory.
+Keep the candidate and fallback images on the host. Preview before any
+separately authorized switch. Supply `--env-file`, `--access-env` and `--doh`
+as needed on each invocation.
+
+```sh
+apps/server/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" inventory.json preflight
+apps/server/ops/deploy.sh --apply --release change.json "$APPROVED_SHA256" inventory.json preflight
+```
+
+The script verifies the current service and selected local ID before migration.
+Every state helper uses that same image with networking and pulling disabled.
+The release path refuses to proceed if both state volumes are missing. It
+preserves the migration safeguards above. A switch can still change persistent
+state. Keep the verified backup and both volumes.
+
+Compose creates the replacement with `--no-start --no-build --pull never`.
+The script checks the stopped container's image, starts only its full container
+ID and rechecks identity after health. A failure can leave the service stopped.
+In this mode diagnostics omit container logs.
+
+For a separately approved rollback, collect a fresh inventory of the actual
+state and use the same pinned plan. These commands select the previous image.
+
+```sh
+apps/server/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" rollback.json rollback
+apps/server/ops/deploy.sh --apply --release change.json "$APPROVED_SHA256" rollback.json rollback
+```
+
+No failure automatically rolls back the app or restores a database. Verify
+both services with `postflight` or `recovered`. Stubbed tests exercise the
+commands locally. Verify Docker support, volume state, the real image pair and
+public service health separately on the authorized host.
+
+## Host rollout for a checkout build (Director steps)
 
 1. Preview the deployment plan without modifying the host:
 

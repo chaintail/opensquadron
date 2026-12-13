@@ -6,6 +6,19 @@ Each hook returns a TanStack `UseQueryResult`: check `isPending`, `isError`,
 and `isSuccess` before reading `data`. An optional second argument,
 `{ enabled: false }`, waits for a selection or a dependent read.
 
+Roster screens use `useAvailableSquadrons({ owner })` with the active watch
+or wallet identity, or null when disconnected. Preserve `unavailable` rows
+separately. A reported `search` describes the member positions checked and
+any independent direct-address or member failure. Only `next` determines
+whether the action should retry a failed search or continue deeper.
+
+Call `advance()` from that explicit action and show `progress` while
+`searching`. A failed page leaves earlier matches visible. `cancelSearch()`
+stops the current page. After extension, `refetch()` rechecks known addresses
+and `restartSearch()` starts over at the first position. Results stay scoped
+to the provider and identity in the current query client. Ordinary
+`useSquadrons()` keeps its strict contract and receives no partial callback.
+
 The app chooses one stable `DataProvider` instance at startup. Mount
 `DataProviderRoot` inside its existing `QueryClientProvider`:
 
@@ -24,7 +37,27 @@ The shell also clears its cache when endpoints change.
 
 Cache keys include provider identity, hook name and a detached copy of every
 parameter. A new source cannot inherit another source's cached success. The
-shell owns freshness and retry settings; the hooks inherit those settings.
+shell owns freshness and retry settings for queries.
+
+### One Activity range
+
+`useReadActivityRange()` returns a stable function for the selected provider.
+Call `readRange({ multisig, from, to, highest }, signal)` only when a person
+requests a check. All three proposal numbers are positive canonical decimal
+strings. Use the observed transaction index for `highest` and include up to
+500 consecutive proposal numbers, counting both ends.
+
+If the displayed group needs checking first, use the callback returned by
+`useReadActivityGroup()` with `(multisig, signal)`. Compare its fresh snapshot
+with the selected group. This read leaves subscribers to `useSquadron` alone
+so a range check cannot start a whole archive refresh.
+
+Each call checks its own scope without a query cache or automatic retry.
+Switching the provider or unmounting cancels the call. The provider must
+confirm the same group, bounds, ceiling, checked count, retained indexes and
+independent source pair. An empty array succeeds only with confirmed gaps.
+Treat the result as a separate, time-limited observation of that range.
+Never pass it to a whole-ledger export, reclaim, decision or signing flow.
 
 These are read projections. Cached proposal content, `read.match`, and
 simulation verdicts never authorise a signature. The signing flow must freshly

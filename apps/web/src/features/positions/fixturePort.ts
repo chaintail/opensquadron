@@ -65,6 +65,11 @@ function positionAccount(p: PerpPosition): AccountInfo {
   b[152] = p.side === "long" ? 1 : 2;
   u64le(b, 153, usd6(p.entryPrice));
   u64le(b, 161, usd6(p.notionalUsd));
+  u64le(b, 169, usd6(p.collateralUsd));
+  const keys = [p.owner, JUPITER_POOL, custody, p.side === "short" ? JUPITER_CUSTODIES.USDC : custody];
+  b[209] = PublicKey.findProgramAddressSync([
+    new TextEncoder().encode("position"), ...keys.map(k => new PublicKey(k).toBytes()), b.slice(152, 153),
+  ], new PublicKey(JUPITER_PROGRAM_ID))[1];
   return { address: p.account, owner: JUPITER_PROGRAM_ID, dataB64: b64(b), executable: false, lamports: "1000000", slot: SLOT };
 }
 
@@ -94,12 +99,19 @@ export function localRpcFor(position: PerpPosition): Rpc {
   return localRpc([positionAccount(position), ...Object.entries(JUPITER_CUSTODIES).filter(([s]) => s !== "USDT").map(([s, a]) => custodyAccount(a, s))]);
 }
 
+/** Only the isolated Playwright harness installs the in-process bank. */
+let testSource: ((deps: ClosePortDeps) => ClosePort) | undefined;
+export function installCloseTestSource(make: (deps: ClosePortDeps) => ClosePort) {
+  testSource = make;
+}
+
 export function createClosePort(_deps: ClosePortDeps): ClosePort {
+  if (testSource) return testSource(_deps);
   return {
     venues: ["jupiter"],
-    async build(position: PerpPosition, snapshot: SquadronSnapshot) {
+    async build(position: PerpPosition, snapshot: SquadronSnapshot, maxSlippageBps?: number) {
       const ctx: Ctx = { rpc: localRpcFor(position), now: Date.now() };
-      return buildCloseDraft({ position, snapshot, ctx, venue: { id: "jupiter", programId: JUPITER_PROGRAM_ID, buildClose, decode } });
+      return buildCloseDraft({ position, snapshot, ctx, ...(maxSlippageBps === undefined ? {} : { maxSlippageBps }), venue: { id: "jupiter", programId: JUPITER_PROGRAM_ID, buildClose, decode } });
     },
     async submit() {
       // The browser check steers how the close stops, to render each stop the sheet can show.

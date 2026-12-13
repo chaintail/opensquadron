@@ -6,6 +6,7 @@
  * closed. Used by the planner's checks and its offline page; never by a release build.
  */
 import type { Exact, Reading } from "@opensquadron/contracts";
+import { multisigPda, vaultPda } from "@opensquadron/squads";
 import { PERCOLATOR_MARKETS_CLOSED } from "@opensquadron/venue-percolator";
 import { createFixtureData, FIXTURE_USDC } from "../../data/fixture/data.ts";
 import type { FixtureData } from "../../data/fixture/data.ts";
@@ -26,17 +27,21 @@ export function ledgerData(): FixtureData {
   const reading = (value: Exact, source: Reading<Exact>["source"]): Reading<Exact> => ({
     value, source, observedAt: at, sourceAt: at, slot: data.snapshot.slot, stale: false, endpoint: "https://api.mainnet-beta.solana.com",
   });
-  const snapshot = { ...data.snapshot, timeLockSec: 60, transactionIndex: LEDGER.transactionIndex, staleTransactionIndex: "0" };
+  const multisig = multisigPda(data.snapshot.createKey);
+  const vaults = data.snapshot.vaults.map(v => ({ ...v, address: vaultPda(multisig, v.index) }));
+  const snapshot = { ...data.snapshot, multisig, vaults, timeLockSec: 60, transactionIndex: LEDGER.transactionIndex, staleTransactionIndex: "0" };
   const vault = snapshot.vaults[0]!.address;
   const balances: FixtureData["overview"]["balances"] = [
     { holder: "vault", vaultIndex: 0, owner: vault, asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: LEDGER.heldLamports, price: reading(LEDGER.price, "pyth"), valueUsd: LEDGER.spotUsd },
     { holder: "vault", vaultIndex: 0, owner: vault, asset: { mint: FIXTURE_USDC, symbol: "USDC", decimals: 6 }, amount: LEDGER.usdcRaw, price: reading("1", "pyth"), valueUsd: "59.844" },
+    ...vaults.slice(1).map(v => ({ holder: "vault" as const, vaultIndex: v.index, owner: v.address,
+      asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, amount: "0" })),
   ];
   const exposure = [{ asset: "SOL", spotUsd: LEDGER.spotUsd, perpUsd: "0", netUsd: LEDGER.spotUsd, grossUsd: LEDGER.spotUsd, navSharePct: "81.27" }];
   return {
     ...data,
     snapshot,
-    proposals: data.proposals.filter((p) => BigInt(p.index) <= BigInt(LEDGER.transactionIndex)),
+    proposals: data.proposals.filter((p) => BigInt(p.index) <= BigInt(LEDGER.transactionIndex)).map(p => ({ ...p, multisig })),
     positions: [],
     settlements: {},
     overview: { ...data.overview, snapshot, balances, navUsd: LEDGER.navUsd, liquidReservesUsd: "59.844", exposure, pendingCount: 0 },

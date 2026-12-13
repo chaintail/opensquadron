@@ -1,45 +1,41 @@
-/**
- * The 390 px signing check, run against the built app. `build.mjs` builds the web app in
- * development mode (so the local chain and fixture data are in the bundle) into $OUT and this
- * config serves that folder with `vite preview`. Run from apps/web:
- *
- *   node e2e-mobile/build.mjs && npx playwright test -c e2e-mobile/playwright.config.ts
- *
- * Chrome: $CHROME, else /usr/bin/google-chrome. Captures: $SHOTS.
- * One project only: the phone at 390 px with touch. Nothing here proves a real wallet; see CHECKLIST.md.
- */
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "@playwright/test";
 
-const PORT = Number(process.env.PORT ?? 5224);
-const WEB_ROOT = fileURLToPath(new URL("..", import.meta.url));
-export const OUT = process.env.OUT ?? "/tmp/claude-1000/opensquadron-shots/WEB-24/dist";
-const RESULTS = process.env.SHOTS ?? "/tmp/claude-1000/opensquadron-shots/WEB-24";
+const port = Number(process.env.PORT ?? 5224);
+const baseURL = `http://localhost:${port}`;
+const phone = { hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+const regular = { ...phone, viewport: { width: 390, height: 844 } };
+const chromium = { browserName: "chromium" as const,
+  ...(process.env.CHROME ? { launchOptions: { executablePath: process.env.CHROME } } : {}) };
 
 export default defineConfig({
   testDir: ".",
-  testMatch: /.*\.spec\.ts$/,
-  outputDir: `${RESULTS}/results`,
+  testMatch: "mobile.spec.ts",
+  outputDir: join(process.env.SHOTS ?? join(tmpdir(), "opensquadron-mobile"), "results"),
   timeout: 90_000,
-  fullyParallel: false,
+  expect: { timeout: 12_000 },
+  forbidOnly: true,
   workers: 1,
   reporter: [["list"]],
   use: {
-    baseURL: `http://localhost:${PORT}`,
-    launchOptions: { executablePath: process.env.CHROME ?? "/usr/bin/google-chrome", args: ["--no-sandbox"] },
+    baseURL,
+    actionTimeout: 12_000,
     serviceWorkers: "block",
-    screenshot: "only-on-failure",
-    timezoneId: "UTC",
-    locale: "en-GB",
+    timezoneId: "America/New_York",
+    locale: "en-US",
   },
   webServer: {
-    command: `npx vite preview --outDir ${OUT} --port ${PORT} --strictPort`,
-    cwd: WEB_ROOT,
-    url: `http://localhost:${PORT}/`,
+    command: "node e2e-mobile/build.mjs preview",
+    cwd: fileURLToPath(new URL("..", import.meta.url)),
+    url: baseURL,
     reuseExistingServer: false,
     timeout: 60_000,
   },
   projects: [
-    { name: "phone-390", use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 } },
+    { name: "phone-390", use: { ...chromium, ...regular } },
+    { name: "phone-360", use: { ...chromium, ...phone, viewport: { width: 360, height: 800 } } },
+    { name: "webkit-390", use: { browserName: "webkit", ...regular } },
   ],
 });

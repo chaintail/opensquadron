@@ -3,12 +3,12 @@ import { test } from "node:test";
 import { PublicKey } from "@solana/web3.js";
 import { accounts, generated } from "@sqds/multisig";
 import { ConfigActionSchema, DecodedActionSchema, ProposalViewSchema, RiskFlagSchema, SquadronSnapshotSchema } from "@opensquadron/contracts";
-import type { AccountInfo, ConfigAction, SquadronSnapshot } from "@opensquadron/contracts";
+import type { AccountInfo, ConfigAction, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import snapshotFixture from "@opensquadron/contracts/fixtures/core/snapshot.json" with { type: "json" };
 import proposalFixtures from "@opensquadron/contracts/fixtures/core/proposals.json" with { type: "json" };
-import { SQUADS_PROGRAM_ID, transactionPda } from "@opensquadron/squads";
+import { SQUADS_PROGRAM_ID, proposalPda, spendingLimitPda, transactionPda } from "@opensquadron/squads";
 import {
-  configProposalFlags, decodeConfigProposal, decodeConfigTransaction, describeConfigActions, isInitiateOnly,
+  configProposalFlags, decodeConfigProposal, decodeConfigTransaction, describeConfigActions, isConfigRecord, isInitiateOnly,
 } from "@opensquadron/decode";
 
 const snapshot: SquadronSnapshot = SquadronSnapshotSchema.parse(snapshotFixture);
@@ -17,6 +17,9 @@ const limit = snapshot.spendingLimits[0]!;
 const usdc = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const assets = new Map([[usdc, { mint: usdc, symbol: "USDC", decimals: 6 }]]);
 const newKey = "BZ2azrCVtHjfMVCPi7DefsMTS9xcHzVrZwnPZFogCjBj";
+// The installed Beet u64 writer accepts bigint, as used in the Squads builders.
+// Its older declaration only lists number and BN. Verify the serialized amount below.
+const chainAmount = (raw: string) => BigInt(raw) as unknown as Extract<generated.ConfigAction, { __kind: "AddSpendingLimit" }>["amount"];
 const describeOne = (action: ConfigAction, context = { assets }) => {
   const [decoded] = describeConfigActions([action], snapshot, context);
   assert.ok(decoded);
@@ -141,7 +144,7 @@ test("a ConfigTransaction account decodes each of the seven actions with before 
     { __kind: "RemoveMember", oldMember: key(treasurer) },
     { __kind: "ChangeThreshold", newThreshold: 3 },
     { __kind: "SetTimeLock", newTimeLock: 3600 },
-    { __kind: "AddSpendingLimit", createKey: key(newKey), vaultIndex: 0, mint: PublicKey.default, amount: 1000000000, period: generated.Period.Day, members: [key(controller)], destinations: [] },
+    { __kind: "AddSpendingLimit", createKey: key(newKey), vaultIndex: 0, mint: PublicKey.default, amount: chainAmount("1000000000"), period: generated.Period.Day, members: [key(controller)], destinations: [] },
     { __kind: "RemoveSpendingLimit", spendingLimit: key(limit.address) },
     { __kind: "SetRentCollector", newRentCollector: key(newKey) },
   ];
@@ -168,4 +171,99 @@ test("a ConfigTransaction account from another multisig or address is refused", 
   assert.throws(() => decodeConfigTransaction({ ...account, address: newKey }, snapshot), /mismatch/);
   assert.throws(() => decodeConfigTransaction(account, { ...snapshot, multisig: newKey }), /mismatch/);
   assert.throws(() => decodeConfigTransaction({ ...account, owner: newKey }, snapshot), /Invalid Squads owner/);
+});
+
+function view(status: ProposalView["status"], stale = false): ProposalView {
+  const { multisig } = snapshot;
+  const fixture = ProposalViewSchema.parse(proposalFixtures[0]);
+  return {
+    ...fixture, kind: "config", creator: agent, multisig, index: "9", status, stale,
+    actions: [], flags: [], read: { ...fixture.read, match: true },
+    pdas: { transaction: transactionPda(multisig, "9"), proposal: proposalPda(multisig, "9") },
+  };
+}
+
+test("executed actions keep their exact operands and sequence even when the settings have changed", () => {
+  const key = (address: string) => new PublicKey(address);
+  const account = configAccount(agent, [
+    { __kind: "AddMember", newMember: { key: key(treasurer), permissions: { mask: 5 } } },
+    { __kind: "RemoveMember", oldMember: key(director) },
+    { __kind: "ChangeThreshold", newThreshold: 4 },
+    { __kind: "SetTimeLock", newTimeLock: 90_061 },
+    { __kind: "AddSpendingLimit", createKey: key(newKey), vaultIndex: 7, mint: PublicKey.default,
+      amount: chainAmount("25000001"), period: generated.Period.Week, members: [key(controller), key(treasurer)], destinations: [key(director)] },
+    { __kind: "RemoveSpendingLimit", spendingLimit: key(limit.address) },
+    { __kind: "SetRentCollector", newRentCollector: key(controller) },
+    { __kind: "SetRentCollector", newRentCollector: null },
+  ]);
+  const proposal = view("executed");
+  const history = decodeConfigTransaction(account, snapshot, { proposal, assets });
+  const changed = { ...snapshot, members: [], spendingLimits: [], threshold: 1, timeLockSec: 0, rentCollector: null };
+  assert.deepEqual(decodeConfigTransaction(account, changed, { proposal }), history);
+  assert.deepEqual(history.flags, []);
+  assert.equal(history.creator, agent);
+  const expected = [
+    `${treasurer} with Initiate and Execute`, director, "4 approvals", "1 day 1 hour 1 minute 1 second",
+    [
+      "0.025000001 SOL per week (7 days) from vault 7",
+      `Spenders · ${controller}, ${treasurer}`, `Recipients · ${director}`,
+      `Limit account · ${spendingLimitPda(snapshot.multisig, newKey)}`, `Creation key · ${newKey}`,
+    ].join("\n"),
+    limit.address, controller, "No designated rent collector",
+  ];
+  assert.deepEqual(history.actions, history.configActions.map(({ op }, i) => ({
+    kind: "config", op, before: "", after: expected[i],
+  })));
+  for (const action of history.actions) DecodedActionSchema.parse(action);
+});
+
+test("closed or stale proposals preserve raw mint amounts, all periods and destination scope", () => {
+  const account = configAccount(agent, [
+    generated.Period.OneTime, generated.Period.Day, generated.Period.Week, generated.Period.Month,
+  ].map(period => ({
+    __kind: "AddSpendingLimit", createKey: new PublicKey(newKey), vaultIndex: 2, mint: new PublicKey(usdc),
+    amount: chainAmount("18446744073709551615"), period, members: [new PublicKey(treasurer)], destinations: [],
+  })));
+  for (const proposal of [view("rejected"), view("cancelled"), view("executed", true),
+    view("draft", true), view("active", true), view("approved", true)]) {
+    assert.equal(isConfigRecord(proposal), true);
+    const { actions, flags } = decodeConfigTransaction(account, snapshot, { proposal, assets });
+    assert.deepEqual(flags, []);
+    assert.deepEqual(actions.map(action => action.kind === "config" && action.after.split("\n")[0]),
+      ["once", "per day (24 hours)", "per week (7 days)", "every 30 days"].map(period =>
+        `18446744073709551615 raw units of ${usdc} ${period} from vault 2`));
+    for (const action of actions) assert.ok(action.kind === "config" && action.after.includes("Any recipient"));
+  }
+});
+
+test("actionable proposals retain projections, sequential changes and agent danger flags", () => {
+  const account = configAccount(agent, [
+    { __kind: "RemoveSpendingLimit", spendingLimit: new PublicKey(limit.address) },
+    { __kind: "RemoveSpendingLimit", spendingLimit: new PublicKey(limit.address) },
+  ]);
+  const current = decodeConfigTransaction(account, snapshot, { assets });
+  assert.equal(current.flags[0]?.code, "AGENT_CONFIG_PROPOSAL");
+  assert.equal(current.flags[0]?.severity, "danger");
+  const [first, second] = current.actions;
+  assert.ok(first?.kind === "config" && first.before.includes(limit.address));
+  assert.ok(second?.kind === "config" && second.after.includes("action fails"));
+  for (const proposal of [view("draft"), view("active"), view("approved")]) {
+    assert.equal(isConfigRecord(proposal), false);
+    assert.deepEqual(decodeConfigTransaction(account, snapshot, { proposal, assets }), current);
+  }
+  assert.equal(isConfigRecord({ ...view("executed"), kind: "vault" }), false);
+});
+
+test("history cannot be projected from a wrong account, creator, index or failed receipt", () => {
+  const expected = view("executed");
+  const account = configAccount(agent, [{ __kind: "ChangeThreshold", newThreshold: 1 }]);
+  const changed: Partial<ProposalView>[] = [
+    { kind: "vault" }, { creator: director }, { index: "8" }, { multisig: newKey },
+    { read: { ...expected.read, match: false } },
+    { pdas: { ...expected.pdas, transaction: newKey } }, { pdas: { ...expected.pdas, proposal: newKey } },
+  ];
+  for (const patch of changed) {
+    assert.throws(() => decodeConfigTransaction(account, snapshot, { proposal: { ...expected, ...patch } }), /differs/);
+  }
+  assert.throws(() => decodeConfigTransaction({ ...account, owner: newKey }, snapshot, { proposal: expected }), /owner/);
 });

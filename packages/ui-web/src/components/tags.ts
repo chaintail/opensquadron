@@ -111,15 +111,24 @@ export const SOURCE_NAMES: Record<Source, string> = {
   phoenix: "Phoenix",
 };
 
+/** Measure the older of publication and observation. Neither clock may lie in the future.
+ * The caller supplies the applicable limit, including any tighter trade-specific policy.
+ */
+export function readingAge(reading: Pick<Reading<unknown>, "observedAt" | "sourceAt" | "stale">, now: UnixMs, freshMs: number) {
+  const { observedAt, sourceAt = observedAt } = reading;
+  const valid = (at: UnixMs) => Number.isSafeInteger(at) && at > 0 && at <= now;
+  const invalid = !valid(observedAt) || !valid(sourceAt);
+  const elapsedMs = invalid ? 0 : now - Math.min(observedAt, sourceAt);
+  return { invalid, elapsedMs, old: invalid || reading.stale || elapsedMs > freshMs };
+}
+
 /**
  * Provider and age, "Pyth 4 s" (Onyx `.tag.prov`): the source in ink, its age secondary. After the
  * reading's freshness limit, or when the reading is marked stale, it turns caution and adds "old".
  */
 export function SourceChip({ reading, now, freshMs, testId }: { reading: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">; now: UnixMs; freshMs: number; testId?: string }): ReactElement {
-  const at = reading.sourceAt ?? reading.observedAt;
-  const elapsed = Math.max(0, now - at);
-  const old = reading.stale || elapsed > freshMs;
-  const when = `${age(elapsed)}${old ? `${NBSP}old` : ""}`;
+  const { elapsedMs, old, invalid } = readingAge(reading, now, freshMs);
+  const when = invalid ? `time${NBSP}invalid` : `${age(elapsedMs)}${old ? `${NBSP}old` : ""}`;
   return h(
     "span",
     { className: old ? "os-src os-src--old" : "os-src", "data-testid": testId },

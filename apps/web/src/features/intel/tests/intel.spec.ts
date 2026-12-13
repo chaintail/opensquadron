@@ -6,6 +6,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { KEYS, MULTISIG, PINNED_NOW, WALLET_NAME, detailPath, injectWallet, injectWatch } from "../../proposals/tests/support.ts";
+import { openFixture } from "../../members/tests/openFixture.ts";
 import type { Scenario } from "./data.ts";
 
 type Who = keyof typeof KEYS | "watch";
@@ -16,7 +17,7 @@ async function open(page: Page, at: string, opts: { scenario?: Scenario; who?: W
   await page.clock.setFixedTime(PINNED_NOW);
   if (opts.who === "watch") await page.addInitScript(injectWatch, KEYS.director);
   else await page.addInitScript(injectWallet, { key: KEYS[opts.who ?? "controller"], name: WALLET_NAME });
-  await page.goto(`/src/features/intel/tests/harness.html?scenario=${opts.scenario ?? "default"}&at=${encodeURIComponent(at)}`);
+  await openFixture(page, `/src/features/intel/tests/harness.html?scenario=${opts.scenario ?? "default"}&at=${encodeURIComponent(at)}`, at.endsWith("/checks") ? "s18" : "s10");
 }
 
 const isDesk = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
@@ -55,6 +56,24 @@ test.describe("panel on S10", () => {
     await expect(page.getByTestId("s10-intel-figure")).toHaveText("0.1% under market");
     await expect(page.getByTestId("s10-ack")).toHaveCount(0);
     await expect(page.getByTestId("s10-approve")).toBeEnabled();
+  });
+
+  test("a gap raises Review and reveals the exact prices without adjusting the direct reference", async ({ page }) => {
+    await open(page, detailPath("10"), { scenario: "gap" });
+    await expect(page.getByTestId("s10-intel-verdict")).toContainText("Review");
+    const warning = page.getByTestId("price-warning");
+    await expect(warning).toContainText("SOL prices differ by 4%");
+    await warning.locator("summary").click();
+    await expect(warning).toContainText("$135.2");
+    await expect(page.getByTestId("s10-intel-row-market.swapMinimum")).toHaveAttribute("data-verdict", "pass");
+    await page.getByTestId("s10-intel-all").click();
+    await expect(page.getByTestId("price-check-SOL")).toHaveAttribute("data-status", "gap");
+  });
+
+  test("a missing direct quote leaves an explicit warning instead of a passing result", async ({ page }) => {
+    await open(page, checksPath("10"), { scenario: "unknownprice" });
+    await expect(page.getByTestId("s18-verdict")).toContainText("Review");
+    await expect(page.getByTestId("price-check-SOL")).toHaveAttribute("data-status", "missing");
   });
 
   test("a new recipient reads Review and a proposal with no checks has no panel", async ({ page }) => {
@@ -125,6 +144,18 @@ test.describe("panel on S10", () => {
 });
 
 test.describe("S18", () => {
+  test("obsolete settings identify the proposer without asserting their current role", async ({ page }) => {
+    await open(page, checksPath("1"), { scenario: "obsolete", who: "watch" });
+    const role = page.getByTestId("s18-check-agent.configProposal");
+    await expect(role).toHaveAttribute("data-verdict", "review");
+    await expect(role).toContainText("Proposer role unknown");
+    await expect(role).toContainText("Proposed by");
+    await expect(role).not.toContainText("Agent");
+    await role.getByRole("button").press("Enter");
+    await expect(role).toHaveAttribute("data-open", "false");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
   test("lists every check with its inputs, sources and ages", async ({ page }) => {
     await open(page, checksPath("9"));
     await expect(page.getByTestId("s18-title")).toHaveText("Checks for #9");

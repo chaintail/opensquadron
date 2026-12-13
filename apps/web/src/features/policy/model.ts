@@ -44,6 +44,7 @@ function bpsToPercentText(bps: string): string {
 export function priceText(value: Exact): string {
   const v = compareExact(value, "1") >= 0 ? 2 : compareExact(value, "0.01") >= 0 ? 4 : 6;
   const p = decimalParts(value, v, "halfEven");
+  if (p.zero && compareExact(value, "0") > 0) return "<$0.000001";
   return `$${p.whole}.${p.fraction}`;
 }
 
@@ -333,7 +334,7 @@ export function validateDraft(d: Draft, previous: PolicyBody | null): Validation
   const base = previous ?? DEFAULT_POLICY;
 
   const spend = d.monthlySpendUsd.trim();
-  if (!MONEY.test(spend)) errors.monthlySpendUsd = W.numberFromOnly(0);
+  if (spend !== previous?.monthlySpendUsd && !MONEY.test(spend)) errors.monthlySpendUsd = W.numberFromOnly(0);
   const runway = whole(d.minRunwayMonths, 0, 120);
   if (runway === null) errors.minRunwayMonths = W.numberFrom(0, 120);
   const single = whole(d.maxSingleAssetPct, 1, 100);
@@ -345,7 +346,7 @@ export function validateDraft(d: Draft, previous: PolicyBody | null): Validation
   const impact = percentToBps(d.maxPoolImpactPct);
   if (impact === null) errors.maxPoolImpactBps = W.numberFrom(0, 100);
   const lev = d.maxLeverage.trim();
-  if (!LEVERAGE.test(lev)) errors.maxLeverage = W.numberFrom(0, 100);
+  if (lev !== previous?.maxLeverage && !LEVERAGE.test(lev)) errors.maxLeverage = W.numberFrom(0, 999.99);
   const perDay = whole(d.maxProposalsPerDay, 0, 100);
   if (perDay === null) errors.agentDailyProposals = W.numberFrom(0, 100);
 
@@ -362,14 +363,14 @@ export function validateDraft(d: Draft, previous: PolicyBody | null): Validation
   const body: PolicyBody = {
     ...base,
     version: (previous?.version ?? 0) + 1,
-    monthlySpendUsd: trimExact(spend),
+    monthlySpendUsd: spend === previous?.monthlySpendUsd ? spend : trimExact(spend),
     minRunwayMonths: runway ?? 0,
     maxSingleAssetPct: single ?? 0,
     maxExecutionDiscountBps: discount ?? 0,
     maxProviderSpreadBps: spread ?? 0,
     maxPoolImpactBps: impact ?? 0,
     hedgeBandPct: bands,
-    maxLeverage: trimExact(lev),
+    maxLeverage: lev === previous?.maxLeverage ? lev : trimExact(lev),
     agent: { ...base.agent, mayPropose: d.mayPropose, maxProposalsPerDay: perDay ?? 0 },
   };
   return { errors, body };
@@ -406,9 +407,9 @@ export function signedPolicy(body: PolicyBody, hash: string, signedBy: Address, 
   return { ...body, hash, signedBy, sig: base58Encode(signature) };
 }
 
-/** True when this key is a human member of the squadron: the only kind of key that signs a policy. */
+/** True when this key has a human vote in this squadron. */
 export function isHumanMember(snapshot: SquadronSnapshot | undefined, key: string | null): boolean {
-  return key !== null && (snapshot?.members.some((m) => m.key === key && m.kind === "human") ?? false);
+  return key !== null && (snapshot?.members.some((m) => m.key === key && m.kind === "human" && m.vote) ?? false);
 }
 
 /** The file a person takes away: the stored policy as written, indented. */

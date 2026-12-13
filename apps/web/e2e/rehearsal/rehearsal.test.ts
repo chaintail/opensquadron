@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import * as multisig from "@sqds/multisig";
+import { SolanaRpc } from "@opensquadron/solana";
 import { SQUADS_PROGRAM_ID, proposalPda } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
 import { createLiveProvider } from "../../src/data/live/index.ts";
@@ -193,6 +194,22 @@ test("endpoint byte mismatch fails closed in both live engine and live provider"
       () => provider.read("useSquadron", { multisig: chain.multisig }, { signal: new AbortController().signal }),
       /did not match|mismatch/i,
     );
+  } finally {
+    await chain.close();
+  }
+});
+
+test("the local RPC pair corroborates the current and expired blockhash windows", async () => {
+  const chain = await startRehearsalChain();
+  try {
+    const rpc = new SolanaRpc([...chain.endpoints]);
+    const { lastValidBlockHeight } = await rpc.getLatestBlockhash();
+    const expiry = () => rpc.checkBlockhashExpiry(lastValidBlockHeight, { commitment: "confirmed" });
+    assert.equal((await expiry()).state, "valid");
+    chain.advanceClock({ slots: 150n, secs: 60n });
+    assert.equal((await expiry()).state, "valid");
+    chain.advanceClock({ slots: 1n, secs: 1n });
+    assert.equal((await expiry()).state, "expired");
   } finally {
     await chain.close();
   }

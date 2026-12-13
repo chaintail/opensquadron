@@ -4,13 +4,18 @@ import SwiftUI
 /// and biometric app lock. Built from stock inset grouped `List`.
 public struct SettingsScreen: View {
     @ObservedObject private var store: SettingsStore
+    private let openNotifications: (() -> Void)?
 
     @State private var editingSlot: EndpointSlot?
     @State private var editingServer = false
     @State private var pickingExplorer = false
 
-    public init(store: SettingsStore = .shared, initialEditingSlot: EndpointSlot? = nil) {
+    public init(
+        store: SettingsStore = .shared, initialEditingSlot: EndpointSlot? = nil,
+        openNotifications: (() -> Void)? = nil
+    ) {
         self.store = store
+        self.openNotifications = openNotifications
         _editingSlot = State(initialValue: initialEditingSlot)
     }
 
@@ -34,8 +39,7 @@ public struct SettingsScreen: View {
             networkSection
             deviceSection
         }
-        .listStyle(.insetGrouped)
-        .kitImmediateTouches()
+        .treasuryList()
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityElement(children: .contain)
@@ -98,15 +102,16 @@ public struct SettingsScreen: View {
                     Text(testing ? "Testing" : "Test endpoints")
                         .font(.body.weight(.medium))
                 }
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .disabled(testing)
             .kitTestId("s02-rpc-test")
         } header: {
-            Text("Endpoints")
+            Text("RPC endpoints")
         } footer: {
             endpointFooter
+            Text("Your phone checks the same accounts with two independent providers before signing.")
         }
     }
 
@@ -195,7 +200,7 @@ public struct SettingsScreen: View {
             switch verdict {
             case .agree(let slot):
                 Label {
-                    Text("Both endpoints answer and agree at slot \(SettingsProbe.slotText(slot)).")
+                    Text("Test account matched. Latest slot \(SettingsProbe.slotText(slot)).")
                         .monospacedDigit()
                 } icon: {
                     Image(systemName: "checkmark.circle.fill")
@@ -233,7 +238,7 @@ public struct SettingsScreen: View {
             Button {
                 editingServer = true
             } label: {
-                LabeledContent("Server") {
+                LabeledContent("Valuation server") {
                     HStack(spacing: 6) {
                         Text(store.settings.serverUrl.isEmpty ? "None" : SettingsProbe.shortHost(store.settings.serverUrl, maxChars: 28))
                             .kitText(store.settings.serverUrl.isEmpty ? OSType.body : OSType.mono)
@@ -246,7 +251,7 @@ public struct SettingsScreen: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .frame(minHeight: 32)
+                .frame(minHeight: TreasuryStyle.target)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -270,7 +275,7 @@ public struct SettingsScreen: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .frame(minHeight: 32)
+                .frame(minHeight: TreasuryStyle.target)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -279,16 +284,43 @@ public struct SettingsScreen: View {
     }
 
     private var deviceSection: some View {
-        Section("Device") {
+        Section {
+            if let openNotifications {
+                Button(action: openNotifications) {
+                    HStack {
+                        Label("Notifications", systemImage: "bell")
+                        Spacer()
+                        Image(systemName: "chevron.forward")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(.tertiaryLabel))
+                            .accessibilityHidden(true)
+                    }
+                    .frame(minHeight: TreasuryStyle.target)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Choose which squadron updates reach this device.")
+                .kitTestId("s02-notifications")
+            }
             Toggle(
                 isOn: Binding(
                     get: { store.settings.appLockEnabled },
                     set: { next in Task { await store.setAppLock(next) } }
                 )
             ) {
-                Label(store.biometrics.label, systemImage: store.biometrics.symbolName)
+                Label("App lock", systemImage: store.biometrics.symbolName)
             }
+            .tint(TreasuryStyle.solid)
+            .disabled(store.changingAppLock)
             .kitTestId("s02-app-lock")
+        } header: {
+            Text("Device")
+        } footer: {
+            if store.appLockChangeFailed {
+                Text("App lock didn’t change. Authenticate on this device to try again.")
+            } else {
+                Text("Require authentication when you open OpenSquadron or return to it.")
+            }
         }
     }
 }
@@ -451,6 +483,7 @@ public struct EndpointEditSheet: View {
         validationError = nil
         let result = await SettingsProbe.probe(endpoint: normalized, transport: transport)
         testing = false
+        guard normalized == normalizedURL else { return }
         testedURL = normalized
         outcome = result
     }
@@ -507,7 +540,7 @@ private struct ServerEditSheet: View {
                         .foregroundStyle(.primary)
                         .kitTestId("s02-server-error")
                     } else {
-                        Text("Leave empty to use RPC endpoints without a server.")
+                        Text("Optional. This server sees the multisig address and provides balances and prices. Signing uses only your two RPC endpoints.")
                     }
                 }
 
@@ -558,7 +591,7 @@ private struct ExplorerPickerSheet: View {
                                     .foregroundStyle(Color.accentColor)
                             }
                         }
-                        .frame(minHeight: 32)
+                        .frame(minHeight: TreasuryStyle.target)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

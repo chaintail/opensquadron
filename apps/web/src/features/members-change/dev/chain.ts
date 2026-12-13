@@ -10,13 +10,14 @@ import { accounts } from "@sqds/multisig";
 import type { AccountInfo, Address, ProgramAccountFilter, ReadOptions, Rpc, SquadronSnapshot, VerifiedRead } from "@opensquadron/contracts";
 import { SQUADS_PROGRAM_ID, spendingLimitPda } from "@opensquadron/squads";
 import { sha256Hex } from "@opensquadron/txcheck";
+import { VERIFIED_TOKENS } from "../../../data/live/tokens.ts";
 import { createBank } from "../../send/dev/bank.ts";
 import type { BankMember } from "../../send/dev/bank.ts";
 import type { Device, DeviceRpc } from "../engine.ts";
 
 const SLOT = 4_000;
 const PERIODS = { oneTime: 0, day: 1, week: 2, month: 3 } as const;
-const ENDPOINTS: [string, string] = ["bank:one", "bank:two"];
+const ENDPOINTS: [string, string] = ["https://one.invalid", "https://two.invalid"];
 
 function b64(bytes: Uint8Array): string {
   let s = "";
@@ -57,7 +58,7 @@ export function createDevChain(a: { snapshot: SquadronSnapshot; key: Address }):
     members,
     rentCollector: a.snapshot.rentCollector,
     vaultLamports: 0n,
-    tokens: [],
+    tokens: [...VERIFIED_TOKENS.values()].filter((t) => t.mint !== "SOL").map((t) => ({ mint: t.mint, decimals: t.decimals, raw: 0n })),
   }, { confirmDelayMs: 200 });
 
   const limits = new Map<Address, AccountInfo>();
@@ -89,12 +90,25 @@ export function createDevChain(a: { snapshot: SquadronSnapshot; key: Address }):
   };
 
   const base = bank.rpc;
+  const payer: AccountInfo = { address: a.key, owner: PublicKey.default.toBase58(), lamports: "2000000000", executable: false, dataB64: "", slot: SLOT };
+  const get = async (address: Address) => limits.get(address) ?? (address === payer.address ? payer : base.getAccount(address));
   const withLimits: DeviceRpc = {
     ...base,
-    getAccount: async (address) => limits.get(address) ?? (await base.getAccount(address)),
-    getAccounts: async (list) => Promise.all(list.map(async (address) => limits.get(address) ?? (await base.getAccount(address)))),
+    endpoint: ENDPOINTS[0],
+    getAccount: get,
+    getAccounts: async (list) => Promise.all(list.map(get)),
+    // The offline bank simulates config compute only. Model the payer debit as a fixed fixture so
+    // the same signed-wire cost and drift gates run in development, without any live RPC calls.
+    simulate: async (wire, options) => {
+      const result = await base.simulate(wire, options);
+      if (result.accounts && options.accounts) {
+        result.accounts = result.accounts.map((info, i) => options.accounts?.[i] === payer.address
+          ? { ...payer, lamports: (BigInt(payer.lamports) - 2_005_000n).toString() } : info);
+      }
+      return result;
+    },
     readVerified: async (list: Address[], _o?: ReadOptions) => {
-      const accountsRead = await Promise.all(list.map(async (address) => limits.get(address) ?? (await base.getAccount(address))));
+      const accountsRead = await Promise.all(list.map(get));
       const read: VerifiedRead = { match: true, endpoints: [...ENDPOINTS], accounts: accountsRead.map((info, i) => receipt(info, list[i] as Address)) };
       return { accounts: accountsRead, read };
     },

@@ -5,7 +5,7 @@
 @import "@opensquadron/ui-tokens/tokens.css";
 
 .ab {
-  max-width: var(--layout-reading-max);
+  max-width: var(--layout-content-max);
   margin: 0 auto;
   padding-bottom: var(--spacing-5);
 }
@@ -17,13 +17,75 @@
   gap: var(--spacing-3);
   margin: 0 0 var(--spacing-3);
 }
-.ab-title {
-  flex: 1 1 100%;
+.ab-title,
+.ab-add h2,
+.ab-head p {
   margin: 0;
 }
+.ab-owner summary {
+  cursor: pointer;
+}
+.ab-owner,
+.ab-head p {
+  margin-top: var(--spacing-1);
+  color: var(--color-text-secondary);
+}
+.ab-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: var(--spacing-4);
+}
+.ab-contacts {
+  display: grid;
+  gap: var(--spacing-3);
+  min-width: 0;
+}
+.ab-source {
+  display: flex;
+  gap: var(--spacing-3);
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: var(--color-text-secondary);
+}
+.ab-vault {
+  min-height: var(--layout-touch-target-ios);
+  border: 1px solid var(--color-line-subtle);
+  border-radius: var(--radius-md);
+  padding: 0 var(--spacing-2);
+  background: var(--color-surface-sunken);
+  color: var(--color-you-base);
+  cursor: pointer;
+}
+.ab-send {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-you-base);
+  text-decoration: none;
+  min-height: var(--layout-touch-target-ios);
+  min-width: var(--layout-touch-target-ios);
+}
+.ab-count {
+  color: var(--color-text-secondary);
+}
+.ab-send:focus-visible,
+.ab-vault:focus-visible,
+.ab-open:focus-visible,
+.ab-preview-item:has(:focus-visible) {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--spacing-1);
+  border-radius: var(--radius-sm);
+}
 @media (min-width: 900px) {
-  .ab-title {
-    flex: 1 1 auto;
+  .ab-workspace {
+    grid-template-columns: minmax(0, 39fr) minmax(0, 61fr);
+    gap: var(--spacing-6);
+  }
+  .ab-add {
+    position: sticky;
+    top: calc(var(--layout-top-bar) + var(--spacing-4));
   }
 }
 .ab-headtools {
@@ -57,16 +119,28 @@
 }
 .ab-note--row {
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
 }
 
+.ab-note--row > div {
+  flex: 1 1 min(70%, var(--layout-reading-max));
+}
+.ab-note,
+.ab-note > *,
+.ab-preview-item > *,
+.ab-edit,
+.ab-add {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .ab-add {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-3);
   padding: var(--spacing-4);
-  margin: 0 0 var(--spacing-4);
+  margin: 0;
 }
 .ab-field {
   min-width: 0;
@@ -92,9 +166,6 @@
   border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-sm);
   color: var(--color-text-primary);
-}
-.ab-box--top {
-  align-items: flex-start;
 }
 .ab-box:has(:focus-visible) {
   border-color: var(--color-focus);
@@ -158,12 +229,10 @@
 }
 .ab-name {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .ab-key {
-  color: var(--color-text-muted);
+  color: var(--color-text-secondary);
   overflow-wrap: anywhere;
   word-break: break-all;
 }
@@ -174,6 +243,8 @@
   gap: var(--spacing-4);
 }
 .ab-full {
+  display: block;
+  user-select: all;
   margin: 0;
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
@@ -183,4 +254,35 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--spacing-3);
+}
+
+.ab-preview-list {
+  padding: 0;
+  margin: var(--spacing-3) 0;
+  list-style: none;
+}
+.ab-preview-item {
+  display: flex;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) 0;
+  min-height: var(--layout-touch-target-ios);
+  align-items: center;
+  cursor: pointer;
+  border-bottom: 1px solid var(--color-line-subtle);
+}
+.ab-preview-item input {
+  flex: none;
+  width: var(--layout-icon);
+  height: var(--layout-icon);
+  accent-color: var(--color-you-base);
+}
+.ab-pair > .os-btn {
+  height: auto;
+  min-height: var(--layout-control-height);
+  white-space: normal;
+  padding-inline: var(--spacing-2);
+}
+.ab-edit [data-testid="ab-confirm-remove"] {
+  color: var(--color-verdict-stop);
+  background: var(--color-verdict-stop-wash);
 }

@@ -160,6 +160,7 @@ test("number text", () => {
   assert.equal(priceText("130.054"), "$130.05");
   assert.equal(priceText("0.4"), "$0.4000");
   assert.equal(priceText("0.00421"), "$0.004210");
+  assert.equal(priceText("0.0000000007"), "<$0.000001");
   assert.equal(wholeUsd("4210000.4"), "$4,210,000");
   assert.equal(shortHash("9f2c41ab0000000000000000000000000000000000000000000000000000" + "7e10"), "9f2c41ab…7e10");
 });
@@ -279,4 +280,11 @@ test("liquidity value sits below mark value and the gap reads in percent of mark
 test("the attribution line and link equal the G-CG1 file", () => {
   const file = readFileSync(new URL("../../../../../docs/listings/coingecko-attribution.md", import.meta.url), "utf8");
   assert.ok(file.includes(`"${ATTRIBUTION.text}" (link: ${ATTRIBUTION.url})`), "the file carries the same line with the same link");
+});
+
+test("editing another rule preserves exact signed amounts even beyond the editor precision", () => {
+  const precise = { ...body, monthlySpendUsd: "1250.0001", maxLeverage: "2.000" };
+  const draft = draftFrom(precise);
+  draft.maxSingleAssetPct = "72";
+  assert.deepEqual(validateDraft(draft, precise).body, { ...precise, version: precise.version + 1, maxSingleAssetPct: 72 });
 });

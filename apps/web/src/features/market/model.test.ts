@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import type { CallLogEntry, ValuedBalance } from "@opensquadron/contracts";
+import { VERIFIED_USDC_MINT as U, VERIFIED_USDT_MINT as T } from "../../data/live/tokens.ts";
 import { ATTRIBUTION_LINE, ATTRIBUTION_URL } from "./attribution.ts";
-import { chipText, dayChange, fearText, groups, heldAssets, logText, oldest, peg, priceText, shortMoney, statusText } from "./model.ts";
+import { assetRoute, endpointPath, chipText, dayChange, fearText, groups, heldAssets, logText, oldest, summaryReading, peg, priceText, shortMoney, statusText } from "./model.ts";
 
 const NOW = 1_796_385_604_000;
 const NB = " ";
@@ -11,15 +12,35 @@ const bal = (mint: string, symbol: string, valueUsd: string | undefined, extra: 
   holder: "vault", vaultIndex: 0, owner: "B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL", asset: { mint, symbol, decimals: 6 }, amount: "1", ...(valueUsd ? { valueUsd } : {}), ...extra,
 });
 
-test("held assets: one entry per mint, largest value first, unpriced last", () => {
-  const rows = heldAssets([bal("A", "AAA", "10"), bal("B", "BBB", "900.5"), bal("A", "AAA", "5.25"), bal("C", "CCC", undefined), bal("Z", "ZERO", "1", { amount: "0" })]);
-  assert.deepEqual(rows.map((r) => [r.symbol, r.valueUsd]), [["BBB", "900.5"], ["AAA", "15.25"], ["CCC", "0"]]);
+const unknownMint = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+test("sort complete totals first and never label an unpriced or partly priced holding zero", () => {
+  const rows = heldAssets([bal(U, "AAA", "10"), bal(T, "BBB", "900.5"), bal(U, "AAA", "5.25"), bal(unknownMint, "CCC", undefined), bal(U, "ZERO", "1", { amount: "0" })]);
+  assert.deepEqual(rows.map((r) => [r.mint, r.valueUsd]), [[T, "900.5"], [U, "15.25"], [unknownMint, undefined]]);
+  const [partial] = heldAssets([bal(U, "USDC", "10", { liquidityAdjustedUsd: "9" }), bal(U, "USDC", undefined)]);
+  assert.equal(partial?.valueUsd, undefined);
+  assert.equal(partial?.liquidityUsd, undefined);
 });
 
-test("held assets: stablecoins are marked and liquidity value is carried", () => {
-  const rows = heldAssets([bal("U", "USDC", "100"), bal("T", "SBR", "1500", { liquidityAdjustedUsd: "1224" })]);
-  assert.equal(rows.find((r) => r.symbol === "USDC")?.stable, true);
-  assert.equal(rows.find((r) => r.symbol === "SBR")?.liquidityUsd, "1224");
+test("a spoofed symbol cannot steal a stable label, route or price", () => {
+  const rows = heldAssets([bal(U, "Untrusted", "100"), bal(unknownMint, "USDC", "1500", { liquidityAdjustedUsd: "1224" }), bal("constructor", "USDC", "0")]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1]!.stable, true);
+  assert.equal(rows[0]!.stable, false);
+  assert.equal(rows[0]!.liquidityUsd, "1224");
+  assert.deepEqual(rows.map(assetRoute), [unknownMint, "USDC"]);
+});
+
+test("old, incomplete and future day series never stand in for a day change", () => {
+  for (const [start, end] of [[-5, 0], [-172_800_000, -86_400_000], [-86_400_000, 1]] as const)
+    assert.equal(dayChange([{ t: NOW + start, price: "1" }, { t: NOW + end, price: "2" }], NOW), null);
+  assert.equal(priceText("0.00000000001"), "<$0.000001");
+});
+
+test("private paths and old successful calls are never exposed as live", () => {
+  assert.equal(endpointPath("https://priv.example/v3/tokens/" + U + "?secret"), "/v3/tokens/…");
+  assert.equal(endpointPath("https://priv.example/secret/path"), "/…/…");
+  assert.equal(endpointPath("NOT A URL"), "Private endpoint");
+  assert.equal(groups([live("cmc", "/v2/quotes/latest", 500_000)], { readings: [] }, NOW)[0]?.status, "cached");
 });
 
 test("day change is exact and signed", () => {
@@ -67,6 +88,19 @@ test("reading chips say old after the freshness limit or when stale", () => {
   assert.equal(oldest([{ observedAt: 5 }, { observedAt: 2 }, { observedAt: 9 }])?.observedAt, 2);
 });
 
+test("a longer-lived source cannot mask an invalid clock or expired quote", () => {
+  const keyed = { source: "cmc" as const, observedAt: NOW - 120_000, stale: false };
+  const fast = { source: "pyth" as const, observedAt: NOW - 60_001, sourceAt: NOW, stale: false };
+  const invalid = { ...fast, observedAt: NOW + 1 };
+  assert.equal(summaryReading([keyed, fast], NOW), fast);
+  assert.equal(summaryReading([fast, invalid], NOW), invalid);
+  assert.equal(chipText(keyed, NOW), `CMC${NB}2${NB}min`);
+  assert.equal(chipText(keyed, NOW + 1), `CMC${NB}2${NB}min${NB}old`);
+  assert.equal(chipText(fast, NOW), `Pyth${NB}1${NB}min${NB}old`);
+  assert.equal(chipText(invalid, NOW), `Pyth${NB}time invalid`);
+  assert.equal(chipText({ ...fast, sourceAt: 0 }, NOW), `Pyth${NB}time invalid`);
+});
+
 test("status words", () => {
   assert.equal(statusText(200), `OK${NB}200`);
   assert.equal(statusText(403), `Refused${NB}403`);
@@ -80,17 +114,17 @@ const live = (provider: "cmc" | "coingecko", path: string, ago: number, extra: P
 });
 
 test("groups: server rows fill the two keyed providers, in the spec's order", () => {
-  const out = groups([live("coingecko", "/b", 5000), live("cmc", "/v2/q", 13_000), live("cmc", "/v1/a", 30_000)], { readings: [] }, NOW);
+  const out = groups([live("coingecko", "/price", 5000), live("cmc", "/v2/quotes", 13_000), live("cmc", "/v1/info", 30_000)], { readings: [] }, NOW);
   assert.deepEqual(out.map((g) => g.id), ["cmc", "coingecko"]);
-  assert.deepEqual(out[0]!.rows.map((r) => r.path), ["/v1/a", "/v2/q"]);
+  assert.deepEqual(out[0]!.rows.map((r) => r.path), ["/v1/info", "/v2/quotes"]);
   assert.equal(out[0]!.status, "live");
   assert.equal(out[0]!.rows[1]!.lastLiveAt, NOW - 13_000 + 100);
 });
 
 test("groups: refused with a last good call stays live, with no good call it is not in the plan", () => {
-  const out = groups([live("cmc", "/ok", 1000), live("cmc", "/r", 1000, { status: 403, lastLiveAt: NOW - 60_000 }), live("cmc", "/p", 1000, { status: 403, lastLiveAt: undefined })], { readings: [] }, NOW);
+  const out = groups([live("cmc", "/price", 1000), live("cmc", "/range", 1000, { status: 403, lastLiveAt: NOW - 60_000 }), live("cmc", "/latest", 1000, { status: 403, lastLiveAt: undefined })], { readings: [] }, NOW);
   const rows = Object.fromEntries(out[0]!.rows.map((r) => [r.path, r.state]));
-  assert.deepEqual(rows, { "/ok": "ok", "/r": "refused", "/p": "notInPlan" });
+  assert.deepEqual(rows, { "/price": "ok", "/range": "refused", "/latest": "notInPlan" });
   assert.equal(out[0]!.status, "live");
 });
 
@@ -125,11 +159,11 @@ test("groups: a squadron read that did not land shows its endpoint as failed, ne
 });
 
 test("the call log copies as text, newest first", () => {
-  const text = logText([live("cmc", "/old", 9000), live("coingecko", "/new", 1000)]);
+  const text = logText([live("cmc", "/historical", 9000), live("coingecko", "/latest", 1000)]);
   const lines = text.split("\n");
   assert.equal(lines[0], "Time\tProvider\tEndpoint\tStatus\tLatency");
-  assert.match(lines[1]!, /Coingecko\t\/new\tOK 200\t100 ms$/);
-  assert.match(lines[2]!, /CoinMarketCap\t\/old/);
+  assert.match(lines[1]!, /Coingecko\t\/latest\tOK 200\t100 ms$/);
+  assert.match(lines[2]!, /CoinMarketCap\t\/historical/);
 });
 
 test("the attribution is the line and link of the G-CG1 file", () => {

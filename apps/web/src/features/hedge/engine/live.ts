@@ -7,6 +7,7 @@ import "../../../data/live/runtime.ts";
 import { SolanaRpc } from "@opensquadron/solana";
 import { createJupiterReader } from "@opensquadron/venue-jupiter";
 import { quote as phoenixQuote } from "@opensquadron/venue-phoenix";
+import { verifiedRpc } from "../../../data/live/verified.ts";
 import { createBroadcastPair } from "../../../data/live/broadcast.ts";
 import type { HedgeEngine } from "./types.ts";
 
@@ -28,10 +29,15 @@ export function createLiveEngine(pair: readonly [string, string] | null): HedgeE
     return createBroadcastPair(pair);
   };
   return {
-    quote: (request, market) => market.venue === "phoenix"
-      ? phoenixQuote({ rpc: rpc(), now: Date.now() }, request)
-      : reader.quote({ rpc: rpc(), now: Date.now() }, request),
+    quote: (request, market) => {
+      // Both hosted and direct modes get the executable quote entirely from the device's pair.
+      const ctx = { rpc: verifiedRpc(rpc(), new AbortController().signal), now: Date.now() };
+      return market.venue === "phoenix" ? phoenixQuote(ctx, request) : reader.quote(ctx, request);
+    },
     rpc,
+    async registration(vault) {
+      return (await import("./funding.ts")).previewFunding(rpc(), vault);
+    },
     broadcastPair,
     now: () => Date.now(),
     confirmPollMs: 1000,

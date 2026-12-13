@@ -10,6 +10,27 @@ public enum ProposalsLoadState: Equatable, Sendable {
     case error(String)
 }
 
+private struct ProposalScope: Equatable {
+    let multisig: String?
+    let viewer: ProposalViewer
+    let primary: String
+    let secondary: String?
+}
+
+struct SubmissionStatus: Equatable, Identifiable {
+    enum State: Equatable {
+        case interrupted, pending, checking, confirmed, failed, expired
+
+        var isSettled: Bool {
+            self == .confirmed || self == .failed || self == .expired
+        }
+    }
+
+    let record: PendingSubmissionRecord
+    var state: State
+    var id: String { "\(record.index)/\(record.action.rawValue)/\(record.signature ?? "wallet")" }
+}
+
 /// Active sign sheet request opened from S10.
 public struct ActiveSignRequest: Identifiable, Equatable {
     public let id: String
@@ -42,6 +63,15 @@ public final class ProposalsStore: ObservableObject {
     @Published public var venueContexts: [String: ProposalVenueContext] = [:]
     @Published public var loadState: ProposalsLoadState = .loading
     @Published public var viewer: ProposalViewer
+    @Published private(set) var scopeID = UUID()
+    @Published private(set) var submissions: [SubmissionStatus] = []
+    private let pendingStore: any PendingSubmissionStoring
+    private var liveScope: ProposalScope?
+    private var readID = UUID()
+    private var statusRun: UUID?
+    private var signingControllers = NSHashTable<SignSessionController>.weakObjects()
+
+    var selectedMultisig: String? { liveScope?.multisig ?? snapshot?.multisig.value }
 
     #if DEBUG
     @Published public var debugPresentedSignRequest: ActiveSignRequest? = nil
@@ -55,7 +85,8 @@ public final class ProposalsStore: ObservableObject {
     public private(set) var signCompositionError: String?
     public let reloadHandler: (() async -> Void)?
 
-    private var liveReloadHandler: (() async -> Void)?
+    private var liveReloadHandler: ((String?) async -> Void)?
+    private var detailIndex: String?
     private var cancellables: Set<AnyCancellable> = []
 
     /// Release composition wired to the real deeplink wallet (`DeeplinkWalletManager.shared`),
@@ -68,6 +99,7 @@ public final class ProposalsStore: ObservableObject {
         squadrons: SquadronsStore = .shared,
         wallet: any SignWallet = DeeplinkWalletManager.shared,
         rpcTransport: (any RpcTransport)? = nil,
+        pendingStore: any PendingSubmissionStoring = FilePendingSubmissionStore.shared,
         nowOverrideMs: Int64? = nil
     ) -> ProposalsStore {
         let store = ProposalsStore(
@@ -75,7 +107,8 @@ public final class ProposalsStore: ObservableObject {
             viewer: Self.viewer(for: identity.mode),
             nowOverrideMs: nowOverrideMs,
             wallet: wallet,
-            signBackend: nil
+            signBackend: nil,
+            pendingStore: pendingStore
         )
         store.attachLiveBindings(
             identity: identity,
@@ -103,60 +136,88 @@ public final class ProposalsStore: ObservableObject {
         squadrons: SquadronsStore,
         rpcTransport: (any RpcTransport)?
     ) {
-        rebuildLiveSignBackend(settings: settings.settings, transport: rpcTransport)
-
-        settings.$settings
-            .dropFirst()
-            .sink { [weak self] next in
-                self?.rebuildLiveSignBackend(settings: next, transport: rpcTransport)
+        // Use the emitted values. @Published delivers to subscribers before the property is set.
+        Publishers.CombineLatest4(settings.$settings, identity.$mode, squadrons.$book, squadrons.$listedItems)
+            .sink { [weak self] settings, mode, book, items in
+                guard let self else { return }
+                let keys = book.roster(listed: items.map(\.multisig.value)).active
+                let selection = book.current.flatMap { keys.contains($0) ? $0 : nil } ?? keys.first
+                let scope = ProposalScope(
+                    multisig: selection, viewer: Self.viewer(for: mode),
+                    primary: settings.primaryEndpoint, secondary: settings.secondaryEndpoint
+                )
+                guard scope != self.liveScope else { return }
+                self.liveScope = scope
+                self.scopeID = UUID()
+                self.statusRun = nil
+                self.readID = UUID()
+                self.detailIndex = nil
+                for controller in self.signingControllers.allObjects { controller.invalidate() }
+                self.signingControllers.removeAllObjects()
+                self.viewer = scope.viewer
+                self.snapshot = nil
+                self.proposals = []
+                self.settlements = [:]
+                self.venueContexts = [:]
+                self.positions = []
+                self.submissions = []
+                self.loadState = selection == nil ? .loaded : .loading
+                self.rebuildLiveSignBackend(settings: settings, transport: rpcTransport)
+                self.restoreSubmissions()
             }
             .store(in: &cancellables)
 
-        identity.$mode
-            .dropFirst()
-            .sink { [weak self] next in
-                self?.viewer = Self.viewer(for: next)
-            }
-            .store(in: &cancellables)
-
-        liveReloadHandler = { [weak self, weak settings, weak squadrons] in
-            guard let self, let settings else { return }
-            self.rebuildLiveSignBackend(settings: settings.settings, transport: rpcTransport)
+        liveReloadHandler = { [weak self, settings] index in
+            guard let self else { return }
             if let err = self.signCompositionError {
                 self.loadState = .error(err)
                 return
             }
-            guard let multisig = squadrons?.currentMultisig, !multisig.isEmpty else {
-                self.snapshot = nil
-                self.proposals = []
+            guard let multisig = self.liveScope?.multisig, !multisig.isEmpty else {
                 self.loadState = .loaded
                 return
             }
-            self.loadState = self.proposals.isEmpty ? .loading : self.loadState
+            let request = UUID()
+            self.readID = request
+            if self.proposals.isEmpty { self.loadState = .loading }
             do {
                 let reader = try LiveChainComposition.makeReader(
                     settings: settings.settings,
                     transport: rpcTransport,
                     nowProvider: { [nowOverrideMs = self.nowOverrideMs] in nowOverrideMs ?? KitTime.unixMs(Date()) }
                 )
-                let loaded = try await reader.loadSquadronHomeAndProposals(multisig: multisig)
+                let loaded = try await reader.loadSquadronHomeAndProposals(multisig: multisig, includingIndex: index)
+                guard request == self.readID, !Task.isCancelled else { return }
+                guard loaded.snapshot.multisig.value == multisig,
+                      loaded.proposals.allSatisfy({ $0.multisig.value == multisig && $0.read.match })
+                else {
+                    self.failLiveRead(ProposalWords.mismatchTitle)
+                    return
+                }
                 self.snapshot = loaded.snapshot
                 self.proposals = loaded.proposals
                 self.loadState = .loaded
-            } catch let mismatch as VerificationMismatchError {
-                _ = mismatch
-                self.loadState = .error(ProposalWords.mismatchTitle)
             } catch {
-                self.loadState = .error(error.localizedDescription.isEmpty ? ProposalWords.readError : error.localizedDescription)
+                guard request == self.readID, !Task.isCancelled else { return }
+                self.failLiveRead(error is VerificationMismatchError ? ProposalWords.mismatchTitle : ProposalWords.readError)
             }
         }
+    }
+
+    private func failLiveRead(_ message: String) {
+        snapshot = nil
+        proposals = []
+        loadState = .error(message)
+        for controller in signingControllers.allObjects { controller.invalidate() }
+        signingControllers.removeAllObjects()
     }
 
     private func rebuildLiveSignBackend(settings: AppSettings, transport: (any RpcTransport)?) {
         do {
             let backend = try LiveChainComposition.makeSignBackend(
                 settings: settings,
-                transport: transport
+                transport: transport,
+                nowProvider: { [nowOverrideMs] in nowOverrideMs ?? KitTime.unixMs(Date()) }
             )
             self.signBackend = backend
             self.signCompositionError = nil
@@ -180,6 +241,7 @@ public final class ProposalsStore: ObservableObject {
         nowOverrideMs: Int64? = nil,
         wallet: (any SignWallet)? = nil,
         signBackend: (any SignChainBackend)? = nil,
+        pendingStore: any PendingSubmissionStoring = InMemoryPendingSubmissionStore(),
         reloadHandler: (() async -> Void)? = nil
     ) {
         self.snapshot = snapshot
@@ -192,6 +254,7 @@ public final class ProposalsStore: ObservableObject {
         self.nowOverrideMs = nowOverrideMs
         self.wallet = wallet
         self.signBackend = signBackend
+        self.pendingStore = pendingStore
         self.reloadHandler = reloadHandler
     }
 
@@ -199,12 +262,98 @@ public final class ProposalsStore: ObservableObject {
         nowOverrideMs ?? KitTime.unixMs(Date())
     }
 
+    private var currentSigner: String? {
+        guard viewer.canSign, let key = viewer.key, let identity = wallet?.identity,
+              identity.publicKey == key, identity.walletName == viewer.walletName else { return nil }
+        return key
+    }
+
+    private func restoreSubmissions() {
+        guard let multisig = selectedMultisig, let signer = currentSigner else {
+            submissions = []
+            return
+        }
+        let records = pendingStore.loadPending(multisig: multisig, signer: signer)
+        let settled = submissions.filter { row in
+            row.state.isSettled && row.record.multisig == multisig && row.record.signer == signer
+                && !records.contains { $0.index == row.record.index && $0.action == row.record.action }
+        }
+        submissions = records.map { record in
+            SubmissionStatus(record: record, state: record.stage == .awaitingWallet ? .interrupted : .pending)
+        } + settled
+    }
+
+    private func isOwned(_ record: PendingSubmissionRecord) -> Bool {
+        signingControllers.allObjects.contains { $0.owns(record) }
+    }
+
+    /// Called on startup, foreground unlock and list re-entry. Only read status for saved
+    /// signatures. A wallet callback without the in-memory review can never authorize a send.
+    public func resumePending() async {
+        guard statusRun == nil, !Task.isCancelled else { return }
+        restoreSubmissions()
+        guard let backend = signBackend, let signer = currentSigner else { return }
+        let run = UUID()
+        statusRun = run
+        defer {
+            if statusRun == run {
+                statusRun = nil
+                restoreSubmissions()
+            }
+        }
+        var settled = false
+        for row in submissions where row.state == .pending {
+            let record = row.record
+            guard statusRun == run, !Task.isCancelled, signer == currentSigner else { return }
+            guard let signature = record.signature, !isOwned(record),
+                  let index = submissions.firstIndex(of: row)
+            else { continue }
+            submissions[index].state = .checking
+            let outcome = try? await backend.checkSignatureStatus(
+                signature, lastValidBlockHeight: record.lastValidBlockHeight
+            )
+            guard statusRun == run, !Task.isCancelled, signer == currentSigner else { return }
+            guard !isOwned(record), let position = submissions.firstIndex(where: { $0.record == record }) else {
+                continue
+            }
+            let state: SubmissionStatus.State
+            switch outcome {
+            case .landed(let status) where status.signature == signature: state = .confirmed
+            case .failedOnChain(_, let status) where status.signature == signature: state = .failed
+            case .expired: state = .expired
+            default: state = .pending
+            }
+            if state.isSettled, pendingStore.clearIfMatching(record) {
+                submissions[position].state = state
+                settled = true
+            } else {
+                submissions[position].state = .pending
+            }
+        }
+        if settled, statusRun == run, !Task.isCancelled { await liveReloadHandler?(detailIndex) }
+    }
+
+    func dismissSubmission(_ row: SubmissionStatus) {
+        guard submissions.contains(row), row.record.signer == currentSigner,
+              row.record.multisig == selectedMultisig, !isOwned(row.record) else { return }
+        if row.state == .interrupted {
+            guard row.record.stage == .awaitingWallet, pendingStore.clearIfMatching(row.record) else { return }
+        } else if !row.state.isSettled {
+            return
+        }
+        submissions.removeAll { $0 == row }
+    }
+
     public func proposal(multisig: String, index: String) -> ProposalView? {
-        proposals.first { $0.multisig.value == multisig && $0.index.value == index }
+        guard selectedMultisig == multisig, snapshot?.multisig.value == multisig, loadState == .loaded else {
+            return nil
+        }
+        return proposals.first { $0.multisig.value == multisig && $0.index.value == index }
     }
 
     public func proposal(index: String) -> ProposalView? {
-        proposals.first { $0.index.value == index }
+        guard let multisig = selectedMultisig else { return nil }
+        return proposal(multisig: multisig, index: index)
     }
 
     public func venueContext(for proposal: ProposalView) -> ProposalVenueContext {
@@ -233,13 +382,20 @@ public final class ProposalsStore: ObservableObject {
         return proposals.filter { ProposalModel.needsYou($0, snapshot: snapshot, viewer: viewer, nowMs: now) }.count
     }
 
+    func openProposals(index: String? = nil) async {
+        detailIndex = index
+        await resumePending()
+        guard !Task.isCancelled else { return }
+        if liveReloadHandler != nil || loadState == .loading { await reload() }
+    }
+
     public func reload() async {
         if let reloadHandler {
             await reloadHandler()
             return
         }
         if let liveReloadHandler {
-            await liveReloadHandler()
+            await liveReloadHandler(detailIndex)
             return
         }
         #if DEBUG
@@ -253,7 +409,8 @@ public final class ProposalsStore: ObservableObject {
 
     /// Updates a proposal row in place after a verified signing read completes, preserving list identity.
     public func applyCompletedRead(_ read: VerifiedSigningRead) {
-        guard let idx = proposals.firstIndex(where: { $0.multisig.value == read.multisig && $0.index.value == read.index }) else {
+        guard selectedMultisig == read.multisig, snapshot?.multisig.value == read.multisig,
+              let idx = proposals.firstIndex(where: { $0.multisig.value == read.multisig && $0.index.value == read.index }) else {
             return
         }
         let old = proposals[idx]
@@ -276,10 +433,10 @@ public final class ProposalsStore: ObservableObject {
             creator: old.creator,
             vaultIndex: old.vaultIndex,
             memo: old.memo,
-            actions: read.actions.isEmpty ? old.actions : read.actions,
-            flags: read.flags.isEmpty ? old.flags : read.flags,
-            simulation: old.simulation,
-            executeCheck: old.executeCheck,
+            actions: read.actions,
+            flags: read.flags,
+            simulation: nil,
+            executeCheck: nil,
             read: old.read,
             pdas: old.pdas,
             innerMessageB64: old.innerMessageB64
@@ -292,25 +449,44 @@ public final class ProposalsStore: ObservableObject {
         index: String,
         action: SignSheetAction,
         projection: ProposalView? = nil,
-        pendingSubmissionStore: any PendingSubmissionStoring = FilePendingSubmissionStore.shared
+        pendingSubmissionStore: (any PendingSubmissionStoring)? = nil
     ) -> SignSessionController {
         let backend: any SignChainBackend = signBackend
             ?? ProposalUnconfiguredBackend(message: signCompositionError)
-        return SignSessionController(
+        let scope = scopeID
+        let controller = SignSessionController(
             multisig: multisig,
             index: index,
             action: action,
             projection: projection,
             wallet: wallet,
             backend: backend,
-            pendingSubmissionStore: pendingSubmissionStore,
+            pendingSubmissionStore: pendingSubmissionStore ?? pendingStore,
             nowProvider: { [nowOverrideMs] in nowOverrideMs ?? KitTime.unixMs(Date()) },
             onCompleted: { [weak self] after, _ in
                 Task { @MainActor in
-                    self?.applyCompletedRead(after)
+                    guard let self, self.scopeID == scope else { return }
+                    self.applyCompletedRead(after)
+                    await self.liveReloadHandler?(after.index)
                 }
             }
         )
+        controller.isCurrentScope = { [weak self] in
+            guard let self, self.scopeID == scope else { return false }
+            if self.signCompositionError != nil { return true } // The unavailable backend reports its setup error.
+            guard self.selectedMultisig == multisig, self.currentSigner != nil else { return false }
+            if let projection {
+                return projection.multisig.value == multisig && projection.index.value == index
+                    && self.proposal(multisig: multisig, index: index) != nil
+            }
+            return true
+        }
+        controller.onSubmissionChange = { [weak self] in
+            guard let self, self.scopeID == scope else { return }
+            self.restoreSubmissions()
+        }
+        signingControllers.add(controller)
+        return controller
     }
 
     public func makeSignController(for request: ActiveSignRequest) -> SignSessionController {
@@ -336,14 +512,14 @@ public final class ProposalsStore: ObservableObject {
         return store
     }
 
-    public func resetDebugFixtures() {
+    public func resetDebugFixtures(replayTransfer: Bool = false) {
         debugPresentedSignRequest = nil
         debugHoldProgressOverride = nil
         debugActiveSignController = nil
-        loadBundledDebugData()
+        loadBundledDebugData(replayTransfer: replayTransfer)
     }
 
-    public func loadBundledDebugData() {
+    public func loadBundledDebugData(replayTransfer: Bool = false) {
         do {
             let loader = try CoreFixtureLoader { name in
                 guard let data = ShellFixtures.data("core", name) else {
@@ -397,19 +573,24 @@ public final class ProposalsStore: ObservableObject {
                 slot: set.snapshot.slot
             )
             let remappedProposals: [ProposalView] = set.proposals.map { p in
-                ProposalView(
+                // The walkthrough replays the invoice at its first vote, before cancellation.
+                // Keep #6 unchanged so the real partial-close restriction is exercised.
+                let replay = replayTransfer && p.index.value == "2" && p.status == .cancelled
+                    && p.actions.first?.kind == "transfer"
+                let approved = p.approved.map(remap)
+                return ProposalView(
                     multisig: p.multisig,
                     index: p.index,
                     kind: p.kind,
-                    status: p.status,
+                    status: replay ? .active : p.status,
                     stale: p.stale,
                     statusAt: p.statusAt,
-                    executableAt: p.executableAt,
+                    executableAt: replay ? nil : p.executableAt,
                     threshold: p.threshold,
                     rejectCutoff: p.rejectCutoff,
-                    approved: p.approved.map(remap),
-                    rejected: p.rejected.map(remap),
-                    cancelled: p.cancelled.map(remap),
+                    approved: replay ? Array(approved.filter { $0 != ephemeralAddr }.prefix(1)) : approved,
+                    rejected: replay ? [] : p.rejected.map(remap),
+                    cancelled: replay ? [] : p.cancelled.map(remap),
                     creator: remap(p.creator),
                     vaultIndex: p.vaultIndex,
                     memo: p.memo,
@@ -496,6 +677,9 @@ private actor DebugFixtureSignWallet: SignWallet {
 /// Offline Debug signing backend over bundled `core` fixtures. Builds real Squads v4 vote
 /// transactions via `VoteTransactionBuilder` so S11 runs full local verification end to end.
 private final class DebugFixtureSignBackend: SignChainBackend, @unchecked Sendable {
+    // This offline Debug scenario owns both the fixture wallet and the simulated ledger.
+    func verifyMainnet() async throws { try Task.checkCancellation() }
+
     private let lock = NSLock()
     private let snapshot: SquadronSnapshot
     private var proposalsByIndex: [String: ProposalView]

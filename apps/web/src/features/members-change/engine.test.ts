@@ -7,9 +7,10 @@ import { sha256Hex } from "@opensquadron/txcheck";
 import { extractSignature } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { createFixtureData } from "../../data/fixture/index.ts";
+import { VERIFIED_USDC_MINT } from "../../data/live/tokens.ts";
 import { encodeConfigActions } from "./borsh.ts";
 import { createDevChain, devChains } from "./dev/chain.ts";
-import { broadcastPreparedConfig, prepareCreate, readState, toBase64, toTransaction } from "./engine.ts";
+import { broadcastPreparedConfig, prepareCreate, readState, recheckCreate, toBase64, toTransaction, verifiedAccounts } from "./engine.ts";
 import type { Device, Known } from "./engine.ts";
 import { withCleanup } from "./model.ts";
 
@@ -62,6 +63,107 @@ test("create and approve uses its own intent", async () => {
   const made = await prepareCreate(device, known, { creator: CONTROLLER, entered, shown: withCleanup(entered, state), alsoApprove: true });
   assert.ok(made.ok, show(made));
   assert.equal(made.value.intent.action, "config.createAndApprove");
+});
+
+test("the final wire is simulated on both endpoints before and after a hold", async () => {
+  const { device } = world();
+  const requests: string[] = [];
+  const reader = (rpc: Rpc): Rpc => ({
+    ...rpc,
+    simulate: async (wire, options) => {
+      assert.equal(options.replaceRecentBlockhash, false);
+      assert.equal(options.sigVerify, false);
+      assert.deepEqual(options.accounts, [CONTROLLER]);
+      requests.push(wire);
+      return rpc.simulate(wire, options);
+    },
+  });
+  const pair: Device = { ...device, readers: [reader(device.readers[0]), reader(device.readers[1])] };
+  const entered: ConfigAction[] = [{ op: "setTimeLock", newTimeLock: 3600 }];
+  const input = { creator: CONTROLLER, entered, shown: entered, alsoApprove: false };
+  const made = await prepareCreate(pair, known, input);
+  assert.ok(made.ok, show(made));
+  assert.equal(made.value.debitLamports, "2005000");
+  await recheckCreate(pair, known, input, made.value);
+  assert.deepEqual(requests, Array(4).fill(made.value.prepared.txB64));
+  await assert.rejects(() => recheckCreate(pair, known, { ...input, alsoApprove: true }, made.value), /reviewed proposal changed/);
+  await assert.rejects(() => recheckCreate(pair, known, input, { ...made.value, debitLamports: "1" }), /cost changed/);
+});
+
+test("stale proposals, voter changes and changed limit balances never reach a wallet", async () => {
+  const { device } = world();
+  const state = await readState(device, known);
+  const entered: ConfigAction[] = [{ op: "setTimeLock", newTimeLock: 3600 }];
+  const input = { creator: CONTROLLER, entered, shown: entered, alsoApprove: false };
+  for (const changed of [
+    { ...state, transactionIndex: "99" },
+    { ...state, threshold: 1 },
+    { ...state, spendingLimits: state.spendingLimits.map((l) => ({ ...l, remaining: "1" })) },
+    { ...state, members: state.members.filter((m) => m.key !== DIRECTOR) },
+  ]) {
+    const result = await prepareCreate(device, known, input, changed);
+    assert.ok(!result.ok && "stop" in result && result.stop.code === "changed");
+  }
+});
+
+test("even an initiating agent or a voting non-proposer cannot start a config change", async () => {
+  const entered: ConfigAction[] = [{ op: "setTimeLock", newTimeLock: 3600 }];
+  for (const creator of [AGENT, DIRECTOR, NEW_KEY]) {
+    const { device } = world(creator);
+    await assert.rejects(() => prepareCreate(device, known, { creator, entered, shown: entered, alsoApprove: false }), /cannot create/);
+  }
+});
+
+test("stale and forged verification receipts stop a config review", async () => {
+  const { device } = world();
+  const rpc = device.rpc;
+  const bad: Device = { ...device, rpc: { ...rpc, readVerified: async (keys, o) => {
+    const result = await rpc.readVerified(keys, o);
+    result.read.accounts[0]!.dataHash = "0".repeat(64);
+    return result;
+  } } };
+  await assert.rejects(() => readState(bad, known), { name: "EndpointMismatchError" });
+  await assert.rejects(() => verifiedAccounts(device, [device.multisig], 4_001), { name: "EndpointMismatchError" });
+});
+
+test("a failing final simulation, a missing post-state or a disputed debit blocks creation", async () => {
+  const { device } = world();
+  const entered: ConfigAction[] = [{ op: "changeThreshold", newThreshold: 3 }];
+  const [first, second] = device.readers;
+  for (const kind of ["error", "missing", "changed"]) {
+    const reader: Rpc = { ...second, simulate: async (tx, o) => {
+      const result = await second.simulate(tx, o);
+      if (kind === "error") result.err = "failed";
+      if (kind === "missing") delete result.accounts;
+      if (kind === "changed") result.accounts![0]!.lamports = "4";
+      return result;
+    } };
+    await assert.rejects(() => prepareCreate({ ...device, readers: [first, reader] }, known, {
+      creator: CONTROLLER, entered, shown: entered, alsoApprove: false,
+    }), { name: kind === "changed" ? "EndpointMismatchError" : "ChangeStop" });
+  }
+});
+
+test("a cap above safe integer precision and its full terms survive config encoding and recheck", async () => {
+  const { device } = world();
+  const cap: ConfigAction = {
+    op: "addSpendingLimit", createKey: NEW_KEY, vaultIndex: 1, mint: VERIFIED_USDC_MINT,
+    amount: "18446744073709551615", period: "month", members: [TREASURER, DIRECTOR], destinations: [CONTROLLER],
+  };
+  const input = { creator: CONTROLLER, entered: [cap], shown: [cap], alsoApprove: false, precision: { mint: cap.mint, decimals: 6 } };
+  const state = await readState(device, known);
+  const made = await prepareCreate(device, known, input, state);
+  assert.ok(made.ok, show(made));
+  assert.deepEqual(made.value.carried, [cap]);
+  await recheckCreate(device, known, input, made.value);
+  await assert.rejects(prepareCreate(device, known, { ...input, precision: { mint: cap.mint, decimals: 5 } }), /precision/);
+  for (const invalid of [
+    { ...cap, amount: "0" }, { ...cap, amount: "18446744073709551616" }, { ...cap, vaultIndex: 42 },
+    { ...cap, members: [AGENT] }, { ...cap, members: [NEW_KEY] }, { ...cap, members: [DIRECTOR, DIRECTOR] },
+    { ...cap, destinations: [CONTROLLER, CONTROLLER] }, { ...cap, destinations: ["11111111111111111111111111111111"] },
+  ]) {
+    await assert.rejects(prepareCreate(device, known, { ...input, shown: [invalid], entered: [invalid] }), /cap, vault/);
+  }
 });
 
 test("every other action builds and is carried back exactly", async () => {
@@ -232,4 +334,39 @@ test("FIX-SEND2: config proposal broadcasts through the shared broadcaster, watc
   const rebuilt = await prepareCreate(device, known, { creator: signer.publicKey.toBase58(), entered, shown, alsoApprove: true });
   assert.ok(rebuilt.ok);
   assert.equal(rebuilt.value.intent.transactionIndex, "2");
+});
+
+test("a hosted agent that looked like a normal member cannot receive direct spending authority", async () => {
+  const { device } = world();
+  const cap: ConfigAction = { op: "addSpendingLimit", createKey: NEW_KEY, vaultIndex: 0, mint: "SOL",
+    amount: "300000", period: "day", members: [DIRECTOR, AGENT], destinations: [CONTROLLER] };
+  const input = { creator: CONTROLLER, entered: [cap], shown: [cap], alsoApprove: false, precision: { mint: "SOL", decimals: 9 } };
+  const empty = { ...known, agentKeys: [] };
+  const state = await readState(device, empty);
+  assert.equal(state.members.find(m => m.key === AGENT)?.kind, "human");
+  const changed = await prepareCreate(device, known, input, state);
+  assert.equal(changed.ok, false);
+  assert.match(show(changed), /changed/);
+  await assert.rejects(prepareCreate(device, known, input), /cap, vault|agent can propose only/);
+});
+
+test("membership authority is checked before the prompt and after wallet return, even for a new key", async () => {
+  const { device } = world();
+  const add: ConfigAction = { op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: true, execute: false } };
+  const input = { creator: CONTROLLER, entered: [add], shown: [add], alsoApprove: false };
+  const made = await prepareCreate(device, known, input);
+  assert.ok(made.ok, show(made));
+  await recheckCreate(device, known, input, made.value);
+  const changed = { ...known, agentKeys: [...known.agentKeys, NEW_KEY] };
+  await assert.rejects(recheckCreate(device, changed, input, made.value), /agent can propose only/);
+  await assert.rejects(prepareCreate(device, { ...known, agentKeys: [NEW_KEY] }, input), /agent can propose only/);
+});
+
+test("agent protections allow removal and propose-only membership without a server", async () => {
+  const { device } = world();
+  const make = (action: ConfigAction) => prepareCreate(device, { ...known, agentKeys: [...known.agentKeys, NEW_KEY] },
+    { creator: CONTROLLER, entered: [action], shown: [action], alsoApprove: false });
+  await assert.rejects(make({ op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: false, execute: true } }), /agent can propose only/);
+  assert.ok((await make({ op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: false, execute: false } })).ok);
+  assert.ok((await make({ op: "removeMember", oldMember: AGENT })).ok);
 });

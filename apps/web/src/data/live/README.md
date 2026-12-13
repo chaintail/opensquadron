@@ -55,9 +55,24 @@ initializes Buffer and the environment object required by Beet; `buffer` current
 through the installed dependency graph and needs a direct web manifest dependency at the next
 contract checkpoint.
 
-Only imported squadron addresses are listed. A `squadrons(context)` supplier can connect the
-discovery package after its gate is settled. Configure additional `vaultIndexes` and known
-`agentKeys` explicitly. Vault zero and vaults referenced by spending limits are always read.
+The configured listing uses discovery or a watch address. The low-level provider also accepts a
+fixed list, extra vault indexes and known agent keys. Vault zero and vaults referenced by spending
+limits are always read.
+
+An indexed result supplies candidate addresses. Each list read checks the member against a fresh
+paired snapshot, even if the cached address and transaction index have stayed the same. An explicitly
+watched multisig can also appear as itself. Independent watch and membership failures are reported
+to opted-in rosters. Ordinary list reads reject an interrupted lookup. The default sweep checks both
+layouts for the first ten member positions. Each manual continuation checks at most twenty further
+layout offsets, or retries the remainder of an interrupted page. Refreshing an extended list checks
+the known addresses without reissuing the later index queries. Starting over restores the initial scope.
+
+Squads stores each member’s permissions on chain. Those permissions do not reveal whether a person
+or an agent controls the key. Role-sensitive screens use the public agent endpoint only on Mainnet
+and only for the app’s own service or its configured API. That lookup sends no sign-in credentials.
+A recognized agent key can only lose options through this check. A registered key remains marked for
+the tab even if the service later fails. Standalone use has no remote directory. Members must confirm
+who controls each key independently. The public registration check cannot identify arbitrary external bots.
 Positions cover every registered venue and selected vault, including read-only venues; a venue
 failure propagates. Register every venue whose holdings should contribute to the projection.
 Gate evidence continues to control the registry's trading status.
@@ -69,27 +84,61 @@ the default transport sends one RPC method per HTTP request to fit the keyless p
 A mismatch is an error. Provider and Query caches are read projections; signing always requires
 a fresh device-side read and its own simulation and hold-to-confirm gates.
 
-SQ-01's `innerMessageB64` uses the SDK's compact message encoding. Vault messages decode locally
-with verified lookup tables and token metadata. Config action decoding awaits DEC-02, and batch
-expansion needs a reader integration;
-their views retain the chain receipts and an explicit danger flag. No simulation is inferred.
-Proposal history is read newest first in pages of fifty, up to `maxProposalPages` (default twenty).
-Exceeding that bound or SQ-01's fallback scan bound raises an error instead of claiming a complete
-count. Closed accounts are absent. Individual proposal indexes remain exact integer strings.
+SQ-01's `innerMessageB64` uses the SDK's compact message encoding. Config actions are decoded
+against a fresh squadron snapshot. A config or vault message with lookup tables is rechecked with
+its original multisig, proposal and transaction hashes. Both RPC hosts must have advanced past
+any table extension that added a referenced entry. Token metadata is read at the verified floor.
+
+Batch detail reads up to five ordered transactions at a time. A page checks the parent accounts,
+progress and child addresses, including ephemeral signer derivations. Shared lookup tables are
+verified once with the same page. A missing item, changed parent, different provider pair or
+bad receipt withholds the page. A child cannot be signed or executed from the display. Any vote
+to reject or cancel belongs to the parent proposal and requires a separate signing review.
+
+Exact proposal, batch detail, intelligence, settlement and decision-only queries bypass the
+two-second display cache on both the browser and its same-origin RPC relay. A refresh can show
+a vote that landed just after the previous read. Ordinary list queries still share display data.
+
+The first proposal page checks every proposal address in the latest fifty index numbers. An
+indexed listing can also point to up to fifty older open decisions. It cannot certify an empty
+window. Earlier pages move back fifty numbers at a time even across gaps left by closed accounts.
+Activity and Proposals share older pages. Direct links check the requested proposal address.
+
+Strict archive and decision reads verify every index through 10,000 on the two RPCs. Decision
+reads can skip transaction bodies for terminal headers. The optional `maxProposalPages` setting
+limits complete archives in groups of fifty. An approved vault or batch proposal can survive a
+settings change. An approved stale config change cannot execute.
+
+Above 10,000 indexes the two RPCs must independently list the same retained accounts for strict
+reads. Returned proposal bytes are checked against the selected headers again when loading details.
+A single index is insufficient for a complete export, health assessment or decision check. With
+only one indexed connection, the roster and Home can still show balances and membership. Their
+local `pendingScope: "recent"` marks counts that cover only the latest fifty index numbers.
+The native client requests up to 100 addresses at a time and splits them to each provider's own
+limit, including ten for PublicNode. Other RPC adapters use ten addresses per read.
 
 Valuation first uses injected market data or the server's public `/v1/market` routes, then fills
 missing or stale prices through keyless Jupiter and verified Pyth reads. Source, age, stale state
-and endpoint survive. When prices fail, raw balances remain readable; complete NAV and risk fail
-until every balance has a fresh price. Money never passes through a JavaScript number.
+and endpoint survive. If a price fails, raw balances remain readable. Listed tokens and venue
+equity require current positive readings for valuation. Unlisted tokens without a usable feed
+remain visible without a dollar value and are excluded from the reported NAV.
 
-NAV and exposure use `@opensquadron/risk`. Complete venue account equity must be supplied by
-`venueBalances`, including idle collateral and flat portfolios, counted once per account.
-Position collateral cannot stand in for account equity: Percolator shares capital between legs
-and Jupiter's equity includes borrowing liabilities. If filled positions exist without this
-input, overview and risk return an unavailable error. Venue margin and liquidity assumptions
-come from `treasury(input, context)`. Without that input, a spot-only portfolio counts native SOL
-as liquid, uses zero venue margin and reports no stress scenarios. Zero monthly spend has no
-runway. These limits should be replaced by the full treasury projection when RISK-03 lands.
+NAV counts signed account equity once. Each venue and vault has a single margin row. Its
+`valueUsd` carries net equity, including losses. The unsigned `amount` describes only a positive
+claim expressed in USDC units. It never represents spendable cash. Only vault-held verified
+stablecoins contribute to liquid reserves. Positions add notional to exposure, without counting
+margin as a second spot holding.
+
+The live reader uses the shared risk package to reprice raw vault units and reconcile signed
+venue totals with the amounts shown in Assets and Positions. Treasury reports require fresh
+evidence within 60 seconds, even if a feed permits older readings for price discovery.
+The live reader accepts explicit equity or derives it from collateral plus unrealised PnL less
+accrued fees across the account. Both must agree when available. A hypothetical close fee is
+excluded. Missing account evidence, unsettled positions and conflicting amounts make the
+projection unavailable. Raw positions and balances remain individually inspectable. Adapters
+with idle collateral or flat portfolio accounts need to include them in `venueBalances`.
+The registry forwards the optional oldest oracle timestamp from a position read. The result
+keeps it distinct from the local read time and omits it if any contributing mark is unknown.
 
 `intel` connects browser intelligence separately. Until connected, its hook returns an unavailable
 error. Settlement requires a decoded, executed, single-venue proposal and an `executionSignature`

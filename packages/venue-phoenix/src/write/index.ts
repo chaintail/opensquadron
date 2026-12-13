@@ -117,11 +117,16 @@ export {
   buildMarketOrder,
   buildOpen,
   buildOuterPrelude,
+  buildPhoenixReturn,
   buildWithdraw,
+  checkPhoenixReturnSimulation,
   createPhoenixVenue,
   marketsFromChain,
+  phoenixIdleBalance,
   positions,
+  positionsWithEvidence,
   quote,
   settlement,
   status,
 } from './builders.ts';
+export type { PhoenixIdleBalance, PhoenixReturn } from './builders.ts';

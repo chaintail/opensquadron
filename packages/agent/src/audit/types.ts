@@ -5,7 +5,7 @@
  * It holds no signing key and exposes no transaction-signing or send surface.
  */
 import type {
-  Address, Exact, Finding, FindingVerdict, Notification, PerpsVenue, PoolLiquidity, ProposalView,
+  Address, Exact, Finding, FindingVerdict, Notification, PerpPosition, PerpsVenue, PoolLiquidity, ProposalView,
   PushPayload, Rpc, Severity, SimulationCheck, SquadronSnapshot, U64, UnixMs, ValuedBalance,
 } from "@opensquadron/contracts";
 import type { AgentRunRecord, Policy } from "@opensquadron/contracts/agentic";
@@ -13,6 +13,7 @@ import type {
   CmcTokenClient, CoinGeckoTokenSource, PriceReading, TokenCheckInputs, TokenCheckOptions,
 } from "@opensquadron/intel";
 import type { LoadProposalsOptions } from "@opensquadron/squads";
+import type { IdleVenueEquity } from "@opensquadron/risk";
 import type { AgentAuditStore } from "../runner/index.ts";
 
 /** Capitalized product-voice verdict word included in every `audit.verdict` notification. */
@@ -83,12 +84,22 @@ export interface AuditScanResult {
   errors: { index?: U64; message: string }[];
 }
 
+/** One complete treasury read. The timestamp includes the oldest account and mark evidence. */
+export interface AuditTreasury {
+  balances: readonly ValuedBalance[];
+  positions: readonly PerpPosition[];
+  idleEquity?: readonly IdleVenueEquity[];
+  observedAt: UnixMs;
+}
+
 /** Inputs to pure intelligence orchestration for one decoded proposal. */
 export interface AuditIntelligenceInput {
   snapshot: SquadronSnapshot;
   proposal: ProposalView;
   history?: { value: ProposalView[]; source: "chain"; observedAt: UnixMs; slot?: number; stale: boolean; endpoint?: string };
   balances?: readonly ValuedBalance[];
+  treasury?: AuditTreasury;
+  clock?: () => UnixMs;
   rpc?: Pick<Rpc, "readVerified">;
   market?: AuditMarketSource;
   policy?: Policy | null;
@@ -119,7 +130,9 @@ export interface ProposalAuditorOptions {
   webOrigin: string;
   /** Optional known agent keys for tagging `kind: "agent"` on snapshots (never holds private keys). */
   agentKeys?: readonly Address[];
-  /** Optional vault balances loader used by `treasury.share`. */
+  /** A complete treasury loader. A failure leaves the share unknown. */
+  treasury?: (snapshot: SquadronSnapshot) => Promise<AuditTreasury>;
+  /** Compatibility input for callers that know the treasury holds only vault assets. */
   balances?: (snapshot: SquadronSnapshot) => Promise<readonly ValuedBalance[] | undefined> | readonly ValuedBalance[] | undefined;
   /** Optional policy loader for provenance hash and market tolerances; auditing still runs when null. */
   policy?: () => Promise<Policy | null> | Policy | null;

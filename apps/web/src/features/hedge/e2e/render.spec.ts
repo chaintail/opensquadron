@@ -29,9 +29,10 @@ const FONTS = DIR
   : "";
 
 async function open(page: Page, opts: { kase?: string; wallet?: boolean; holdSign?: boolean; ageMs?: number } = {}) {
+  await page.route("**/*", route => new URL(route.request().url()).hostname === "localhost" ? route.continue() : route.abort());
   if (opts.wallet !== false) await injectWallet(page, MEMBER, opts.holdSign);
   await page.clock.install({ time: OBSERVED_AT + (opts.ageMs ?? 4000) });
-  await page.goto(`${HARNESS}${opts.kase ? `?case=${opts.kase}` : ""}`);
+  await page.goto(`${HARNESS}?pinClock${opts.kase ? `&case=${opts.kase}` : ""}`);
   await page.addStyleTag({ content: FONTS });
   await page.evaluate(() => document.fonts.ready);
   await expect(page.getByTestId("s20")).toBeVisible();
@@ -105,7 +106,7 @@ test("creating and created", async ({ page }) => {
   await expect(hold).toHaveText("Opening wallet");
   await shot(page, `S20-${width(page)}-day-creating.png`, false);
   await page.evaluate(() => (window as unknown as { __s20Release?: () => void }).__s20Release?.());
-  await expect(page.getByTestId("s20-toast")).toBeVisible();
+  await expect(page.getByTestId("perps-result")).toBeVisible();
   await shot(page, `S20-${width(page)}-day-created.png`, false);
 });
 

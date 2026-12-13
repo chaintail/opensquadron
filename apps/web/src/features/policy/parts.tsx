@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import type { Exact, Reading, UnixMs } from "@opensquadron/contracts";
 import { Button, Glyph, Tag, KeyText, NBSP, age, usd } from "@opensquadron/ui-web";
 import { Link, ReadErrorText } from "../../app/index.ts";
+import { priceAge } from "../../data/market/prices.ts";
 import { ATTRIBUTION, W } from "./words.ts";
 import { shortHash, priceText, wholeUsd } from "./model.ts";
 import type { RuleRow } from "./model.ts";
@@ -42,7 +43,7 @@ export function StateMark({ state, word }: { state: "pass" | "breach"; word?: bo
 
 export function Summary({ breaches, checkedAt, loading, onJump }: { breaches: number; checkedAt: string | null; loading?: boolean; onJump?: () => void }) {
   const hold = breaches === 0;
-  const text = hold ? W.allHold : W.breaches(breaches);
+  const text = loading ? W.loading : hold ? W.allHold : W.breaches(breaches);
   const cls = loading ? "pl-summary" : hold ? "pl-summary pl-summary--pass" : "pl-summary pl-summary--stop";
   const body = (
     <>
@@ -50,7 +51,7 @@ export function Summary({ breaches, checkedAt, loading, onJump }: { breaches: nu
         <Glyph name={hold ? "check" : "x"} />
       </span>
       <span className="pl-summary__text os-t-label">{text}</span>
-      {checkedAt ? <span className="pl-summary__at os-t-caption">{W.checked(checkedAt)}</span> : <span className="pl-summary__at os-t-caption pl-sk">{W.checked("00:00")}</span>}
+      {checkedAt ? <span className="pl-summary__at os-t-caption">{W.checked(checkedAt)}</span> : <span className="pl-summary__at os-t-caption pl-sk">&nbsp;</span>}
     </>
   );
   // A tap on a breach summary scrolls to the first breach: a rule never changes place between visits.
@@ -59,7 +60,7 @@ export function Summary({ breaches, checkedAt, loading, onJump }: { breaches: nu
       {body}
     </button>
   ) : (
-    <div className={cls} role="status" data-testid="s23-summary" data-breaches={breaches}>
+    <div className={cls} role={loading ? undefined : "status"} aria-hidden={loading || undefined} data-testid="s23-summary" data-breaches={loading ? undefined : breaches}>
       {body}
     </div>
   );
@@ -135,6 +136,7 @@ export interface VersionModel {
   version: number;
   hash: string;
   signer: { label: string | null; full: string };
+  approval?: string;
   agent: { text: string; old: boolean } | null;
 }
 
@@ -159,6 +161,7 @@ export function VersionCard({ model }: { model: VersionModel }) {
           </dd>
         </div>
       </dl>
+      {model.approval ? <p className="pl-approval os-t-caption" data-testid="s23-active-count">{model.approval}</p> : null}
       {model.agent ? (
         <p className={model.agent.old ? "pl-version__agent is-old os-t-label" : "pl-version__agent os-t-label"} data-testid="s23-agent-version">
           <Glyph name={model.agent.old ? "bang" : "check"} />
@@ -192,17 +195,13 @@ const PROVIDER: Record<Reading<unknown>["source"], string> = {
   phoenix: "Phoenix",
 };
 
-/** After 2 minutes, or when the server marks the reading stale, the chip turns amber and says "old". */
-export const PRICE_FRESH_MS = 120_000;
-
 export function PriceChip({ reading, now }: { reading: Reading<Exact>; now: UnixMs }) {
-  const at = reading.sourceAt ?? reading.observedAt;
-  const elapsed = Math.max(0, now - at);
-  const old = reading.stale || elapsed > PRICE_FRESH_MS;
+  const { elapsedMs, old, invalid } = priceAge(reading, now);
+  const label = invalid ? `time${NBSP}invalid` : `${age(elapsedMs)}${old ? `${NBSP}old` : ""}`;
   return (
     <span className={old ? "os-src os-src--old" : "os-src"}>
       {old ? <Glyph name="bang" /> : null}
-      {`${PROVIDER[reading.source]}${NBSP}${age(elapsed)}${old ? `${NBSP}old` : ""}`}
+      {`${PROVIDER[reading.source]}${NBSP}${label}`}
     </span>
   );
 }
@@ -211,8 +210,8 @@ export function PriceRow({ line, now }: { line: PriceLine; now: UnixMs }) {
   return (
     <li className="pl-price" data-testid={`s23-price-${line.symbol}`}>
       <span className="pl-price__head">
-        <span className="os-t-label">{line.symbol}</span>
-        <span className="os-t-body os-num">{line.price ? priceText(line.price.value) : ""}</span>
+        <span className="os-t-label" title={line.mint}>{line.symbol}</span>
+        <span className="os-t-body os-num">{line.price ? priceText(line.price.value) : "Price unavailable"}</span>
         {line.price ? <PriceChip reading={line.price} now={now} /> : null}
       </span>
       {line.poolUsd !== null ? <span className="pl-price__pool os-t-caption os-num">{W.pool(wholeUsd(line.poolUsd))}</span> : null}
@@ -299,14 +298,27 @@ export function Switch({ on, label, onChange, testId }: { on: boolean; label: st
 
 // ---------- states ----------
 
-export function ErrorRow({ onRetry, testId = "s23-error", error }: { onRetry: () => void; testId?: string; error?: unknown }) {
+export function SetupLink({ topic }: { topic: "rpc" | "server" }) {
+  return (
+    <Link className="os-btn os-btn--secondary" to={"/settings?help=" + topic} data-testid="s23-setup">
+      {topic === "rpc" ? "Check providers" : "Server setup"}
+    </Link>
+  );
+}
+
+export function ErrorRow({ onRetry, testId = "s23-error", error, fallback = W.readError, setup }: {
+  onRetry: () => void; fallback?: string; testId?: string; error?: unknown; setup?: "rpc" | "server" | undefined;
+}) {
   return (
     <div className="pl-error" role="alert" data-testid={testId}>
       <Glyph name="bang" />
-      <b className="os-t-label"><ReadErrorText error={error} fallback={W.readError} /></b>
-      <Button small onClick={onRetry} testId="s23-retry">
-        {W.retry}
-      </Button>
+      <b className="os-t-label"><ReadErrorText error={error} fallback={fallback} /></b>
+      <div className="pl-error__actions">
+        {setup && <SetupLink topic={setup} />}
+        <Button small onClick={onRetry} testId="s23-retry">
+          {W.retry}
+        </Button>
+      </div>
     </div>
   );
 }

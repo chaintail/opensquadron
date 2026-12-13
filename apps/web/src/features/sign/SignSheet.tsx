@@ -6,15 +6,20 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { DecodedAction, ProposalView, RiskFlag, Settlement, Sig } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
+import { paymentReview } from "../proposals/payments.ts";
+import { actionAssets, evidenceLabel, proposalDescription, unverifiedMints } from "../proposals/model.ts";
+import { unlockDate } from "../proposals/timing.ts";
 import {
-  Arrows, Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, KeyLine, KeyText, NothingToSign, ResultHead, Seal, SendingDots, Sheet, SignatureRow, StatusBlock, Step, Steps, Tag, countdown, shortKey,
+  Arrows, Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, KeyLine, KeyText, NothingToSign, ResultHead, Seal, SendingDots, Sheet, SignatureRow, StatusBlock, Step, Steps, Tag, ToneTag, countdown, shortKey,
 } from "@opensquadron/ui-web";
 import type { ArrowState, HoldTone } from "@opensquadron/ui-web";
-import { evidenceLabel } from "../proposals/model.ts";
+import { needsPriceAck } from "../intel/priceGate.ts";
+import type { SigningGate } from "./swapMarket.ts";
 import { FLAG_TITLES, W } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
-import { amountOf, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, RESULT_WORD, settlesByKeeper, sheetPlacard, summaryOf } from "./model.ts";
+import { additionalTerms, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, cancelOutcome, cancellationReceipt, rejectionReceipt, resultWord, reviewTerms, settlesByKeeper, severalOrders, sheetPlacard } from "./model.ts";
 import { KvRows, Skeleton } from "./parts.tsx";
+import type { AuthorityReview } from "./useAuthorityReview.tsx";
 import type { Phase } from "./useSignFlow.ts";
 
 export interface SignSheetProps {
@@ -24,11 +29,18 @@ export interface SignSheetProps {
   phase: Phase;
   /** The proposal as the read path shows it: simulation tags and the summary while checking. */
   projection?: ProposalView;
+  earlier?: boolean;
   /** Null when no wallet is connected. */
   signer: { key: string; wallet: string } | null;
+  sessionEnded?: boolean;
   settlement?: Settlement | null;
   explorer: (kind: "tx" | "address", value: string) => string;
-  onConfirm: () => void;
+  price: SigningGate;
+  authority?: AuthorityReview | null;
+  onRecheckPrice?: () => void;
+  checkingPrice: boolean;
+  priceIssue: "changed" | "expired" | null;
+  onConfirm: (acknowledged: boolean) => void;
   onRetry: () => void;
   onContinueMemoryOnly?: () => void;
   onClose: () => void;
@@ -47,12 +59,17 @@ function useCoarsePointer(): boolean {
   return coarse;
 }
 
-function SimulationTags({ projection, action, executeChecked }: { projection?: ProposalView; action: SheetAction; executeChecked: boolean }) {
+function SimulationTags({ projection, action, executeChecked, earlier }: { projection?: ProposalView; action: SheetAction; executeChecked: boolean; earlier: boolean }) {
+  if (action === "cancel" || action === "reject") return null;
   const keeper = projection ? settlesByKeeper(projection.actions) : false;
   const verdict = projection?.simulation?.verdict;
+  const prior = earlier || projection?.stale || !projection?.read.match || projection.simulation?.scope !== "innerAsVault";
   return (
     <div className="sg-tags">
-      {verdict === "contradicted" ? <Tag id="contradicted" /> : verdict === "confirmed" ? (keeper ? <KeeperTags /> : <Tag id="simulatedAsVault" />) : <Tag id="notSimulated" />}
+      {verdict === "contradicted" ? <Tag id="contradicted" />
+        : verdict !== "confirmed" ? <Tag id="notSimulated" />
+        : prior ? <ToneTag tone="muted" glyph={null} testId="s11-earlier">Earlier simulation</ToneTag>
+        : keeper ? <KeeperTags /> : <Tag id="simulatedAsVault" />}
       {executeChecked && (action === "execute" || action === "approveAndExecute") ? <Tag id="executeCheckPassed" testId="s11-exec-check" /> : null}
       {projection?.stale ? <Tag id="stale" /> : null}
     </div>
@@ -71,7 +88,9 @@ function Hold({ action, index, acknowledged, needs, onConfirm, disabled, checkin
           : "ink";
   const hint = checking
     ? "Checking both endpoints before you sign."
-    : isLong
+    : action === "cancel"
+      ? "Your wallet signs one vote to cancel."
+      : isLong
       ? "Hold for two seconds. Your wallet signs next."
       : "Hold for one second. Your wallet signs next.";
   return (
@@ -124,14 +143,46 @@ function RawAction({ a }: { a: Extract<DecodedAction, { kind: "unknown" }> }) {
   );
 }
 
+function CheckedPayment({ payment }: { payment: NonNullable<SigningRead["tokenPayments"]>["lines"][number] | undefined }) {
+  if (!payment) return null;
+  return (
+    <ul className="sg-act__lines os-t-body-small" data-testid="s11-token-payment">
+      <li>Token-2022 · {payment.decimals} decimals</li>
+      <li>{payment.createsAccount ? "New recipient account owner" : "Recipient account owner"} <KeyText value={payment.owner} full /></li>
+      <li>{payment.createsAccount ? "The new account will have a fixed owner." : payment.destinationImmutable
+        ? "The recipient owner is fixed while the account exists." : "The recipient owner can change. Check again before execution."}</li>
+      <li>Transfer authority <KeyText value={payment.authority} full /></li>
+      <li>Token program <KeyText value={payment.program} full /></li>
+    </ul>
+  );
+}
+
 /** Every action the payload decodes to, in order, each with every line of its wording. */
-function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; blocked?: boolean }) {
+function ActionList({ actions, blocked, tokenPayments }: {
+  actions: readonly DecodedAction[]; blocked?: boolean; tokenPayments: SigningRead["tokenPayments"];
+}) {
   if (actions.length === 0) return null;
-  const words = actions.map((a) => (blocked ? describe(a, BLOCKED_WORDING) : describe(a)));
+  const words = actions.map(a => {
+    const d = blocked && a.kind === "unknown" ? describe(a, BLOCKED_WORDING) : proposalDescription(a);
+    return { ...d, lines: [...d.lines, ...additionalTerms(a)] };
+  });
   const many = actions.length > 1;
+  const repeatedCollateral = actions.filter(a => a.kind === "perp.collateral" ||
+    (a.kind === "perp.open" || a.kind === "perp.close") && a.collateral).length > 1;
+  const payments = paymentReview(actions);
+  const mints = [...new Set(actions.flatMap(a => {
+    const unverified = unverifiedMints(a);
+    return actionAssets(a).map(asset => asset.mint).filter(mint => mint !== "SOL" && !unverified.includes(mint));
+  }))];
   return (
     <section className="sg-acts" aria-label="What this proposal does" data-testid="s11-actions">
       {many ? <h3 className="os-t-placard sg-acts__head">{`All ${actions.length} actions`}</h3> : null}
+      {payments?.notes.map(note => (
+        <div className="sg-warn sg-warn--warn os-t-body-small" key={note}>{note}</div>
+      ))}
+      {repeatedCollateral && <p className="sg-note os-t-body-small">
+        Separate instructions can move the same collateral. Review each step without adding the amounts.
+      </p>}
       <ol className="os-card sg-acts__list">
         {words.map((d, i) => (
           <li key={i} className="sg-act" data-testid={`s11-action-${i}`} data-kind={actions[i]!.kind}>
@@ -143,10 +194,39 @@ function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; b
                 ))}
               </ul>
             ) : null}
+            <CheckedPayment payment={tokenPayments?.lines.find(line => line.action === i)} />
+            {unverifiedMints(actions[i]!).map((mint, j) => (
+              <p className="os-t-body-small" key={j}>Unverified asset <KeyText value={mint} full /></p>
+            ))}
             {actions[i]!.kind === "unknown" ? <RawAction a={actions[i] as Extract<DecodedAction, { kind: "unknown" }>} /> : null}
           </li>
         ))}
       </ol>
+      {mints.length > 0 ? (
+        <details className="sg-mints os-t-body-small">
+          <summary>{mints.length === 1 ? "Token mint" : "Token mints"}</summary>
+          {mints.map(mint => <KeyText key={mint} value={mint} full />)}
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
+function AuthorityList({ review }: { review: AuthorityReview }) {
+  if (!review.rows.length) return null;
+  return (
+    <section className="sg-acts" aria-label="Who gets access" data-testid="s11-access">
+      <h3 className="os-t-placard sg-acts__head">Who gets access</h3>
+      <ul className="os-card sg-acts__list">
+        {review.rows.map(row => (
+          <li key={row.key} className="sg-act" data-kind="grant">
+            <span className="os-t-label sg-act__title">{row.permissions}</span>
+            {row.agent ? <span className="os-t-body-small sg-warn sg-warn--warn">Agent · proposal access only</span> : null}
+            <KeyText value={row.key} full />
+          </li>
+        ))}
+      </ul>
+      {review.controls ? <div className="sg-error" data-testid="s11-access-check">{review.controls}</div> : null}
     </section>
   );
 }
@@ -261,6 +341,20 @@ function BlockView({
           ) : null}
         </div>
       );
+    case "pendingNetwork":
+      return (
+        <div className="sg-error" data-testid="s11-pending-network">
+          <StatusBlock glyph="bang" wrap testId="s11-blocked">
+            {b.title}
+            <br />
+            {b.detail}
+          </StatusBlock>
+          {b.choice ? <p className="sg-sigkey os-t-mono" data-testid="s11-signature">{shortKey(b.choice.signature)}</p> : null}
+          <Button tone="secondary" wide onClick={onRetry} testId="s11-recheck">
+            {b.choice?.label ?? "Check again"}
+          </Button>
+        </div>
+      );
     case "signingInOtherTab":
       return (
         <div className="sg-error" data-testid="s11-other-tab">
@@ -324,7 +418,7 @@ function SettlementSteps({ settlement, signature, at }: { settlement: Settlement
         testId="s11-step-keeper"
       />
       {!s || s.state === "pending" ? (
-        <Step n={3} state="todo" word="Filled" detail="The position changes when a keeper fills the request." testId="s11-step-fill" />
+        <Step n={3} state="todo" word="Outcome pending" detail="The position changes when a keeper fills the request." testId="s11-step-fill" />
       ) : s.state === "filled" ? (
         <Step
           n={3}
@@ -351,30 +445,39 @@ function SettlementSteps({ settlement, signature, at }: { settlement: Settlement
 }
 
 export function SignSheet(props: SignSheetProps) {
-  const { open, action, index, phase, projection, signer, settlement, explorer, onConfirm, onRetry, onContinueMemoryOnly, onClose, connect } = props;
-  const [acknowledged, setAcknowledged] = useState(false);
+  const { open, action, index, phase, projection, signer, authority, settlement, explorer, onConfirm, onRetry, onContinueMemoryOnly, onClose, connect } = props;
+  const { price, checkingPrice, priceIssue } = props;
+  const [acceptedKey, setAcceptedKey] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const reviewId = useId();
+  useEffect(() => { setExpanded(false); }, [open, index, action]);
   const coarse = useCoarsePointer();
   const read: SigningRead | undefined = "read" in phase ? phase.read : undefined;
   const actions = read?.actions ?? projection?.actions ?? [];
-  const summary = actions.length ? summaryOf(actions) : undefined;
-  const amount = actions.length ? amountOf(actions) : null;
-  const vault = read?.vaultIndex ?? projection?.vaultIndex ?? null;
-  const needs = read ? needsAck(action, read, projection) : false;
+  const batch = read?.batch;
+  const isBatch = read ? read.txKind === "batch" : projection?.kind === "batch";
+  const terms = !isBatch && actions.length ? reviewTerms(actions) : undefined;
+  const summary = batch ? `Batch of ${batch.size} ${batch.size === 1 ? "item" : "items"}`
+    : isBatch ? "Review batch items" : terms?.title;
+  const vault = read ? read.vaultIndex : (projection?.vaultIndex ?? null);
+  const earlier = !!props.earlier || !read || read.status !== projection?.status ||
+    read.statusAt !== projection.statusAt || JSON.stringify(read.actions) !== JSON.stringify(projection.actions);
+  const needs = read ? needsAck(action, read, projection) || needsPriceAck(price) : false;
+  const waitingPrice = price.state === "pending" || checkingPrice || !!price.blocked;
   const showExtraWarnings = action !== "reject" && action !== "cancel";
-  const busy = phase.p === "wallet" || phase.p === "sending";
-  const isResult = phase.p === "done" || phase.p === "failed" || phase.p === "unsettled";
+  // Pending and submitted signatures keep their independent status checks.
+  const statusOnly = "signature" in phase && !!phase.signature || phase.p === "blocked" &&
+    (phase.block.kind === "pendingNetwork" || phase.block.kind === "pendingCorrupt");
+  const ended = !!props.sessionEnded && !statusOnly && phase.p !== "checking";
+  const busy = !ended && (phase.p === "wallet" || phase.p === "sending");
+  const isResult = ended || phase.p === "done" || phase.p === "failed" || phase.p === "unsettled";
+  const endedPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ended && open) endedPanel.current?.querySelector("button")?.focus();
+  }, [ended, open]);
   const changed = phase.p === "ready" && phase.changed === true;
   const unknownBlock = phase.p === "blocked" && phase.block.kind === "unknown" ? phase.block : undefined;
-  const lastAck = useRef(needs);
-  useEffect(() => {
-    if (lastAck.current !== needs) setAcknowledged(false);
-    lastAck.current = needs;
-  }, [needs]);
-  // An acknowledgement covers the read it was given for: any new read starts it over.
   const shownRead = phase.p === "ready" ? phase.read : null;
-  useEffect(() => {
-    setAcknowledged(false);
-  }, [shownRead]);
   // The hold starts over for each read it is offered on.
   const holdIds = useRef(new WeakMap<SigningRead, number>());
   let holdKey = 0;
@@ -383,37 +486,59 @@ export function SignSheet(props: SignSheetProps) {
     holdKey = known ?? nextHold();
     if (known === undefined) holdIds.current.set(read, holdKey);
   }
+  const ackKey = JSON.stringify([holdKey, action, signer?.key, needs, price.key, authority?.stamp, projection?.flags, projection?.simulation?.verdict]);
+  // The finished hold is one-shot. A delayed or changed check needs a fresh button.
+  const holdAttempt = JSON.stringify([ackKey, checkingPrice, priceIssue]);
+  const acknowledged = acceptedKey === ackKey;
+  const setAcknowledged = (checked: boolean) => setAcceptedKey(checked ? ackKey : null);
+  useEffect(() => { setAcceptedKey(null); }, [ackKey, shownRead, priceIssue]);
   const flags: RiskFlag[] = read ? [...read.flags, ...(projection?.flags ?? []).filter((f) => !read.flags.some((g) => g.code === f.code))] : [];
   const contradicted = projection?.simulation?.verdict === "contradicted";
 
   const keyLine = signer ? <KeyLine wallet={signer.wallet} keyText={signer.key} device={coarse ? "phone" : "key"} testId="s11-key" /> : null;
-  const approved = read?.approved ?? projection?.approved;
-  const rejected = read?.rejected ?? projection?.rejected;
-  const cancelled = read?.cancelled ?? projection?.cancelled;
-  const threshold = read?.threshold ?? projection?.threshold;
-  const rejectCutoff = read?.rejectCutoff ?? projection?.rejectCutoff;
   let afterText: string | null = null;
-  if (signer && phase.p !== "blocked") {
-    if ((action === "approve" || action === "approveAndExecute") && approved !== undefined && threshold !== undefined) {
+  // Only the fresh two-endpoint read can project the result of this member's vote.
+  if (signer && read && phase.p !== "blocked") {
+    const { approved, rejected, threshold, rejectCutoff } = read;
+    if (action === "approve" || action === "approveAndExecute") {
       const next = approved.includes(signer.key) ? approved.length : approved.length + 1;
       afterText = `${next} of ${threshold} ${threshold === 1 ? "approval" : "approvals"}`;
-    } else if (action === "reject" && rejected !== undefined && rejectCutoff !== undefined) {
+    } else if (action === "reject") {
       const next = rejected.includes(signer.key) ? rejected.length : rejected.length + 1;
-      afterText = next >= rejectCutoff ? "Proposal rejected" : `${next} of ${rejectCutoff} ${rejectCutoff === 1 ? "rejection" : "rejections"}`;
-    } else if (action === "cancel" && cancelled !== undefined && threshold !== undefined) {
-      const next = cancelled.includes(signer.key) ? cancelled.length : cancelled.length + 1;
-      afterText = next >= threshold ? "Proposal cancelled" : `${next} of ${threshold} ${threshold === 1 ? "cancellation" : "cancellations"}`;
+      afterText = next >= rejectCutoff ? "Rejects the proposal if your vote lands next." : `${next} of ${rejectCutoff} votes to reject. Voting stays open.`;
+    } else if (action === "cancel") {
+      afterText = cancelOutcome(read, signer.key);
     } else if (action === "execute") {
       afterText = settlesByKeeper(actions) ? "Request sent to keeper" : "Executes on chain";
     }
   }
-  const rows: [string, React.ReactNode][] = [];
-  if (amount) rows.push(["Amount", amount]);
-  if (vault !== null) rows.push(["From", `Vault ${vault}`]);
-  if (afterText) rows.push(["After your signature", afterText]);
+  const payments = paymentReview(actions);
+  const rows: [string, React.ReactNode][] = terms?.rows ?? [];
+  if (vault !== null) rows.push([batch ? "Batch vault" : "From", `Vault ${vault}`]);
+  if (batch && read) {
+    rows.push(["Progress", <span data-testid="s11-batch-progress">{batch.executed} of {batch.size} {batch.size === 1 ? "item" : "items"} executed</span>]);
+    rows.push(["Squadron", <KeyText value={read.multisig} full />]);
+    rows.push(["Proposed by", <KeyText value={batch.creator} full />]);
+  }
+  if (read?.status === "approved" && (action === "cancel" || action === "execute")) {
+    if (read.txKind === "config" && read.stale) rows.push(["Execution", "Blocked by a settings change"]);
+    else if (read.executableAt !== undefined && read.executableAt <= 8_640_000_000_000_000) {
+      rows.push(["Scheduled unlock", unlockDate(read.executableAt)]);
+    }
+  }
+  if (afterText) rows.push([batch ? "If your vote lands" : "After your signature", afterText]);
 
   let body: React.ReactNode;
-  if (!signer) {
+  if (ended) {
+    body = (
+      <div className="sg-stack" ref={endedPanel}>
+        <StatusBlock glyph="bang" wrap testId="s11-session-ended">
+          Your wallet connection changed. This review ended. Check the proposal status before starting a new review.
+        </StatusBlock>
+        <Button tone="secondary" wide onClick={onClose} testId="s11-session-close">Close review</Button>
+      </div>
+    );
+  } else if (!signer) {
     body = (
       <div className="sg-stack">
         {rows.length ? <KvRows rows={rows} /> : null}
@@ -422,26 +547,77 @@ export function SignSheet(props: SignSheetProps) {
       </div>
     );
   } else if (phase.p === "checking" || phase.p === "ready" || phase.p === "blocked" || phase.p === "error") {
+    const warning = changed || !!authority?.problem || needs || priceIssue || !!price.blocked || flags.length > 0 || !!payments?.notes.length;
+    const count = actions.length === 1 ? "1 action" : actions.length + " actions";
     body = (
-      <div className="sg-stack">
-        {changed ? (
-          <StatusBlock glyph="bang" wrap testId="s11-changed">
-            This proposal changed. Read it again before you hold.
-          </StatusBlock>
+      <div className={phase.p === "ready" ? "sg-stack sg-review" : "sg-stack"} data-expanded={expanded}>
+        {phase.p === "ready" ? (
+          <button
+            type="button" className="sg-expand os-t-label" data-testid="s11-expand"
+            aria-controls={reviewId} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}
+          >
+            <span>{expanded ? "Compact review" : "Expand review"}</span>
+            <span className={warning ? "sg-expand__warning os-t-caption" : "os-t-caption"}>
+              {authority?.problem ? "Check access" : changed ? "Proposal changed" : payments?.repeated ? "Repeated destination" :
+                warning ? needs && acknowledged ? "Warning reviewed" : "Check warnings" : count}
+            </span>
+          </button>
         ) : null}
-        {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
-        {read ? <ActionList actions={read.actions} blocked={unknownBlock !== undefined} /> : null}
-        <SimulationTags projection={projection} action={action} executeChecked={phase.p === "ready"} />
-        {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
-        {phase.p === "ready" && phase.storageNotice ? (
-          <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
-            {phase.storageNotice}
-          </StatusBlock>
-        ) : null}
-        {phase.p === "ready" && needs ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
+        <div
+          id={reviewId} className="sg-review__details sg-stack"
+          role="region" aria-label="Proposal details and warnings" tabIndex={phase.p === "ready" ? 0 : undefined}
+        >
+          {changed ? (
+            <StatusBlock glyph="bang" wrap testId="s11-changed">
+              This proposal changed. Read it again before you hold.
+            </StatusBlock>
+          ) : null}
+          {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
+          {batch && read ? (
+            <div className="sg-stack" data-testid="s11-batch-vote">
+              {action === "cancel" ? <>
+                <p className="sg-note os-t-body-small">
+                  This vote covers every remaining item. Completed items cannot be reversed.
+                  More items can run before enough cancellation votes land.
+                </p>
+                {!batch.needsResize ? <p className="sg-note os-t-caption">
+                  Your wallet pays the network fee. If the roster grows before confirmation, the program may also charge rent for extra account space.
+                </p> : null}
+              </> : action === "reject" ? (
+                <p className="sg-note os-t-body-small">
+                  You’re voting to reject the entire batch.{signer && read.approved.includes(signer.key) ? " This replaces your earlier approval." : ""}
+                </p>
+              ) : null}
+            </div>
+          ) : read ? <ActionList actions={read.actions} tokenPayments={read.tokenPayments} blocked={unknownBlock !== undefined} /> : null}
+          {phase.p === "ready" && authority ? <AuthorityList review={authority} /> : null}
+          {!batch && <SimulationTags projection={projection} earlier={earlier} action={action} executeChecked={phase.p === "ready"} />}
+          {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
+          {phase.p === "ready" && phase.storageNotice ? (
+            <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">
+              {phase.storageNotice}
+            </StatusBlock>
+          ) : null}
+          {phase.p === "ready" && priceIssue && (
+            <StatusBlock glyph="bang" wrap testId="s11-price-changed">
+              {priceIssue === "expired" ? "The price check didn’t finish. Check your connection, then hold again."
+                : "The price check changed. Review it before holding again."}
+            </StatusBlock>
+          )}
+          {phase.p === "ready" && (price.message || checkingPrice) && (
+            <StatusBlock glyph="bang" wrap testId="s11-price">
+              {checkingPrice ? "Checking prices again…" : price.message}
+            </StatusBlock>
+          )}
+          {phase.p === "ready" && needs && !waitingPrice && !authority?.problem ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
+        </div>
         <div className="sg-foot">
           {phase.p === "blocked" ? (
             <BlockView phase={phase} onRetry={onRetry} onContinueMemoryOnly={onContinueMemoryOnly} />
+          ) : phase.p === "ready" && authority?.problem ? (
+            <StatusBlock glyph="bang" wrap testId="s11-access-block">{authority.problem}</StatusBlock>
+          ) : phase.p === "ready" && price.blocked ? (
+            <Button tone="secondary" wide onClick={props.onRecheckPrice} testId="s11-recheck">Check again</Button>
           ) : phase.p === "error" ? (
             <div className="sg-error" data-testid="s11-error">
               <StatusBlock glyph="bang" wrap>
@@ -452,7 +628,7 @@ export function SignSheet(props: SignSheetProps) {
               </Button>
             </div>
           ) : (
-            <Hold key={holdKey} action={action} index={index} acknowledged={acknowledged} needs={needs} onConfirm={onConfirm} disabled={phase.p !== "ready"} checking={phase.p === "checking"} />
+            <Hold key={holdAttempt} action={action} index={index} acknowledged={acknowledged} needs={needs} onConfirm={() => onConfirm(acknowledged)} disabled={phase.p !== "ready" || waitingPrice} checking={phase.p === "checking"} />
           )}
           {keyLine}
         </div>
@@ -492,8 +668,10 @@ export function SignSheet(props: SignSheetProps) {
   } else if (phase.p === "done") {
     const after = phase.after;
     const resolvedRead = after ?? phase.read;
-    const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(resolvedRead?.actions ?? projection?.actions ?? []);
-    const formation = action === "approve" || action === "reject" ? resolvedRead : undefined;
+    const orders = resolvedRead?.actions ?? projection?.actions ?? [];
+    const keeper = (action === "execute" || action === "approveAndExecute") && settlesByKeeper(orders);
+    const group = keeper && severalOrders(orders);
+    const formation = action === "approve" ? after : undefined;
     const executableAt = after && after.status === "approved" && action === "approve" ? after.statusAt + after.timeLockSec * 1000 - after.chainNow + after.readAt : undefined;
     const sealStates: ArrowState[] | undefined = formation
       ? Array.from({ length: Math.max(1, formation.voters.length) }, (_, i) => (i < formation.approved.length ? "on" : "off"))
@@ -507,7 +685,7 @@ export function SignSheet(props: SignSheetProps) {
     body = (
       <div className="sg-stack">
         {keeper ? (
-          <ResultHead tone="pass" word={RESULT_WORD[action]} testId="s11-result">
+          <ResultHead tone="pass" word={resultWord(action, after)} testId="s11-result">
             {refreshing ? (
               refreshingLine
             ) : summary ? (
@@ -516,7 +694,7 @@ export function SignSheet(props: SignSheetProps) {
           </ResultHead>
         ) : (
           <Seal
-            word={RESULT_WORD[action]}
+            word={resultWord(action, after)}
             tone={action === "reject" || action === "cancel" ? "stop" : undefined}
             art={!refreshing && formation && action === "approve" ? <Arrows n={Math.max(1, formation.voters.length)} size={64} states={sealStates} /> : undefined}
             hint={
@@ -530,6 +708,10 @@ export function SignSheet(props: SignSheetProps) {
           >
             {refreshing ? (
               refreshingLine
+            ) : action === "cancel" ? (
+              <p className="sg-note os-t-body-small" data-testid="s11-cancellation">{cancellationReceipt(after)}</p>
+            ) : action === "reject" ? (
+              <p className="sg-note os-t-body-small" data-testid="s11-rejection">{rejectionReceipt(after)}</p>
             ) : formation ? (
               <Formation
                 voters={formation.voters.length}
@@ -542,7 +724,8 @@ export function SignSheet(props: SignSheetProps) {
             ) : null}
           </Seal>
         )}
-        {keeper ? null : (
+        {group && <StatusBlock wrap>Order outcomes are unverified. Check each position separately before placing another order.</StatusBlock>}
+        {keeper && !group ? null : (
           <SignatureRow
             signature={phase.signature}
             explorer={explorer("tx", phase.signature)}
@@ -551,7 +734,7 @@ export function SignSheet(props: SignSheetProps) {
             explorerTestId="s11-explorer"
           />
         )}
-        {keeper ? <SettlementSteps settlement={settlement} signature={phase.signature} at={phase.at} /> : null}
+        {keeper && !group ? <SettlementSteps settlement={settlement} signature={phase.signature} at={phase.at} /> : null}
         <Button tone={keeper ? "secondary" : "primary"} wide onClick={onClose} testId="s11-done">
           Done
         </Button>

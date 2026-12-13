@@ -18,6 +18,7 @@ export {
   JITO_TIP_ACCOUNTS,
   JUPITER_AGGREGATOR_PROGRAM_ID,
   KEYLESS_JUPITER_HOST,
+  JUPITER_BUILD_URL,
   MAX_SOLANA_PACKET_BYTES,
   MAX_SOLANA_TX_ACCOUNTS,
   MAX_SQUADS_BUFFER_BYTES,
@@ -94,8 +95,14 @@ export type {
   JupiterClientOptions,
   JupiterSwapClient,
   QuoteQueryParams,
-  SwapInstructionsQueryParams,
+  JupiterBuild,
+  JupiterBuildQuery,
 } from "./client.ts";
 
 export { buildSwapPlan, buildSwapPlanFromQuote, createSwapPlanner } from "./builder.ts";
 export type { BuildSwapFromQuoteInput, SwapBuilderDeps } from "./builder.ts";
+
+export { parseJupiterBuild } from "./buildResponse.ts";
+
+export { verifyVaultSwap } from "./vaultRoute.ts";
+export type { VerifyVaultSwapInput } from "./vaultRoute.ts";

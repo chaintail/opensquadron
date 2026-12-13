@@ -1,0 +1,150 @@
+{
+  "purpose": "Local unsigned v0 payment fixtures. Two active tables at slot 4000. Each table hash includes the account presence tag. Amounts are base units.",
+  "createKey": "4LJfXPQHiY2koXGY7MnNuBup1czAkFAcy15uQQooD18f",
+  "multisig": "2G8of7MVKUrFsMTFS1vJjzk4DfmcPmyxMqj2h5inTJ25",
+  "vault": "12K4CbNMXzBdVAFCYdfCJFJjnx67XCq9oDdWcRx2UDYY",
+  "vaultIndex": 0,
+  "tables": [
+    {
+      "address": "36kKKA13uTxhsHAuDcbdNzkg828YmsAXdpVvgUYZd8c5",
+      "owner": "AddressLookupTab1e1111111111111111111111111",
+      "executable": false,
+      "lamports": "4000000",
+      "slot": 4000,
+      "dataB64": "AQAAAP//////////nw8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACYqbrL3O3+DyAxQlNkdYaXqLnK2+z9Dh8wQVJjdIWWpw9uA3Yyp2BVS2uQYyIybhwtlNg0gsedaDTT55cxd3xi4UMtsaAi90PBzsFMnPhM2zynaOdoDeT+tikn9wDRuLNnUgVcILPp2HRmVt33OFVQf4erbYdSPkx2p/o2CWqZ68b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11h",
+      "dataHash": "4b2e8e3b16d946db940056c0cd4b84b2338f33e11a101e7750f7336fab8c8a15",
+      "addresses": [
+        "BGw5dbMHTX7hnuWTYyYWHrzfY7hadMuovhWmj2yCg97c",
+        "23EQtusmKFptZsjmRE8U2SW68zuu8PkHDBCdfMBirVNy",
+        "GAL9QmE92ZhiB4oAbXU8TxifgDwh57ngPbf1yeFP5buc",
+        "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+      ]
+    },
+    {
+      "address": "3AfcTTU4VmFw1NRQeuvYfsXSNBLkSvrMCEAajrbANTvn",
+      "owner": "AddressLookupTab1e1111111111111111111111111",
+      "executable": false,
+      "lamports": "4000000",
+      "slot": 4000,
+      "dataB64": "AQAAAP//////////nw8AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB4LtXPrWo8I+KNHizr5VsJodSHJeHsU5a2hbEhdYPJXMFlRH3tEfHyH5oE7kIIFkhSSeqx+5AIXP92CHSwFQHRhuKZYDDyDTfvY0wA8M7MK5sbLTLPpjzzUIG9KtqUAcA=",
+      "dataHash": "5b3af8050784fcae8fcf77e45d53179c2df559cdfed1c884d770c71cbe30a3c8",
+      "addresses": [
+        "969M1eW7A2cCtiF16vihQ8fw3vniFJ3yzB4pCTozxnzw",
+        "E1wFLaZv8Y9SzHbUFEQYPYpfrkDtsizPWBC6fsdqZodr",
+        "A5Y39BN8Zto1dM5qq9Hz1uJmwf71RgSS4uyyMtdxXUMD"
+      ]
+    }
+  ],
+  "sol": {
+    "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQABAgBV/vBcM8M9jQc7PB6oHlhJoyFKdhctd6xhotYhgaP9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJgQBAgACDAIAAAAVzVsHAAAAAAECAAMMAgAAAAHC6wsAAAAAAQIABAwCAAAAB6PhEQAAAAABAgACDAIAAAAVzVsHAAAAAAIfMEFSY3SFlqe4ydrr/A0eL0BRYnOElaa3yNnq+wwdLgIDAQAgMUJTZHWGl6i5ytvs/Q4fMEFSY3SFlqe4ydrr/A0eLwEAAA==",
+    "transactionSha256": "38be0e140e04480c56df2486a6fe5d673fb1922904bef20d5b6ed22921a66d35",
+    "messageSha256": "7ffe7c990e2b3d1270cef497e10feefe8c821927fe01bb30ae4a5bf1aa539433",
+    "inlineCompactSha256": "b076e043956e93f6d3e4a9a47f8bad4ab7e63c592fa9acc36ba396057d4f7a83",
+    "lookupCompactSha256": "f94caf3f41f43a8997fe3a871e4106d0941e4ef3c30522619422b08914dd9cdb",
+    "lookups": [
+      {
+        "table": "36kKKA13uTxhsHAuDcbdNzkg828YmsAXdpVvgUYZd8c5",
+        "writable": [
+          3,
+          1
+        ],
+        "readonly": []
+      },
+      {
+        "table": "3AfcTTU4VmFw1NRQeuvYfsXSNBLkSvrMCEAajrbANTvn",
+        "writable": [
+          0
+        ],
+        "readonly": []
+      }
+    ],
+    "payments": [
+      {
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "raw": "123456789",
+        "amount": "0.123456789"
+      },
+      {
+        "recipient": "23EQtusmKFptZsjmRE8U2SW68zuu8PkHDBCdfMBirVNy",
+        "raw": "200000001",
+        "amount": "0.200000001"
+      },
+      {
+        "recipient": "969M1eW7A2cCtiF16vihQ8fw3vniFJ3yzB4pCTozxnzw",
+        "raw": "300000007",
+        "amount": "0.300000007"
+      },
+      {
+        "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "raw": "123456789",
+        "amount": "0.123456789"
+      }
+    ],
+    "totalRaw": "746913586"
+  },
+  "mixed": {
+    "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQADBABV/vBcM8M9jQc7PB6oHlhJoyFKdhctd6xhotYhgaP9AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACMlyWPTiSJ8bs9ECkUjg2DC1oTmdr/EIQEjnvY2+n4WQbd9uHXZaGT2cvhRs7reawctIXtX1s3kTqM9YV+/wCpBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYGAQIABAwCAAAAFc1bBwAAAAACBgAGCAkBAwEBAwQHCQYACgxBQg8AAAAAAAYCBgAFCgkBAwEBAwQHCQUACgy/xi0AAAAAAAYDBAcJBgAKDAEAAAAAAAAABgIfMEFSY3SFlqe4ydrr/A0eL0BRYnOElaa3yNnq+wwdLgIDAgIBBCAxQlNkdYaXqLnK2+z9Dh8wQVJjdIWWp7jJ2uv8DR4vAgECAQA=",
+    "transactionSha256": "f3093ca98853b9a2b0e35fe7a80d81658fcb0068928fb43d8a72e521726962ca",
+    "messageSha256": "ddc5c40b4fbbb755669c4f923cc4e5615ae0647560eb63f28ebb1722d701299e",
+    "inlineCompactSha256": "18e63c22abb3df7d18777e13a2f71074942db734f3db2f7e2d86d0655ba224c4",
+    "lookupCompactSha256": "b1c19d1f592bc35ee37a98ed0796a5756509d44cc1e218bda80370eff3b13d16",
+    "lookups": [
+      {
+        "table": "36kKKA13uTxhsHAuDcbdNzkg828YmsAXdpVvgUYZd8c5",
+        "writable": [
+          3,
+          2
+        ],
+        "readonly": [
+          1,
+          4
+        ]
+      },
+      {
+        "table": "3AfcTTU4VmFw1NRQeuvYfsXSNBLkSvrMCEAajrbANTvn",
+        "writable": [
+          1,
+          2
+        ],
+        "readonly": [
+          0
+        ]
+      }
+    ],
+    "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "decimals": 6,
+    "source": "A5Y39BN8Zto1dM5qq9Hz1uJmwf71RgSS4uyyMtdxXUMD",
+    "creates": [
+      "E1wFLaZv8Y9SzHbUFEQYPYpfrkDtsizPWBC6fsdqZodr",
+      "GAL9QmE92ZhiB4oAbXU8TxifgDwh57ngPbf1yeFP5buc"
+    ],
+    "payments": [
+      {
+        "account": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "owner": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+        "mint": "SOL",
+        "raw": "123456789"
+      },
+      {
+        "account": "E1wFLaZv8Y9SzHbUFEQYPYpfrkDtsizPWBC6fsdqZodr",
+        "owner": "23EQtusmKFptZsjmRE8U2SW68zuu8PkHDBCdfMBirVNy",
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "raw": "1000001"
+      },
+      {
+        "account": "GAL9QmE92ZhiB4oAbXU8TxifgDwh57ngPbf1yeFP5buc",
+        "owner": "969M1eW7A2cCtiF16vihQ8fw3vniFJ3yzB4pCTozxnzw",
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "raw": "2999999"
+      },
+      {
+        "account": "E1wFLaZv8Y9SzHbUFEQYPYpfrkDtsizPWBC6fsdqZodr",
+        "owner": "23EQtusmKFptZsjmRE8U2SW68zuu8PkHDBCdfMBirVNy",
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+        "raw": "1"
+      }
+    ]
+  }
+}

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DecodedAction, RiskFlag } from "@opensquadron/contracts";
 import type { SigningRead } from "./engine.ts";
-import { ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, BLOCKED_WORDING, CLOSED, mainAction, needsAck, pendingPersistBlock, sameShown, sheetPlacard, signingInOtherTabBlock, summaryOf, unknownInstructionBlock } from "./model.ts";
+import { cancelOutcome, cancellationReceipt, rejectionReceipt, resultWord, ACTION_SLUG, actionFromSlug, amountOf, approveRunsNow, blockFor, BLOCKED_WORDING, CLOSED, mainAction, needsAck, pendingPersistBlock, sameShown, sheetPlacard, signingInOtherTabBlock, summaryOf, unknownInstructionBlock } from "./model.ts";
 import { describe } from "@opensquadron/decode";
 import { SHEET_ACTIONS as SHEET_ACTIONS_FOR_TEST } from "./engine.ts";
 
@@ -27,6 +27,7 @@ function readOf(over: Partial<SigningRead> = {}): SigningRead {
     threshold: 2,
     timeLockSec: 600,
     rejectCutoff: 2,
+    members: [TREASURER, CONTROLLER, DIRECTOR, AGENT],
     voters: [TREASURER, CONTROLLER, DIRECTOR],
     executors: [TREASURER, CONTROLLER, DIRECTOR],
     approved: [TREASURER],
@@ -34,10 +35,10 @@ function readOf(over: Partial<SigningRead> = {}): SigningRead {
     cancelled: [],
     vaultIndex: 0,
     vault: "V",
-    actions: [],
+    actions: [{ kind: "memo", detail: "Operations" }],
     flags: [],
     payload: new Uint8Array([1, 2, 3]),
-    transactionAccount: {} as SigningRead["transactionAccount"],
+    transactionAccount: new Uint8Array([4, 5]),
     chainNow: T0,
     readAt: T0,
     ...over,
@@ -112,7 +113,12 @@ test("the summary counts every action after the main one; a System account creat
   const small = { kind: "transfer", asset: sol, from: "V", to: TREASURER, amount: "0.001" } as DecodedAction;
   const drain = { kind: "transfer", asset: sol, from: "V", to: AGENT, amount: "500" } as DecodedAction;
   const create = { kind: "account.create", detail: "Create account, 500 SOL rent" } as unknown as DecodedAction;
-  assert.match(summaryOf([small, drain]), /, and 1 more action$/);
+  assert.equal(summaryOf([small, drain]), "Send to 2 addresses");
+  assert.equal(amountOf([small, drain]), "500.0010 SOL");
+  assert.equal(summaryOf([small, small]), "2 transfers to 1 account");
+  assert.equal(summaryOf([small, create]), "1 transfer and 1 other action");
+  assert.equal(amountOf([small, create]), null);
+  assert.equal(amountOf([create, drain]), null);
   assert.equal(mainAction([create, small]), create);
   assert.match(summaryOf([create, small]), /, and 1 more action$/);
   assert.doesNotMatch(summaryOf([small]), /more/);
@@ -121,20 +127,27 @@ test("the summary counts every action after the main one; a System account creat
 test("amounts are exact and always name the token (QA-03a HIGH-4b)", () => {
   const usdc = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
   const spl = { kind: "transfer", asset: { mint: usdc, decimals: 6 }, from: "V", to: TREASURER, amount: "100.009999" } as DecodedAction;
-  assert.equal(amountOf([spl]), "100.009999 EPjF…Dt1v");
+  assert.equal(amountOf([spl]), "100.009999 USDC");
   const sol = { kind: "transfer", asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, from: "V", to: TREASURER, amount: "1.00009" } as DecodedAction;
   assert.equal(amountOf([sol]), "1.00009 SOL");
+  assert.equal(amountOf([spl, sol]), null);
+  assert.equal(amountOf([sol, spl]), null);
+  assert.equal(amountOf([spl, spl]), "200.019998 USDC");
   assert.equal(amountOf([{ ...sol, amount: "2" } as DecodedAction]), "2.0000 SOL");
 });
 
 test("a fresh read shows the same thing only with the same bytes, actions, flags and state (QA-03a HIGH-3)", () => {
   const shown = (over: Partial<SigningRead>) => readOf({ transactionAccount: new Uint8Array([9, 9]), ...over });
   const a = shown({ actions: [{ kind: "config", op: "setTimeLock", before: "no wait", after: "1 minute" } as DecodedAction] });
-  assert.equal(sameShown(a, shown({ actions: a.actions })), true);
-  assert.equal(sameShown(a, shown({ actions: [{ kind: "config", op: "setTimeLock", before: "1 hour", after: "1 minute" } as DecodedAction] })), false);
-  assert.equal(sameShown(a, shown({ actions: a.actions, flags: [{ code: "AGENT_CONFIG_PROPOSAL", severity: "danger", enforcement: "advisory", evidence: {} }] })), false);
-  assert.equal(sameShown(a, shown({ actions: a.actions, payload: new Uint8Array([1, 2, 4]) })), false);
-  assert.equal(sameShown(a, shown({ actions: a.actions, status: "approved" })), false);
+  assert.equal(sameShown("reject", a, { ...a, rejectCutoff: 3 }), false);
+  assert.equal(sameShown("approveAndExecute", a, { ...a, approved: [] }), false);
+  assert.equal(sameShown("approve", a, { ...a, rejected: [DIRECTOR] }), true);
+  assert.equal(sameShown("approve", { ...a, approved: [DIRECTOR] }, { ...a, approved: [TREASURER] }), false);
+  assert.equal(sameShown("approve", a, shown({ actions: a.actions })), true);
+  assert.equal(sameShown("approve", a, shown({ actions: [{ kind: "config", op: "setTimeLock", before: "1 hour", after: "1 minute" } as DecodedAction] })), false);
+  assert.equal(sameShown("approve", a, shown({ actions: a.actions, flags: [{ code: "AGENT_CONFIG_PROPOSAL", severity: "danger", enforcement: "advisory", evidence: {} }] })), false);
+  assert.equal(sameShown("approve", a, shown({ actions: a.actions, payload: new Uint8Array([1, 2, 4]) })), false);
+  assert.equal(sameShown("approve", a, shown({ actions: a.actions, status: "approved" })), false);
 });
 
 test("unknown instructions hard-block approve, approveAndExecute and execute with no ack path, while reject and cancel stay open (AND-01)", () => {
@@ -200,7 +213,7 @@ test("a sheet the unknown-instruction block stopped names the block and drops th
   assert.equal(sheetPlacard("execute", block), "Cannot execute");
   assert.equal(sheetPlacard("approveAndExecute", block), "Cannot approve or execute");
   assert.equal(sheetPlacard("reject", block), "Reject");
-  assert.equal(sheetPlacard("cancel", block), "Cancel");
+  assert.equal(sheetPlacard("cancel", block), "Vote to cancel");
   assert.equal(sheetPlacard("approve"), "Approve");
   assert.equal(sheetPlacard("approve", { kind: "endpoints" }), "Approve");
   const unknown = { kind: "unknown", programId: "11111111111111111111111111111111", accounts: [], dataHex: "00" } as unknown as DecodedAction;
@@ -209,4 +222,50 @@ test("a sheet the unknown-instruction block stopped names the block and drops th
   assert.ok(open.includes("Do not approve unless you know what it does."));
   assert.ok(!stopped.some((l) => /approve/i.test(l)));
   assert.equal(stopped.length, open.length - 1);
+});
+
+test("review uses retained current members and never treats a partial vote as cancellation", () => {
+  const read = readOf({ status: "approved", cancelled: ["removed"] });
+  assert.match(cancelOutcome(read, CONTROLLER), /1 of 2 votes to cancel/);
+  assert.match(cancelOutcome({ ...read, cancelled: [AGENT] }, CONTROLLER), /Cancels the proposal/);
+  assert.equal(resultWord("cancel", read), "Voted to cancel");
+  assert.equal(resultWord("cancel", readOf({ status: "cancelled" })), "Cancelled");
+  assert.equal(resultWord("cancel"), "Voted to cancel");
+  assert.equal(resultWord("reject", readOf({ rejected: [CONTROLLER] })), "Voted to reject");
+  assert.equal(resultWord("reject", readOf({ status: "rejected" })), "Rejected");
+  assert.match(cancellationReceipt({ ...read, cancelled: [CONTROLLER] }), /1 of 2 votes to cancel/);
+  assert.match(cancellationReceipt({ ...read, status: "executed" }), /executed before/);
+  assert.match(cancellationReceipt(), /status unavailable/);
+  assert.match(rejectionReceipt(), /status unavailable/);
+  assert.match(rejectionReceipt(readOf({ rejected: [CONTROLLER] })), /1 of 2 votes to reject/);
+  assert.match(rejectionReceipt(readOf({ status: "rejected" })), /threshold was reached/);
+  assert.match(rejectionReceipt(readOf({ status: "approved" })), /was approved/);
+  assert.match(rejectionReceipt(readOf({ stale: true })), /Voting closed/);
+});
+
+test("cancel review is invalidated by a different member, ballot, threshold or schedule", () => {
+  const a = readOf({ status: "approved", cancelled: [TREASURER] });
+  assert.ok(sameShown("cancel", a, { ...a, slot: a.slot + 1 }));
+  for (const changes of [{ members: [TREASURER, CONTROLLER] }, { cancelled: [DIRECTOR] },
+    { statusAt: a.statusAt - 1000 }, { timeLockSec: 0 }, { threshold: 1 }, { slot: 0 }]) {
+    assert.equal(sameShown("cancel", a, { ...a, ...changes }), false);
+  }
+});
+
+test("stale approval can be cancelled until execution. Duplicate cancel votes stay closed", () => {
+  const stale = readOf({ stale: true, status: "approved", approved: [CONTROLLER, DIRECTOR] });
+  const config: SigningRead = { ...stale, txKind: "config" };
+  assert.equal(blockFor("cancel", config, CONTROLLER, T0), null);
+  assert.equal(blockFor("execute", config, CONTROLLER, T0 + 600_000)?.kind, "closed");
+  assert.equal(blockFor("cancel", stale, CONTROLLER, T0 + 600_000), null);
+  assert.equal(blockFor("execute", stale, CONTROLLER, T0 + 600_000), null);
+  assert.equal(blockFor("cancel", { ...stale, cancelled: [CONTROLLER] }, CONTROLLER, T0)?.kind, "closed");
+});
+
+test("no decoded instruction and unverified symbols cannot produce a trusted approval", () => {
+  assert.equal(blockFor("approve", readOf({ actions: [] }), CONTROLLER, T0)?.kind, "unknown");
+  assert.equal(blockFor("reject", readOf({ actions: [] }), CONTROLLER, T0), null);
+  const transfer: DecodedAction = { kind: "transfer", asset: { mint: AGENT, decimals: 6, symbol: "FORGED" }, amount: "12.001", from: TREASURER, to: DIRECTOR };
+  assert.doesNotMatch(amountOf([transfer])!, /FORGED/);
+  assert.doesNotMatch(summaryOf([transfer]), /FORGED/);
 });

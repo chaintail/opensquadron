@@ -2,7 +2,9 @@
  * S09 proposals and S10 proposal detail. Registered by folder; see src/app/registry.ts.
  */
 import "./runtime.ts";
-import { ProposalsScreen } from "./Proposals.tsx";
+import { lazy } from "react";
+
+const ProposalsScreen = lazy(() => import("./Proposals.tsx").then(m => ({ default: m.ProposalsScreen })));
 
 export const path = "/s/:multisig/proposals";
 export const title = "Proposals";

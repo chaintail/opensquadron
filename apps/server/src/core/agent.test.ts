@@ -5,26 +5,33 @@ import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { Keypair, PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction } from "@solana/web3.js";
+import { Keypair, PublicKey, SystemProgram, TransactionInstruction, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import * as multisig from "@sqds/multisig";
 import { ApiErrorSchema, BriefingSchema, SessionResponseSchema } from "@opensquadron/contracts";
 import type {
   AccountInfo, Address, InnerPlan, MarketData, RpcClient, Sig, SignatureStatus, ValuedBalance,
 } from "@opensquadron/contracts";
-import { AgentRunRecordSchema } from "@opensquadron/contracts/agentic";
+import {
+  AgentCreatedSchema, AgentRunRecordSchema, OAuthAuthorizationServerMetadataSchema, OAuthProtectedResourceMetadataSchema,
+  PolicySchema, agentMemo,
+} from "@opensquadron/contracts/agentic";
 import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
 import { USDC_MINT, WRAPPED_SOL_MINT } from "@opensquadron/agent";
+import { computeInputsHash, signProposalOnly } from "@opensquadron/agent/server";
 import type { SwapPlanRequest } from "@opensquadron/agent";
 import { policySigningMessage, preparePolicy } from "@opensquadron/policy";
 import { fromRaw } from "@opensquadron/risk";
-import { accountFilters, loadProposals, loadSquadron } from "@opensquadron/squads";
+import { accountFilters, loadProposals, loadSquadron, vaultPda } from "@opensquadron/squads";
 import { advance, approve, createVaultTransaction, makeSvm, propose, requireSuccess, sendV0, setupMultisig, systemTransferData } from "@opensquadron/testkit";
 import type { Svm } from "@opensquadron/testkit";
-import { parseTransaction } from "@opensquadron/txcheck";
-import { AgentKeyService } from "../agent-host/keys/index.ts";
-import { AgentHost } from "../agent-host/runner/index.ts";
+import { SQUADS_PROGRAM_ID, decodeTransactionAccount, parseTransaction, squadsInstructionName } from "@opensquadron/txcheck";
+import { AgentKeyError, AgentKeyService, addMemberAction, type AgentKeyInfo } from "../agent-host/keys/index.ts";
+import { AgentHost, AgentStateViewSchema, type AgentKeyServiceLike } from "../agent-host/runner/index.ts";
 import { localRpc } from "../watcher/test-rpc.ts";
+import { fakeTelegram } from "../notify/fakeTelegram.spec.ts";
 import { createServerAgentHost } from "./agent.ts";
+import { createConfiguredPerpsVenues } from "../agent-host/runner/index.ts";
+import { historyRpc } from "../agent-host/runner/tests/history-rpc.ts";
 import { Auth } from "./auth.ts";
 import { encodeBase58 } from "./base58.ts";
 import { loadConfig, startServer } from "./index.ts";
@@ -87,6 +94,7 @@ function makeWallet() {
   return {
     keypair,
     address,
+    signBytes: (message: Uint8Array) => edSign(null, message, privateKey),
     signMessage(message: string): Sig {
       return encodeBase58(edSign(null, Buffer.from(message, "utf8"), privateKey));
     },
@@ -226,6 +234,30 @@ function thinBalances(vault0: Address): ValuedBalance[] {
   ];
 }
 
+test("hosted briefing uses additional vaults from the same read configuration exactly once", async t => {
+  const { multisig, rpc } = historyRpc(0n, []);
+  const env = { AGENT_SQUADRONS: multisig, READ_VAULT_INDEXES: "255, 0, 255" };
+  const config = baseConfig(env);
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+  const core = { config, store, env, auth: new Auth(config, store, async () => null, () => NOW) };
+  const seen: string[] = [];
+  rpc.getSolBalance = async owner => {
+    seen.push(owner);
+    return { value: "0", source: "chain", observedAt: NOW, stale: false };
+  };
+  rpc.getTokenBalances = async () => [];
+  const venues = createConfiguredPerpsVenues().map(venue => ({
+    ...venue, positions: async () => [], positionsWithEvidence: async () => ({ positions: [], observedAt: NOW }),
+  }));
+  const host = createServerAgentHost(core, { rpc, env, venues, now: () => NOW, keys: null, log() {} });
+  host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: NOW });
+  await host.pollAll();
+  assert.deepEqual(seen.sort(), [vaultPda(multisig, 0), vaultPda(multisig, 255)].sort());
+  assert.equal((await host.briefingStore.latest(multisig))?.briefing.nav.navUsd, "0.00");
+  await host.close();
+});
+
 test("server starts and stops cleanly without an agent key and shares one host with agent routes", { timeout: 20_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "os-agent-off-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -249,8 +281,10 @@ test("server starts and stops cleanly without an agent key and shares one host w
   const session = SessionResponseSchema.parse((await callSocket(socketPath, "/v1/session", "POST", wallet.siwsProof())).body);
   const authHeaders = { authorization: `Bearer ${session.token}` };
 
-  // Reads work; key-backed mutations answer with the existing typed 503 AGENT_UNAVAILABLE state.
-  assert.equal((await callSocket(socketPath, `/v1/squadrons/${multisigAddr}/agent`)).status, 404);
+  // A disabled key service is distinct from an offered agent awaiting registration.
+  const status = await callSocket(socketPath, `/v1/squadrons/${multisigAddr}/agent`);
+  assert.equal(status.status, 503);
+  assert.equal(ApiErrorSchema.parse(status.body).error.code, "AGENT_UNAVAILABLE");
   const postRes = await callSocket(socketPath, `/v1/squadrons/${multisigAddr}/agent`, "POST", {}, authHeaders);
   assert.equal(postRes.status, 503);
   assert.equal(ApiErrorSchema.parse(postRes.body).error.code, "AGENT_UNAVAILABLE");
@@ -330,6 +364,7 @@ test("full fixture server wires one host, auditor verdict notification with body
 
   let now = NOW;
   const telegramSent: { chat_id: string; text: string }[] = [];
+  const bot = fakeTelegram();
   let slowGate: Promise<void> | null = null;
   let activeBalanceCalls = 0;
   let maxConcurrentBalanceCalls = 0;
@@ -338,7 +373,9 @@ test("full fixture server wires one host, auditor verdict notification with body
   const runtime = await startServer(
     baseConfig({
       DATABASE_PATH: dbPath,
-      TELEGRAM_BOT_TOKEN: "offline-wire-token",
+      TELEGRAM_BOT_TOKEN: bot.config.botToken,
+      TELEGRAM_BOT_USERNAME: bot.pairing.username,
+      TELEGRAM_WEBHOOK_SECRET: bot.pairing.webhookSecret,
       HELIUS_RPC_URL: "https://a.test",
       ORBITFLARE_RPC_URL: "https://b.test",
       WATCHER_POLL_INTERVAL_MS: "600000",
@@ -354,7 +391,7 @@ test("full fixture server wires one host, auditor verdict notification with body
       },
       notifications: { rpc: rpcHarness.rpc },
       fetcher: async (url, init) => {
-        assert.equal(String(url), "https://api.telegram.org/botoffline-wire-token/sendMessage");
+        assert.ok(String(url) === "https://api.telegram.org/bot" + bot.config.botToken + "/sendMessage");
         telegramSent.push(JSON.parse(init!.body as string) as { chat_id: string; text: string });
         return Response.json({ ok: true });
       },
@@ -411,7 +448,7 @@ test("full fixture server wires one host, auditor verdict notification with body
     channel: "telegram",
     target: "99999",
     events: ["audit.verdict"],
-  });
+  }, { scope: bot.binding.scope, registeredAt: now });
   const recipient = Keypair.generate().publicKey;
   createVaultTransaction(svm, squadB, [new TransactionInstruction({
     programId: SystemProgram.programId,
@@ -423,15 +460,15 @@ test("full fixture server wires one host, auditor verdict notification with body
   })]);
   requireSuccess(propose(svm, squadB));
 
-  // Watcher detects new proposal on B -> triggers auditor asynchronously -> produces ONE audit.verdict notification with body.
+  // The auditor produces one private alert. The verdict stays in the signed-in app.
   await runtime.notifications.runtime.watcher.poll();
   await runtime.agentHost.drain();
   const flushAudit = await runtime.notifications.runtime.notifier.flush();
   assert.equal(flushAudit.delivered, 1);
   assert.equal(telegramSent.length, 1);
   assert.equal(telegramSent[0]!.chat_id, "99999");
-  assert.match(telegramSent[0]!.text, /Review — Proposal #1/);
-  assert.match(telegramSent[0]!.text, /First payment to a new recipient\./);
+  assert.equal(telegramSent[0]!.text, "OpenSquadron\nOpen the app to review an update.");
+  assert.doesNotMatch(JSON.stringify(telegramSent[0]), /Review — Proposal #1|First payment to a new recipient/);
 
   // Repeat poll and scheduled audit produce ZERO duplicate notifications.
   await runtime.notifications.runtime.watcher.poll();
@@ -817,4 +854,289 @@ test("FIX-QA03C7 point 1: AGENT_SQUADRONS validates canonical base58 public keys
   assert.equal(listedLines.length, 1);
   assert.match(listedLines[0]!, /\b2 squadrons\b/);
   assert.ok(!listedLines[0]!.includes(sq1) && !listedLines[0]!.includes(sq2) && !listedLines[0]!.includes(secretHex));
+});
+/** Process-only key custody for the rehearsal. The production signing guard still checks every byte. */
+function testCustody(address: Address, now: () => number) {
+  const wallet = makeWallet();
+  let key: AgentKeyInfo | null = null;
+  let signatures = 0;
+  const service: AgentKeyServiceLike = {
+    get: ms => ms === address && key ? { ...key } : null,
+    list: () => key ? [{ ...key }] : [],
+    create(ms) {
+      assert.equal(ms, address);
+      if (key) throw new AgentKeyError("exists");
+      key = { multisig: address, address: wallet.address, paused: false, origin: "generated", createdAt: now(), updatedAt: now() };
+      return { key: { ...key }, addMember: addMemberAction(key.address) };
+    },
+    pause: ms => service.setPaused(ms, true),
+    resume: ms => service.setPaused(ms, false),
+    setPaused(ms, paused) {
+      assert.equal(ms, address);
+      assert.ok(key);
+      key = { ...key, paused, updatedAt: now() };
+      return { ...key };
+    },
+    signProposal(ms, prepared, intent, options) {
+      assert.equal(ms, address);
+      assert.equal(intent.multisig, address);
+      assert.ok(key && !key.paused);
+      return signProposalOnly(prepared, {
+        address: wallet.address,
+        async sign(message) {
+          assert.ok(key && !key.paused);
+          signatures++;
+          return wallet.signBytes(message);
+        },
+      }, intent, options);
+    },
+  };
+  return { service, signatures: () => signatures };
+}
+
+test("agent rehearsal verifies the issued role, signed policy, manual proposal, duty records and exact creation bytes", { timeout: 30_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), "os-agent-rehearsal-"));
+  const socketPath = join(dir, "api.sock");
+  const issuer = "http://localhost";
+  const svm = makeSvm();
+  const human = makeWallet();
+  const second = makeWallet();
+  const stranger = makeWallet();
+  const createKey = Keypair.generate();
+  const humanMembers = [human, second].map(wallet => ({
+    key: wallet.keypair.publicKey, permissions: multisig.types.Permissions.all(),
+  }));
+  const setup = { member: human.keypair, createKey, threshold: 2, timeLock: 60 };
+  const squad = setupMultisig(svm, { ...setup, members: humanMembers });
+  const account = squad.multisigPda.toBase58();
+  const vault = squad.vaultPda.toBase58();
+  const local = makeFullSvmRpc(svm);
+  const { rpc } = local;
+  let now = NOW;
+  // The mounted pause middleware also checks session expiry against the system clock.
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const custody = testCustody(account, () => now);
+  const api = `/v1/squadrons/${account}`;
+  const agent = api + "/agent";
+  const runPath = agent + "/runs";
+  const briefingPath = agent + "/briefings";
+  const keyFor = () => custody.service.get(account)?.address;
+  const market = makeCoinGecko(() => now);
+  const auditNotices: string[] = [];
+  let offline = false;
+  let outbound = 0;
+  const runtime = await startServer(baseConfig({
+    MCP_ISSUER: issuer, AGENT_SQUADRONS: account, RATE_LIMIT_MAX: "180",
+  }), {
+    socketPath, now: () => now,
+    mcp: { env: {} },
+    fetcher: async () => { outbound++; throw new Error("The local fixture has no network"); },
+    readMember: async (ms, address) => {
+      if (offline) throw new Error("simulated outage");
+      if (ms !== account) return null;
+      const snapshot = await loadSquadron(rpc, ms);
+      return snapshot.members.find(m => m.key === address) ?? null;
+    },
+    agent: {
+      env: { AGENT_SQUADRONS: account },
+      intervalMs: 600_000,
+      keys: custody.service,
+      rpc: {
+        ...rpc,
+        async getAccount(...args) {
+          if (offline) throw new Error("simulated outage");
+          return rpc.getAccount(...args);
+        },
+      },
+      now: () => now,
+      auditRpc: rpc,
+      source: {
+        snapshot: ms => loadSquadron(rpc, ms, { agentKeys: keyFor() ? [keyFor()!] : [] }),
+        balances: async () => thinBalances(vault),
+        positions() { return assert.fail("retain venue evidence"); },
+        positionsWithEvidence: async () => ({
+          positions: [{
+            venue: "jupiter", symbol: "SOL", side: "short", owner: vault, account: THIN_POOL, sizeBase: "1", notionalUsd: "150",
+            entryPrice: "155", markPrice: "150", liquidationPrice: "250", leverage: "1.5", health: "0.85",
+            collateralUsd: "100", unrealizedPnlUsd: "5", accruedFeesUsd: "2", equityUsd: "103", closeFeeUsd: "0.10",
+          }],
+          observedAt: now, sourceAt: now - 15_000,
+        }),
+      },
+      coingecko: market, market, swap: swapPlanner, venues: [],
+      proposals: async snap => (await loadProposals(rpc, snap.multisig, { limit: 50, minContextSlot: snap.slot }))
+        .map(p => ({ index: p.index, status: p.status, stale: p.stale, creator: p.creator })),
+      auditNotify: delivery => { auditNotices.push(delivery.index); return true; },
+    },
+  });
+  t.after(async () => {
+    await runtime.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const requestJson = async (
+    expected: number, path: string, method = "GET", body?: unknown, headers: Record<string, string> = {},
+  ) => {
+    const res = await callSocket(socketPath, path, method, body, headers);
+    assert.equal(res.status, expected, `${method} ${path} returned ${res.status}`);
+    return res.body;
+  };
+  const login = async (who: ReturnType<typeof makeWallet>) => {
+    const result = await requestJson(200, "/v1/session", "POST", who.siwsProof(now));
+    return { authorization: `Bearer ${SessionResponseSchema.parse(result).token}` };
+  };
+  const owner = await login(human);
+  const coSigner = await login(second);
+  const outsider = await login(stranger);
+  const status = async () => AgentStateViewSchema.parse(await requestJson(200, agent));
+  const patch = async (fields: object) => AgentStateViewSchema.parse(await requestJson(200, agent, "PATCH", fields, owner));
+  const detail = async (id: string) => AgentRunRecordSchema.parse(await requestJson(200, runPath + "/" + id, "GET", undefined, coSigner));
+  const code = async (expected: number, path: string) => ApiErrorSchema.parse(await requestJson(expected, path)).error.code;
+  assert.equal(runtime.agentHost, runtime.core.agentHost);
+  assert.equal(runtime.mcp.issuer, issuer);
+  const metadata = OAuthProtectedResourceMetadataSchema.parse(await requestJson(200, "/.well-known/oauth-protected-resource"));
+  assert.equal(metadata.resource, issuer + "/mcp");
+  assert.deepEqual(metadata.authorization_servers, [issuer]);
+  assert.equal(OAuthAuthorizationServerMetadataSchema.parse(await requestJson(200, "/.well-known/oauth-authorization-server")).issuer, issuer);
+
+  assert.equal(await code(404, `/v1/squadrons/${stranger.address}/agent`), "AGENT_NOT_OFFERED");
+  assert.equal(await code(404, agent), "AGENT_NOT_FOUND");
+  await requestJson(401, agent, "POST", {});
+  await requestJson(403, agent, "POST", {}, outsider);
+  const created = AgentCreatedSchema.parse(await requestJson(201, agent, "POST", { label: "Ops", duties: ["watch"] }, owner));
+  const agentKey = created.agent.key;
+  assert.deepEqual(created.addMember, { op: "addMember", newMember: { key: agentKey, initiate: true, vote: false, execute: false } });
+  assert.equal((await status()).state, "notMember");
+  await requestJson(409, agent, "POST", {}, owner);
+  assert.equal((await status()).key, agentKey);
+
+  // Model the separate, human-approved enrollment with a second deterministic LiteSVM account fixture.
+  // No member vote, execution or transfer is issued by this service.
+  const enrolled = makeSvm();
+  const role = multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]);
+  setupMultisig(enrolled, { ...setup, members: [...humanMembers, { key: new PublicKey(agentKey), permissions: role }] });
+  svm.setAccount(squad.multisigPda, enrolled.getAccount(squad.multisigPda)!);
+  svm.airdrop(new PublicKey(agentKey), 1_000_000_000n);
+  svm.airdrop(squad.vaultPda, 1_000_000_000n);
+  const ready = await status();
+  assert.equal(ready.state, "active");
+  assert.equal(ready.mode, "rule");
+  assert.equal(ready.provider, "none");
+  assert.equal(ready.rentLamports, "1000000000");
+  assert.equal(ready.policyApproval?.state, "noPolicy");
+  assert.deepEqual(ready.duties, ["watch"]);
+
+  await requestJson(409, agent, "PATCH", { runNow: true }, owner);
+  const pol = await signPolicy(account, human);
+  await requestJson(200, api + "/policy", "PUT", pol, owner);
+  const pending = await status();
+  assert.equal(pending.policyApproval?.state, "waitingForSignatures");
+  assert.equal(pending.policySummary?.pendingRemainingSignatures, 1);
+  await requestJson(404, api + "/policy");
+  const waiting = await patch({ runNow: true });
+  assert.ok(waiting.lastRunId);
+  assert.equal((await detail(waiting.lastRunId)).status, "advised");
+  assert.equal(custody.signatures(), 0);
+  await requestJson(201, api + "/policy/signatures", "POST", {
+    hash: pol.hash, signedBy: second.address, sig: second.signMessage(policySigningMessage(account, pol)),
+  }, coSigner);
+  assert.equal(PolicySchema.parse(await requestJson(200, api + "/policy")).hash, pol.hash);
+  const active = await status();
+  assert.equal(active.policyApproval?.state, "approved");
+  assert.equal(active.policyApproval.validSignatures, 2);
+
+  now += 1_000;
+  assert.deepEqual((await patch({ duties: ["audit", "briefing"] })).duties, ["audit", "briefing"]);
+  assert.deepEqual((await status()).duties, ["audit", "briefing"]);
+  t.mock.timers.setTime(now);
+  offline = true;
+  assert.equal(await code(503, agent), "SQUADRON_UNAVAILABLE");
+  assert.equal((await patch({ paused: true })).state, "paused");
+  offline = false;
+  assert.equal((await status()).state, "paused");
+  await requestJson(409, agent, "PATCH", { runNow: true }, owner);
+  await runtime.agentHost.pollAll();
+  assert.equal(await runtime.agentHost.latestBriefing(account), null);
+  assert.equal((await patch({ paused: false })).state, "active");
+  assert.equal((await status()).state, "active");
+
+  // A member can request one run even while automatic watch runs are disabled.
+  now += 10_000;
+  const receipt = await patch({ runNow: true });
+  assert.equal(receipt.proposalsCreated, 1);
+  assert.ok(receipt.lastRunId);
+  const run = await detail(receipt.lastRunId);
+  assert.equal(run.trigger, "runNow");
+  assert.equal(run.at, receipt.lastRunAt);
+  assert.equal(run.status, "proposed");
+  assert.equal(run.proposal?.index, "1");
+  assert.equal(run.policyHash, pol.hash);
+  assert.equal(run.inputsHash, computeInputsHash(run.inputs));
+  assert.ok(run.inputs.some(r => r.name.endsWith(".equityUsd") && r.value === "103" && r.observedAt === now - 15_000));
+  assert.equal(run.chosen?.by, "rule");
+  const plan = run.options.find(opt => opt.id === run.chosen?.id)!.plan;
+  assert.equal(plan.memo, agentMemo(run.runId));
+  assert.equal(custody.signatures(), 1);
+  assert.equal(local.sent.length, 1);
+  assert.equal(run.proposal?.sig, local.sent[0]!.sig);
+  const sent = parseTransaction(Buffer.from(local.sent[0]!.txB64, "base64"));
+  const ixs = sent.message.instructions.filter(ix => sent.message.staticKeys[ix.programIdIndex] === SQUADS_PROGRAM_ID);
+  assert.deepEqual(ixs.map(ix => squadsInstructionName(ix.data)), ["vault_transaction_create", "proposal_create"]);
+  const create = Buffer.from(ixs[0]!.data);
+  const offset = 14 + create.readUInt32LE(10);
+  assert.equal(create[offset], 1);
+  assert.equal(create.subarray(offset + 5, offset + 5 + create.readUInt32LE(offset + 1)).toString(), agentMemo(run.runId));
+  const [proposal] = await loadProposals(rpc, account, { limit: 50 });
+  assert.ok(proposal);
+  assert.equal(proposal.creator, agentKey);
+  assert.equal(proposal.index, run.proposal.index);
+  assert.equal(proposal.status, "active");
+  assert.deepEqual(proposal.approved, []);
+  assert.equal(runtime.agentHost.getRunForProposal(account, proposal.index)?.runId, run.runId);
+  const info = await rpc.getAccount(proposal.pdas.transaction);
+  assert.ok(info && info.owner === SQUADS_PROGRAM_ID);
+  const stored = decodeTransactionAccount(Buffer.from(info.dataB64, "base64"));
+  assert.equal(stored.kind, "vault");
+  assert.equal(stored.multisig, account);
+  assert.equal(stored.creator, agentKey);
+  assert.equal(stored.index, 1n);
+  assert.equal(stored.vaultIndex, plan.vaultIndex);
+  const message = new TransactionMessage({
+    payerKey: squad.vaultPda,
+    recentBlockhash: PublicKey.default.toBase58(),
+    instructions: plan.instructions.map(ix => new TransactionInstruction({
+      programId: new PublicKey(ix.programId), data: Buffer.from(ix.dataB64, "base64"),
+      keys: ix.keys.map(k => ({ ...k, pubkey: new PublicKey(k.pubkey) })),
+    })),
+  });
+  const encoded = multisig.utils.transactionMessageToMultisigTransactionMessageBytes({
+    message, vaultPda: squad.vaultPda, addressLookupTableAccounts: [],
+  });
+  assert.deepEqual(Buffer.from(stored.payload), Buffer.from(encoded));
+  assert.deepEqual(create.subarray(14, offset), Buffer.from(encoded));
+
+  now += 10_000;
+  await runtime.agentHost.pollAll();
+  const runs = AgentRunRecordSchema.array().parse(await requestJson(200, runPath, "GET", undefined, owner));
+  assert.equal(runs.filter(row => row.trigger === "schedule").length, 0);
+  assert.equal(runs.filter(row => row.status === "proposed").length, 1);
+  assert.ok(runs.some(row => row.inputs.some(value => value.name === "audit.verdict")));
+  assert.deepEqual(auditNotices, ["1"]);
+  const daily = BriefingSchema.parse(await requestJson(200, briefingPath + "/latest", "GET", undefined, coSigner));
+  assert.equal(daily.nav.navUsd, "300103.00");
+  assert.equal(daily.summary?.writer, "template");
+  assert.ok(daily.agent.some(row => row.runId === run.runId && row.transactionIndex === "1" && row.status === "proposed"));
+  assert.ok(daily.pending.some(row => row.transactionIndex === "1" && row.status === "active"));
+  assert.deepEqual(await requestJson(200, briefingPath + "/" + daily.id, "GET", undefined, owner), daily);
+  for (const path of [runPath, runPath + "/" + run.runId, briefingPath + "/latest"]) {
+    await requestJson(401, path);
+    await requestJson(403, path, "GET", undefined, outsider);
+  }
+  now += 10_000;
+  const again = await patch({ runNow: true });
+  assert.ok(again.lastRunId && again.lastRunId !== receipt.lastRunId);
+  assert.equal((await detail(again.lastRunId)).status, "advised");
+  assert.equal((await status()).proposalsCreated, 1);
+  assert.equal(local.sent.length, 1);
+  assert.equal(custody.signatures(), 1);
+  assert.equal(outbound, 0);
 });

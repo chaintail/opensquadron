@@ -8,6 +8,8 @@ import { Keypair, PublicKey, TransactionMessage, VersionedTransaction } from "@s
 import type { Address, PreparedTx, Sig, SignatureStatus, U64 } from "@opensquadron/contracts";
 import { EndpointBehindError, RpcError, TransactionExpiredError } from "@opensquadron/solana";
 import { multisigPda, proposalPda, transactionPda, vaultPda } from "@opensquadron/squads";
+import { GENESIS_HASH, verifySigningNetwork } from "../../app/cluster.ts";
+import { defaultSettings } from "../../app/settings.ts";
 import { createSignEngine } from "./engine.ts";
 import type { SheetAction, SignEngine, SignatureDecision, SigningRead, SigningRpc } from "./engine.ts";
 import { writeClock, writeMultisig, writeProposal, writeVaultTransaction } from "./fixture/accounts.ts";
@@ -2499,7 +2501,8 @@ test("FIX-SLOT: S11 initial check and post-landing approve/execute refresh auto-
         if (settled) {
           postLandingCalls++;
           if (postLandingCalls === 1) throw behindErr;
-          env.setProposalState({ status: "approved", approved: [otherKey, memberKey] });
+          // A confirmed-slot read can still lack our vote. Wait for the observed tally.
+          if (postLandingCalls >= 3) env.setProposalState({ status: "approved", approved: [otherKey, memberKey] });
           const r = await env.engine.read(m, i);
           return r.kind === "read" ? { ...r, slot: SLOT + 5 } : r;
         }
@@ -2612,3 +2615,516 @@ test("FIX-SLOT: S11 initial check and post-landing approve/execute refresh auto-
     { kind: "error", autoRecheck: false, proposalBehind: false, squadronBehind: false },
   );
 });
+
+for (const [action, field] of [["approve", "approved"], ["reject", "rejected"], ["cancel", "cancelled"]] as const) {
+  for (const elapsed of [1_000, 25_000]) {
+    test(`WEB-07: concurrent ${action} changes the displayed outcome at ${elapsed}ms and requires another hold`, async () => {
+      const status = action === "cancel" ? "approved" : "active";
+      const env = makeEnv({ status, threshold: action === "reject" ? 1 : 2 });
+      const signer = env.member.publicKey.toBase58();
+      const other = env.other.publicKey.toBase58();
+      const approved = action === "cancel" ? [signer, other] : [];
+      env.setProposalState({ status, approved });
+      let clockMs = Number(NOW_S) * 1000;
+      let calls = 0;
+      const ctrl = createSignFlowController({
+        engine: env.engine, multisig: env.multisig, index: env.index, action, signer,
+        signTransaction: realSigner(env.member, () => calls++),
+        store: new PendingStore(), now: () => clockMs, onPhase: () => undefined,
+      });
+      await ctrl.start();
+      assert.equal(ctrl.phase().p, "ready");
+      env.setProposalState({ status, approved, [field]: [other] });
+      clockMs += elapsed;
+      await ctrl.confirm();
+      assert.equal(calls, 0);
+      assert.equal(env.sendCalls(), 0);
+      const updated = ctrl.phase();
+      assert.equal(updated.p, "ready");
+      if (updated.p === "ready") {
+        assert.equal(updated.changed, true);
+        assert.deepEqual(updated.read[field], [other]);
+      }
+      await ctrl.confirm();
+      assert.equal(calls, 1);
+      assert.equal(env.sendCalls(), 1);
+    });
+  }
+}
+
+test("a late price warning after re-reading the chain returns to review without any wallet request", async () => {
+  const env = makeEnv();
+  let calls = 0;
+  let checked = false;
+  const ctrl = createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action: "approve",
+    signer: env.member.publicKey.toBase58(), signTransaction: realSigner(env.member, () => calls++),
+    beforeWallet: () => { checked = true; return false; },
+    store: new PendingStore(), now: () => Number(NOW_S) * 1000,
+    onPhase: () => {},
+  });
+  await ctrl.start();
+  const before = env.readCalls();
+  await ctrl.confirm();
+  assert.ok(checked && env.readCalls() > before);
+  const phase = ctrl.phase();
+  assert.ok(phase.p === "ready" && phase.priceChanged);
+  assert.equal(calls, 0);
+  assert.equal(env.sendCalls(), 0);
+  ctrl.dispose();
+});
+
+for (const action of ["cancel", "reject"] as const) {
+  test(`${action} outcome changes while the wallet is open. No broadcast or pending entry`, async () => {
+    const status = action === "cancel" ? "approved" : "active";
+    const env = makeEnv({ status, threshold: action === "reject" ? 1 : 2 });
+    const signer = env.member.publicKey.toBase58();
+    const other = env.other.publicKey.toBase58();
+    const approved = action === "cancel" ? [signer, other] : [];
+    env.setProposalState({ status, approved });
+    const store = new PendingStore();
+    const now = () => Number(NOW_S) * 1000;
+    let calls = 0;
+    const ctrl = createSignFlowController({
+      engine: env.engine, multisig: env.multisig, index: env.index, action, signer,
+      signTransaction: realSigner(env.member, () => {
+        calls++;
+        env.setProposalState({ status, approved, [action === "cancel" ? "cancelled" : "rejected"]: [other] });
+      }),
+      store, now, onPhase: () => undefined,
+    });
+    await ctrl.start();
+    assert.equal(ctrl.phase().p, "ready");
+    await ctrl.confirm();
+    assert.equal(calls, 1);
+    assert.equal(env.sendCalls(), 0);
+    assert.equal(ctrl.phase().p, "failed");
+    assert.notEqual(store.lookup(env.multisig, env.index, action, signer, now()).status, "found");
+    ctrl.dispose();
+  });
+}
+
+for (const stop of ["release", "storage"] as const) {
+  test("a retired approval cannot leave a sendable response after " + stop, async () => {
+    const storage = new MemoryStorage();
+    const save = storage.setItem.bind(storage);
+    let prompted = false;
+    let current = true;
+    storage.setItem = (key, value) => {
+      if (prompted && key.startsWith("opensquadron.sign.pending.v1:")) {
+        if (stop === "storage") throw new Error("QuotaExceededError");
+        // The lock is about to return to the caller. The signature has not been sent.
+        current = false;
+      }
+      save(key, value);
+    };
+    await withWindowStorage(storage, async () => {
+      const env = makeEnv();
+      const store = new PendingStore();
+      const now = () => Number(NOW_S) * 1000;
+      const signer = env.member.publicKey.toBase58();
+      const ctrl = createSignFlowController({
+        engine: env.engine, multisig: env.multisig, index: env.index, action: "approve", signer,
+        signTransaction: realSigner(env.member, () => { prompted = true; }),
+        reviewCurrent: () => current, store, now, onPhase: () => undefined,
+      });
+      await ctrl.start();
+      await ctrl.confirm();
+      assert.equal(prompted, true);
+      const phase = ctrl.phase();
+      assert.ok(stop === "storage"
+        ? phase.p === "blocked" && phase.block.kind === "pendingPersist" && phase.block.hasSignedTx
+        : phase.p === "failed" && phase.word === "Not sent");
+      current = false;
+      ctrl.dispose();
+      assert.equal(env.sendCalls(), 0);
+      assert.equal(env.decideCalls(), 0);
+      assert.equal(store.lookup(env.multisig, env.index, "approve", signer, now()).status, "none");
+    });
+  });
+}
+
+for (const action of ["cancel", "reject", "approve", "approveAndExecute", "execute"] as const) {
+  for (const retry of ["changed", "unavailable", "stable"] as const) {
+    test(`${action} storage retry requires the same vote after a delay (${retry})`, async () => {
+      const storage = new MemoryStorage();
+      const save = storage.setItem.bind(storage);
+      let full = false;
+      storage.setItem = (k, value) => {
+        if (full && k.startsWith("opensquadron.sign.pending.v1:")) throw new Error("QuotaExceededError");
+        save(k, value);
+      };
+      await withWindowStorage(storage, async () => {
+        const status = action === "cancel" || action === "execute" ? "approved" : "active";
+        const env = makeEnv({ status, threshold: action === "cancel" || action === "approve" ? 2 : 1 });
+        const signer = env.member.publicKey.toBase58();
+        const other = env.other.publicKey.toBase58();
+        const approved = action === "cancel" ? [signer, other] : action === "execute" ? [other] : [];
+        env.setProposalState({ status, approved });
+        const store = new PendingStore();
+        const now = () => Number(NOW_S) * 1000;
+        let calls = 0;
+        const ctrl = createSignFlowController({
+          engine: env.engine, multisig: env.multisig, index: env.index, action, signer,
+          signTransaction: realSigner(env.member, () => { calls++; full = true; }),
+          store, now, onPhase: () => undefined,
+        });
+        await ctrl.start();
+        await ctrl.confirm();
+        const blocked = ctrl.phase();
+        assert.equal(blocked.p, "blocked");
+        assert.ok(blocked.p === "blocked" && blocked.block.kind === "pendingPersist" && blocked.block.hasSignedTx);
+        assert.equal(env.sendCalls(), 0);
+        full = false;
+        if (retry === "changed") {
+          const field = status === "approved" ? "cancelled" : action === "reject" ? "rejected" : "approved";
+          env.setProposalState({ status, approved, [field]: [other] });
+        }
+        if (retry === "unavailable") {
+          env.engine.read = async () => { throw new Error("Offline"); };
+          await ctrl.continueMemoryOnly();
+        } else {
+          await ctrl.retry();
+        }
+        assert.equal(calls, 1);
+        assert.equal(env.sendCalls(), retry === "stable" ? 1 : 0);
+        assert.equal(ctrl.phase().p, retry === "stable" ? "done" : "failed");
+        assert.notEqual(store.lookup(env.multisig, env.index, action, signer, now()).status, "found");
+        ctrl.dispose();
+      });
+    });
+  }
+}
+
+test("a changed review after the wallet returns drops the signed packet", async () => {
+  const env = makeEnv({ status: "active", threshold: 2 });
+  const signer = env.member.publicKey.toBase58();
+  const store = new PendingStore();
+  const now = () => Number(NOW_S) * 1000;
+  let signed = 0, checked = 0;
+  const ctrl = createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action: "approve", signer,
+    signTransaction: realSigner(env.member, () => { signed++; }),
+    beforeWallet: () => { checked++; return signed === 0; },
+    store, now, onPhase: () => undefined,
+  });
+  try {
+    await ctrl.start();
+    await ctrl.confirm();
+    assert.equal(signed, 1);
+    assert.equal(checked, 2);
+    assert.equal(env.sendCalls(), 0);
+    assert.equal(ctrl.phase().p, "failed");
+    assert.notEqual(store.lookup(env.multisig, env.index, "approve", signer, now()).status, "found");
+  } finally {
+    ctrl.dispose();
+  }
+});
+
+async function pendingVote() {
+  const storage = new MemoryStorage();
+  const env = makeEnv();
+  const signer = env.member.publicKey.toBase58();
+  const key = pendingStorageKey(env.multisig, signer);
+  const calls = { decisions: 0, wallet: 0, send: 0, verified: 0 };
+  const start = (network: "devnet" | "mainnet-beta", offline = false) => createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action: "approve", signer,
+    signTransaction: realSigner(env.member, () => calls.wallet++),
+    store: new PendingStore({ storage, locks: null }),
+    recovery: { network, verify: async () => {
+      calls.verified++;
+      if (offline) throw new Error("Private provider context");
+    } },
+    now: () => Number(NOW_S) * 1000, onPhase: () => undefined,
+  });
+  env.setSend(async () => { calls.send++; throw new Error("Connection interrupted"); });
+  env.setDecide(async () => ({ state: "undecided", message: "Waiting for confirmation." }));
+  const writing = start("mainnet-beta");
+  await writing.start();
+  await writing.confirm();
+  assert.equal(writing.phase().p, "unsettled");
+  writing.dispose();
+  assert.equal(calls.verified, 2, "network checked before sending and again before confirmation");
+  calls.verified = 0;
+  const raw = storage.getItem(key)!;
+  assert.ok(raw);
+  env.setDecide(async () => { calls.decisions++; return { state: "expired" }; });
+  return { start, storage, key, calls, raw };
+}
+
+test("a Mainnet vote survives Devnet expiration and provider failure until Mainnet checks it", async () => {
+  const { start, storage, key, calls, raw } = await pendingVote();
+  const other = start("devnet");
+  await other.start();
+  const phase = other.phase();
+  assert.equal(phase.p, "blocked");
+  if (phase.p !== "blocked") throw new Error("Expected a recovery notice");
+  assert.equal(phase.block.kind, "pendingNetwork");
+  if (phase.block.kind !== "pendingNetwork") throw new Error("Wrong recovery notice");
+  assert.match(phase.block.detail, /Mainnet/);
+  assert.equal(phase.block.choice, undefined);
+  await other.confirm();
+  await other.retry();
+  await other.continueMemoryOnly();
+  assert.equal(calls.decisions, 0);
+  assert.equal(calls.verified, 0);
+  assert.equal(storage.getItem(key), raw);
+  other.dispose();
+  const [saved] = JSON.parse(raw);
+  assert.equal(saved.network, "mainnet-beta");
+  assert.deepEqual(Object.keys(saved).sort(), [
+    "action", "createdAt", "index", "lastValidBlockHeight", "multisig", "network", "signature", "signer", "v",
+  ]);
+  const offline = start("mainnet-beta", true);
+  await offline.start();
+  assert.equal(offline.phase().p, "blocked");
+  assert.doesNotMatch(JSON.stringify(offline.phase()), /Private provider/);
+  assert.equal(calls.decisions, 0);
+  assert.equal(calls.verified, 1);
+  assert.equal(storage.getItem(key), raw);
+  offline.dispose();
+  const online = start("mainnet-beta");
+  await online.start();
+  assert.equal(online.phase().p, "failed");
+  assert.equal(storage.getItem(key), null);
+  assert.deepEqual(calls, { decisions: 1, wallet: 1, send: 1, verified: 3 });
+  online.dispose();
+});
+
+test("a receipt from before network labels needs the original network confirmed before expiration", async () => {
+  const { start, storage, key, calls, raw } = await pendingVote();
+  const [old] = JSON.parse(raw);
+  delete old.network;
+  storage.setItem(key, JSON.stringify([old]));
+  const reader = start("mainnet-beta");
+  await reader.start();
+  const phase = reader.phase();
+  assert.equal(phase.p, "blocked");
+  if (phase.p !== "blocked" || phase.block.kind !== "pendingNetwork") throw new Error("Expected an original network choice");
+  assert.equal(phase.block.choice?.signature, old.signature);
+  assert.match(phase.block.choice!.label, /Mainnet/);
+  await reader.confirm();
+  assert.equal(calls.decisions, 0);
+  assert.equal(calls.verified, 0);
+  await reader.retry();
+  assert.equal(storage.getItem(key), null);
+  assert.deepEqual(calls, { decisions: 1, wallet: 1, send: 1, verified: 2 });
+  reader.dispose();
+});
+
+test("invalid receipt network stays locked and is not treated as a legacy record", async () => {
+  const { start, storage, key, calls, raw } = await pendingVote();
+  const [saved] = JSON.parse(raw);
+  for (const network of [null, false, "testnet", "mainnet", {}]) {
+    const damaged = JSON.stringify([{ ...saved, network }]);
+    storage.setItem(key, damaged);
+    const reader = start("mainnet-beta");
+    await reader.start();
+    const phase = reader.phase();
+    assert.equal(phase.p, "blocked");
+    if (phase.p === "blocked") assert.equal(phase.block.kind, "pendingCorrupt");
+    assert.equal(storage.getItem(key), damaged);
+    reader.dispose();
+  }
+  assert.deepEqual(calls, { decisions: 0, wallet: 1, send: 1, verified: 0 });
+});
+
+test("the same proposal under another signer, action or network cannot release an unsent execution", async () => {
+  const env = makeEnv({ status: "active", threshold: 1 });
+  const signer = env.member.publicKey.toBase58();
+  const storage = new MemoryStorage();
+  const save = storage.setItem.bind(storage);
+  let full = false;
+  let decisions = 0;
+  let wallet = 0;
+  storage.setItem = (key, value) => {
+    if (full && key.startsWith("opensquadron.sign.pending.v1:")) throw new Error("QuotaExceededError");
+    save(key, value);
+  };
+  const store = new PendingStore({ storage, locks: null });
+  const open = (action: SheetAction, member: Keypair, network: "devnet" | "mainnet-beta") => createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action,
+    signer: member.publicKey.toBase58(), store,
+    signTransaction: realSigner(member, () => { wallet++; full = true; }),
+    recovery: { network, verify: async () => { decisions++; } },
+    now: () => Number(NOW_S) * 1000, onPhase: () => undefined,
+  });
+  const original = open("approveAndExecute", env.member, "mainnet-beta");
+  await original.start();
+  await original.confirm();
+  const phase = original.phase();
+  assert.ok(phase.p === "blocked" && phase.block.kind === "pendingPersist" && phase.block.hasSignedTx);
+  assert.equal(decisions, 1, "the original release checked the signed action");
+  decisions = 0;
+  full = false;
+  for (const other of [
+    open("approveAndExecute", env.member, "devnet"),
+    open("execute", env.other, "mainnet-beta"),
+    open("approve", env.member, "mainnet-beta"),
+  ]) {
+    await other.start();
+    await other.retry();
+    await other.continueMemoryOnly();
+    const notice = other.phase();
+    assert.ok(notice.p === "blocked" && notice.block.kind === "pendingNetwork");
+    assert.equal(env.sendCalls(), 0);
+    assert.equal(decisions, 0);
+    assert.ok(store.find(env.multisig, env.index, "approveAndExecute", signer)?.unsentSignedB64);
+    other.dispose();
+  }
+  await original.retry();
+  assert.equal(decisions, 3, "retry checks before send, before lookup and after terminal status");
+  assert.equal(wallet, 1);
+  assert.equal(env.sendCalls(), 1);
+  original.dispose();
+});
+
+test("a combined execution with conflicting saved networks stays locked", async () => {
+  const { storage, raw } = await pendingVote();
+  const [record] = JSON.parse(raw);
+  const { multisig, index, signer } = record;
+  const combined = { ...record, action: "approveAndExecute" };
+  storage.setItem(pendingStorageKey(multisig, signer), JSON.stringify([combined]));
+  storage.setItem(pendingExecuteStorageKey(multisig, index), JSON.stringify([{ ...combined, network: "devnet" }]));
+  const store = new PendingStore({ storage, locks: null });
+  assert.equal(store.lookup(multisig, index, combined.action, signer).status, "corrupt");
+});
+
+function receiptFlow(action: "approve" | "execute" | "approveAndExecute" = "approve") {
+  const env = makeEnv({ status: action === "execute" ? "approved" : "active", threshold: 1 });
+  const storage = new MemoryStorage();
+  const signer = env.member.publicKey.toBase58();
+  const key = action === "approve" ? pendingStorageKey(env.multisig, signer) : pendingExecuteStorageKey(env.multisig, env.index);
+  const controls = { switched: false, offline: false, wallet: 0, probes: 0, settled: 0, status: 0, resends: 0 };
+  const settings = { ...defaultSettings({ serverUrl: "" }), rpcPrimary: A, rpcSecondary: B };
+  const verify = async () => {
+    controls.probes++;
+    await verifySigningNetwork(settings, async (url, init) => {
+      const { id, method } = JSON.parse(String(init?.body));
+      assert.equal(method, "getGenesisHash");
+      const secondary = String(url).startsWith(B);
+      if (controls.offline && secondary) throw new Error("Provider request with private diagnostics");
+      const result = GENESIS_HASH[controls.switched && secondary ? "devnet" : "mainnet-beta"];
+      return Response.json({ jsonrpc: "2.0", id, result });
+    });
+  };
+  const decide = env.engine.decideSignature!;
+  env.engine.decideSignature = (sig, height, options) => {
+    controls.status++;
+    if (options?.signedB64 !== undefined) controls.resends++;
+    return decide(sig, height, options);
+  };
+  const open = (other = false) => createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action, signer: other ? env.other.publicKey.toBase58() : signer,
+    store: new PendingStore({ storage, locks: null }), signTransaction: realSigner(env.member, () => controls.wallet++),
+    recovery: { network: "mainnet-beta", verify }, now: () => Number(NOW_S) * 1000, onPhase: () => undefined,
+    onSettled: () => controls.settled++,
+  });
+  const send = async () => {
+    const controller = open();
+    await controller.start();
+    assert.equal(controller.phase().p, "ready");
+    await controller.confirm();
+    return controller;
+  };
+  const pending = async () => {
+    env.setDecide(async () => ({ state: "undecided", message: "Waiting." }));
+    const first = await send();
+    assert.equal(first.phase().p, "unsettled");
+    first.dispose();
+    return storage.getItem(key)!;
+  };
+  return { env, storage, controls, key, open, send, pending };
+}
+
+test("the original network is required before releasing a fresh signature and again before looking it up", async () => {
+  const before = receiptFlow();
+  before.controls.switched = true;
+  const prevented = await before.send();
+  assert.equal(prevented.phase().p, "failed");
+  assert.equal(before.env.sendCalls(), 0);
+  assert.equal(before.env.decideCalls(), 0);
+  assert.equal(before.storage.getItem(before.key), null);
+  prevented.dispose();
+
+  const during = receiptFlow("execute");
+  during.env.setSend(async () => { during.controls.switched = true; throw new Error("Ambiguous send"); });
+  const sent = await during.send();
+  assert.equal(sent.phase().p, "unsettled");
+  assert.equal(during.env.decideCalls(), 0);
+  const raw = during.storage.getItem(during.key);
+  assert.ok(raw);
+  await sent.retry();
+  assert.equal(sent.phase().p, "blocked");
+  assert.equal(during.storage.getItem(during.key), raw);
+  assert.equal(during.env.decideCalls(), 0);
+  during.controls.switched = false;
+  await sent.retry();
+  assert.equal(sent.phase().p, "done");
+  assert.equal(during.env.sendCalls(), 1);
+  assert.equal(during.controls.wallet, 1);
+  assert.equal(during.controls.resends, 0);
+  assert.equal(during.storage.getItem(during.key), null);
+  sent.dispose();
+});
+
+for (const kind of ["confirmed", "failed", "expired"] as const)
+  for (const resume of [false, true]) test((resume ? "recovered " : "fresh ") + kind + " receipt cannot settle across a provider change", async () => {
+    const { env, storage, controls, key, open, send, pending } = receiptFlow(resume ? "execute" : "approve");
+    const saved = resume ? await pending() : undefined;
+    env.setDecide(async (signature) => {
+      controls.switched = kind !== "failed";
+      controls.offline = kind === "failed";
+      if (kind === "expired") return { state: "expired" };
+      return { state: kind, status: { signature, slot: SLOT, confirmationStatus: "confirmed", err: kind === "failed" ? "Failed" : null } };
+    });
+    const controller = resume ? open(true) : await send();
+    if (resume) await controller.start();
+    const phase = controller.phase();
+    assert.ok(phase.p === "unsettled" && /both providers/.test(phase.message));
+    assert.doesNotMatch(JSON.stringify(phase), /private diagnostics/);
+    assert.equal(controls.settled, 0);
+    assert.ok(storage.getItem(key));
+    if (saved) assert.equal(storage.getItem(key), saved);
+    controls.switched = controls.offline = false;
+    env.setDecide(async () => ({ state: "expired" }));
+    await controller.retry();
+    assert.equal(controller.phase().p, "failed");
+    assert.equal(storage.getItem(key), null);
+    assert.equal(env.sendCalls(), 1);
+    assert.equal(controls.wallet, 1);
+    assert.equal(controls.resends, 1, "only the original send can carry signed bytes");
+    controller.dispose();
+  });
+
+for (const fault of ["signature", "status", "error", "height", "network", "storage", "closed"] as const)
+  test("status lookup preserves a pending vote on a changed " + fault, async () => {
+    const { env, storage, controls, key, open, pending } = receiptFlow();
+    const raw = await pending();
+    const controller = open();
+    let current = raw;
+    const read = storage.getItem.bind(storage);
+    env.setDecide(async (signature) => {
+      if (fault === "closed") controller.dispose();
+      if (fault === "height" || fault === "network") {
+        const [receipt] = JSON.parse(raw);
+        if (fault === "height") receipt.lastValidBlockHeight++;
+        else receipt.network = "devnet";
+        current = JSON.stringify([receipt]);
+        storage.setItem(key, current);
+      }
+      if (fault === "storage") storage.getItem = () => { throw new Error("Read denied"); };
+      return { state: "confirmed", status: {
+        signature: fault === "signature" ? "wrong" : signature, slot: SLOT,
+        confirmationStatus: fault === "status" ? "processed" : "finalized", err: fault === "error" ? "Failed" : null,
+      } };
+    });
+    await controller.start();
+    assert.equal(read(key), current);
+    assert.equal(controls.settled, 0);
+    assert.equal(controls.wallet, 1);
+    assert.equal(env.sendCalls(), 1);
+    assert.equal(controls.resends, 1);
+    if (fault !== "closed") assert.equal(controller.phase().p, "unsettled");
+    controller.dispose();
+  });

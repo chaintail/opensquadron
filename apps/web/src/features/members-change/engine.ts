@@ -10,10 +10,12 @@
  * the actions are decoded again from the checked bytes and must be those shown; only then does the
  * hold unlock.
  */
+import { grantProblem } from "../../data/live/agentAuthority.ts";
 import { VersionedTransaction } from "@solana/web3.js";
 import type { AccountInfo, Address, ConfigAction, PreparedTx, Rpc, SignIntent, SignatureStatus, SquadronSnapshot } from "@opensquadron/contracts";
 import { EndpointMismatchError } from "@opensquadron/decode";
-import { SQUADS_PROGRAM_ID, accountFilters, createSquadsConfigBuilders, spendingLimitView, squadronSnapshot } from "@opensquadron/squads";
+import { checkEndpointPair, TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
+import { createSquadsConfigBuilders, loadSpendingLimitsVerified, spendingLimitPda, squadronSnapshot } from "@opensquadron/squads";
 import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
 import { broadcastTransaction } from "../../data/live/broadcast.ts";
@@ -59,34 +61,57 @@ export class ChangeStop extends Error {
 
 const trim = (endpoint: string) => endpoint.replace(/\/+$/, "");
 
-/**
- * The squadron and every spending limit it holds, as two independent endpoints agree on them. A
- * disagreement, or the same host twice, is `EndpointMismatchError`: a Stop that cannot be acknowledged.
- */
-export async function readState(device: Device, known: Known): Promise<SquadronSnapshot> {
-  const { accounts, read } = await device.rpc.readVerified([device.multisig], { commitment: "confirmed" });
+/** Match the two independent Settings endpoints and the presence-tagged receipts from readVerified. */
+export async function verifiedAccounts(device: Device, keys: Address[], minContextSlot = 0): Promise<(AccountInfo | null)[]> {
+  const { accounts, read } = await device.rpc.readVerified(keys, { minContextSlot, commitment: "confirmed" });
   const [first, second] = read.endpoints.map(trim);
-  if (!read.match || !first || !second || first === second) throw new EndpointMismatchError();
-  const info = accounts[0];
-  if (!info) throw new ChangeStop("missing", "The squadron account does not exist.");
-  if (info.address !== device.multisig) throw new EndpointMismatchError();
   const pinned = device.readers.map((r) => trim(r.endpoint)).sort();
-  if (pinned[0] !== [first, second].sort()[0] || pinned[1] !== [first, second].sort()[1]) throw new EndpointMismatchError();
+  if (!read.match || !first || !second || read.endpoints.length !== 2 || !checkEndpointPair(first, second).ok ||
+      pinned.join("\n") !== [first, second].sort().join("\n") ||
+      accounts.length !== keys.length || read.accounts.length !== keys.length) throw new EndpointMismatchError();
+  for (const [i, key] of keys.entries()) {
+    const info = accounts[i];
+    const receipt = read.accounts[i];
+    const bytes = info ? fromB64(info.dataB64) : new Uint8Array();
+    const tagged = new Uint8Array(bytes.length + 1);
+    tagged[0] = info ? 1 : 0;
+    tagged.set(bytes, 1);
+    if (info === undefined || !receipt || receipt.address !== key || !Number.isSafeInteger(receipt.slot) ||
+        receipt.slot < minContextSlot || receipt.dataHash !== sha256Hex(tagged) ||
+        (info && (info.address !== key || info.slot !== receipt.slot))) throw new EndpointMismatchError();
+  }
+  return accounts;
+}
 
-  const lists = await Promise.all(
-    device.readers.map((r) => r.getProgramAccounts(SQUADS_PROGRAM_ID, accountFilters("SpendingLimit", device.multisig), { minContextSlot: info.slot })),
-  );
-  const canonical = lists.map((list) =>
-    list
-      .slice()
-      .sort((a, b) => a.address.localeCompare(b.address))
-      .map((a): AccountInfo => ({ address: a.address, owner: a.owner, lamports: a.lamports, executable: a.executable, dataB64: a.dataB64, slot: 0 })),
-  );
-  if (JSON.stringify(canonical[0]) !== JSON.stringify(canonical[1])) throw new EndpointMismatchError();
-  const addresses = (lists[0] ?? []).map((a) => a.address);
-  if (new Set(addresses).size !== addresses.length) throw new EndpointMismatchError();
-  const limits = (lists[0] ?? []).slice().sort((a, b) => a.address.localeCompare(b.address)).map((a) => spendingLimitView(a, device.multisig));
-  return squadronSnapshot(info, limits, [...known.vaultIndexes], [...known.agentKeys]);
+/** Both account discovery lists must agree, followed by a dual read of every limit they name. */
+export async function readState(device: Device, known: Known, minContextSlot = 0): Promise<SquadronSnapshot> {
+  const [info] = await verifiedAccounts(device, [device.multisig], minContextSlot);
+  if (!info) throw new ChangeStop("missing", "The squadron account does not exist.");
+  try {
+    const limits = await loadSpendingLimitsVerified(device.rpc, device.readers, device.multisig, info.slot);
+    return squadronSnapshot(info, limits, [...known.vaultIndexes], [...known.agentKeys]);
+  } catch (error) {
+    if (isEndpointDisagreement(error)) throw new EndpointMismatchError();
+    throw error;
+  }
+}
+
+/** On-chain permissions, proposal index and exact limit state must still match the review. */
+export function sameControlState(a: SquadronSnapshot, b: SquadronSnapshot): boolean {
+  const state = ({ slot: _slot, ...snapshot }: SquadronSnapshot) => JSON.stringify(snapshot);
+  return state(a) === state(b);
+}
+
+export const NATIVE_SOL = "11111111111111111111111111111111";
+export function mintPrecision(info: AccountInfo, mint: Address): number {
+  const data = Uint8Array.from(atob(info.dataB64), (ch) => ch.charCodeAt(0));
+  const legacy = info.owner === TOKEN_PROGRAM;
+  const extensions = info.owner === TOKEN_2022_PROGRAM;
+  if (info.address !== mint || info.executable || (!legacy && !extensions) || data[45] !== 1 ||
+      (data.length !== 82 && !(extensions && data.length >= 166 && data[165] === 1))) {
+    throw new ChangeStop("changed", "The token mint is invalid or uninitialized.");
+  }
+  return data[44]!;
 }
 
 export interface CreateInput {
@@ -97,9 +122,13 @@ export interface CreateInput {
   /** What the screen showed: the entered actions and the cleanup. The intent's hash covers this list. */
   shown: readonly ConfigAction[];
   alsoApprove: boolean;
+  /** The exact unit shown for a new spending cap, validated from the mint before signing. */
+  precision?: { mint: Address; decimals: number };
 }
 
 export interface Prepared {
+  state: SquadronSnapshot;
+  debitLamports: string;
   prepared: PreparedTx;
   checked: CheckedTx;
   intent: SignIntent;
@@ -138,8 +167,10 @@ export function fromArgs(a: Extract<CheckedTx["squads"][number]["decoded"], { na
  * squadron is read again first; if the cleanup it needs is no longer the list that was shown, nothing
  * is built.
  */
-export async function prepareCreate(device: Device, known: Known, input: CreateInput): Promise<PrepareResult> {
-  const fresh = await readState(device, known);
+export async function prepareCreate(device: Device, known: Known, input: CreateInput, reviewed?: SquadronSnapshot): Promise<PrepareResult> {
+  const fresh = await readState(device, known, reviewed?.slot);
+  if (reviewed && !sameControlState(reviewed, fresh)) return { ok: false, stop: new ChangeStop("changed", "The account or a spending limit changed. Refresh and review it again.") };
+  await validateTerms(device, fresh, input, known);
   const again = withCleanup(input.entered, fresh);
   if (JSON.stringify(again) !== JSON.stringify(input.shown)) return { ok: false, stop: new ChangeStop("changed", "The squadron changed since it was shown.") };
   const index = (BigInt(fresh.transactionIndex) + 1n).toString();
@@ -166,7 +197,78 @@ export async function prepareCreate(device: Device, known: Known, input: CreateI
   if (!create || create.decoded.name !== "config_transaction_create") return { ok: false, stop: new ChangeStop("carries", "The proposal does not carry the change shown.") };
   const carried = create.decoded.args.actions.map(fromArgs);
   if (JSON.stringify(carried) !== JSON.stringify(input.shown)) return { ok: false, stop: new ChangeStop("carries", "The proposal does not carry the change shown.") };
-  return { ok: true, value: { prepared, checked: result.tx, intent, carried } };
+  const debitLamports = await payerCost(device, prepared, input.creator, fresh.slot);
+  return { ok: true, value: { prepared, checked: result.tx, intent, carried, debitLamports, state: fresh } };
+}
+
+/** Confirm the selected mint and intended allowance PDA, never a symbol from catalog metadata. */
+async function validateTerms(device: Device, state: SquadronSnapshot, input: CreateInput, known: Known) {
+  if (state.configAuthority !== null) throw new ChangeStop("changed", "This multisig has a config authority. Members cannot change its settings by proposal.");
+  const signer = state.members.find((m) => m.key === input.creator);
+  if (signer?.kind !== "human" || !signer.initiate || (input.alsoApprove && !signer.vote)) {
+    throw new ChangeStop("changed", "The connected member cannot create this proposal.");
+  }
+  for (const action of input.shown) {
+    if (action.op === "removeSpendingLimit" && !state.spendingLimits.some((l) => l.address === action.spendingLimit)) {
+      throw new ChangeStop("changed", "This limit has already changed or been removed.");
+    }
+    if (action.op !== "addSpendingLimit") continue;
+    if (!state.vaults.some((v) => v.index === action.vaultIndex) || action.members.length === 0 ||
+        action.createKey === NATIVE_SOL || action.destinations.includes(NATIVE_SOL) ||
+        action.members.some((key) => !state.members.some((m) => m.key === key && m.kind === "human")) ||
+        new Set(action.members).size !== action.members.length || new Set(action.destinations).size !== action.destinations.length ||
+        !/^[1-9]\d*$/.test(action.amount) || BigInt(action.amount) > 18_446_744_073_709_551_615n || action.mint === NATIVE_SOL) {
+      throw new ChangeStop("changed", "Review the cap, vault and authorized keys before proposing.");
+    }
+    const id = spendingLimitPda(device.multisig, action.createKey);
+    const keys = action.mint === "SOL" ? [id] : [id, action.mint];
+    const [limit, mint] = await verifiedAccounts(device, keys, state.slot);
+    if (limit) throw new ChangeStop("changed", "This spending limit address is already in use. Start again.");
+    const decimals = action.mint === "SOL" ? 9 : mint && mintPrecision(mint, action.mint);
+    if (decimals == null || input.precision?.mint !== action.mint || input.precision.decimals !== decimals) {
+      throw new ChangeStop("changed", "The mint or its precision changed. Review the token amount again.");
+    }
+  }
+  // A new member may already be a registered agent even before appearing in the on-chain roster.
+  const denied = grantProblem(input.shown, known.agentKeys);
+  if (denied) throw new ChangeStop("changed", denied);
+}
+
+/** Simulate the exact final transaction on both endpoints, preserving its actual blockhash. */
+async function payerCost(device: Device, tx: PreparedTx, payer: Address, minContextSlot: number): Promise<string> {
+  const [before] = await verifiedAccounts(device, [payer], minContextSlot);
+  if (!before || before.executable || before.owner !== NATIVE_SOL) throw new ChangeStop("missing", "The wallet needs a funded SOL account.");
+  const costs = await Promise.all(device.readers.map(async (reader) => {
+    const sim = await reader.simulate(tx.txB64, {
+      commitment: "confirmed", sigVerify: false, replaceRecentBlockhash: false, accounts: [payer],
+    });
+    const after = sim.accounts?.[0];
+    if (sim.err !== null || !after || after.address !== payer || after.owner !== before.owner ||
+        after.executable || sim.slot < before.slot || after.slot !== sim.slot ||
+        !Number.isSafeInteger(sim.unitsConsumed) || !sim.unitsConsumed || sim.unitsConsumed > tx.computeUnitLimit) {
+      throw new ChangeStop("changed", "The wallet cost could not be confirmed. Refresh and check the wallet balance.");
+    }
+    const cost = BigInt(before.lamports) - BigInt(after.lamports);
+    if (cost <= 0n) throw new ChangeStop("changed", "The wallet balance changed during simulation. Try again.");
+    return cost.toString();
+  }));
+  if (costs[0] !== costs[1]) throw new EndpointMismatchError();
+  return costs[0]!;
+}
+
+/** Hold-to-wallet boundary. A changed account, payload, blockhash or simulated cost starts over. */
+export async function recheckCreate(device: Device, known: Known, input: CreateInput, value: Prepared): Promise<void> {
+  const current = await readState(device, known, value.state.slot);
+  const action = input.alsoApprove ? "config.createAndApprove" : "config.create";
+  if (!sameControlState(current, value.state) || device.multisig !== value.intent.multisig ||
+      value.intent.action !== action || value.intent.transactionIndex !== (BigInt(current.transactionIndex) + 1n).toString() ||
+      sha256Hex(encodeConfigActions(input.shown)) !== value.intent.payloadHash ||
+      !verifyPrepared(value.prepared, input.creator, value.intent).ok) {
+    throw new ChangeStop("changed", "The reviewed proposal changed. Close this sheet and refresh.");
+  }
+  await validateTerms(device, current, input, known);
+  const debit = await payerCost(device, value.prepared, input.creator, current.slot);
+  if (debit !== value.debitLamports) throw new ChangeStop("changed", "The wallet cost changed. Review it again.");
 }
 
 // ---- the wallet step ----
@@ -195,11 +297,11 @@ export function toBase64(tx: VersionedTransaction): string {
   return btoa(s);
 }
 
-/** An already-signed config proposal held until confirmed, failed, or proven expired on both endpoints. */
+/** The review context remains in memory. Only the public receipt is persisted. */
 export interface PendingConfig {
   readonly value: Prepared;
-  readonly signedB64: string;
-  readonly signature: string;
+  readonly receipt: import("../send/receipt.ts").Submission;
+  readonly receiptKey: string;
 }
 
 export interface BroadcastConfigOptions {
@@ -219,7 +321,7 @@ export function broadcastPreparedConfig(options: BroadcastConfigOptions): Promis
     rpc: device.rpc,
     ...(device.broadcast ? { endpoints: device.broadcast.endpoints, checkBlockhashExpiry: device.broadcast.checkBlockhashExpiry } : {}),
     ...broadcastOptions,
-    signed: signedB64,
+    signed: resumeOnly ? "" : signedB64,
     ...(signature ? { signature } : {}),
     lastValidBlockHeight,
     resumeOnly,

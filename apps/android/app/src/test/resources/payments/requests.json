@@ -1,0 +1,157 @@
+{
+  "reference": "OpenSquadron web 56af3eb0",
+  "multisig": "AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+  "index": 3,
+  "recipient": "HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr",
+  "canonical": [
+    {
+      "symbol": "SOL",
+      "input": "0.000000001",
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=0.000000001",
+      "amount": "0.000000001",
+      "raw": "1"
+    },
+    {
+      "symbol": "SOL",
+      "input": "0.100000000",
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=0.1",
+      "amount": "0.1",
+      "raw": "100000000"
+    },
+    {
+      "symbol": "SOL",
+      "input": "18446744073.709551615",
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=18446744073.709551615",
+      "amount": "18446744073.709551615",
+      "raw": "18446744073709551615"
+    },
+    {
+      "symbol": "USDC",
+      "input": "9007199254.740993",
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=9007199254.740993&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "amount": "9007199254.740993",
+      "raw": "9007199254740993"
+    },
+    {
+      "symbol": "USDC",
+      "input": "0.000001",
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=0.000001&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "amount": "0.000001",
+      "raw": "1"
+    },
+    {
+      "symbol": "USDC",
+      "input": "18446744073709.551615",
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=18446744073709.551615&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "amount": "18446744073709.551615",
+      "raw": "18446744073709551615"
+    },
+    {
+      "symbol": "USDT",
+      "input": "23.240000",
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=23.24&spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "amount": "23.24",
+      "raw": "23240000"
+    },
+    {
+      "symbol": "USDT",
+      "input": "18446744073709.551615",
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=18446744073709.551615&spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "amount": "18446744073709.551615",
+      "raw": "18446744073709551615"
+    }
+  ],
+  "requests": [
+    {
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?label=Store+One&message=Caf%C3%A9%20%2B%20tea",
+      "recipient": "HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr",
+      "mint": "SOL",
+      "label": "Store One",
+      "message": "Café + tea"
+    },
+    {
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1.000000000&message=Invoice%20A%3DB",
+      "recipient": "HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr",
+      "mint": "SOL",
+      "amount": "1",
+      "message": "Invoice A=B"
+    },
+    {
+      "uri": "SoLaNa:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?message=not+trusted&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v&label=SOL&amount=2.000000",
+      "recipient": "HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr",
+      "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "amount": "2",
+      "label": "SOL",
+      "message": "not trusted"
+    },
+    {
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "recipient": "HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr",
+      "mint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"
+    },
+    {
+      "uri": "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=0.000001&spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "recipient": "HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr",
+      "mint": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "amount": "0.000001"
+    }
+  ],
+  "addresses": [
+    "HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr",
+    " SOLANA:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr "
+  ],
+  "refused": [
+    "solana:https://example.invalid/tx",
+    "solana:https%3A%2F%2Fexample.invalid%2Ftx",
+    "solana://HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1",
+    "https://example.invalid/solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1",
+    "solana:11111111111111111111111111111111?amount=1",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr#x",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=0",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=-1",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=+1",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1e3",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1.",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=.1",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=01",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1,1",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1junk",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1%20",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=0.0000000001",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=18446744073.709551616",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=0.0000001&spl-token=EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB&amount=18446744073709.551616",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1&amount=2",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1&amount=1",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1&",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1&&message=X",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB&spl-token=Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?spl-token=AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?spl-token=HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?label=one&label=two",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?message=x&message=x",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?label=",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?label=%20",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?message=%00",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?message=%0A",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?label=%E2%80%AEpayment",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?label=%F0%9F",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?message=%zz",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?message=%EF%BF%BD",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1#USD",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1;%20",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1?memo=x",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1&%61mount=2",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?AMOUNT=1",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1&memo=ref",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?reference=AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?expires=123",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?cluster=devnet",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?network=mainnet-beta",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?transaction=https://example.invalid/tx",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?redirect=https://example.invalid",
+    "solana:HFqLh9FruXBzHeNUr7dFYMMvp6wrtvveNZYTbfPLsEZr?amount=1&token=USDC"
+  ]
+}

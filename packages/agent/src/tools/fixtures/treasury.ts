@@ -208,6 +208,7 @@ export function perpsVenue(options: { tradable?: boolean } = {}): PerpsVenue & {
 export function short(notionalUsd: Exact): PerpPosition {
   return {
     venue: "jupiter", symbol: "SOL", side: "short", account: address(20), owner: VAULT0, sizeBase: "100", notionalUsd,
-    entryPrice: "150", markPrice: "150", collateralUsd: "20000", unrealizedPnlUsd: "0", liquidationPrice: "290", leverage: "5", health: "0.9",
+    entryPrice: "150", markPrice: "150", collateralUsd: "20000", unrealizedPnlUsd: "0", accruedFeesUsd: "0",
+    liquidationPrice: "290", leverage: "5", health: "0.9",
   };
 }

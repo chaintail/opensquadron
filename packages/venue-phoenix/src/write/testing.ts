@@ -83,6 +83,21 @@ export function makeGlobalConfigAccount(slot = recordingMeta.rpcSlot, exchangeSt
   };
 }
 
+/** Queue parameters from the immediate G-X1b path, with a local context slot. */
+export function makeWithdrawQueueAccount(slot = recordingMeta.rpcSlot): AccountInfo {
+  const buf = Buffer.alloc(120);
+  Buffer.from(ACCOUNT_DISCRIMINANTS.WITHDRAW_QUEUE_HEADER).copy(buf);
+  buf.writeBigUInt64LE(2_000_000_000_000n, 24);
+  buf.writeBigUInt64LE(1_999_998_241_435n, 32);
+  buf.writeBigUInt64LE(BigInt(slot), 48);
+  buf.writeBigUInt64LE(500_000n, 64);
+  buf.writeBigUInt64LE(500_000n, 72);
+  return {
+    address: PHOENIX_WITHDRAW_QUEUE, owner: PHOENIX_ETERNAL_PROGRAM_ID, lamports: '10000000',
+    executable: false, dataB64: buf.toString('base64'), slot,
+  };
+}
+
 export function makeArenaHeaderAccount(kind: 'gti' | 'atb', numArenas = 1, numActiveArenas = 1, slot = recordingMeta.rpcSlot): AccountInfo {
   const buf = Buffer.alloc(128);
   Buffer.from(kind === 'gti' ? ACCOUNT_DISCRIMINANTS.GLOBAL_TRADER_INDEX : ACCOUNT_DISCRIMINANTS.ACTIVE_TRADER_BUFFER).copy(buf, 0);
@@ -210,6 +225,7 @@ export function makeChainCtx(options: {
   const traderPda = vault === VAULT ? TRADER_PDA : phoenixTraderAddress(vault, 0, 0);
   const map = new Map<Address, AccountInfo | null>([
     [PHOENIX_GLOBAL_CONFIG, makeGlobalConfigAccount()],
+    [PHOENIX_WITHDRAW_QUEUE, makeWithdrawQueueAccount()],
     [PHOENIX_PERP_ASSET_MAP, assetMapAccount],
     [PHOENIX_EMBER_STATE, makeEmberStateAccount()],
     [PHOENIX_EMBER_VAULT, makeSplTokenAccount(PHOENIX_EMBER_VAULT, PHOENIX_USDC_MINT, PHOENIX_EMBER_STATE, 1_000_000_000n)],
@@ -262,7 +278,7 @@ export function makeChainCtx(options: {
           accounts: accounts.map((a, idx) => ({
             address: list[idx]!,
             slot: a?.slot ?? recordingMeta.rpcSlot,
-            dataHash: createHash('sha256').update(a?.dataB64 ?? '').digest('hex'),
+            dataHash: createHash('sha256').update(Uint8Array.of(a ? 1 : 0)).update(Buffer.from(a?.dataB64 ?? '', 'base64')).digest('hex'),
           })),
         },
       };

@@ -1,12 +1,13 @@
 import ChainCore
 import SwiftUI
 
-/// S05 Home: net asset value hero with source and age, "Needs you" proposal strips right under
-/// the hero, and a 2 x 2 metrics grid. Zero filled buttons; stock inset grouped SwiftUI.
+/// Verified squadron overview, recent proposal activity and optional server valuations.
 public struct HomeScreen: View {
     @ObservedObject private var data: TreasuryDataStore
     @ObservedObject private var identity: IdentityStore
     private let onOpenRoute: (String) -> Void
+    private let onTransfer: ((Int64, String) -> Void)?
+    @State private var showingReceive = false
     private let onUpdateProposalBadge: (Int) -> Void
 
     @State private var selectedVault: Int64?
@@ -19,11 +20,13 @@ public struct HomeScreen: View {
         identity: IdentityStore = .shared,
         initialVault: Int64? = nil,
         onOpenRoute: @escaping (String) -> Void = { _ in },
+        onTransfer: ((Int64, String) -> Void)? = nil,
         onUpdateProposalBadge: @escaping (Int) -> Void = { _ in }
     ) {
         self.data = data
         self.identity = identity
         self.onOpenRoute = onOpenRoute
+        self.onTransfer = onTransfer
         self.onUpdateProposalBadge = onUpdateProposalBadge
         _selectedVault = State(initialValue: initialVault)
     }
@@ -38,18 +41,8 @@ public struct HomeScreen: View {
         data.solPrice ?? data.overview?.balances.first(where: { $0.asset.mint.value == "SOL" })?.price
     }
 
-    private var heroModel: HomeHeroModel {
-        if let overview = data.overview {
-            return HomeLogic.hero(overview: overview, solPrice: solReading, vaultIndex: selectedVault)
-        }
-        return Self.loadingHero
-    }
-
-    private var metricsModel: HomeMetricsModel {
-        if let overview = data.overview {
-            return HomeLogic.metrics(overview: overview, snapshot: overview.snapshot, solPrice: solReading)
-        }
-        return Self.loadingMetrics
+    private var isValued: Bool {
+        data.coverage == .valued
     }
 
     private var needsModel: HomeNeedsModel? {
@@ -63,10 +56,6 @@ public struct HomeScreen: View {
         )
     }
 
-    private var isLoading: Bool {
-        data.isLoading || (data.overview == nil && !data.hasError)
-    }
-
     private var vaultButtonTitle: String {
         guard let selectedVault else { return "All vaults" }
         if let named = data.overview?.snapshot.vaults.first(where: { $0.index == selectedVault })?.name, !named.isEmpty {
@@ -77,27 +66,49 @@ public struct HomeScreen: View {
 
     public var body: some View {
         List {
-            heroSection
-
             if data.hasError {
-                errorSection
+                TreasuryReadIssue(data: data, screen: "s05", open: onOpenRoute)
             }
-
-            needsSection
-            metricsSection
+            if let overview = data.overview {
+                if isValued {
+                    heroSection(
+                        HomeLogic.hero(overview: overview, solPrice: solReading, vaultIndex: selectedVault),
+                        overview: overview
+                    )
+                } else {
+                    nativeBalance(overview)
+                }
+                if !data.hasError { needsSection }
+                metricsSection(HomeLogic.metrics(overview: overview, snapshot: overview.snapshot, solPrice: solReading))
+            } else if !data.hasError {
+                ProgressView("Checking balances and proposals…")
+                    .padding(.vertical, TreasuryStyle.inset)
+            }
         }
-        .listStyle(.insetGrouped)
-        .kitImmediateTouches()
+        .treasuryList()
         .refreshable {
-            await data.refresh(multisig: data.overview?.snapshot.multisig.value)
+            await data.refresh(multisig: nil)
         }
         .onAppear {
-            if let count = needsModel?.proposalCount {
-                onUpdateProposalBadge(count)
+            onUpdateProposalBadge(needsModel?.proposalCount ?? 0)
+        }
+        .onChange(of: data.overview?.snapshot.vaults) { vaults in
+            showingReceive = false
+            if let selectedVault, vaults?.contains(where: { $0.index == selectedVault }) != true {
+                self.selectedVault = nil
             }
         }
         .onChange(of: needsModel?.proposalCount ?? 0) { count in
             onUpdateProposalBadge(count)
+        }
+        .onChange(of: data.hasError) { if $0 { showingReceive = false } }
+        .kitSheet(isPresented: $showingReceive) {
+            if let snapshot = data.overview?.snapshot, !data.hasError, !data.mismatch {
+                let options = AssetsLogic.vaultOptions(from: snapshot)
+                if let initial = selectedVault ?? options.first?.index {
+                    ReceiveSheet(vaults: options, initialVaultIndex: initial, onClose: { showingReceive = false })
+                }
+            }
         }
         .kitSheet(isPresented: $showingVaultSheet) {
             if let overview = data.overview {
@@ -117,42 +128,101 @@ public struct HomeScreen: View {
         .accessibilityIdentifier("s05")
     }
 
-    private var heroSection: some View {
+    private func nativeBalance(_ overview: SquadronOverview) -> some View {
         Section {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 8) {
-                    Text("Net asset value")
-                        .kitText(OSType.placard)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
-                    Button {
-                        showingVaultSheet = true
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(vaultButtonTitle)
+            VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+                Text("Vault 0 balance")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(TreasuryStyle.muted)
+                if let sol = overview.balances.first(where: { $0.asset.mint.value == "SOL" && $0.vaultIndex == 0 }) {
+                    Text(AssetsLogic.exactAmountText(sol.amount.value, decimals: 9, symbol: "SOL"))
+                        .font(.largeTitle.bold().monospacedDigit())
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .kitTestId("s05-sol")
+                }
+                Text(data.coverage.description ?? "")
+                    .font(.subheadline)
+                    .foregroundStyle(TreasuryStyle.muted)
+                balanceDetails(overview)
+            }
+            .padding(.vertical, TreasuryStyle.gap)
+            .listRowBackground(TreasuryStyle.raised)
+        }
+    }
+
+    @ViewBuilder
+    private func balanceDetails(_ overview: SquadronOverview) -> some View {
+        Text("Updated \(KitTime.clock(at: overview.observedAt, now: nowMs))")
+            .font(.footnote.monospacedDigit())
+            .foregroundStyle(TreasuryStyle.muted)
+        if !data.hasError && !data.mismatch && !overview.snapshot.vaults.isEmpty {
+            TreasuryActions(
+                prefix: "s05", vaults: AssetsLogic.vaultOptions(from: overview.snapshot), selected: selectedVault,
+                canInitiate: viewer.canSign && overview.snapshot.members.contains { $0.key.value == viewer.key && $0.initiate },
+                transfer: onTransfer, receive: { showingReceive = true }, contacts: { onOpenRoute("address-book") }
+            )
+            .disabled(data.isLoading)
+        }
+        Button {
+            data.openHoldings = OpenHoldings(multisig: overview.snapshot.multisig.value, vault: selectedVault)
+            onOpenRoute("assets")
+        } label: {
+            HStack {
+                Text("View assets")
+                Spacer()
+                Image(systemName: "chevron.forward")
+                    .font(.caption.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .font(.headline)
+            .foregroundStyle(TreasuryStyle.accent)
+            .frame(minHeight: TreasuryStyle.target)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .kitTestId("s05-assets")
+    }
+
+    private func heroSection(_ heroModel: HomeHeroModel, overview: SquadronOverview) -> some View {
+        let held = HomeLogic.holdings(in: overview.balances, vaultIndex: selectedVault)
+        let hasMissingPrices = held.contains { $0.valueUsd == nil && $0.amount.value != "0" }
+        let noPrices = hasMissingPrices && held.allSatisfy { $0.valueUsd == nil }
+        return Section {
+            VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+                KitFlow(spacing: TreasuryStyle.gap, rowSpacing: TreasuryStyle.gap) {
+                    Text(hasMissingPrices ? "Priced assets" : "Net asset value")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(TreasuryStyle.muted)
+                    if overview.snapshot.vaults.count > 1 {
+                        Button {
+                            showingVaultSheet = true
+                        } label: {
+                            Label(vaultButtonTitle, systemImage: "chevron.up.chevron.down")
                                 .font(.footnote.weight(.semibold))
-                                .lineLimit(1)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption2.weight(.semibold))
-                                .accessibilityHidden(true)
+                                .foregroundStyle(TreasuryStyle.accent)
+                                .frame(minHeight: TreasuryStyle.target)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(Color(.tertiarySystemFill), in: Capsule())
-                        .foregroundStyle(.primary)
-                        .frame(minHeight: 32)
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Change the vault shown in this balance.")
+                        .kitTestId("s05-vault-select")
                     }
-                    .buttonStyle(.plain)
-                    .disabled(data.overview == nil)
-                    .kitTestId("s05-vault-select")
                 }
 
-                heroNavView(heroModel.navUsd)
-                    .kitTestId("s05-nav")
+                if noPrices {
+                    Text("Price unavailable").font(.title2.bold())
+                } else {
+                    heroNavView(heroModel.navUsd)
+                        .kitTestId("s05-nav")
+                }
+                if hasMissingPrices {
+                    Text("Some assets have no price and are excluded.")
+                        .font(.footnote)
+                        .foregroundStyle(TreasuryStyle.muted)
+                }
 
                 KitFlow(spacing: 8, rowSpacing: 6) {
-                    if let day = heroModel.dayChange {
+                    if let day = heroModel.dayChange, !hasMissingPrices {
                         HStack(spacing: 4) {
                             Image(systemName: day.direction > 0 ? "arrow.up.right" : (day.direction < 0 ? "arrow.down.right" : "minus"))
                                 .font(.caption.weight(.semibold))
@@ -214,9 +284,10 @@ public struct HomeScreen: View {
                     }
                     .padding(.top, 2)
                 }
+                balanceDetails(overview)
             }
-            .padding(.vertical, 4)
-            .kitLoading(isLoading)
+            .padding(.vertical, TreasuryStyle.gap)
+            .listRowBackground(TreasuryStyle.raised)
         }
     }
 
@@ -247,61 +318,18 @@ public struct HomeScreen: View {
         }
     }
 
-    private var errorSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 8) {
-                Label {
-                    Text("Could not read the squadron from either endpoint.")
-                        .kitText(OSType.bodySmall)
-                } icon: {
-                    Image(systemName: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                }
-                .foregroundStyle(.primary)
-
-                if let observedAt = data.overview?.observedAt {
-                    Text("Showing values from \(KitTime.clock(at: observedAt, now: nowMs)).")
-                        .kitText(OSType.caption, numeric: true)
-                        .foregroundStyle(.secondary)
-                }
-
-                KitButton("Try again", tone: .secondary, small: true) {
-                    Task { await data.refresh(multisig: data.overview?.snapshot.multisig.value) }
-                }
-            }
-            .padding(.vertical, 4)
-            .kitTestId("s05-error")
-        }
-    }
-
     private var needsSection: some View {
-        let heading = needsModel?.mode == .watch ? "Waiting for votes" : "Needs you"
+        let heading = needsModel?.mode == .watch ? "Open proposals" : "Needs you"
         let strips = Array((needsModel?.strips ?? []).prefix(HomeLogic.maxPhoneStrips))
         let proposalCount = needsModel?.proposalCount ?? 0
 
         return Section {
-            if isLoading {
-                ForEach(0..<2, id: \.self) { i in
-                    FlightStrip(
-                        state: .you,
-                        index: "#\(i + 1)",
-                        kind: "Hedge",
-                        vault: "Vault\(KitNumber.nbsp)0",
-                        age: "4 min",
-                        title: "Close a short SOL-PERP position on Jupiter",
-                        amount: "$241.85",
-                        checks: [StripCheck("Request simulated")]
-                    ) {
-                        Formation(FormationInput(voters: 3, threshold: 2, approved: 1, yourTurn: true))
-                    }
-                    .kitLoading(true)
-                }
-            } else if strips.isEmpty {
+            if strips.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Nothing needs you")
+                    Text(needsModel?.mode == .watch ? "No open proposals found" : "No recent requests")
                         .kitText(OSType.heading)
                         .foregroundStyle(.primary)
-                    Text("New proposals and health flags show here.")
+                    Text("Only recent proposals are checked on this device.")
                         .kitText(OSType.bodySmall)
                         .foregroundStyle(.secondary)
                     KitButton("All proposals", tone: .secondary, small: true, testId: "s05-all-proposals") {
@@ -312,29 +340,35 @@ public struct HomeScreen: View {
                 .kitTestId("s05-empty")
             } else {
                 ForEach(strips) { strip in
-                    Button {
-                        onOpenRoute(strip.route)
-                    } label: {
-                        FlightStrip(
-                            state: strip.state,
-                            index: strip.index,
-                            kind: strip.kind,
-                            vault: strip.vault,
-                            agent: strip.agent,
-                            age: strip.age,
-                            title: strip.title,
-                            amount: strip.amount,
-                            checks: strip.checks,
-                            testId: strip.testId
-                        ) {
-                            stripEndView(strip.end)
+                    if strip.route == "health" {
+                        Label(strip.title, systemImage: "exclamationmark.shield.fill")
+                            .font(.headline)
+                            .kitTestId(strip.testId)
+                    } else {
+                        Button {
+                            onOpenRoute(strip.route)
+                        } label: {
+                            FlightStrip(
+                                state: strip.state,
+                                index: strip.index,
+                                kind: strip.kind,
+                                vault: strip.vault,
+                                proposeOnly: strip.proposeOnly,
+                                age: strip.age,
+                                title: strip.title,
+                                amount: strip.amount,
+                                checks: strip.checks,
+                                testId: strip.testId
+                            ) {
+                                stripEndView(strip.end)
+                            }
+                            .contentShape(Rectangle())
                         }
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
 
-                if needsModel?.mode == .watch {
+                if !identity.mode.canSign {
                     HStack(spacing: 12) {
                         Text("Connect a wallet to vote")
                             .kitText(OSType.caption)
@@ -352,14 +386,14 @@ public struct HomeScreen: View {
                     HStack {
                         Text("All proposals")
                             .kitText(OSType.body)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(TreasuryStyle.accent)
                         Spacer()
                         Image(systemName: "chevron.forward")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(Color(.tertiaryLabel))
                             .accessibilityHidden(true)
                     }
-                    .frame(minHeight: 32)
+                    .frame(minHeight: TreasuryStyle.target)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -369,8 +403,8 @@ public struct HomeScreen: View {
             HStack {
                 Text(heading)
                 Spacer()
-                if !isLoading && proposalCount > 0 {
-                    Text("\(proposalCount) in proposals")
+                if proposalCount > 0 {
+                    Text("\(proposalCount) recent")
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -391,22 +425,23 @@ public struct HomeScreen: View {
         }
     }
 
-    private var metricsSection: some View {
-        let singleColumn = typeSize.isAccessibilitySize || typeSize >= .xxxLarge
+    private func metricsSection(_ metricsModel: HomeMetricsModel) -> some View {
+        let singleColumn = !isValued || typeSize.isAccessibilitySize || typeSize >= .xxxLarge
         let columns = singleColumn
             ? [GridItem(.flexible())]
             : [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
         return Section {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
-                metricCard(title: "Liquid reserves", metric: metricsModel.reserves, testId: "s05-metric-reserves")
-                metricCard(title: "Runway", metric: metricsModel.runway, testId: "s05-metric-runway")
-                metricCard(title: "Net SOL exposure", metric: metricsModel.netSol, testId: "s05-metric-net-sol")
+                if isValued {
+                    metricCard(title: "Liquid reserves", metric: metricsModel.reserves, testId: "s05-metric-reserves")
+                    metricCard(title: "Runway", metric: metricsModel.runway, testId: "s05-metric-runway")
+                    metricCard(title: "Net SOL exposure", metric: metricsModel.netSol, testId: "s05-metric-net-sol")
+                }
                 metricCard(title: "Threshold", metric: metricsModel.threshold, testId: "s05-metric-threshold")
             }
             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
             .listRowBackground(Color.clear)
-            .kitLoading(isLoading)
         }
     }
 
@@ -415,42 +450,23 @@ public struct HomeScreen: View {
             Text(title)
                 .kitText(OSType.placard)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
             Text(metric.value)
                 .kitText(OSType.figure, numeric: true)
-                .foregroundStyle(metric.isActionable ? Color.accentColor : Color.primary)
-                .lineLimit(1)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
                 .minimumScaleFactor(0.8)
             Text(metric.caption)
                 .kitText(OSType.caption, numeric: true)
                 .foregroundStyle(.secondary)
-                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .kitCard(padding: 12)
+        .padding(TreasuryStyle.inset)
+        .background(TreasuryStyle.raised, in: RoundedRectangle(cornerRadius: TreasuryStyle.radius))
         .accessibilityElement(children: .combine)
         .kitTestId(testId)
     }
 
-    private static let loadingHero = HomeHeroModel(
-        navUsd: "16587.43",
-        dayChange: HomeDayChange(direction: 0, percentText: "+0.00%", usdText: "+$0.00 today"),
-        solPriceText: "SOL\(KitNumber.nbsp)$0.00",
-        priceReading: nil,
-        allocation: [
-            KitShare(id: "usdc", label: "USDC", value: "3", share: "75.0%", pattern: .solid),
-            KitShare(id: "sol", label: "SOL", value: "1", share: "25.0%", pattern: .hatch),
-        ],
-        allocationLabel: ""
-    )
-
-    private static let loadingMetrics = HomeMetricsModel(
-        reserves: HomeMetric(value: "$0.00", exact: nil, caption: "USDC in vaults", isActionable: false),
-        runway: HomeMetric(value: "0.0\(KitNumber.nbsp)months", exact: nil, caption: "at $0.00 a month", isActionable: false),
-        netSol: HomeMetric(value: "0.0000\(KitNumber.nbsp)SOL", exact: nil, caption: "0% of NAV", isActionable: false),
-        threshold: HomeMetric(value: "2 of 3", exact: nil, caption: "3 signers", isActionable: false)
-    )
 }
 
 private struct HomeVaultSheet: View {
@@ -471,14 +487,16 @@ private struct HomeVaultSheet: View {
                             .kitText(OSType.label)
                             .foregroundStyle(.primary)
                         Spacer()
-                        MoneyText(totalUsd, rounding: HomeLogic.round)
+                        if vaults.allSatisfy({ $0.valueUsd != nil }) {
+                            MoneyText(totalUsd, rounding: HomeLogic.round)
+                        }
                         if selected == nil {
                             Image(systemName: "checkmark")
                                 .font(.body.weight(.semibold))
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(TreasuryStyle.accent)
                         }
                     }
-                    .frame(minHeight: 40)
+                    .frame(minHeight: TreasuryStyle.target)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -499,20 +517,24 @@ private struct HomeVaultSheet: View {
                                 }
                             }
                             Spacer()
-                            MoneyText(vault.valueUsd, rounding: HomeLogic.round)
+                            if let value = vault.valueUsd {
+                                MoneyText(value, rounding: HomeLogic.round)
+                            } else {
+                                Text("No price").foregroundStyle(.secondary)
+                            }
                             if selected == vault.index {
                                 Image(systemName: "checkmark")
                                     .font(.body.weight(.semibold))
-                                    .foregroundStyle(Color.accentColor)
+                                    .foregroundStyle(TreasuryStyle.accent)
                             }
                         }
-                        .frame(minHeight: 40)
+                        .frame(minHeight: TreasuryStyle.target)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .listStyle(.insetGrouped)
+            .treasuryList()
             .navigationTitle("Choose vault")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

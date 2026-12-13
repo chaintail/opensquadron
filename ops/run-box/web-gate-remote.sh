@@ -127,6 +127,10 @@ for d in $(find apps/web/src/features apps/web/src/panels -mindepth 1 -maxdepth 
     done
   fi
 done
+# The app shell sits outside both scanner roots. Its own config selects the session
+# checks and limits them to one worker. Keep it out of Connect's feature glob.
+shell_config=apps/web/src/app/e2e/playwright.config.ts
+[ -f "$shell_config" ] && add_step shell-session "pw $shell_config -"
 # The consolidated browser suite under apps/web/e2e (QA-01): the fixture flows as suite e2e, and the
 # offline LiteSVM rehearsal approve, which serves a production build, as suite e2e-rehearsal.
 [ -f apps/web/e2e/playwright.config.ts ] && add_step e2e "pw apps/web/e2e/playwright.config.ts -"
@@ -138,7 +142,12 @@ if [ "${#SUITES[@]}" -eq 0 ]; then RUN=(typecheck "${ORDER[@]}"); else RUN=("${S
 say "suites found: ${ORDER[*]}"
 say "suites to run: ${RUN[*]} (at most $PAR at once, workers <= $MAXW)"
 
-port_of() { grep -oE '(^|[^A-Za-z])(PORT|port)[^0-9]{0,60}[0-9]{4,5}' "$1" | grep -oE '[0-9]{4,5}$' | head -1; }
+port_of() {
+  local config=$1
+  # Shell imports Connect's server. Both must hold the same lock across run-box gates.
+  [ "$config" != "$shell_config" ] || config=apps/web/src/features/connect/e2e/playwright.config.ts
+  grep -oE '(^|[^A-Za-z])(PORT|port)[^0-9]{0,60}[0-9]{4,5}' "$config" | grep -oE '[0-9]{4,5}$' | head -1
+}
 workers_of() {
   local w; w=$(grep -oE '^\s*workers: *[0-9]+' "$1" | grep -oE '[0-9]+$' | head -1)
   [ -n "$w" ] && [ "$w" -lt "$MAXW" ] && echo "$w" || echo "$MAXW"

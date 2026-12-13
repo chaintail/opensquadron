@@ -1,11 +1,11 @@
 /**
  * Proposal decoding and optional unsigned pre-approval simulation for the auditor duty.
  *
- * Uses two-endpoint verified reads (`rpc.readVerified`) for config transactions, lookup tables and
- * unchecked token accounts so any endpoint disagreement surfaces as `ENDPOINT_MISMATCH` (`Stop`).
+ * Requires the same verified proposal, transaction and multisig for configuration or lookup reads.
+ * A changed context blocks this audit. Unchecked token endpoint disagreement raises a Stop.
  * Never signs or sends any transaction.
  */
-import { AddressLookupTableAccount, PublicKey } from "@solana/web3.js";
+import { PublicKey, type AddressLookupTableAccount } from "@solana/web3.js";
 import type {
   Address, DecodedAction, Finding, Ix, PerpsVenue, ProposalView, RiskFlag, Rpc,
   SimulationCheck, SquadronSnapshot, UnixMs,
@@ -16,11 +16,10 @@ import {
 } from "@opensquadron/decode";
 import type { DecodeContext } from "@opensquadron/decode";
 import { decodeMintAccount, hasDistinctHosts } from "@opensquadron/intel";
-import { vaultPda } from "@opensquadron/squads";
+import { loadProposalContext, vaultPda } from "@opensquadron/squads";
 import { publicRead } from "./checks.ts";
 import type { AuditReadOnlyRpc } from "./types.ts";
 
-const LOOKUP_TABLE_PROGRAM = "AddressLookupTab1e1111111111111111111111111";
 const SPL_TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const SPL_TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
@@ -154,33 +153,34 @@ export async function decodeAuditProposal(
   view: ProposalView,
   options: DecodeAuditProposalOptions,
 ): Promise<DecodedAuditProposal> {
+  return decodeAuditProposalInWindow(rpc, snapshot, view, options, AbortSignal.timeout(60_000));
+}
+
+/** Share one deadline across a history scan. Only the regular entry point is public. */
+export async function decodeAuditProposalInWindow(
+  rpc: AuditReadOnlyRpc, snapshot: SquadronSnapshot, view: ProposalView,
+  options: DecodeAuditProposalOptions, signal: AbortSignal,
+): Promise<DecodedAuditProposal> {
+  signal.throwIfAborted();
+  if (view.multisig !== snapshot.multisig) throw new Error("Proposal belongs to a different squadron");
   const endpoint = publicRead(view.read).endpoints[0];
 
-  // Preserve pre-decoded views (for example from fixture sources) without clobbering their actions.
-  if (view.actions.length > 0) {
+  // Fixture sources may supply actions without a stored vault message. Always recheck config bodies.
+  if (view.actions.length > 0 && view.kind !== "config" && !view.innerMessageB64) {
     return { proposal: view, lookupTables: [], extraFindings: [] };
   }
 
+  const context = () => loadProposalContext(rpc, view, {
+    minContextSlot: snapshot.slot, expectedTransactionIndex: snapshot.transactionIndex, signal,
+  });
   if (view.kind === "config") {
-    const res = await rpc.readVerified([view.pdas.transaction], { minContextSlot: snapshot.slot });
-    if (!verifiedOk(res.read)) {
-      return {
-        proposal: { ...view, read: mismatchedRead(res.read) },
-        lookupTables: [],
-        extraFindings: [],
-      };
-    }
-    const info = res.accounts[0];
-    if (!info || info.address !== view.pdas.transaction) {
-      return {
-        proposal: view,
-        lookupTables: [],
-        extraFindings: [decodeFinding("config", "missingConfigAccount", snapshot, options.now, endpoint)],
-      };
-    }
-    const decoded = decodeConfigTransaction(info, snapshot);
+    const { transaction, read } = await context();
+    // Non-actionable rows are still decoded for history. A later roster or
+    // removed spending limit must not rewrite their terms or creator role.
+    const decoded = decodeConfigTransaction(transaction, snapshot, { proposal: view });
+    if (decoded.index !== view.index || decoded.creator !== view.creator) throw new Error("Config transaction changed");
     return {
-      proposal: { ...view, actions: decoded.actions, flags: decoded.flags },
+      proposal: { ...view, read, actions: decoded.actions, flags: decoded.flags },
       lookupTables: [],
       extraFindings: [],
     };
@@ -204,39 +204,10 @@ export async function decodeAuditProposal(
 
   const bytes = new Uint8Array(Buffer.from(view.innerMessageB64, "base64"));
   const { stored, encoding } = parseInnerMessage(bytes);
-  const keys = [...new Set(stored.addressTableLookups.map((l) => l.accountKey.toBase58()))];
-  const lookupTables: AddressLookupTableAccount[] = [];
-
-  if (keys.length > 0) {
-    const res = await rpc.readVerified(keys, { minContextSlot: snapshot.slot });
-    if (!verifiedOk(res.read)) {
-      return {
-        proposal: { ...view, read: mismatchedRead(res.read) },
-        encoding,
-        lookupTables: [],
-        extraFindings: [],
-      };
-    }
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i]!;
-      const info = res.accounts[i];
-      if (!info || info.address !== key || info.owner !== LOOKUP_TABLE_PROGRAM) {
-        return {
-          proposal: view,
-          encoding,
-          lookupTables: [],
-          extraFindings: [decodeFinding("vault", "missingLookupTable", snapshot, options.now, endpoint)],
-        };
-      }
-      lookupTables.push(new AddressLookupTableAccount({
-        key: new PublicKey(key),
-        state: AddressLookupTableAccount.deserialize(new Uint8Array(Buffer.from(info.dataB64, "base64"))),
-      }));
-    }
-  }
-
+  const { lookupTables, read } = stored.addressTableLookups.length ? await context() : { lookupTables: [], read: view.read };
   const instructions = decompileStoredMessage(stored, { encoding, lookupTables });
-  const resolved = await resolveUncheckedTokenAccounts(rpc, instructions, snapshot.slot);
+  const floor = Math.max(snapshot.slot, ...read.accounts.map(row => row.slot));
+  const resolved = await resolveUncheckedTokenAccounts(rpc, instructions, floor);
   if (resolved.mismatch) {
     return {
       proposal: { ...view, read: resolved.mismatch },
@@ -268,7 +239,7 @@ export async function decodeAuditProposal(
   }
 
   return {
-    proposal: { ...view, actions, flags },
+    proposal: { ...view, read, actions, flags },
     encoding,
     lookupTables,
     extraFindings: [],

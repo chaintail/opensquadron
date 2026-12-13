@@ -38,7 +38,7 @@ private actor ResendFakeWallet: SignWallet {
     }
 }
 
-private final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
+final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
     typealias SendHandler = @Sendable (_ isSecondary: Bool, _ txB64: String, _ sig: String, _ attemptOnEndpoint: Int) throws -> Void
     typealias StatusHandler = @Sendable (_ isSecondary: Bool, _ sig: String) -> JSONValue
 
@@ -118,7 +118,7 @@ private final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
         )
     }
 
-    func makeWallet() -> ResendFakeWallet {
+    fileprivate func makeWallet() -> ResendFakeWallet {
         ResendFakeWallet(walletName: "Phantom", signingKey: memberBKey)
     }
 
@@ -171,6 +171,8 @@ private final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
         let isSecondary = endpoint.host == "rpc.secondary.test"
 
         switch method {
+        case "getGenesisHash":
+            return Self.rpcEnvelope(id: id, result: .string("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
         case "getMultipleAccounts":
             let keys = parsed["params"]?.arrayValue?.first?.arrayValue?.compactMap(\.stringValue) ?? []
             let accounts = try lock.withLock { try buildAccountMap() }
@@ -226,6 +228,19 @@ private final class ResendScriptedChain: RpcTransport, @unchecked Sendable {
                 result: .object([
                     "context": .object(["slot": .uint64(pair.slot)]),
                     "value": .bool(true),
+                ])
+            )
+
+        case "simulateTransaction":
+            guard let wire = parsed["params"]?.arrayValue?.first?.stringValue,
+                  try ByteCodec.decodeCanonicalBase64(wire).count >= 65 else {
+                throw RpcError.protocolViolation("Missing simulation bytes")
+            }
+            return Self.rpcEnvelope(
+                id: id,
+                result: .object([
+                    "context": .object(["slot": .uint64(700)]),
+                    "value": .object(["err": .null, "logs": .array([]), "unitsConsumed": .uint64(42000)]),
                 ])
             )
 

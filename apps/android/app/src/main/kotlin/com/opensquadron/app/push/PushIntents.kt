@@ -3,94 +3,67 @@ package com.opensquadron.app.push
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import opensquadron.chaincore.model.PushType
 import com.opensquadron.app.feature.links.AppLink
 import com.opensquadron.app.feature.links.AppLinks
 import com.opensquadron.app.shell.ShellActivity
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import opensquadron.chaincore.model.Address
 
-/** Parsed destination from a notification tap (either app-posted or system-posted FCM). */
-data class PushTap(
-    val type: PushType?,
-    val link: AppLink,
-)
+internal class MemberTap(val member: Address, val message: PushMessage)
 
-/**
- * Intent builders and extractors connecting notifications to [ShellActivity] navigation.
- *
- * Every app-posted notification builds an `ACTION_VIEW` intent carrying the canonical
- * `opensquadron://s/<multisig>/p/<index>` (or `opensquadron://s/<multisig>`) URI plus push
- * extras, so [com.opensquadron.app.shell.Shell]'s `NavHost` opens S10 directly on both cold start and
- * `onNewIntent`. Background FCM system-tray taps (which arrive with `MAIN` and extras only) are
- * normalized into the same `ACTION_VIEW` URI by [normalizeForNavigation].
- */
+/** Never give the navigation graph an unverified URI from notification extras. */
 object PushIntents {
-    /** Marker set on every notification intent posted by [PushNotifier]. */
-    const val EXTRA_FROM_PUSH = "opensquadron.push"
-    const val EXTRA_TYPE = PushMessage.KEY_TYPE
-    const val EXTRA_MULTISIG = PushMessage.KEY_MULTISIG
-    const val EXTRA_INDEX = PushMessage.KEY_INDEX
-    /** Standard Firebase extra present when Android launches the app from a background FCM tray tap. */
-    const val EXTRA_GOOGLE_MESSAGE_ID = "google.message_id"
+    private const val MEMBER = "opensquadron.member"
+    private const val PUSH = "opensquadron.push"
+    private const val GOOGLE_ID = "google.message_id"
+    private const val FLAGS = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    private val pending = MutableStateFlow<MemberTap?>(null)
+    internal val taps = pending.asStateFlow()
 
-    /** Builds the activity intent fired when the user taps a notification for [message]. */
-    fun openIntent(context: Context, message: PushMessage): Intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse(message.link.appUri), context, ShellActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra(EXTRA_FROM_PUSH, true)
-            .putExtra(EXTRA_TYPE, message.type.wireName())
-            .putExtra(EXTRA_MULTISIG, message.multisig.value)
-            .apply { message.index?.let { putExtra(EXTRA_INDEX, it.value) } }
+    /** Restored only after verifying the member and, when supplied, the proposal account. */
+    internal fun memberIntent(context: Context, member: Address, message: PushMessage): Intent =
+        Intent(context, ShellActivity::class.java)
+            .addFlags(FLAGS)
+            .putExtra(PUSH, true)
+            .putExtra(MEMBER, member.value)
+            .putExtra(PushMessage.KEY_TYPE, message.type.wireName())
+            .putExtra(PushMessage.KEY_MULTISIG, message.multisig.value)
+            .apply { message.index?.let { putExtra(PushMessage.KEY_INDEX, it.value) } }
 
-    /**
-     * Extracts a [PushTap] from [intent] if it came from an OpenSquadron notification or a
-     * background Firebase notification tap. Returns null for Recents replays and invalid payloads.
-     */
-    fun tap(intent: Intent?): PushTap? {
-        if (intent == null || AppLinks.fromHistory(intent.flags)) return null
-        val extras = intent.extras ?: return null
-        val fromPush = extras.getBoolean(EXTRA_FROM_PUSH, false) ||
-            extras.containsKey(EXTRA_GOOGLE_MESSAGE_ID)
-        if (!fromPush) return null
-
-        val type = parsePushType(extras.getString(EXTRA_TYPE))
-        val link = linkFromExtras(extras) ?: AppLinks.parse(intent) ?: return null
-        return PushTap(type = type, link = link)
-    }
-
-    /**
-     * Unified destination extractor for [ShellActivity]: accepts notification taps (including
-     * background FCM extras), `opensquadron://` links, and verified `https://<webHost>/s/...` links.
-     */
-    fun linkFrom(
-        intent: Intent?,
-        allowedHosts: Set<String> = AppLinks.defaultHosts(),
-    ): AppLink? = tap(intent)?.link ?: AppLinks.parse(intent, allowedHosts)
-
-    /**
-     * Returns an `ACTION_VIEW` intent carrying the canonical `opensquadron://` URI when [intent]
-     * is a valid notification tap or deep/HTTPS link, so `NavController.handleDeepLink` routes
-     * background FCM taps and `/proposals/<index>` HTTPS links to S10 identically to `opensquadron://`.
-     * Returns null when [intent] was replayed from Recents or does not carry a valid link.
-     */
-    fun normalizeForNavigation(
-        intent: Intent?,
-        allowedHosts: Set<String> = AppLinks.defaultHosts(),
-    ): Intent? {
-        val link = linkFrom(intent, allowedHosts) ?: return null
-        return Intent(intent)
-            .setAction(Intent.ACTION_VIEW)
-            .setData(Uri.parse(link.appUri))
-    }
-
-    private fun linkFromExtras(extras: android.os.Bundle): AppLink? {
-        val rawMultisig = extras.getString(EXTRA_MULTISIG)?.takeIf { it.isNotBlank() } ?: return null
-        val multisig = AppLinks.parseAddress(rawMultisig) ?: return null
-        val rawIndex = extras.getString(EXTRA_INDEX)?.takeIf { it.isNotBlank() }
-        return if (rawIndex == null) {
-            AppLink.Squadron(multisig)
-        } else {
-            val index = AppLinks.parseIndex(rawIndex) ?: return null
-            AppLink.Proposal(multisig, index)
+    internal fun parseMember(intent: Intent): MemberTap? = runCatching {
+        if (AppLinks.fromHistory(intent.flags) || intent.data != null || intent.hasExtra(GOOGLE_ID) ||
+            !intent.getBooleanExtra(PUSH, false)) return null
+        val member = AppLinks.parseAddress(intent.getStringExtra(MEMBER) ?: return null) ?: return null
+        val data = mutableMapOf<String, String>()
+        for (field in listOf(PushMessage.KEY_TYPE, PushMessage.KEY_MULTISIG, PushMessage.KEY_INDEX)) {
+            if (intent.hasExtra(field)) data[field] = intent.getStringExtra(field) ?: return null
         }
+        MemberTap(member, PushMessage.fromData(null, data) ?: return null)
+    }.getOrNull()
+
+    internal fun consume(tap: MemberTap) = pending.compareAndSet(tap, null)
+
+    fun forActivity(context: Context, intent: Intent?): Intent? {
+        if (intent == null) return null
+        if (intent.hasExtra(PUSH) || intent.hasExtra(MEMBER) || intent.hasExtra(GOOGLE_ID)) {
+            pending.value = parseMember(intent)
+            return Intent(context, ShellActivity::class.java)
+        }
+        val normalized = normalizeForNavigation(intent) ?: return null
+        pending.value = null
+        return normalized
     }
+
+    fun normalizeForNavigation(intent: Intent?): Intent? {
+        if (intent == null || intent.hasExtra(PUSH) || intent.hasExtra(MEMBER) || intent.hasExtra(GOOGLE_ID)) return null
+        val link = AppLinks.parse(intent) ?: return null
+        // Never forward caller-provided navigation IDs, route arguments, grants or clip data.
+        return Intent(Intent.ACTION_VIEW, Uri.parse(link.appUri))
+    }
+
+    fun openIntent(context: Context, message: PushMessage): Intent = forLink(context, message.link)
+
+    internal fun forLink(context: Context, link: AppLink): Intent =
+        AppLinks.openIntent(context, link)
 }

@@ -8,6 +8,7 @@ import { startupGate, startupVenues } from "./venues.ts";
 export function createStartupProvider(settings: Settings, watching: string | null, member: () => string | null = () => null): DataProvider {
   return createConfiguredLiveProvider({
     pair: endpointPair(settings),
+    network: settings.network,
     serverUrl: settings.serverUrl,
     watching,
     member,

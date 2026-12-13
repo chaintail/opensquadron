@@ -10,6 +10,10 @@ import { tokens } from "@opensquadron/ui-tokens";
 const HARNESS = "/src/features/policy/tests/harness.html";
 const isDesktop = (page: Page) => (page.viewportSize()?.width ?? 0) >= 900;
 
+test.beforeEach(async ({ page }) => {
+  await page.route((url) => !["localhost", "127.0.0.1"].includes(url.hostname), (route) => route.abort());
+});
+
 async function box(l: Locator) {
   const b = await l.boundingBox();
   if (!b) throw new Error("element has no box");
@@ -41,7 +45,34 @@ async function settleHold(page: Page): Promise<Locator> {
       prev = cur;
     }
   });
+  await btn.scrollIntoViewIfNeeded();
   return btn;
+}
+
+async function signIn(page: Page, attempts = 1) {
+  const action = page.getByTestId("s23-sign");
+  await expect(action).toHaveText("Sign in to review");
+  await action.click();
+  const button = page.getByTestId("member-sign-hold");
+  await expect(button).toBeEnabled();
+  await button.scrollIntoViewIfNeeded();
+  await button.focus();
+  await page.keyboard.down("Space");
+  try {
+    await expect(page.getByTestId("member-sign-in")).toHaveCount(0);
+  } finally {
+    await page.keyboard.up("Space");
+  }
+  await expect(action).toHaveText(/^Review /);
+  await expect(page.getByTestId("s23-sign-sheet")).toHaveCount(0);
+  const counts = await page.evaluate(() => window.__s23.host.counters);
+  expect(counts).toMatchObject({ sessionRequests: attempts, signedLogins: attempts, policyPrompts: 0, puts: 0, posts: 0, publicAuth: 0, violations: 0 });
+}
+
+async function review(page: Page) {
+  await signIn(page);
+  await page.getByTestId("s23-sign").click();
+  await expect(page.getByTestId("s23-sign-sheet")).toBeVisible();
 }
 
 async function hold(page: Page): Promise<void> {
@@ -125,6 +156,20 @@ test("numeric targets: summary and first row on the screen, row heights, one fil
   }
 });
 
+test("price ages follow both clocks and the limit for each source", async ({ page }) => {
+  const now = 1_796_385_604_000;
+  await page.clock.setFixedTime(now);
+  await open(page, "price-age");
+  const source = (symbol: string) => page.getByTestId(`s23-price-${symbol}`).locator(".os-src");
+  await expect(source("SOL")).toHaveText("Pyth 1 min");
+  await expect(source("USDC")).toHaveText("Coingecko 2 min");
+  await expect(source("OTK")).toHaveText("Coingecko time invalid");
+  await page.clock.setFixedTime(now + 1);
+  await expect(source("SOL")).toHaveText("Pyth 1 min old");
+  await expect(source("USDC")).toHaveText("Coingecko 2 min old");
+  await expect(source("OTK")).toHaveText("Coingecko time invalid");
+});
+
 test("the attribution sits directly under Prices used and links where the file says", async ({ page }) => {
   await open(page, "default");
   const prices = await box(page.getByTestId("s23-prices"));
@@ -139,30 +184,32 @@ test("the attribution sits directly under Prices used and links where the file s
   expect((await box(link)).height).toBeGreaterThanOrEqual(44);
   await expect(page.locator('[data-testid^="s23-attribution"]')).toHaveCount(1);
   // the long-tail token shows mark beside liquidity value and the gap
-  await expect(page.getByTestId("s23-tail-JUP")).toContainText("−16.7%");
+  await expect(page.getByTestId("s23-tail-OTK")).toContainText("−16.7%");
   await expect(page.getByTestId("s23-price-SOL")).toContainText("Coingecko");
 });
 
 test("edit, sign with the injected wallet, reload: the same policy hash", async ({ page }) => {
-  await open(page, "default", "&keep=1");
+  await open(page, "single", "&keep=1");
   const before = await page.getByTestId("s23-hash").getAttribute("data-hash");
   await page.getByTestId("s23-edit").click();
   await expect(page.locator(".s23 .os-btn--primary")).toHaveCount(1);
   await page.getByTestId("s23-field-maxSingleAssetPct").fill("85");
-  await page.getByTestId("s23-sign").click();
+  await review(page);
   await expect(page.getByTestId("s23-hold")).toBeVisible();
   await hold(page);
-  await expect(page.getByTestId("s23-toast")).toHaveText("Policy v4 signed");
+  await expect(page.getByTestId("s23-toast")).toHaveText("Policy v4 is active");
   await expect(page.getByTestId("s23-version")).toHaveText("v4");
   const signed = await page.getByTestId("s23-hash").getAttribute("data-hash");
   expect(signed).toMatch(/^[0-9a-f]{64}$/);
   expect(signed).not.toBe(before);
   // the rows re-evaluate in place: SOL at 81% now holds against 85%
   await expect(page.getByTestId("s23-rule-singleAsset-SOL")).toHaveAttribute("data-state", "pass");
-  await expect(page.getByTestId("s23-summary")).toContainText("1 breach");
+  // A one-signature squadron also breaches the two-voter floor.
+  await expect(page.getByTestId("s23-rule-threshold")).toHaveAttribute("data-state", "breach");
+  await expect(page.getByTestId("s23-summary")).toContainText("2 breaches");
 
   // The page's own address is the app's route, so a reload opens the test page again at its state, keeping what was stored.
-  await page.goto(`${HARNESS}?state=default&keep=1`);
+  await page.goto(`${HARNESS}?state=single&keep=1`);
   await expect(page.getByTestId("s23")).not.toHaveAttribute("aria-busy", "true");
   await expect(page.getByTestId("s23-version")).toHaveText("v4");
   expect(await page.getByTestId("s23-hash").getAttribute("data-hash")).toBe(signed);
@@ -185,7 +232,7 @@ test("a field error shows next to the field and nothing opens; Min above max say
 test("a hold released early signs nothing", async ({ page }) => {
   await open(page, "default");
   await page.getByTestId("s23-edit").click();
-  await page.getByTestId("s23-sign").click();
+  await review(page);
   const btn = await settleHold(page);
   const b = await box(btn);
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -206,11 +253,20 @@ test("a hold released early signs nothing", async ({ page }) => {
 test("a refused wallet prompt says Not sent and offers Try again; the policy stays v3", async ({ page }) => {
   await open(page, "default", "&refuse=1");
   await page.getByTestId("s23-edit").click();
-  await page.getByTestId("s23-sign").click();
+  await review(page);
   await hold(page);
   await expect(page.getByTestId("s23-sign-failed")).toContainText("Not sent");
   await expect(page.getByTestId("s23-sign-retry")).toBeVisible();
   await expect(page.getByTestId("s23-version")).toHaveText("v3");
+});
+
+test("an unavailable hosted agent offers retry without creating a policy", async ({ page }) => {
+  await open(page, "unavailable");
+  await expect(page.getByTestId("s23-error")).toContainText("This server doesn’t offer the hosted agent for this squadron.");
+  await expect(page.getByTestId("s23-retry")).toBeVisible();
+  for (const id of ["s23-empty", "s23-edit", "s23-sign", "s23-export"]) {
+    await expect(page.getByTestId(id)).toHaveCount(0);
+  }
 });
 
 test("all rules hold, no policy, loading, error with retry", async ({ page }) => {
@@ -223,6 +279,11 @@ test("all rules hold, no policy, loading, error with retry", async ({ page }) =>
 
   await page.goto(`${HARNESS}?state=loading`);
   await expect(page.getByTestId("s23")).toHaveAttribute("aria-busy", "true");
+  const screen = page.getByRole("region", { name: "Policy", exact: true });
+  await expect(screen.getByRole("heading", { name: "Policy", level: 1 })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Loading policy rules" })).toHaveCount(1);
+  expect(await screen.ariaSnapshot()).not.toMatch(/All rules hold|Checked|v0|\$|Vault|Coingecko|version|button|link/i);
+  await expect(screen.locator(".pl-grid")).toHaveAttribute("inert", "");
   // the skeleton is the final layout: the same rows exist before the data
   await expect(page.locator('[data-testid^="s23-rule-"]').first()).toBeVisible();
   const heightLoading = (await box(page.getByTestId("s23-group-policy"))).height;
@@ -234,10 +295,48 @@ test("all rules hold, no policy, loading, error with retry", async ({ page }) =>
 
   await page.goto(`${HARNESS}?state=error`);
   await expect(page.getByTestId("s23-error")).toContainText("Could not read the policy.");
+  await expect(screen).not.toHaveAttribute("aria-busy", "true");
+  await expect(screen.getByRole("alert")).toBeVisible();
+  await expect(page.getByTestId("s23-summary")).toHaveCount(0);
   await page.evaluate(() => window.__s23.recover());
-  await page.getByTestId("s23-retry").click();
+  await page.getByTestId("s23-retry").focus();
+  await page.keyboard.press("Enter");
   await expect(page.getByTestId("s23-summary")).toContainText("2 breaches");
   await expect(page.getByTestId("s23-error")).toHaveCount(0);
+  await expect(screen.getByRole("heading", { name: "Policy", level: 1 })).toBeFocused();
+});
+
+test("prices wait separately without announcing fabricated values or hiding ready rules", async ({ page }) => {
+  await open(page, "prices-pending");
+  const prices = page.getByTestId("s23-prices");
+  await expect(prices.getByRole("status")).toHaveText("Loading prices…");
+  await expect(prices.getByRole("list")).toHaveAttribute("aria-busy", "true");
+  expect(await prices.ariaSnapshot()).not.toMatch(/SOL|\$|Pool|Coingecko/);
+  await expect(prices).not.toContainText(/SOL|\$|Pool|Coingecko/);
+  await expect(page.getByTestId("s23-summary")).toContainText("2 breaches");
+  const edit = page.getByRole("button", { name: "Edit policy" });
+  await edit.focus();
+  await page.evaluate(() => window.__s23.release());
+  await expect(prices.getByRole("status")).toHaveCount(0);
+  await expect(prices.getByRole("list")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("s23-price-SOL")).toContainText("Coingecko");
+  await expect(edit).toBeFocused();
+});
+
+test("a paused refresh labels the previous rules without a current verdict", async ({ page, context }) => {
+  await open(page, "allhold");
+  await expect(page.getByTestId("s23-summary")).toContainText("All rules hold");
+  await context.setOffline(true);
+  await page.waitForFunction(() => !navigator.onLine);
+  await page.evaluate(() => window.__s23.client.refetchQueries());
+  await expect(page.getByTestId("s23-error")).toContainText("Offline");
+  await expect(page.getByTestId("s23")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("s23-previous")).toContainText("Last verified rules");
+  await expect(page.getByTestId("s23-summary")).toHaveCount(0);
+  await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+  await context.setOffline(false);
+  await expect(page.getByTestId("s23-error")).toHaveCount(0);
+  await expect(page.getByTestId("s23-summary")).toContainText("All rules hold");
 });
 
 test("stale: the last read stays with the error line; watch only and non-members cannot edit", async ({ page }) => {
@@ -253,15 +352,20 @@ test("stale: the last read stays with the error line; watch only and non-members
   await expect(page.getByTestId("s23-export")).toBeVisible();
 
   await page.goto(`${HARNESS}?state=nonmember`);
-  await expect(page.getByTestId("s23-why")).toContainText("Only members edit the policy");
+  await expect(page.getByTestId("s23-why")).toContainText("Only voting members can sign a policy.");
   await expect(page.getByTestId("s23-edit")).toHaveCount(0);
 });
 
 test("agent on an older version, and an agent that can vote", async ({ page }) => {
-  await open(page, "agentold");
-  await expect(page.getByTestId("s23-agent-version")).toHaveText("Agent reads v2");
-  await page.goto(`${HARNESS}?state=default`);
-  await expect(page.getByTestId("s23-agent-version")).toHaveText("Agent reads v3");
+  for (const [state, text] of [["agentold", "The last agent run used a different policy"], ["agentcurrent", "Last agent run used v3"]] as const) {
+    await open(page, state);
+    await expect(page.getByTestId("s23-agent-version")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__s23.host.counters.runReads)).toBe(0);
+    await page.getByTestId("s23-edit").click();
+    await signIn(page);
+    await expect(page.getByTestId("s23-agent-version")).toHaveText(text);
+    expect(await page.evaluate(() => window.__s23.host.counters.runReads)).toBe(1);
+  }
   await page.goto(`${HARNESS}?state=wrongperm`);
   const row = page.getByTestId("s23-rule-agentPermission");
   await expect(row).toContainText("Can vote");
@@ -280,4 +384,232 @@ test("320 px reflow keeps rows on their lines", async ({ page }) => {
   await open(page, "default");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test("creation and a second human signature promote one exact version while the active policy stays visible", async ({ page }) => {
+  await open(page, "default");
+  const before = await page.getByTestId("s23-hash").getAttribute("data-hash");
+  await page.getByTestId("s23-edit").click();
+  await page.getByTestId("s23-field-maxSingleAssetPct").fill("85");
+  await review(page);
+  const sheet = page.getByTestId("s23-sign-sheet");
+  await expect(sheet.getByTestId("s23-diff")).toContainText("60% → 85%");
+  await expect(sheet).toContainText("2 voting signatures");
+  const proof = await sheet.getByTestId("s23-message").textContent();
+  const hash = await sheet.getByTestId("s23-sign-hash").getAttribute("data-hash");
+  expect(proof).toContain(hash);
+  await hold(page);
+  await expect(page.getByTestId("s23-pending")).toContainText("1 of 2 signatures");
+  await expect(page.getByTestId("s23-pending")).toContainText("You’ve signed");
+  await expect(page.getByTestId("s23-pending-hash")).toHaveAttribute("data-hash", hash!);
+  await expect(page.getByTestId("s23-hash")).toHaveAttribute("data-hash", before!);
+  await expect(page.getByTestId("s23-version")).toHaveText("v3");
+  await expect(page.getByTestId("s23-rule-singleAsset-SOL")).toHaveAttribute("data-state", "breach");
+  await expect(page.getByTestId("s23-sign")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({
+    memberships: 4, puts: 1, posts: 0, policyPrompts: 1, publicAuth: 0, violations: 0, lastMessage: proof, lastHash: hash,
+  });
+
+  await open(page, "default", "&keep=1&actor=treasurer");
+  await expect(page.getByTestId("s23-pending")).toContainText("Version 3 remains active");
+  await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+  await review(page);
+  await expect(sheet).toContainText("Co-sign policy");
+  await expect(sheet.getByTestId("s23-sign-hash")).toHaveAttribute("data-hash", hash!);
+  expect(await sheet.getByTestId("s23-message").textContent()).toBe(proof);
+  await hold(page);
+  await expect(page.getByTestId("s23-version")).toHaveText("v4");
+  await expect(page.getByTestId("s23-active-count")).toContainText("2 of 2 signatures");
+  await expect(page.getByTestId("s23-hash")).toHaveAttribute("data-hash", hash!);
+  await expect(page.getByTestId("s23-pending")).toHaveCount(0);
+  await expect(page.getByTestId("s23-rule-singleAsset-SOL")).toHaveAttribute("data-state", "pass");
+  expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({
+    memberships: 4, puts: 0, posts: 1, policyPrompts: 1, publicAuth: 0, violations: 0,
+    payloadKeys: ["hash", "sig", "signedBy"], lastMessage: proof, lastHash: hash,
+  });
+});
+
+test("a first policy remains pending without any active rules", async ({ page }) => {
+  await open(page, "empty");
+  await page.getByTestId("s23-edit").click();
+  await review(page);
+  await hold(page);
+  await expect(page.getByTestId("s23-pending")).toContainText("v1 awaiting signatures");
+  await expect(page.getByTestId("s23-pending")).toContainText("No policy is active yet");
+  for (const id of ["s23-edit", "s23-sign", "s23-version", "s23-empty", "s23-summary"]) await expect(page.getByTestId(id)).toHaveCount(0);
+});
+
+test("expired, unverified, inconsistent or altered pending versions never reach a wallet", async ({ page }) => {
+  for (const state of ["expired", "unverified", "duplicate", "tampered", "pending-version"]) {
+    await open(page, state, "&actor=treasurer");
+    if (state === "expired" || state === "unverified") await expect(page.getByTestId("s23-pending")).toContainText("v4 " + state);
+    else await expect(page.getByTestId("s23-error")).toBeVisible();
+    for (const id of ["s23-edit", "s23-sign", "member-sign-in"]) await expect(page.getByTestId(id)).toHaveCount(0);
+    expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({ signedLogins: 0, policyPrompts: 0, publicAuth: 0 });
+  }
+});
+
+test("no service, no human vote and custom servers stay read-only without a login prompt", async ({ page }) => {
+  for (const state of ["unset", "no-vote", "mixed", "custom"]) {
+    await open(page, state);
+    if (state === "unset") await expect(page.getByTestId("s23-error")).toContainText("No server");
+    else {
+      await expect(page.getByTestId("s23-version")).toHaveText("v3");
+      await expect(page.getByTestId("s23-why")).toContainText(state === "no-vote" ? "voting members" : "custom servers");
+    }
+    for (const id of ["s23-edit", "s23-sign", "member-sign-in"]) await expect(page.getByTestId(id)).toHaveCount(0);
+    expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({ sessionRequests: 0, policyPrompts: 0, violations: 0 });
+  }
+});
+
+test("ticker text cannot turn OTK into a stablecoin", async ({ page }) => {
+  await open(page, "spoof");
+  await expect(page.getByTestId("s23-tail-OTK")).toContainText("−16.7%");
+  await expect(page.getByTestId("s23-price-USDC")).toHaveCount(1);
+});
+
+test("sign-in refusal cannot submit a policy or silently start an authorization", async ({ page }) => {
+  await open(page, "default", "&decline-login=1");
+  await page.getByTestId("s23-edit").click();
+  await page.getByTestId("s23-sign").click();
+  const button = page.getByTestId("member-sign-hold");
+  await expect(button).toBeEnabled();
+  await button.focus();
+  await page.keyboard.down("Space");
+  try {
+    await expect(page.getByTestId("member-sign-in").getByRole("alert")).toBeVisible();
+  } finally { await page.keyboard.up("Space"); }
+  await expect(page.getByTestId("s23-sign-sheet")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({ signedLogins: 1, sessionRequests: 0, policyPrompts: 0, puts: 0, posts: 0 });
+});
+
+for (const [fault, text] of [
+  ["membership", "membership changed"],
+  ["mismatch", "two RPC providers"],
+  ["genesis", "different network"],
+  ["replace", "membership changed"],
+  ["failed", "confirm the policy"],
+  ["forged", "didn’t verify"],
+  ["conflict", "signatures changed"],
+  ["server", "didn’t confirm the result"],
+  ["echo", "didn’t confirm the result"],
+] as const) {
+  test("blocks or safely reports a policy request with " + fault, async ({ page }) => {
+    await open(page, "default");
+    await page.getByTestId("s23-edit").click();
+    await review(page);
+    await page.evaluate(async (f) => {
+      if (f === "replace") await window.__s23.host.replace();
+      else window.__s23.host.setFault(f);
+    }, fault);
+    await hold(page);
+    await expect(page.getByTestId("s23-sign-failed")).toContainText(text);
+    const submitted = ["conflict", "server", "echo"].includes(fault);
+    expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({
+      puts: submitted ? 1 : 0, posts: 0, publicAuth: 0, violations: 0,
+      policyPrompts: submitted || fault === "forged" ? 1 : 0,
+    });
+    await expect(page.getByTestId("s23-toast")).toHaveCount(0);
+    await expect(page.getByTestId("s23-version")).toHaveText("v3");
+    if (fault === "echo" || fault === "replace") {
+      await page.getByTestId("s23-sign-retry").click();
+      await expect(page.getByTestId("s23-pending")).toBeVisible();
+      await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+    }
+  });
+}
+
+for (const change of ["replacement", "changed-votes", "disconnected", "reconnected", "network", "expired"] as const) {
+  test("no signature is delivered after the wallet opens and the session becomes " + change, async ({ page }) => {
+    const now = 1_796_385_604_000;
+    if (change === "expired") await page.clock.setFixedTime(now);
+    await open(page, "pending", "&actor=treasurer");
+    await review(page);
+    await page.evaluate(() => window.__s23.host.setFault("hold"));
+    await hold(page);
+    await page.waitForFunction(() => window.__s23.host.counters.policyPrompts === 1);
+    if (change === "expired") await page.clock.setFixedTime(now + 5 * 60_000);
+    await page.evaluate(async value => {
+      const { host, disconnect } = window.__s23;
+      if (value === "replacement") await host.replace();
+      if (value === "changed-votes") host.setFault("membership");
+      if (value === "network") {
+        const key = "opensquadron.settings.v1";
+        localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), network: "devnet" }));
+      }
+      if (value === "disconnected" || value === "reconnected") disconnect();
+      if (value === "reconnected") window.__s23.reconnect();
+      host.release();
+    }, change);
+    if (change === "disconnected" || change === "reconnected" || change === "expired") {
+      await expect(page.getByTestId("s23-sign-sheet")).toHaveCount(0);
+      if (change === "expired") await expect(page.getByTestId("s23-sign")).toHaveText("Sign in to review");
+    } else await expect(page.getByTestId("s23-sign-failed")).toBeVisible();
+    expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({ puts: 0, posts: 0, policyPrompts: 1, violations: 0 });
+    await expect(page.getByTestId("s23-version")).toHaveText("v3");
+  });
+}
+
+test("an interrupted policy hold leaves the same account a clear path to a fresh sign-in", async ({ page }) => {
+  await open(page, "pending", "&actor=treasurer");
+  await review(page);
+  const button = await settleHold(page);
+  await button.focus();
+  await page.keyboard.down("Space");
+  try {
+    await page.evaluate(() => { window.__s23.disconnect(); window.__s23.reconnect(); });
+    await expect(page.getByTestId("s23-sign-sheet")).toHaveCount(0);
+  } finally { await page.keyboard.up("Space"); }
+  await expect(page.getByTestId("s23-version")).toHaveText("v3");
+  const sign = page.getByTestId("s23-sign");
+  await expect(sign).toHaveText("Sign in to review");
+  const toast = page.getByTestId("s23-toast");
+  await expect(toast).toContainText("Your sign-in ended");
+  await expect(toast).toBeInViewport({ ratio: 1 });
+  if (!isDesktop(page)) {
+    const notice = await box(toast);
+    expect(notice.y + notice.height).toBeLessThanOrEqual((await box(sign)).y);
+  }
+  expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({ policyPrompts: 0, puts: 0, posts: 0 });
+  await signIn(page, 2);
+  await sign.click();
+  await hold(page);
+  await expect(page.getByTestId("s23-version")).toHaveText("v4");
+  expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({ signedLogins: 2, policyPrompts: 1, puts: 0, posts: 1 });
+  await expect(toast).toHaveText("Policy v4 is active");
+  await expect(toast).toHaveCount(0, { timeout: 6_000 });
+});
+
+test("a revoked grant cannot retry a write without a new sign-in and review", async ({ page }) => {
+  await open(page, "default");
+  await page.getByTestId("s23-edit").click();
+  await review(page);
+  await page.evaluate(() => window.__s23.host.setFault("refused"));
+  await hold(page);
+  await expect(page.getByTestId("s23-sign-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("s23-sign")).toHaveText("Sign in to review");
+  await expect(page.getByTestId("s23-version")).toHaveText("v3");
+  expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({
+    sessionRequests: 1, policyPrompts: 1, puts: 1, posts: 0, violations: 0,
+  });
+});
+
+test("a remembered active version prevents a later missing policy from enabling a replacement", async ({ page }) => {
+  await open(page, "default");
+  await expect(page.getByTestId("s23-version")).toHaveText("v3");
+  await page.evaluate(() => localStorage.removeItem("s23.local-policy.tests"));
+  await open(page, "empty", "&keep=1");
+  await expect(page.getByTestId("s23-error")).toContainText("previously verified");
+  await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+  await expect(page.getByTestId("s23-empty")).toHaveCount(0);
+});
+
+test("unpriced balances do not show a cached liquidity estimate and repricing uses the displayed quote", async ({ page }) => {
+  await open(page, "missing-price");
+  await expect(page.getByTestId("s23-price-OTK")).toContainText("Price unavailable");
+  await expect(page.getByTestId("s23-tail-OTK")).toHaveCount(0);
+  await open(page, "repriced");
+  await expect(page.getByTestId("s23-price-OTK")).toContainText("$0.2000");
+  await expect(page.getByTestId("s23-tail-OTK")).toContainText("$10,000");
+  await expect(page.getByTestId("s23-tail-OTK")).toContainText("−9.1%");
 });

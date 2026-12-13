@@ -8,7 +8,7 @@ import type { MarketData, ValuedBalance } from "@opensquadron/contracts";
 import { AgentRunOptionSchema } from "@opensquadron/contracts/agentic";
 import type { Policy } from "@opensquadron/contracts/agentic";
 import { add, calculatePoolImpactBps, compare, divide, multiply, subtract } from "@opensquadron/risk";
-import { USDC_MINT, WRAPPED_SOL_MINT, concentrationSaleUsd, proceedsSaleUsd, runTools } from "./index.ts";
+import { USDC_MINT, WRAPPED_SOL_MINT, assessTreasury, concentrationSaleUsd, proceedsSaleUsd, readTreasury, runTools, usable } from "./index.ts";
 import type { SwapPlanner, ToolsResult } from "./index.ts";
 import { sqrtCeil } from "./exact.ts";
 import * as F from "./fixtures/treasury.ts";
@@ -18,6 +18,87 @@ const THIN_HEAVY = [F.holding(F.SOL, "400000000000"), F.holding(F.USDC_REF, "100
 const SWAP_ONLY = F.policy({
   monthlySpendUsd: "10000", hedgeBandPct: [{ symbol: "SOL", min: 0, max: 100 }],
   agent: { mayPropose: true, maxProposalsPerDay: 3, actions: ["swap"] },
+});
+
+test("the assessment matches net treasury accounting and names every position input", async () => {
+  const leg = { ...F.short("250"), accruedFeesUsd: "10.00000001", unrealizedPnlUsd: "-3", closeFeeUsd: "4" };
+  const source = F.source([F.holding(F.SOL, "1000000000")], [leg]);
+  const input = { source, multisig: F.MULTISIG, coingecko: F.coingecko(), policy: F.policy(), now: F.NOW };
+  const result = await runTools(input);
+  const assessment = assessTreasury(input.policy, result.treasury, result.market, { now: F.NOW, maxAgeMs: 60_000 });
+  assert(assessment.ok);
+  assert.equal(assessment.assessment.navUsd, "20136.99999999");
+  assert.equal(assessment.assessment.heldAtVenuesUsd, "19986.99999999");
+  assert.equal(result.inputs.find(i => i.name.endsWith(".accruedFeesUsd"))?.value, "10.00000001");
+  assert.equal(result.inputs.find(i => i.name.endsWith(".markPrice"))?.source, "jupiter");
+  for (const invalid of [{ ...leg, accruedFeesUsd: undefined }, { ...leg, equityUsd: "20000" }, { ...leg, owner: F.AGENT }]) {
+    const response = await runTools({ ...input, source: F.source(BREACH, [invalid]), swap: F.swapRoute().planner });
+    assert.equal(response.status, "advised");
+    assert.deepEqual(response.options, []);
+    assert.match(response.reasons.join(" "), /settled venue equity/);
+  }
+});
+
+test("verified idle venue equity changes NAV, never spendable cash or hedge legs, and records its own age", async () => {
+  const source = F.source([F.holding(F.USDC_REF, "100000000")]);
+  const row = { venue: "phoenix" as const, account: F.AGENT, owner: F.VAULT0,
+    slot: 1001, observedAt: F.NOW - 1_001, amount: "50000000", valueUsd: "50" };
+  for (const [amount, valueUsd, expected] of [["50000000", "50", "150"], ["0", "-0.000001", "99.999999"]] as const) {
+    const idle = { ...row, amount, valueUsd };
+    source.positionsWithEvidence = async () => ({ positions: [], observedAt: F.NOW, idleEquity: [idle] });
+    const input = { source, multisig: F.MULTISIG, coingecko: F.coingecko(), policy: F.policy(), now: F.NOW };
+    const result = await runTools(input);
+    assert.equal(result.treasury.observedAt, idle.observedAt);
+    assert.deepEqual(result.inputs.find(i => i.name.endsWith(".idleEquityUsd")),
+      { name: `phoenix.${idle.account}.idleEquityUsd`, value: valueUsd, source: "phoenix",
+        observedAt: idle.observedAt, slot: idle.slot, stale: false });
+    const assess = (maxAgeMs: number) => assessTreasury(input.policy, result.treasury, result.market, { now: F.NOW, maxAgeMs });
+    const assessment = assess(60_000);
+    assert(assessment.ok);
+    assert.equal(assessment.assessment.navUsd, expected);
+    assert.equal(assessment.assessment.heldAtVenuesUsd, valueUsd);
+    assert.equal(assessment.assessment.risk.liquidReservesUsd, "100");
+    assert.deepEqual(assessment.assessment.positions, []);
+    assert.equal(assess(1_000).ok, false);
+  }
+  source.positionsWithEvidence = async () => ({ positions: [], observedAt: F.NOW,
+    idleEquity: [{ ...row, observedAt: F.NOW - 60_001 }] });
+  await assert.rejects(readTreasury(source, F.MULTISIG, () => F.NOW), /evidence/);
+});
+
+test("oldest holdings, mark and publication time survive the read and a slow swap quote", async () => {
+  const source = F.source(BREACH);
+  let at = F.NOW;
+  const clock = () => at;
+  source.positionsWithEvidence = async () => ({ positions: [], observedAt: F.NOW - 200 });
+  source.balancesWithEvidence = async () => ({ balances: BREACH, observedAt: F.NOW - 60_000 });
+  assert.equal((await readTreasury(source, F.MULTISIG, clock)).observedAt, F.NOW - 60_000);
+  const planner = F.swapRoute().planner;
+  const result = await runTools({
+    source, multisig: F.MULTISIG, coingecko: F.coingecko(), policy: SWAP_ONLY, clock,
+    swap: async request => { at = F.NOW + 1; return planner(request); },
+  });
+  assert.equal(result.status, "advised");
+  assert(result.inputs.some(i => i.name.startsWith("vault.") && i.stale));
+  assert.deepEqual(result.options, []);
+  await assert.rejects(readTreasury(source, F.MULTISIG, clock), /evidence/);
+  for (const change of [{ observedAt: F.NOW + 1 }, { observedAt: F.NOW - 60_001 }, { value: "0" }]) {
+    assert.equal(usable({ source: "coingecko", value: "1", stale: false, observedAt: F.NOW, sourceAt: F.NOW, ...change }, F.NOW, 120_000), false);
+  }
+});
+
+test("an expired or mismatched hedge quote cannot reach the plan builder", async () => {
+  const venue = F.perpsVenue();
+  const quote = venue.quote;
+  for (const bad of [{ observedAt: F.NOW - 60_001 }, { observedAt: F.NOW + 1 }, { venue: "phoenix" as const }]) {
+    venue.quote = async (ctx, request) => ({ ...await quote(ctx, request), ...bad });
+    const result = await runTools({
+      multisig: F.MULTISIG, source: F.source(BREACH), coingecko: F.coingecko(), policy: F.policy(),
+      hedge: { venues: [venue], ctx: { rpc: null as never, now: F.NOW } }, now: F.NOW,
+    });
+    assert.equal(result.status, "advised");
+    assert.equal(venue.opened.length, 0);
+  }
 });
 
 interface Case {

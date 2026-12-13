@@ -7,14 +7,17 @@
  * not carry stays null: nothing here guesses a price, an amount or a signature.
  */
 import type { Address, AssetRef, DecodedAction, Exact, Member, PricePoint, ProposalStatus, ProposalView, Settlement, Sig, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
-import { describe } from "@opensquadron/decode";
+import { actionKind, breakdown, composite, compositeTitle, mainActions, matchesDetail, type ActionDetail } from "./actionDetails.ts";
+import { assetName } from "../../data/market/prices.ts";
+import { proposalDescription } from "../proposals/model.ts";
+import { paymentReview } from "../proposals/payments.ts";
 import { multiply, quantize } from "@opensquadron/risk";
 import { shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
 import { KIND_FILTERS, KIND_WORD, VENUE_WORDS, W } from "./words.ts";
 
 // ---- kinds ----
 
-export type Kind = "send" | "swap" | "hedge" | "settings" | "other";
+export type Kind = "batch" | "send" | "swap" | "hedge" | "settings" | "other";
 export type KindFilter = (typeof KIND_FILTERS)[number];
 export { KIND_FILTERS, KIND_WORD };
 
@@ -26,22 +29,12 @@ export function leadAction(p: Pick<ProposalView, "actions">): DecodedAction | un
 }
 
 export function kindOf(p: ProposalView): Kind {
+  if (p.kind === "batch") return "batch";
   if (p.kind === "config") return "settings";
-  switch (leadAction(p)?.kind) {
-    case "transfer":
-      return "send";
-    case "swap":
-      return "swap";
-    case "perp.open":
-    case "perp.close":
-    case "perp.collateral":
-    case "perp.account":
-      return "hedge";
-    case "config":
-      return "settings";
-    default:
-      return "other";
-  }
+  const kinds = new Set(mainActions(p).map(actionKind));
+  if (kinds.size > 1) return "other";
+  const first = mainActions(p)[0] ?? leadAction(p);
+  return first ? actionKind(first) : "other";
 }
 
 // ---- money moved ----
@@ -98,7 +91,7 @@ export function counterpartyOf(a: DecodedAction | undefined, contacts: readonly 
   if (!a) return { text: W.noCounterparty };
   switch (a.kind) {
     case "transfer":
-      return { text: named(a.to), address: a.to };
+      return { text: a.asset.mint === "SOL" ? named(a.to) : "Token account " + shortKey(a.to), address: a.to };
     case "swap":
       return { text: a.route };
     case "perp.open":
@@ -145,7 +138,24 @@ export function usdAt(moved: Moved | null, at: UnixMs, book: PriceBook): { usd: 
 
 // ---- rows ----
 
+export interface PaymentLine {
+  from: Address;
+  to: Address;
+  amount: Exact;
+  mint: Address;
+  decimals: number;
+  asset: string;
+  contact?: string;
+}
+
 export interface ActivityRow {
+  /** In transaction order, including each occurrence of a repeated destination. */
+  payments?: PaymentLine[];
+  /** Only the public record, never the raw message, memo or token symbols. */
+  actionDetails?: ActionDetail[];
+  actionKinds?: Kind[];
+  composite?: boolean;
+  repeatedDestination?: boolean;
   index: string;
   /** When the proposal executed, from the chain's own status time. */
   at: UnixMs;
@@ -178,35 +188,56 @@ export interface RowInputs {
 }
 
 export function isKeeper(p: ProposalView): boolean {
-  return p.actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
+  return p.kind !== "batch" && !composite(p) && p.actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
 }
 
 export function titleOf(p: ProposalView): string {
+  if (p.kind === "batch") return "Batch #" + p.index;
+  if (composite(p)) return compositeTitle(p);
   const a = leadAction(p);
-  return a ? describe(a).title : `#${p.index}`;
+  return paymentReview(p.actions)?.heading ?? (a ? proposalDescription(a).title : `#${p.index}`);
 }
 
 export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
-  const lead = leadAction(p);
-  const moved = movedBy(lead);
+  // A batch header has no action-level ledger. Even an available first item
+  // is neither the total movement nor evidence of a settlement for the batch.
+  const batch = p.kind === "batch";
+  const lead = batch ? undefined : leadAction(p);
+  const payments = batch ? null : paymentReview(p.actions);
+  const mixed = !batch && composite(p);
+  const details = mixed || (payments && !payments.total) ? breakdown(p, input.snapshot) : null;
+  const moved = mixed ? details?.deposit ?? null : payments ? payments.total : movedBy(lead);
   const worth = usdAt(moved, p.statusAt, input.prices);
-  const who = counterpartyOf(lead, input.contacts, input.snapshot);
-  const settlement = input.settlements[p.index];
-  const symbol = moved ? (moved.asset.symbol ?? (moved.asset.mint === "SOL" ? "SOL" : shortKey(moved.asset.mint))) : null;
+  const who = batch ? { text: "Separate items" }
+    : mixed ? { text: details?.who ?? "See individual actions" } : payments && payments.destinations > 1
+    ? { text: payments.destinations + (payments.lines.every(a => a.asset.mint === "SOL") ? " addresses"
+      : payments.lines.every(a => a.asset.mint !== "SOL") ? " token accounts" : " destinations") }
+    : counterpartyOf(payments?.lines[0] ?? lead, input.contacts, input.snapshot);
+  const settlement = batch || mixed ? undefined : input.settlements[p.index];
+  const symbol = moved ? assetName(moved.asset) : null;
   const vault = p.vaultIndex === undefined ? undefined : input.snapshot.vaults.find((v) => v.index === p.vaultIndex);
   return {
     index: p.index,
     at: p.statusAt,
     kind: kindOf(p),
-    title: titleOf(p),
+    title: details?.deposit ? (p.actions.length === 3 ? "Phoenix collateral deposit" : "Phoenix collateral deposit and order") : titleOf(p),
+    ...(details && { actionDetails: details.entries, actionKinds: details.kinds, composite: mixed }),
     vaultIndex: p.vaultIndex ?? null,
     vaultLabel: p.vaultIndex === undefined ? null : (vault?.name ?? W.vault(p.vaultIndex)),
+    ...(payments && {
+      payments: payments.lines.map(a => ({
+        from: a.from, to: a.to, amount: a.amount, mint: a.asset.mint, decimals: a.asset.decimals, asset: assetName(a.asset),
+        ...(a.asset.mint === "SOL" && { contact: counterpartyOf(a, input.contacts, input.snapshot).text }),
+      })),
+      repeatedDestination: payments.repeated,
+    }),
     counterparty: who.text,
     ...(who.address === undefined ? {} : { counterpartyAddress: who.address }),
     asset: symbol,
     mint: moved ? moved.asset.mint : null,
     amount: moved ? moved.amount : null,
-    amountText: moved && symbol ? tokenAmount(moved.amount, symbol, moved.asset.decimals, "halfEven") : null,
+    amountText: payments ? payments.total?.display ?? null
+      : moved && symbol ? tokenAmount(moved.amount, symbol, moved.asset.decimals, "halfEven") : null,
     usd: worth ? worth.usd : null,
     usdText: worth ? usd(worth.usd, "halfEven") : null,
     priceAt: worth ? worth.priceAt : null,
@@ -220,15 +251,17 @@ export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
 export function mintsOf(proposals: readonly ProposalView[]): string[] {
   const out: string[] = [];
   for (const p of proposals) {
-    const moved = movedBy(leadAction(p));
+    if (p.kind === "batch" || composite(p)) continue;
+    const payments = paymentReview(p.actions);
+    const moved = payments ? payments.total : movedBy(leadAction(p));
     if (moved && !out.includes(moved.asset.mint)) out.push(moved.asset.mint);
   }
   return out;
 }
 
-/** Executed proposals, newest first by proposal index. */
+/** Executed proposals, newest execution first. Use the full index to break same-second ties. */
 export function executedOf(proposals: readonly ProposalView[]): ProposalView[] {
-  return proposals.filter((p) => p.status === "executed").sort((a, b) => (BigInt(b.index) < BigInt(a.index) ? -1 : BigInt(b.index) > BigInt(a.index) ? 1 : 0));
+  return proposals.filter((p) => p.status === "executed").sort((a, b) => b.statusAt - a.statusAt || (BigInt(b.index) < BigInt(a.index) ? -1 : BigInt(b.index) > BigInt(a.index) ? 1 : 0));
 }
 
 export function activityRows(proposals: readonly ProposalView[], input: RowInputs): ActivityRow[] {
@@ -242,10 +275,40 @@ export type VaultFilter = "all" | number;
 export interface Filters {
   kind: KindFilter;
   vault: VaultFilter;
+  search?: string;
+}
+
+/** Approved and cancelled batch headers cannot tell us whether money moved.
+ * Keep them out of executed rows, and let the exact review check progress. */
+export function batchesToCheck(proposals: readonly ProposalView[], f: Filters): ProposalView[] {
+  if (f.kind !== "all" && f.kind !== "batch") return [];
+  const term = f.search?.trim() ?? "";
+  return proposals.filter(p => {
+    if (p.kind !== "batch" || (p.status !== "approved" && p.status !== "cancelled")) return false;
+    if (f.vault !== "all" && p.vaultIndex !== f.vault) return false;
+    if (!term) return true;
+    if (/^#?\d+$/.test(term)) return p.index === term.replace(/^#/, "");
+    return ("batch " + p.status).includes(term.toLowerCase());
+  }).sort((a, b) => b.statusAt - a.statusAt || (BigInt(b.index) < BigInt(a.index) ? -1 : 1));
 }
 
 export function applyFilters(rows: readonly ActivityRow[], f: Filters): ActivityRow[] {
-  return rows.filter((r) => (f.kind === "all" || r.kind === f.kind) && (f.vault === "all" || r.vaultIndex === f.vault));
+  const needle = f.search?.trim() ?? "";
+  const lower = needle.toLowerCase();
+  return rows.filter((r) => {
+    if ((f.kind !== "all" && r.kind !== f.kind && !r.actionKinds?.includes(f.kind)) || (f.vault !== "all" && r.vaultIndex !== f.vault)) return false;
+    if (!needle) return true;
+    if (/^#\d+$/.test(needle)) return r.index === needle.slice(1);
+    if (r.actionDetails && matchesDetail(r.actionDetails, needle)) return true;
+    if (r.index === needle || r.amount === needle || r.payments?.some(p => p.amount === needle)) return true;
+    if (/^\d{1,31}$/.test(needle)) return false;
+    if (r.payments?.some(p => p.mint.includes(needle) || p.from.includes(needle) || p.to.includes(needle)
+      || p.asset.toLowerCase().includes(lower) || p.contact?.toLowerCase().includes(lower))) return true;
+    // Public keys and signatures are case-sensitive. Names and personal labels are not.
+    if ([r.mint, r.counterpartyAddress, r.fillSignature].some((v) => v?.includes(needle))) return true;
+    return [r.kind, r.title, r.label, r.vaultLabel, r.asset, r.counterparty]
+      .some((v) => v?.toLowerCase().includes(lower));
+  });
 }
 
 export function resolveKind(value: string | null): KindFilter {
@@ -346,39 +409,79 @@ export function statusWord(p: ProposalView): string {
 
 // ---- labels ----
 
-export const LABELS_KEY = "opensquadron.activity.labels.v1";
+export const LABELS_KEY = "opensquadron.activity.labels.v2";
+export const LEGACY_LABELS_KEY = "opensquadron.activity.labels.v1";
 export const LABEL_MAX = 80;
 
-type LabelStore = Record<string, Record<string, string>>;
+export function labelsKey(
+  network: string,
+  identity: { mode: "none" } | { mode: "watch" | "wallet"; key: string },
+  multisig: string,
+): string {
+  const who = identity.mode === "none" ? "local" : identity.key;
+  return [LABELS_KEY, network, identity.mode, who, multisig].join(":");
+}
 
-export function readLabels(multisig: Address, storage: Pick<Storage, "getItem"> | null): Record<string, string> {
-  if (!storage) return {};
+type LabelReader = Pick<Storage, "getItem">;
+type LabelWriter = Pick<Storage, "getItem" | "setItem">;
+type Labels = Record<string, string>;
+
+const indexPattern = /^(?:0|[1-9][0-9]{0,19})$/;
+const cleanLabel = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
+
+function checkedLabels(value: unknown): Labels {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("invalid labels");
+  const labels: Labels = {};
+  for (const [index, text] of Object.entries(value)) {
+    if (!indexPattern.test(index) || typeof text !== "string" || text.length > LABEL_MAX) throw new Error("invalid label");
+    const clean = cleanLabel(text);
+    if (clean) labels[index] = clean;
+  }
+  return labels;
+}
+
+export function readLabels(scope: string, storage: LabelReader | null): Labels {
   try {
-    const parsed: unknown = JSON.parse(storage.getItem(LABELS_KEY) ?? "{}");
-    if (typeof parsed !== "object" || parsed === null) return {};
-    const mine = (parsed as LabelStore)[multisig];
-    if (typeof mine !== "object" || mine === null) return {};
-    const out: Record<string, string> = {};
-    for (const [k, v] of Object.entries(mine)) if (typeof v === "string" && v.trim() !== "") out[k] = v.slice(0, LABEL_MAX);
-    return out;
+    return checkedLabels(JSON.parse(storage?.getItem(scope) ?? "{}"));
   } catch {
     return {};
   }
 }
 
-/** Writes one label (an empty text removes it) and returns the labels now kept. */
-export function writeLabel(multisig: Address, index: string, text: string, storage: Pick<Storage, "getItem" | "setItem"> | null): Record<string, string> {
-  const next = { ...readLabels(multisig, storage) };
-  const clean = text.replace(/\s+/g, " ").trim().slice(0, LABEL_MAX);
-  if (clean === "") delete next[index];
-  else next[index] = clean;
-  if (storage) {
-    try {
-      const all = JSON.parse(storage.getItem(LABELS_KEY) ?? "{}") as LabelStore;
-      storage.setItem(LABELS_KEY, JSON.stringify({ ...(typeof all === "object" && all !== null ? all : {}), [multisig]: next }));
-    } catch {
-      // Storage refused (private mode or full): the label lasts for this page only.
+/** Old notes were shared by every identity. Only show them in an explicit recovery preview. */
+export function legacyLabels(multisig: string, storage: LabelReader | null): Labels {
+  try {
+    const data: unknown = JSON.parse(storage?.getItem(LEGACY_LABELS_KEY) ?? "{}");
+    if (data && typeof data === "object" && Object.hasOwn(data, multisig)) {
+      return checkedLabels((data as Record<string, unknown>)[multisig]);
     }
-  }
+  } catch { /* Never modify an unreadable legacy store. */ }
+  return {};
+}
+
+export class LabelConflict extends Error {}
+
+function updateLabels(scope: string, storage: LabelWriter | null, update: (next: Labels) => void): Labels {
+  if (!storage) throw new Error("storage unavailable");
+  const raw = storage.getItem(scope);
+  const next = checkedLabels(JSON.parse(raw ?? "{}"));
+  update(next);
+  const result = JSON.stringify(next);
+  if (storage.getItem(scope) !== raw) throw new LabelConflict();
+  storage.setItem(scope, result);
+  if (storage.getItem(scope) !== result) throw new LabelConflict();
   return next;
+}
+
+/** Only edit the version the person saw. Other proposals may have changed in another tab. */
+export function writeLabel(
+  scope: string, index: string, text: string, storage: LabelWriter | null, expected?: string,
+): Labels {
+  return updateLabels(scope, storage, (next) => {
+    if (!indexPattern.test(index)) throw new Error("invalid index");
+    if (expected !== undefined && (next[index] ?? "") !== expected) throw new LabelConflict();
+    const clean = cleanLabel(text);
+    if (clean) next[index] = clean;
+    else delete next[index];
+  });
 }

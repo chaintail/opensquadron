@@ -23,6 +23,7 @@ export default defineConfig({
   use: {
     baseURL: `http://localhost:${PORT}`,
     locale: "en-US",
+    serviceWorkers: "block",
     timezoneId: "UTC",
     colorScheme: "light",
     reducedMotion: "reduce",

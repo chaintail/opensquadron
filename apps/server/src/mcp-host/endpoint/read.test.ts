@@ -25,7 +25,7 @@ const balance = (amount: string): ValuedBalance => ({
 });
 function source(overrides: Partial<ReadSource> = {}): ReadSource {
   return { snapshot: async () => snapshot, balances: async () => [balance('10000000'), balance('20000000')],
-    positions: async () => [{ ...position, owner: snapshot.vaults[0]!.address, collateralUsd: '20', unrealizedPnlUsd: '5' }],
+    positions: async () => [{ ...position, owner: snapshot.vaults[0]!.address, collateralUsd: '20', unrealizedPnlUsd: '6.1234', accruedFeesUsd: '1.1234', equityUsd: '25', closeFeeUsd: '3' }],
     proposals: async () => [], health: async () => [], ...overrides };
 }
 const options = { appOrigin: 'https://treasury.example', now: () => now, evaluations: async () => [
@@ -48,6 +48,45 @@ test('treasury aggregates identical mints, includes venue equity once, filters b
   assert.equal((await handlers.get_exposure({ multisig: snapshot.multisig }, context)).structuredContent.navUsd, '55');
 });
 
+test('adapter honors paired idle evidence, including debt and expiration during policy evaluation', async () => {
+  const idle = { venue: 'phoenix' as const, owner: snapshot.vaults[0]!.address, account: snapshot.createKey,
+    slot: snapshot.slot, observedAt: now - 60_000, amount: '50000000', valueUsd: '50' };
+  let rows = [idle];
+  let time = now;
+  const input = { multisig: snapshot.multisig };
+  const reader = source({
+    positions: async () => assert.fail('lost venue evidence'),
+    positionsWithEvidence: async () => ({ positions: [], idleEquity: rows, observedAt: now }),
+  });
+  const handlers = createReadToolHandlers({ ...options, source: reader, now: () => time });
+  const card = (await handlers.get_treasury(input, context)).structuredContent;
+  assert.equal(card.navUsd, '80');
+  assert.equal(card.liquidReservesUsd, '30');
+  assert.equal(card.allocation.find(line => line.asset.startsWith('Phoenix margin'))?.valueUsd, '50');
+  assert.deepEqual((await handlers.get_positions(input, context)).structuredContent.positions, []);
+  rows = [{ ...idle, amount: '0', valueUsd: '-10' }];
+  assert.equal((await handlers.get_exposure(input, context)).structuredContent.navUsd, '20');
+  rows = [idle, idle];
+  await assert.rejects(handlers.get_treasury(input, context));
+  rows = [idle];
+  const stalled = createReadToolHandlers({ ...options, source: reader, now: () => time, evaluations: async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    time++;
+    return [];
+  } });
+  await assert.rejects(stalled.get_treasury(input, context));
+});
+
+test('an incomplete or conflicting fee basis cannot become a treasury total', async () => {
+  for (const extras of [{}, { accruedFeesUsd: '1', equityUsd: '86' }]) {
+    const raw = { ...position, owner: snapshot.vaults[0]!.address, collateralUsd: '20', unrealizedPnlUsd: '5' };
+    delete raw.equityUsd;
+    delete raw.accruedFeesUsd;
+    const handlers = createReadToolHandlers({ ...options, source: source({ positions: async () => [{ ...raw, ...extras }] }) });
+    await assert.rejects(async () => handlers.get_treasury({ multisig: snapshot.multisig }, context), /account equity/);
+  }
+});
+
 test('read adapters reject foreign snapshots, foreign positions and unread policy evaluations', async () => {
   for (const changes of [
     { snapshot: async () => ({ ...snapshot, multisig: '11111111111111111111111111111111' }) },
@@ -61,11 +100,13 @@ test('read adapters reject foreign snapshots, foreign positions and unread polic
   await assert.rejects(handlers.get_treasury({ multisig: snapshot.multisig }, context), /Policy unavailable/);
 });
 
-test('in-process acceptance lists 13 tools and returns the hash-pinned public mainnet treasury offline', async () => {
+test('in-process acceptance lists 13 tools and replays the pinned Jupiter-only mainnet treasury offline', async t => {
   const bytes = await readFile(new URL('../../routes/read/fixtures/mainnet.json', import.meta.url));
-  const expectedHash = '36d79ff3b108dfa3dd5b89e0e9af669d8e77d266339110ed04c4a604822a6669';
-  assert.equal(createHash('sha256').update(bytes).digest('hex'), expectedHash);
+  const manifest = await readFile(new URL('../../routes/read/fixtures/integrity.json', import.meta.url), 'utf8');
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), JSON.parse(manifest)['mainnet.json']);
   const recording = JSON.parse(bytes.toString('utf8'));
+  // The oracle and the request must share the original observation clock, as in the read router replay.
+  t.mock.timers.enable({ apis: ['Date'], now: recording.observedAt });
   const recordedOverview = SquadronOverviewSchema.parse(recording.responses.overview);
   const replies = new Map<string, string[]>();
   const key = (endpoint: string, request: { method: string; params: unknown }) => JSON.stringify([endpoint, request.method, request.params]);
@@ -83,7 +124,7 @@ test('in-process acceptance lists 13 tools and returns the hash-pinned public ma
   };
   const endpoints: string[] = [...new Set<string>(recording.calls.map((c: { endpoint: string }) => c.endpoint))];
   const rpc = new SolanaRpc(endpoints, { fetch: replay, retries: 0, batchSize: 1 });
-  const read = createChainReadSource(rpc, { now: () => recording.observedAt });
+  const read = createChainReadSource(rpc, { now: () => recording.observedAt, coverage: 'jupiter' });
   const handlers = proofHandlers(createReadToolHandlers({ source: read, appOrigin: options.appOrigin,
     now: () => recording.observedAt, evaluations: async () => [] }));
   let checks = 0;

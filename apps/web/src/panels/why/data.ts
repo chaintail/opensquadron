@@ -1,12 +1,4 @@
-/**
- * The agent run behind a proposal.
- *
- * `useAgentRun` has the shape the agentic contracts give the data hook of the same name
- * (`AgenticDataHooks["useAgentRun"]`). apps/web/src/data/api does not carry that hook yet, so
- * the panel reads through a reader mounted in `AgentRunReaderContext` and takes its first look at
- * `DetailPanelInput.run`. When the hook lands in data/api, this file becomes one re-export.
- * Until a reader is mounted, a panel for an agent proposal has no run to show and stays absent.
- */
+/** Explicitly injected local data only. Live member records never enter a query cache. */
 import { createContext, createElement, useContext } from "react";
 import type { ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -27,7 +19,14 @@ export function AgentRunReaderProvider({ reader, children }: { reader: AgentRunR
   return createElement(AgentRunReaderContext.Provider, { value: reader }, children);
 }
 
-/** True when a reader is mounted, so a run can be read at all. */
+const readerKeys = new WeakMap<AgentRunReader, number>();
+let nextReader = 1;
+function keyOf(reader: AgentRunReader | null): number {
+  if (!reader) return 0;
+  if (!readerKeys.has(reader)) readerKeys.set(reader, nextReader++);
+  return readerKeys.get(reader)!;
+}
+
 export function useHasRunReader(): boolean {
   return useContext(AgentRunReaderContext) !== null;
 }
@@ -35,14 +34,15 @@ export function useHasRunReader(): boolean {
 export function useAgentRun(params: AgentRunParams, options: { enabled?: boolean } = {}): UseQueryResult<AgentRunRecord, Error> {
   const reader = useContext(AgentRunReaderContext);
   return useQuery({
-    queryKey: ["opensquadron", "agentic", "useAgentRun", params.multisig, params.runId],
+    queryKey: ["opensquadron", "agentic", "useAgentRun", keyOf(reader), params.multisig, params.runId],
     queryFn: ({ signal }) => {
       if (!reader) throw new Error("No reader of agent runs is mounted");
       return reader(params, { signal });
     },
     // A run record is append-only: once read it never changes.
     staleTime: Infinity,
-    retry: 1,
+    gcTime: 0,
+    retry: false,
     enabled: reader !== null && options.enabled !== false,
   });
 }

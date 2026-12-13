@@ -7,7 +7,7 @@
 import { PublicKey, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import type { AccountInfo, Address, SignatureStatus, SimulationResult } from "@opensquadron/contracts";
 import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
-import { multisigPda, sha256Hex, vaultPda } from "@opensquadron/txcheck";
+import { multisigPda, proposalPda, sha256Hex, SQUADS_PROGRAM_ID, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import type { DeviceRpc } from "../engine.ts";
 
 const SYSTEM = "11111111111111111111111111111111";
@@ -104,8 +104,9 @@ export interface BankSeed {
   members: BankMember[];
   rentCollector: Address | null;
   vaultLamports: bigint;
-  /** SPL holdings of vault 0. */
-  tokens: { mint: Address; decimals: number; raw: bigint }[];
+  vaultIndex?: number;
+  /** SPL holdings of the selected vault. */
+  tokens: { mint: Address; decimals: number; raw: bigint; owner?: Address }[];
 }
 
 export interface Bank {
@@ -121,7 +122,7 @@ export interface Bank {
 export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } = {}): Bank {
   const slot = 4_000;
   const multisig = multisigPda(seed.createKey);
-  const vault = vaultPda(multisig, 0);
+  const vault = vaultPda(multisig, seed.vaultIndex ?? 0);
   const state = new Map<Address, Entry>();
   let index = 0n;
   const storeMultisig = () => state.set(multisig, { owner: "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf", lamports: 3_000_000n, data: multisigAccountData({
@@ -130,7 +131,8 @@ export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } 
   state.set(vault, { owner: SYSTEM, lamports: seed.vaultLamports, data: new Uint8Array() });
   for (const t of seed.tokens) {
     state.set(t.mint, { owner: TOKEN_PROGRAM, lamports: 1_461_600n, data: mintData(t.decimals) });
-    state.set(associatedTokenAddress(vault, t.mint), { owner: TOKEN_PROGRAM, lamports: ATA_RENT, data: tokenData(t.mint, vault, t.raw) });
+    const owner = t.owner ?? vault;
+    state.set(associatedTokenAddress(owner, t.mint), { owner: TOKEN_PROGRAM, lamports: ATA_RENT, data: tokenData(t.mint, owner, t.raw) });
   }
   const sent: string[] = [];
 
@@ -178,7 +180,7 @@ export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } 
   }
 
   const rpc: DeviceRpc = {
-    endpoint: "bank:one",
+    endpoint: "https://send-a.test",
     getAccount: async (a) => info(a, state),
     getAccounts: async (list) => list.map((a) => info(a, state)),
     getProgramAccounts: async () => [],
@@ -188,7 +190,7 @@ export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } 
         accounts,
         read: {
           match: true,
-          endpoints: ["bank:one", "bank:two"],
+          endpoints: ["https://send-a.test", "https://send-b.test"],
           // As the real client reports it: an entry per address, hashed with a presence tag.
           accounts: accounts.map((a, j) => {
             const data = a ? Uint8Array.from(atob(a.dataB64), (c) => c.charCodeAt(0)) : new Uint8Array();
@@ -206,12 +208,22 @@ export function createBank(seed: BankSeed, options: { confirmDelayMs?: number } 
       const copy = new Map([...state].map(([k, v]) => [k, { ...v, data: Uint8Array.from(v.data) }]));
       const touchesSquads = tx.message.staticAccountKeys.some((k) => k.toBase58() === multisig);
       const err = touchesSquads ? null : apply(copy, tx);
+      if (touchesSquads && o.accounts) {
+        // Deterministic post-simulation deposits for the two new accounts, never committed.
+        for (const [address, lamports] of [
+          [transactionPda(multisig, index + 1n), 2_000_000n],
+          [proposalPda(multisig, index + 1n), 1_700_000n],
+        ] as const) {
+          if (tx.message.staticAccountKeys.some(key => key.toBase58() === address))
+            copy.set(address, { owner: SQUADS_PROGRAM_ID, lamports, data: new Uint8Array() });
+        }
+      }
       return {
         err,
         logs: [],
         unitsConsumed: 30_000,
         slot,
-        ...(err === null && o.accounts ? { accounts: o.accounts.map((a) => info(a, touchesSquads ? state : copy)) } : {}),
+        ...(err === null && o.accounts ? { accounts: o.accounts.map((a) => info(a, copy)) } : {}),
       };
     },
     send: async (txB64) => {

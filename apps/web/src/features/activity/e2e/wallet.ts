@@ -1,9 +1,4 @@
-/**
- * A wallet-standard wallet injected into the page for browser checks (the same stand-in S11 uses).
- * It holds no key: it marks the fee payer's signature slot with recognisable bytes, which the local
- * chain accepts and a real cluster would refuse. `window.__testWallet.reject = true` makes it decline
- * like a closed wallet.
- */
+/** A Wallet Standard test wallet. Only the isolated Playwright process holds the throwaway key. */
 export interface TestWalletOptions {
   address: string;
   name: string;
@@ -21,8 +16,20 @@ export function installTestWallet({ address, name }: TestWalletOptions): void {
     }
     return out;
   };
-  const control = ((window as unknown as { __testWallet?: { reject: boolean; signed: number } }).__testWallet = { reject: false, signed: 0 });
-  const account = {
+  const control = {
+    reject: false, signed: 0, corrupt: false, prompts: 0, cycles: 0, pause: false,
+    release: () => {},
+    cycle(other: string) {
+      control.cycles++;
+      const owner = account;
+      account = { ...owner, address: other, publicKey: decode58(other) };
+      for (const l of listeners) l({ accounts: [account] });
+      account = owner;
+      for (const l of listeners) l({ accounts: [account] });
+    },
+  };
+  Object.assign(window, { __testWallet: control });
+  let account = {
     address,
     publicKey: decode58(address),
     chains: ["solana:mainnet", "solana:devnet"],
@@ -31,12 +38,13 @@ export function installTestWallet({ address, name }: TestWalletOptions): void {
   };
   let connected = false;
   const listeners = new Set<(p: unknown) => void>();
-  const sign = (tx: Uint8Array): Uint8Array => {
-    const out = new Uint8Array(tx);
-    let i = 0;
-    while ((out[i] ?? 0) & 0x80) i++;
+  const sign = async (tx: Uint8Array): Promise<Uint8Array> => {
+    const host = window as unknown as { __osqReclaimTestSigner(bytes: string): Promise<string> };
+    const result = await host.__osqReclaimTestSigner(btoa(String.fromCharCode(...tx)));
+    const out = Uint8Array.from(atob(result), c => c.charCodeAt(0));
     control.signed += 1;
-    for (let k = 0; k < 64; k++) out[i + 1 + k] = ((k * 31 + control.signed * 17) % 255) + 1;
+    if (control.pause) await new Promise<void>(resolve => { control.release = resolve; });
+    if (control.corrupt) out[1] = out[1]! ^ 1;
     return out;
   };
   const wallet = {
@@ -74,9 +82,10 @@ export function installTestWallet({ address, name }: TestWalletOptions): void {
         version: "1.0.0",
         supportedTransactionVersions: ["legacy", 0],
         signTransaction: async (...inputs: { transaction: Uint8Array }[]) => {
+          control.prompts += 1;
           await new Promise((r) => setTimeout(r, 900));
           if (control.reject) throw new Error("User rejected the request.");
-          return inputs.map(({ transaction }) => ({ signedTransaction: sign(transaction) }));
+          return Promise.all(inputs.map(async ({ transaction }) => ({ signedTransaction: await sign(transaction) })));
         },
       },
     },

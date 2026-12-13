@@ -23,7 +23,7 @@ import type { AgentAuditStore } from "../runner/index.ts";
 import { USDC, DEFAULT_MAX_AGE_MS } from "../tools/index.ts";
 import type { PolicyExtras, TreasurySource } from "../tools/index.ts";
 import { buildBriefing, captureBaseline } from "./compute.ts";
-import { escapeOutsideText } from "./escape.ts";
+import { checkedTreasuryTime, type IdleVenueEquity } from "@opensquadron/risk";
 import type {
   BriefingAuditCheck,
   BriefingMarketInput,
@@ -33,13 +33,15 @@ import type {
 
 export interface BriefingDutyOptions {
   multisig: Address;
+  /** Recheck the duty before storing a completed briefing. */
+  isPaused?: () => boolean | Promise<boolean>;
   /** Reads squadron snapshot, vault balances, and venue positions from chain. */
   source?: TreasurySource | null;
   /** Market data adapter for asset prices. `null` or omitted treats market prices as missing unless balances carry prices. */
   market?: MarketData | null;
   /** Loads the member-signed policy. */
   policy?: () => Promise<Policy | null> | Policy | null;
-  /** Loads current proposals for the squadron. */
+  /** Loads recent activity and every older open decision. Return null if coverage is incomplete. */
   proposals?: (snapshot: SquadronSnapshot | null) => Promise<ProposalView[] | null> | ProposalView[] | null;
   /** Append-only audit store from the agent runner. */
   auditStore?: AgentAuditStore | null;
@@ -60,7 +62,7 @@ export interface BriefingDutyOptions {
 }
 
 function errorReason(error: unknown): string {
-  if (error instanceof Error && error.message) return escapeOutsideText(error.message, 160);
+  if (error instanceof Error && /\bHTTP 429\b/.test(error.message)) return "HTTP 429 rate limited";
   return "request failed";
 }
 
@@ -76,7 +78,6 @@ async function readRunsFromStore(store: AgentAuditStore, multisig: Address): Pro
 /** Executes one briefing duty pass, rendering all five sections and persisting the baseline when complete. */
 export async function runBriefingDuty(options: BriefingDutyOptions): Promise<RenderedBriefing> {
   const clock = options.now ?? Date.now;
-  const at = clock();
 
   const previousEntry = options.briefingStore ? await options.briefingStore.latest(options.multisig) : null;
   const previous = previousEntry?.baseline ?? null;
@@ -85,23 +86,41 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
   let snapshot: SquadronSnapshot | null = null;
   let balances: ValuedBalance[] | null = null;
   let positions: PerpPosition[] | null = null;
-  let treasuryObservedAt: UnixMs = at;
+  let idleEquity: readonly IdleVenueEquity[] = [];
+  let treasuryObservedAt: UnixMs = clock();
 
   if (options.source) {
     try {
-      snapshot = await options.source.snapshot(options.multisig);
-      treasuryObservedAt = clock();
+      const candidate = await options.source.snapshot(options.multisig);
+      if (candidate.multisig === options.multisig) snapshot = candidate;
     } catch {
       snapshot = null;
     }
     if (snapshot !== null) {
+      const source = options.source;
+      const current = snapshot;
       const [balRes, posRes] = await Promise.allSettled([
-        options.source.balances(snapshot),
-        options.source.positions(snapshot),
+        (async () => source.balancesWithEvidence ? source.balancesWithEvidence(current)
+          : { balances: await source.balances(current), observedAt: treasuryObservedAt })(),
+        (async () => source.positionsWithEvidence ? source.positionsWithEvidence(current)
+          : { positions: await source.positions(current), observedAt: treasuryObservedAt })(),
       ]);
-      balances = balRes.status === "fulfilled" ? balRes.value : null;
-      positions = posRes.status === "fulfilled" ? posRes.value : null;
-      treasuryObservedAt = clock();
+      const completed = clock();
+      if (balRes.status === "fulfilled") {
+        try {
+          treasuryObservedAt = Math.min(treasuryObservedAt, checkedTreasuryTime(balRes.value, completed));
+          balances = balRes.value.balances;
+        } catch { balances = null; }
+      }
+      if (posRes.status === "fulfilled") {
+        try {
+          const rows = "idleEquity" in posRes.value ? posRes.value.idleEquity ?? [] : [];
+          treasuryObservedAt = Math.min(treasuryObservedAt, checkedTreasuryTime(posRes.value, completed),
+            ...rows.map(row => checkedTreasuryTime(row, completed)));
+          idleEquity = rows;
+          positions = posRes.value.positions;
+        } catch { positions = null; }
+      }
     }
   }
 
@@ -148,11 +167,13 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
 
   // 3. Policy
   let policy: Policy | null = null;
+  let policyUnavailable = false;
   if (options.policy) {
     try {
       policy = await options.policy();
     } catch {
       policy = null;
+      policyUnavailable = true;
     }
   }
 
@@ -161,8 +182,10 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
   let proposalsObservedAt: UnixMs | undefined;
   if (options.proposals) {
     try {
+      // The first record in a multi-page history can be much older than the final response.
+      const started = clock();
       proposals = await options.proposals(snapshot);
-      proposalsObservedAt = clock();
+      proposalsObservedAt = started;
     } catch {
       proposals = null;
     }
@@ -181,12 +204,13 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
   let audits: BriefingAuditCheck[] | undefined;
   if (options.audits) {
     try {
-      audits = await options.audits(previous?.at ?? null, at);
+      audits = await options.audits(previous?.at ?? null, clock());
     } catch {
       audits = undefined;
     }
   }
 
+  const at = clock();
   const rendered = await buildBriefing({
     multisig: options.multisig,
     at,
@@ -195,6 +219,7 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
     snapshot,
     balances,
     positions,
+    idleEquity,
     treasuryObservedAt,
     ...(marketInput !== undefined ? { market: marketInput } : {}),
     policy,
@@ -211,6 +236,10 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
     useModelSummary: options.useModelSummary ?? false,
   });
 
+  // A stored Briefing cannot distinguish unavailable sections from known empty lists.
+  // Keep the rendered explanation, then retry without advancing the baseline.
+  if (policyUnavailable || (options.proposals && proposals === null) || (options.auditStore && runs === null)
+      || (options.audits && !audits) || await options.isPaused?.()) return { ...rendered, briefing: null };
   if (options.briefingStore && rendered.briefing !== null) {
     const baseline = captureBaseline({
       at,

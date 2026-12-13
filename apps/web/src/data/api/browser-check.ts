@@ -20,6 +20,12 @@ export interface BrowserBridge {
   calls: Record<Kind, number>;
   aborted: number;
   mount(kind: Kind, overrides?: Partial<Params>, enabled?: boolean): void;
+  mountRange(kind: Kind): void;
+  range?: ReturnType<typeof hooks.useReadActivityRange>;
+  group?: ReturnType<typeof hooks.useReadActivityGroup>;
+  previous?: ReturnType<typeof hooks.useReadActivityRange>;
+  versions: number;
+  renders: number;
   release(): void;
 }
 declare global { interface Window { web02a: BrowserBridge } }
@@ -36,6 +42,10 @@ const root = createRoot(document.getElementById("root")!);
 const bridge: BrowserBridge = {
   states: {}, calls: { fixture: 0, changed: 0, failing: 0, waiting: 0 }, aborted: 0,
   release: () => release(),
+  versions: 0, renders: 0,
+  mountRange(kind) {
+    root.render(createElement(hooks.DataProviderRoot, { provider: providers[kind], children: createElement(RangeProbe) }));
+  },
   mount(kind, overrides = {}, enabled = true) {
     bridge.states = {};
     const params = { ...fixtureParams, ...overrides };
@@ -60,6 +70,12 @@ function tracked(kind: Kind): DataProvider {
           waiting.then(() => { context.signal.removeEventListener("abort", abort); resolve(); });
         });
       }
+      if (context.archiveRange && name === "useProposals") {
+        const { from, to, highest, report } = context.archiveRange;
+        report({ from, to, highest, multisig: FIXTURE_MULTISIG, checked: 1, retained: [],
+          endpoints: ["https://primary.test", "https://independent.test"] });
+        return [] as never;
+      }
       return (kind === "changed" ? other : base).read(name, params, context);
     },
   };
@@ -71,6 +87,21 @@ function Probe<N extends DataHookName>({ name, params, enabled }: { name: N; par
   const result = useHook(params, { enabled });
   useEffect(() => {
     bridge.states[name] = { status: result.status, fetchStatus: result.fetchStatus, data: result.data, error: result.error?.message ?? null };
+  });
+  return null;
+}
+
+function RangeProbe() {
+  const range = hooks.useReadActivityRange();
+  const group = hooks.useReadActivityGroup();
+  useEffect(() => {
+    bridge.renders++;
+    if (bridge.range !== range || bridge.group !== group) {
+      bridge.group = group;
+      bridge.previous = bridge.range;
+      bridge.range = range;
+      bridge.versions++;
+    }
   });
   return null;
 }

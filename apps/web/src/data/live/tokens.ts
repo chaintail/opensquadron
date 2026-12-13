@@ -29,6 +29,8 @@ const ENTRIES: readonly VerifiedToken[] = [
     name: KEYLESS_METADATA[asset.symbol].name,
     decimals: KEYLESS_METADATA[asset.symbol].decimals,
   })),
+  // https://solscan.io/token/octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ
+  { mint: "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ", symbol: "OTK", name: "Octokn", decimals: 9 },
   { mint: VERIFIED_USDT_MINT, symbol: "USDT", name: "Tether USD", decimals: 6 },
 ];
 

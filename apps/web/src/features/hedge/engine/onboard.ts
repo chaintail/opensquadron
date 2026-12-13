@@ -1,148 +1,142 @@
-/**
- * Registers vault 0 as a Phoenix trader. Loaded when a member opens the setup sheet.
- *
- * 1. Phoenix's API returns the two registration instructions; the package checks them
- *    (`verifyRegisterInstructions`) and compiles a v0 transaction with the member's wallet as fee payer.
- * 2. The wallet signs. Its answer must carry the same message and the fee payer's signature.
- * 3. Phoenix adds its onboarder signature and sends the transaction (`send-register-ixs`).
- * 4. The trader account is read at finalized commitment until it belongs to the vault with trading
- *    capabilities. No vault funds move; the wallet pays the account rent.
- *
- * When step 4 passes its deadline the registration is still out there: `RegistrationPending` carries its
- * signature, and `confirmPhoenixRegistration` checks that same registration again instead of asking
- * the wallet for a new one.
- */
+/** Phoenix accepts a two-signer v0 registration. Only the payer signs here. The API may
+ * fill the pinned onboarder's slot. No vault permissions are granted to that API. */
 import "../../../data/live/runtime.ts";
-import { VersionedTransaction } from "@solana/web3.js";
-import type { Address, Rpc } from "@opensquadron/contracts";
-import { buildOnboardingSubmitRequest, createPhoenixOnboarding, submitOnboarding } from "@opensquadron/venue-phoenix";
-import type { OnboardingFetchFn } from "@opensquadron/venue-phoenix";
-import { bytesToBase64 } from "../../../data/live/broadcast.ts";
-import { payerSigned, sameMessage } from "../../sign/intent.ts";
+import { PublicKey, VersionedTransaction } from "@solana/web3.js";
+import { SigSchema, type Address, type Rpc } from "@opensquadron/contracts";
+import { forgetSharedReads } from "@opensquadron/solana";
+import {
+  buildOnboardingSubmitRequest, createPhoenixOnboarding, decodeTrader, phoenixTraderAddress, submitOnboarding,
+  type OnboardingFetchFn,
+} from "@opensquadron/venue-phoenix";
+import { broadcastTransaction, bytesToBase64, type BroadcastPairClients } from "../../../data/live/broadcast.ts";
+import { bytes, verified, verifiedRpc } from "../../../data/live/verified.ts";
+import { encodeBase58, sameMessage, verifyEd25519 } from "../../sign/intent.ts";
+import { authority, CHANGED, ensureActive, REFUSED } from "./guard.ts";
+import { verifyOutcome, verifyPerpNetwork, type ReceiptSession } from "./receipt.ts";
 
-export const ONBOARD_POLL_MS = 2_000;
-export const ONBOARD_WAIT_MS = 90_000;
+export interface Registration {
+  signature: string;
+  lastValidBlockHeight: number;
+}
 
-export interface RegisterInput {
+interface Checks extends ReceiptSession {
   rpc: Rpc;
   vault: Address;
-  /** The connected member wallet: pays the fee and the trader account rent. */
+  broadcast?: BroadcastPairClients;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  pollMs?: number;
+  waitMs?: number;
+}
+
+export interface RegisterInput extends Checks {
+  multisig: Address;
   feePayer: Address;
+  /** The member reviewed either registration with rent or a capability-only update. */
+  expected?: "missing" | "restricted";
   signTransaction(tx: VersionedTransaction): Promise<VersionedTransaction>;
   fetch?: OnboardingFetchFn;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
-  pollMs?: number;
-  waitMs?: number;
-  /** Called after Phoenix accepted the transaction, while the trader account finalizes. */
-  onSubmitted?: (signature: string) => void;
+  /** Fired just before the HTTP submit, including when its reply gets lost. */
+  onSubmitted?: (receipt: Registration) => void;
 }
 
-export interface ConfirmInput {
-  rpc: Rpc;
-  vault: Address;
-  /** The registration Phoenix accepted. */
-  signature: string;
-  now?: () => number;
-  sleep?: (ms: number) => Promise<void>;
-  pollMs?: number;
-  waitMs?: number;
-}
-
-const PENDING_MESSAGE = "Phoenix accepted the registration, but the trader account has not finalized yet. Check again in a minute.";
-
-/** The registration was accepted but the trader account did not finalize before the deadline. */
 export class RegistrationPending extends Error {
-  readonly signature: string;
-  constructor(signature: string) {
-    super(PENDING_MESSAGE);
-    this.name = "RegistrationPending";
-    this.signature = signature;
-  }
+  constructor() { super("The registration is still unconfirmed. Check its status before signing again."); }
 }
-
-/** The chain reports the submitted registration failed: a new registration is needed. */
 export class RegistrationFailed extends Error {
-  constructor(reason: string) {
-    super(`The Phoenix registration failed on chain: ${reason}`);
-    this.name = "RegistrationFailed";
-  }
+  constructor() { super("The registration failed or expired. Review a new registration."); }
 }
 
-/**
- * Waits for the trader account of an already submitted registration. Resolves when it finalizes;
- * throws `RegistrationPending` at the deadline, or a plain error when the chain reports the
- * registration failed (`RegistrationFailed`: then a new registration is needed).
- */
-export async function confirmPhoenixRegistration(input: ConfirmInput): Promise<{ signature: string }> {
+/** Distinguish a missing account from a read failure and a registered trader without the
+ * required permissions. Only a verified, finalized trader owned by vault zero is ready. */
+export async function registrationState(rpc: Rpc, vault: Address) {
+  forgetSharedReads();
+  const address = phoenixTraderAddress(vault, 0, 0);
+  const result = await verified(rpc, [address], { commitment: "finalized" });
+  const account = result.accounts[0];
+  if (!account) return "missing" as const;
+  const trader = decodeTrader(account);
+  if (account.executable || trader.key !== address || trader.authority !== vault || trader.positionAuthority !== vault) throw new Error(CHANGED);
+  const source = { ...rpc, getAccount: async (key: string) => key === address ? account : null };
+  const ready = await createPhoenixOnboarding().confirm({ rpc: source, now: Date.now() }, vault);
+  return ready ? "ready" as const : "restricted" as const;
+}
+
+export async function confirmPhoenixRegistration(input: Checks & Registration): Promise<Registration> {
+  const { signature, lastValidBlockHeight, rpc, broadcast, signal, current } = input;
   const now = input.now ?? Date.now;
-  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const onboarding = createPhoenixOnboarding({});
-  const until = now() + (input.waitMs ?? ONBOARD_WAIT_MS);
-  for (let first = true; ; first = false) {
-    if (await onboarding.confirm({ rpc: input.rpc, now: now() }, input.vault)) return { signature: input.signature };
-    if (first) {
-      const [status] = await input.rpc.getSignatureStatuses([input.signature]).catch(() => [null]);
-      if (status?.err) throw new RegistrationFailed(status.err);
-    }
-    if (now() >= until) throw new RegistrationPending(input.signature);
-    await sleep(input.pollMs ?? ONBOARD_POLL_MS);
-  }
-}
-
-function fromBase64(text: string): Uint8Array {
-  const s = atob(text);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-  return out;
-}
-
-export async function registerPhoenixVault(input: RegisterInput): Promise<{ signature: string }> {
-  const now = input.now ?? Date.now;
-  const sleep = input.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const onboarding = createPhoenixOnboarding(input.fetch ? { fetch: input.fetch } : {});
-  const ctx = { rpc: input.rpc, now: now() };
-  const { txB64 } = await onboarding.build(ctx, input.vault, input.feePayer);
-  const unsigned = fromBase64(txB64);
-  const signed = (await input.signTransaction(VersionedTransaction.deserialize(unsigned))).serialize();
-  if (!sameMessage(unsigned, signed) || !payerSigned(signed)) throw new Error("The wallet changed the transaction message.");
-  const request = buildOnboardingSubmitRequest({ signedTxB64: bytesToBase64(signed), vault: input.vault, feePayer: input.feePayer });
-  const fetchFn: OnboardingFetchFn = input.fetch ?? ((url, init) => fetch(url, init));
-  const receipt = await submitOnboarding(request, fetchFn);
-  input.onSubmitted?.(receipt.signature);
-  return confirmPhoenixRegistration({
-    rpc: input.rpc, vault: input.vault, signature: receipt.signature, now, sleep,
-    ...(input.pollMs !== undefined ? { pollMs: input.pollMs } : {}),
-    ...(input.waitMs !== undefined ? { waitMs: input.waitMs } : {}),
+  const sleep = input.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
+  const until = now() + (input.waitMs ?? 90_000);
+  const poll = input.pollMs ?? 2_000;
+  await verifyPerpNetwork(input);
+  const status = await broadcastTransaction({
+    signed: "", signature: SigSchema.parse(signature), resumeOnly: true, lastValidBlockHeight, rpc,
+    ...broadcast, ...(signal ? { signal } : {}), now, sleep, pollIntervalMs: poll, confirmTimeoutMs: input.waitMs ?? 90_000,
   });
-}
-
-export interface SetupInput extends RegisterInput {
-  /** The registration Phoenix already accepted for this vault in an earlier attempt, if any. */
-  submitted?: string | null;
-  /** Reads the venue status again; true when it reports the vault onboarded. */
-  onboarded?: () => Promise<boolean>;
-}
-
-/**
- * The setup sheet's start and "Try again". A registration already submitted is checked again (status,
- * then the trader account) and never replaced by a new one; only with none submitted does the wallet
- * sign a new registration. On any failure the status is read again, and an onboarded vault is success.
- */
-export async function setUpPhoenixVault(input: SetupInput): Promise<{ signature: string | null }> {
-  const onboarded = async () => (input.onboarded ? input.onboarded().catch(() => false) : false);
-  try {
-    if (input.submitted) {
-      if (await onboarded()) return { signature: input.submitted };
-      return await confirmPhoenixRegistration({
-        rpc: input.rpc, vault: input.vault, signature: input.submitted,
-        ...(input.now ? { now: input.now } : {}), ...(input.sleep ? { sleep: input.sleep } : {}),
-        ...(input.pollMs !== undefined ? { pollMs: input.pollMs } : {}), ...(input.waitMs !== undefined ? { waitMs: input.waitMs } : {}),
-      });
+  await verifyOutcome(input, status, signature, true);
+  if (status.state === "failed" || status.state === "expired") throw new RegistrationFailed();
+  if (status.state !== "confirmed") throw new RegistrationPending();
+  for (;;) {
+    ensureActive(signal, current);
+    if (await registrationState(rpc, input.vault) === "ready") {
+      await verifyPerpNetwork(input);
+      return { signature, lastValidBlockHeight };
     }
-    return await registerPhoenixVault(input);
-  } catch (e) {
-    if (await onboarded()) return { signature: e instanceof RegistrationPending ? e.signature : input.submitted ?? null };
-    throw e;
+    if (now() >= until) throw new RegistrationPending();
+    await sleep(poll);
   }
+}
+
+export async function registerPhoenixVault(input: RegisterInput): Promise<Registration> {
+  const { rpc, vault, multisig, feePayer, signal, current, broadcast } = input;
+  const active = () => ensureActive(signal, current);
+  active();
+  let state = await authority(rpc, multisig, 0);
+  if (state.vault !== vault || !state.members.includes(feePayer)) throw new Error(CHANGED);
+  const initial = await registrationState(rpc, vault);
+  if (initial === "ready") throw new Error("This vault is already registered.");
+  if (input.expected && initial !== input.expected) throw new Error(CHANGED);
+  const fetchFn: OnboardingFetchFn = (url, init) => {
+    active();
+    return (input.fetch ?? fetch)(url, { ...init, redirect: "error" });
+  };
+  let lastValidBlockHeight = 0;
+  const source = verifiedRpc(rpc, signal ?? new AbortController().signal);
+  source.getLatestBlockhash = async options => {
+    const result = await rpc.getLatestBlockhash(options);
+    lastValidBlockHeight = result.lastValidBlockHeight;
+    return result;
+  };
+  const { txB64 } = await createPhoenixOnboarding({ fetch: fetchFn }).build(
+    { rpc: source, now: (input.now ?? Date.now)() }, vault, feePayer);
+  const unsigned = bytes(txB64);
+  const original = VersionedTransaction.deserialize(unsigned.slice());
+  if (original.message.compiledInstructions.length !== (initial === "missing" ? 2 : 1)) throw new Error(CHANGED);
+  async function check() {
+    active();
+    if (await registrationState(rpc, vault) !== initial) throw new Error(CHANGED);
+    const expiry = await broadcast?.checkBlockhashExpiry(lastValidBlockHeight);
+    if (expiry && expiry.state !== "valid") throw new Error(CHANGED);
+    state = await authority(rpc, multisig, 0, state, expiry ? Math.max(...expiry.slots) : 0);
+    active();
+  }
+  await check();
+  const signed = Uint8Array.from((await input.signTransaction(VersionedTransaction.deserialize(unsigned.slice()))).serialize());
+  active();
+  const tx = VersionedTransaction.deserialize(signed);
+  if (!sameMessage(unsigned, signed) || tx.signatures.length !== 2 || tx.signatures[1]!.some(Boolean) ||
+      !verifyEd25519(tx.signatures[0]!, original.message.serialize(), new PublicKey(feePayer).toBytes())) throw new Error(REFUSED);
+  const request = buildOnboardingSubmitRequest({ signedTxB64: bytesToBase64(signed), vault, feePayer });
+  const receipt = { signature: encodeBase58(tx.signatures[0]!), lastValidBlockHeight };
+  await submitOnboarding(request, async (url, init) => {
+    await check();
+    await verifyPerpNetwork(input);
+    input.onSubmitted?.(receipt);
+    return fetchFn(url, init);
+  });
+  return confirmPhoenixRegistration({ ...input, ...receipt });
+}
+
+export async function setUpPhoenixVault(input: RegisterInput & { submitted?: Registration | null }): Promise<Registration> {
+  return input.submitted ? confirmPhoenixRegistration({ ...input, ...input.submitted }) : registerPhoenixVault(input);
 }

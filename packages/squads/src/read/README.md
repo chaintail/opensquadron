@@ -1,5 +1,80 @@
 # Squads reads
 
+## Choosing a proposal reader
+
+Use `loadProposals` for a bounded recent page. Use `loadProposalHistory` for totals or decisions
+that must survive a truncated or disabled program-account listing.
+
+```ts
+const decisions = await loadProposalHistory(rpc, multisig, {
+  mode: 'nonterminal',
+  minContextSlot: snapshot.slot,
+  expectedTransactionIndex: snapshot.transactionIndex,
+  signal,
+  maxAccountsPerRead: 10,
+  concurrency: 3,
+});
+const detail = await loadProposalHistory(rpc, multisig, { mode: { index: '9007199254740993' } });
+```
+
+All modes return verified views in descending index order. The default `'complete'` mode returns
+every retained proposal. `'nonterminal'` skips executed, cancelled and rejected proposals.
+`{ recent: n }` also includes the newest `n` retained proposals (1–50), skipping closed holes.
+Callers still apply their specific rules to drafts, stale votes and approved configuration changes.
+`{ index }` looks up exactly one positive decimal u64 and returns an empty list for a verified
+absence or a future index. It works beyond the scan ceiling.
+
+Summary modes check every proposal address from the verified transaction index down to 1 using
+`readVerified`. Every result needs two distinct RPC hosts, a stable pair and an address, slot and
+tagged hash receipt for every key, including absence. Selected payloads use the existing Squads
+proposal and transaction decoders. The selected headers must match the earlier reads. Multisig
+bytes must match the initial observation in each payload group and at the end of the walk.
+The initial slot bounds the headers. The latest header slot bounds the selected payloads.
+These are observations across slots. Refresh before acting and perform independent signing checks.
+
+The default inclusive bounds are `maxScan: 10000` possible indexes and `maxViews: 5000` selected
+views. Both accept integers from 1 to 10000. Exceeding either throws `ProposalHistoryLimitError`.
+Each verified read requests at most `maxAccountsPerRead` keys (3–100, default 100), with at most
+40 transactions per group. `concurrency` allows 1–3 paired calls in flight (default 1).
+Use the caller's `AbortSignal` to bound elapsed time. Never substitute a short page, a prior
+snapshot or an empty list for a failed, interrupted or inconsistent history read.
+
+## Additional proposal context
+
+`loadProposalContext(rpc, view, { minContextSlot, expectedTransactionIndex, commitment, signal })`
+reloads the selected multisig, proposal and transaction together with the address
+tables named by its stored compact message. Use it for the configuration body or
+when a vault message references a table. The result contains the transaction account,
+decoded lookup tables and a combined verified read. The initial view must have
+receipts for all three canonical addresses. Their hashes and host pair must stay
+the same, at or above both the caller's floor and the original receipts. A different
+vote, threshold or transaction requires a fresh selection.
+
+The group is bounded at 100 accounts. New table entries require both providers
+past the extension slot. If the existing floor cannot guarantee this, one more
+identical group is read at the stricter floor and every hash must still match.
+An incomplete, invalid, changed or interrupted read throws. This is advisory
+context for the reviewed proposal, never a signature or a guarantee of settlement.
+
+## Tables across a batch
+
+`loadVerifiedTables(rpc, parent, addresses, messages, options)` accepts the parent
+`VerifiedRead`, an exact subset of account addresses and compact base64 messages.
+The batch reader must check the PDA, owner, layout and message of every selected
+child first. Pass all addresses used to derive those messages, including the
+parent and proposal. A missing, absent or duplicate receipt cannot support a
+selected account. The helper rechecks the selected bytes and the union of the
+named tables in one paired read, with the same 100-account bound and extension
+checks as `loadProposalContext`. The second read, when needed, repeats every key.
+
+Options are `minContextSlot`, `commitment` and `signal`. With no table references
+and all selected receipts already at the required slot, the original proof is
+returned without an RPC. A higher requested floor forces a fresh paired read.
+The result has `lookupTables` and `read`. Interpret the checked child messages
+against those tables before showing any decoded actions.
+
+## Squadron and recent page reads
+
 SQ-01 implements the read side of `@opensquadron/squads` against the frozen contracts and `@sqds/multisig` 2.1.4. Import public functions from `@opensquadron/squads`.
 
 ```ts

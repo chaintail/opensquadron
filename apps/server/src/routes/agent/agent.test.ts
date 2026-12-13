@@ -227,6 +227,7 @@ function thinBalances(vault0: Address): ValuedBalance[] {
 }
 
 async function startFixtureServer(t: TestContext, options: {
+  onMembership?: () => Promise<void>;
   writeRateMax?: number;
   runNowRateMax?: number;
   noKeys?: boolean;
@@ -278,6 +279,7 @@ async function startFixtureServer(t: TestContext, options: {
   const config = loadConfig({ PORT: "38012", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example", RATE_LIMIT_WINDOW_MS: "60000" });
   const store = new Store(":memory:");
   const auth = new Auth(config, store, async (ms, key) => {
+    await options.onMembership?.();
     if (ms === multisigAddr && key === member.address) return { key, initiate: true, vote: true, execute: true };
     if (ms === multisigAddr && key === member2.address) return { key, initiate: true, vote: true, execute: true };
     if (ms === multisigAddr && key === initiateOnlyBot.address) return { key, initiate: true, vote: false, execute: false };
@@ -502,10 +504,12 @@ test("run-now rate limit returns 429 with Retry-After and resets after the windo
   assert.equal((await f.call(agentPath, "PATCH", { runNow: true }, headers)).status, 200);
 });
 
-test("without AGENT_KEY_SECRET, createRouter mounts cleanly, reads work and mutations return 503", async (t) => {
+test("without AGENT_KEY_SECRET, the key service reports 503 while read-only services remain available", async (t) => {
   const f = await startFixtureServer(t, { noKeys: true });
   const headers = await f.login(f.member);
-  assert.equal((await f.call(`/v1/squadrons/${f.multisigAddr}/agent`)).status, 404);
+  const status = await f.call(`/v1/squadrons/${f.multisigAddr}/agent`);
+  assert.equal(status.status, 503);
+  assert.equal(ApiErrorSchema.parse(status.body).error.code, "AGENT_UNAVAILABLE");
   const post = await f.call(`/v1/squadrons/${f.multisigAddr}/agent`, "POST", {}, headers);
   assert.equal(post.status, 503);
   assert.equal(ApiErrorSchema.parse(post.body).error.code, "AGENT_UNAVAILABLE");
@@ -1628,7 +1632,7 @@ test("AG-26: runNow enforces a per-squadron rate across all member sessions (aft
     threshold: 1,
     timeLock: 0,
     members: [
-      { key: membersA[0]!.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      ...membersA.map(member => ({ key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() })),
       { key: new PublicKey(issuedA.key.address), permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
     ],
   });
@@ -1768,4 +1772,147 @@ test("AG-26: runNow enforces a per-squadron rate across all member sessions (aft
   assert.equal(runBRes.status, 200);
   const runsB = AgentRunRecordSchema.array().parse((await call(`/v1/squadrons/${msB}/agent/runs`, "GET", undefined, memberBTok)).body);
   assert.equal(runsB[0]!.status, "advised", "msB run must succeed cleanly even while msA's share and runNow quota are spent");
+});
+
+test("acknowledgement never revives an older resume delayed in member verification", async t => {
+  const checking = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let hold = false;
+  const f = await startFixtureServer(t, { onMembership: async () => {
+    if (!hold) return;
+    hold = false;
+    checking.resolve();
+    await release.promise;
+  } });
+  const headers = await f.login(f.member);
+  const path = `/v1/squadrons/${f.multisigAddr}/agent`;
+  assert.equal((await f.call(path, "PATCH", { paused: true }, headers)).status, 200);
+  hold = true;
+  const stale = f.call(path, "PATCH", { paused: false, duties: ["briefing"] }, headers);
+  await Promise.race([checking.promise, stale]);
+  const pause = await f.call(path, "PATCH", { paused: true }, headers);
+  release.resolve();
+  assert.equal(pause.status, 200);
+  const refused = await stale;
+  assert.equal(refused.status, 409);
+  assert.equal(ApiErrorSchema.parse(refused.body).error.code, "AGENT_CHANGED");
+  assert.equal((await f.host.getAgent(f.multisigAddr))?.state, "paused");
+  assert.equal(f.host.store.getProfile(f.multisigAddr), null);
+});
+
+test("acknowledgement requires the current paired member and an unexpired session at commit", async t => {
+  let offline = false;
+  const f = await startFixtureServer(t, { onMembership: async () => {
+    if (offline) throw new Error("Membership provider offline");
+  } });
+  const ordinary = await f.login(f.member);
+  const removed = await f.login(f.member2);
+  const path = `/v1/squadrons/${f.multisigAddr}/agent`;
+  // The first member provider accepts member2. The paired account no longer lists it.
+  const denied = await f.call(path, "PATCH", { duties: [] }, removed);
+  assert.equal(denied.status, 403);
+  assert.equal(ApiErrorSchema.parse(denied.body).error.code, "NOT_A_MEMBER");
+  offline = true;
+  assert.equal((await f.call(path, "PATCH", { paused: true }, removed)).status, 503, "removed member must not retain a pause fallback");
+  offline = false;
+  const balance = f.rpcHarness.rpc.getAccount;
+  f.rpcHarness.rpc.getAccount = async (...args) => {
+    f.clock.time += 7 * 86_400_000;
+    return balance(...args);
+  };
+  const expired = await f.call(path, "PATCH", { duties: [] }, ordinary);
+  assert.equal(expired.status, 401);
+  assert.equal(f.host.store.getProfile(f.multisigAddr), null);
+});
+
+test("acknowledgement preserves a recorded advisory run when a later status read fails", async t => {
+  const f = await startFixtureServer(t, { threshold: 2 });
+  const headers = await f.login(f.member);
+  const path = `/v1/squadrons/${f.multisigAddr}/agent`;
+  await f.host.putPolicy(f.multisigAddr, await signPolicy(f.multisigAddr, f.member));
+  const run = f.host.runNow.bind(f.host);
+  const balance = f.rpcHarness.rpc.getAccount;
+  const recorded = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let starts = 0;
+  f.host.runNow = async address => {
+    starts++;
+    const record = await run(address);
+    recorded.resolve();
+    await release.promise;
+    f.rpcHarness.rpc.getAccount = async () => { throw new Error("Balance unavailable"); };
+    return record;
+  };
+  const request = f.call(path, "PATCH", { runNow: true }, headers);
+  await Promise.race([recorded.promise, request]);
+  const duplicate = await f.call(path, "PATCH", { runNow: true }, headers);
+  const pause = await f.call(path, "PATCH", { paused: true }, headers);
+  release.resolve();
+  assert.equal(duplicate.status, 409);
+  assert.equal(ApiErrorSchema.parse(duplicate.body).error.code, "AGENT_BUSY");
+  assert.equal(pause.status, 200);
+  const response = await request;
+  assert.equal(response.status, 200);
+  const agent = AgentStateViewSchema.parse(response.body);
+  assert.equal(agent.state, "paused");
+  assert.equal(agent.policyApproval, undefined);
+  assert.equal(agent.pendingPolicyApproval, undefined);
+  assert.equal(agent.policySummary, undefined);
+  const [runRecord] = f.host.listRuns(f.multisigAddr);
+  assert.equal(starts, 1);
+  assert.equal(runRecord?.status, "advised");
+  assert.equal(runRecord?.runId, agent.lastRunId);
+  assert.equal(runRecord?.at, agent.lastRunAt);
+  assert.deepEqual(agent.runReceipt, { state: "recorded", runId: runRecord?.runId, at: runRecord?.at, statusRead: "before" });
+  assert.equal(f.rpcHarness.sent.length, 0);
+  f.rpcHarness.rpc.getAccount = balance;
+  assert.equal((await f.host.getAgent(f.multisigAddr))?.state, "paused");
+});
+
+test("acknowledgement separates an uncertain run from a refusal and a completed combined request", async t => {
+  const f = await startFixtureServer(t, { threshold: 2, runNowRateMax: 6 });
+  const headers = await f.login(f.member);
+  const path = `/v1/squadrons/${f.multisigAddr}/agent`;
+  await f.host.patchAgent(f.multisigAddr, { paused: true });
+  const run = f.host.runNow.bind(f.host);
+  const action = { paused: false, duties: ["briefing"], runNow: true };
+  const refused = await f.call(path, "PATCH", action, headers);
+  assert.equal(refused.status, 409);
+  assert.equal(ApiErrorSchema.parse(refused.body).error.code, "POLICY_REQUIRED");
+  await f.host.putPolicy(f.multisigAddr, await signPolicy(f.multisigAddr, f.member));
+  f.host.runNow = async () => { throw new Error("Unexpected interruption"); };
+  const uncertain = await f.call(path, "PATCH", action, headers);
+  assert.equal(uncertain.status, 503);
+  const error = ApiErrorSchema.parse(uncertain.body).error;
+  assert.equal(error.code, "AGENT_RUN_UNCERTAIN");
+  assert.match(error.message, /history/);
+  assert.equal((await f.host.getAgent(f.multisigAddr))?.state, "paused");
+  assert.equal(f.host.store.getProfile(f.multisigAddr), null);
+  f.host.runNow = run;
+  const success = await f.call(path, "PATCH", action, headers);
+  assert.equal(success.status, 200);
+  const profile = AgentStateViewSchema.parse(success.body);
+  assert.equal(profile.state, "active");
+  assert.deepEqual(profile.duties, ["briefing"]);
+  assert.deepEqual(profile.runReceipt, { state: "recorded", runId: profile.lastRunId, at: profile.lastRunAt, statusRead: "after" });
+  assert.equal(f.host.listRuns(f.multisigAddr).length, 1);
+  assert.equal(f.host.getRun(f.multisigAddr, profile.lastRunId!)?.status, "advised");
+  assert.equal(f.rpcHarness.sent.length, 0);
+});
+
+test("acknowledgement never substitutes a different stored run for an uncertain combined request", async t => {
+  const f = await startFixtureServer(t, { threshold: 2 });
+  const headers = await f.login(f.member);
+  const path = `/v1/squadrons/${f.multisigAddr}/agent`;
+  await f.host.patchAgent(f.multisigAddr, { paused: true });
+  await f.host.putPolicy(f.multisigAddr, await signPolicy(f.multisigAddr, f.member));
+  const run = f.host.runNow.bind(f.host);
+  f.host.runNow = async multisig => ({ ...await run(multisig), runId: "unrecorded" });
+  const response = await f.call(path, "PATCH", { paused: false, duties: ["briefing"], runNow: true }, headers);
+  assert.equal(response.status, 503);
+  assert.equal(ApiErrorSchema.parse(response.body).error.code, "AGENT_RUN_UNCERTAIN");
+  assert.equal((await f.host.getAgent(f.multisigAddr))?.state, "paused");
+  assert.equal(f.host.store.getProfile(f.multisigAddr), null);
+  assert.equal(f.host.listRuns(f.multisigAddr).length, 1);
+  assert.equal(f.rpcHarness.sent.length, 0);
 });

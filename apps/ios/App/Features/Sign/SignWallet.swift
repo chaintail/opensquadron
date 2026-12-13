@@ -32,7 +32,10 @@ public enum SignWalletError: Error, Equatable, LocalizedError, Sendable {
     case notConnected
     case declined
     case sessionBusy
+    /// The raw packet was checked by a signer with a transaction byte limit.
     case payloadTooLarge(byteLength: Int, limit: Int)
+    /// URL bytes after encryption and encoding. This is a separate limit.
+    case linkTooLarge(byteLength: Int, limit: Int)
     case invalidReturn(String)
     case failed(String)
 
@@ -45,7 +48,9 @@ public enum SignWalletError: Error, Equatable, LocalizedError, Sendable {
         case .sessionBusy:
             return "Finish the current wallet request first."
         case .payloadTooLarge(let byteLength, let limit):
-            return "Transaction is \(byteLength) bytes, above the \(limit)-byte wallet limit."
+            return "The transaction is \(byteLength) bytes. This wallet accepts up to \(limit) bytes. Nothing was sent."
+        case .linkTooLarge(let byteLength, let limit):
+            return "The encrypted wallet link is \(byteLength) bytes. This app allows links up to \(limit) bytes. Nothing was sent."
         case .invalidReturn(let detail):
             return detail
         case .failed(let detail):

@@ -85,3 +85,23 @@ test("a squadron created or added on a new device merges with the squadrons late
   assert.deepEqual(roster(seedBook(b, [later]), [later]).active, [C, A, B]);
   assert.deepEqual(roster(seedBook(addSquadron(emptyBook(), A), [B]), []).active, [A, B]);
 });
+
+test("links with a username or password are rejected", () => {
+  assert.deepEqual(parseSquadronInput(`https://user@host.example/s/${A}`), { ok: false });
+  assert.deepEqual(parseSquadronInput(`opensquadron://user@s/${A}`), { ok: false });
+});
+
+test("trusted public proposal links preserve all 64 index bits without accepting an action", () => {
+  const root = "https://app.opensquadron.com/s/" + A;
+  for (const slug of ["p", "proposals"]) {
+    for (const index of ["1", "6", "18446744073709551615"]) {
+      assert.deepEqual(parseSquadronInput(root + "/" + slug + "/" + index), { ok: true, multisig: A, proposal: index });
+    }
+    for (const tail of ["0", "06", "-1", "18446744073709551616", "2#params", "6?approve=true", "%36", "6/sign", "6/execute", "1/../2"]) {
+      assert.deepEqual(parseSquadronInput(root + "/" + slug + "/" + tail), { ok: false }, tail);
+    }
+  }
+  for (const source of ["http://app.opensquadron.com", "https://user@app.opensquadron.com", "https://app.opensquadron.com.example", "https://app.opensquadron.com:444"]) {
+    assert.deepEqual(parseSquadronInput(source + "/s/" + A + "/proposals/6"), { ok: false });
+  }
+});

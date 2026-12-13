@@ -56,6 +56,52 @@ final class SquadronsTests: XCTestCase {
         XCTAssertEqual(SquadronBook.parseInput("opensquadron://s/\(multisigA)/p/6"), multisigA)
         XCTAssertNil(SquadronBook.parseInput("https://app.opensquadron.com/not-a-route"))
         XCTAssertNil(SquadronBook.parseInput("invalid-address"))
+        XCTAssertNil(SquadronBook.parseInput("https://other.example.org/s/\(multisigA)"))
+        XCTAssertNil(SquadronBook.parseInput("https://app.opensquadron.com@other.example.org/s/\(multisigA)"))
+        XCTAssertNil(SquadronBook.parseInput("http://app.opensquadron.com/s/\(multisigA)"))
+        XCTAssertNil(SquadronBook.parseInput("opensquadron://s/\(multisigA)?redirect=\(multisigB)"))
+        XCTAssertNil(SquadronBook.parseInput("https://app.opensquadron.com/s/\(multisigA)#\(multisigB)"))
+    }
+
+    @MainActor
+    func testLastArchivedSquadronCannotRemainSelected() {
+        let item = SquadronListItem(
+            multisig: Address(rawValue: multisigA)!, name: "Operations", threshold: 2, memberCount: 3,
+            navUsd: nil, pendingCount: 0, health: SquadronListItemHealth(rawValue: "ok")!
+        )
+        let defaults = I05TestHelper.makeEphemeralDefaults()
+        let store = SquadronsStore(defaults: defaults, initialItems: [item])
+        XCTAssertEqual(store.currentMultisig, multisigA)
+        store.archiveSquadron(multisigA)
+        XCTAssertNil(store.currentMultisig)
+        store.openSquadron(multisigA)
+        XCTAssertNil(store.currentMultisig)
+        let restored = SquadronsStore(defaults: defaults, initialItems: [item])
+        XCTAssertNil(restored.currentMultisig)
+        restored.restoreSquadron(multisigA)
+        XCTAssertEqual(restored.currentMultisig, multisigA)
+    }
+
+    @MainActor
+    func testPreviewMustMatchAddressAndVoterCountBeforeSaving() async throws {
+        let preview = SquadronPreview(multisig: multisigB, threshold: 2, memberCount: 3, vaultCount: 0)
+        let malformed = SquadronPreview(multisig: multisigC, threshold: 3, memberCount: 2, vaultCount: 0)
+        let store = SquadronsStore(
+            defaults: I05TestHelper.makeEphemeralDefaults(),
+            verifier: FakeSquadronVerifier(previews: [multisigA: preview, multisigB: preview, multisigC: malformed]),
+            initialBook: .empty, initialItems: []
+        )
+        for address in [multisigA, multisigC] {
+            do {
+                _ = try await store.verifyPreview(multisig: address)
+                XCTFail("Invalid preview was accepted")
+            } catch is AccountDecodeError {}
+        }
+        store.addSquadron(multisigA, preview: preview)
+        XCTAssertNil(store.currentMultisig)
+        store.addSquadron(multisigB, preview: preview)
+        XCTAssertEqual(store.currentRow?.thresholdText, "2 of 3")
+        XCTAssertEqual(store.currentMultisig, multisigB)
     }
 
     func testInitialsAndHealthShapes() {
@@ -94,7 +140,7 @@ final class SquadronsTests: XCTestCase {
         let layout = ShellLayout(features: ShellRegistry.features, webHost: ShellRegistry.webHost)
         XCTAssertTrue(ShellLayout.problems(layout.entries).isEmpty)
         XCTAssertNotNil(layout.header)
-        XCTAssertEqual(layout.tabs.map(\.id), ["home", "assets", "proposals"])
+        XCTAssertEqual(layout.tabs.map(\.id), ["home", "assets", "proposals", "apps", "more"])
     }
 
     // MARK: - S03 Simulator Snapshot Renders
@@ -171,7 +217,7 @@ final class SquadronsTests: XCTestCase {
         try I05TestHelper.capture(SquadronsScreen(store: emptyStore, identity: identity), name: "s03-empty-dark", dark: true)
 
         try I05TestHelper.capture(
-            NavigationStack { AddSquadronView(store: defaultStore, canDiscover: true, initialMode: .menu) },
+            NavigationStack { AddSquadronView(store: defaultStore) },
             name: "s03-add-menu-light"
         )
 
@@ -180,8 +226,6 @@ final class SquadronsTests: XCTestCase {
             NavigationStack {
                 AddSquadronView(
                     store: emptyStore,
-                    canDiscover: true,
-                    initialMode: .address,
                     initialInput: multisigB,
                     initialPreviewState: .loaded(preview)
                 )
@@ -193,8 +237,6 @@ final class SquadronsTests: XCTestCase {
             NavigationStack {
                 AddSquadronView(
                     store: emptyStore,
-                    canDiscover: true,
-                    initialMode: .address,
                     initialInput: "not-a-multisig",
                     initialPreviewState: .invalid
                 )
@@ -202,17 +244,11 @@ final class SquadronsTests: XCTestCase {
             name: "s03-add-invalid-light"
         )
 
-        let discoverStore = SquadronsStore(
-            defaults: I05TestHelper.makeEphemeralDefaults(),
-            initialBook: SquadronBook(seeded: true, added: [multisigA], current: multisigA),
-            initialItems: items,
-            initialLoadState: .loaded
-        )
         try I05TestHelper.capture(
             NavigationStack {
-                AddSquadronView(store: discoverStore, canDiscover: true, initialMode: .discover)
+                AddSquadronView(store: emptyStore, initialInput: multisigB, initialPreviewState: .mismatch)
             },
-            name: "s03-add-discover-light"
+            name: "s03-mismatch-dark", width: 390, dark: true, typeSize: .accessibility1
         )
 
         let qrSheet = SquadronQRSheet(

@@ -4,13 +4,13 @@
  * Holdings are grouped by asset key: the symbol for a mint the keyless table verifies (native and wrapped SOL
  * are both `SOL`), otherwise the mint itself, so a display symbol never merges an unknown token into a known one.
  */
-import type { Address, Exact, ExposureLine, PerpPosition, ValuedBalance } from "@opensquadron/contracts";
+import type { Address, Exact, PerpPosition, ValuedBalance } from "@opensquadron/contracts";
 import type { Policy, PolicyEvaluation } from "@opensquadron/contracts/agentic";
 import { DEFAULT_STABLE_ASSETS, evaluate } from "@opensquadron/policy";
 import type { PolicyInputs } from "@opensquadron/policy";
-import { add, calculateExposure, calculateNav, compare, divide, multiply, sum, valueBalance } from "@opensquadron/risk";
+import { add, calculateTreasuryValuation, checkedTreasuryTime, compare, divide, multiply, sum } from "@opensquadron/risk";
 import { WORK_PLACES } from "./exact.ts";
-import { USDC_MINT, WRAPPED_SOL_MINT, usable } from "./read.ts";
+import { DEFAULT_MAX_AGE_MS, USDC_MINT, WRAPPED_SOL_MINT, usable } from "./read.ts";
 import type { MarketRead, PolicyExtras, TreasuryRead } from "./types.ts";
 
 /**
@@ -59,7 +59,14 @@ export function assessTreasury(
 ): AssessResult {
   if (market.provider !== "coingecko") return { ok: false, reason: "No CoinGecko reading: the treasury is not valued." };
   const { snapshot } = treasury;
-  const valued: ValuedBalance[] = [];
+  const maxAgeMs = Math.min(options.maxAgeMs, DEFAULT_MAX_AGE_MS);
+  try {
+    checkedTreasuryTime(treasury, options.now, maxAgeMs);
+    for (const idle of treasury.idleEquity ?? []) checkedTreasuryTime(idle, options.now, maxAgeMs);
+    checkedTreasuryTime(market, options.now, maxAgeMs);
+  } catch { return { ok: false, reason: "The treasury or price observation has expired." }; }
+  const priced: ValuedBalance[] = [];
+  const betaMap: Record<string, { asset: string; beta: Exact }> = {};
   const missing: string[] = [];
   for (const row of treasury.balances) {
     if (row.holder !== "vault") continue;
@@ -72,23 +79,22 @@ export function assessTreasury(
       missing.push(assetKey(row.asset.mint));
       continue;
     }
-    valued.push(valueBalance({ ...row, price }));
+    priced.push({ ...row, price });
+    const key = assetKey(row.asset.mint);
+    if (key !== row.asset.mint) betaMap[row.asset.mint] = { asset: key, beta: "1" };
   }
   if (missing.length > 0) return { ok: false, reason: `No fresh CoinGecko price for ${[...new Set(missing)].join(", ")}.` };
-  const vaultNav = calculateNav(valued);
-  if (compare(vaultNav, "0") <= 0) return { ok: false, reason: "The vaults hold nothing of value." };
-  const heldAtVenuesUsd = sum(treasury.positions.map((p) => add(p.collateralUsd, p.unrealizedPnlUsd)));
-  const navUsd = add(vaultNav, heldAtVenuesUsd);
+  let valuation;
+  try { valuation = calculateTreasuryValuation(snapshot, priced, treasury.positions, options.now, betaMap, precision, treasury.idleEquity); }
+  catch { return { ok: false, reason: "Vault balances or settled venue equity could not be verified." }; }
+  const { balances: valued, navUsd, heldAtVenuesUsd, exposure } = valuation;
   if (compare(navUsd, "0") <= 0) return { ok: false, reason: "Treasury equity is not positive." };
 
-  const betaMap: Record<string, { asset: string; beta: Exact }> = {};
   const valueByAsset: Record<string, Exact> = {};
   for (const b of valued) {
     const key = assetKey(b.asset.mint);
-    if (key !== b.asset.mint) betaMap[b.asset.mint] = { asset: key, beta: "1" };
     valueByAsset[key] = add(valueByAsset[key] ?? "0", b.valueUsd!);
   }
-  const exposure: ExposureLine[] = calculateExposure(valued, treasury.positions, betaMap, precision);
   const stableAssets = [...(options.stableAssets ?? DEFAULT_STABLE_ASSETS)];
   const stable = new Set(stableAssets);
   const liquidReservesUsd = sum(Object.entries(valueByAsset).filter(([k]) => stable.has(k)).map(([, v]) => v));

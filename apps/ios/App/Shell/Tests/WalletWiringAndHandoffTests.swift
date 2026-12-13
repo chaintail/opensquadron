@@ -251,6 +251,14 @@ private final class WiringChainTransport: RpcTransport, @unchecked Sendable {
 
         return try lock.withLock {
             switch method {
+            case "getGenesisHash":
+                XCTAssertEqual(parsed["params"]?.arrayValue?.count, 0)
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"),
+                    "id": id,
+                    "result": .string("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"),
+                ]), sortedKeys: false)
+
             case "getMultipleAccounts":
                 let keys = parsed["params"]?.arrayValue?.first?.arrayValue?.compactMap(\.stringValue) ?? []
                 let accounts = try accountMap()
@@ -327,6 +335,24 @@ private final class WiringChainTransport: RpcTransport, @unchecked Sendable {
                     "result": .object([
                         "context": .object(["slot": .uint64(900)]),
                         "value": .bool(true),
+                    ]),
+                ]), sortedKeys: false)
+
+            case "simulateTransaction":
+                let txB64 = parsed["params"]?.arrayValue?.first?.stringValue ?? ""
+                guard try ByteCodec.decodeCanonicalBase64(txB64).count >= 65 else {
+                    throw RpcError.rpcResponse(code: -32002, message: "Malformed simulation transaction")
+                }
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"),
+                    "id": id,
+                    "result": .object([
+                        "context": .object(["slot": .uint64(900)]),
+                        "value": .object([
+                            "err": .null,
+                            "logs": .array([.string("Program SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf success")]),
+                            "unitsConsumed": .uint64(42000),
+                        ]),
                     ]),
                 ]), sortedKeys: false)
 
@@ -925,7 +951,7 @@ final class WalletWiringAndHandoffTests: XCTestCase {
                 size: size,
                 dark: dark,
                 root: NavigationStack {
-                    ConnectScreen(identity: identity, settings: settings, discoveredSquadrons: discovered)
+                    ConnectScreen(identity: identity, settings: settings, savedSquadrons: discovered.map { SquadronRowModel(item: $0, localName: nil) })
                 }
             ) { window in
                 try await Task.sleep(nanoseconds: 250_000_000)
@@ -1013,17 +1039,28 @@ final class WalletWiringAndHandoffTests: XCTestCase {
                 rpcTransport: chain,
                 nowOverrideMs: 1_796_385_500_000
             )
+            // A new wallet session must load its own reviewed proposal before
+            // the payload-size check can run. Never borrow a prior store's row.
+            await tooLargeStore.reload()
+            let tightProposal = try XCTUnwrap(tooLargeStore.proposal(multisig: chain.multisigPda, index: "6"))
             let tooLargeController = tooLargeStore.makeSignController(
                 multisig: chain.multisigPda,
                 index: "6",
                 action: .approve,
-                projection: loadedProposal,
+                projection: tightProposal,
                 pendingSubmissionStore: InMemoryPendingSubmissionStore()
             )
             await tooLargeController.load()
-            guard case .blocked(_, .tooLarge) = tooLargeController.phase else {
-                return XCTFail("Expected .blocked(.tooLarge) for capture, got \(tooLargeController.phase)")
+            guard case .blocked(_, .linkTooLarge(let wallet, let length, let limit, let link)) = tooLargeController.phase else {
+                return XCTFail("The encrypted wallet link should be held before launching Phantom.")
             }
+            XCTAssertEqual(wallet, "Phantom")
+            XCTAssertEqual(limit, 500)
+            XCTAssertGreaterThan(length, limit)
+            XCTAssertEqual(link.absoluteString, "https://\(ShellRegistry.webHost)/s/\(chain.multisigPda)/proposals/6")
+            XCTAssertFalse(tooLargeController.canConfirmHold)
+            XCTAssertEqual(tightOpener.openedURLs, [tightOutURL], "Only the initial connection should open.")
+            XCTAssertNil(tightManager.outstandingRequest)
             try await withWindow(
                 size: size,
                 dark: dark,

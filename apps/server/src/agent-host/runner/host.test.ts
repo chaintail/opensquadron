@@ -14,7 +14,8 @@ import type {
   AccountInfo, Address, InnerPlan, MarketData, RpcClient, Sig, SignatureStatus, ValuedBalance,
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, agentMemo } from "@opensquadron/contracts/agentic";
-import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
+import runFixture from "@opensquadron/contracts/fixtures/agentic/agent-run.json" with { type: "json" };
+import type { AgentPatch, Policy, PolicyBody } from "@opensquadron/contracts/agentic";
 import {
   DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
   DEFAULT_LOOKUP_RUN_RPC_BUDGET,
@@ -32,6 +33,10 @@ import { advance, approve, createVaultTransaction, makeSvm, propose, requireSucc
 import type { Svm } from "@opensquadron/testkit";
 import { NotificationStore } from "../../notify/index.ts";
 import { localRpc } from "../../watcher/test-rpc.ts";
+import { historyRpc, retainedRows } from "./tests/history-rpc.ts";
+import { vaultPda } from "@opensquadron/squads";
+import { phoenixTraderAddress } from "@opensquadron/venue-phoenix";
+import { makeChainCtx, makeTraderAccount } from "@opensquadron/venue-phoenix/testing";
 import { Auth } from "../../core/auth.ts";
 import { encodeBase58 } from "../../core/base58.ts";
 import { loadConfig } from "../../core/config.ts";
@@ -46,6 +51,8 @@ import {
   DEFAULT_AGENT_HOST_RPC_BUDGET_PER_WINDOW,
   DEFAULT_MAX_POLICY_WRITES_PER_MEMBER_PER_DAY,
   DEFAULT_MIN_SQUADRON_RPC_SHARE_PER_WINDOW,
+  createAgentTreasurySource,
+  createConfiguredPerpsVenues,
   createAgentHost,
   createVerifiedExecuteSignatureLookup,
   verifyVaultExecuteTransaction,
@@ -103,15 +110,12 @@ function makeLocalRpc(svm: Svm) {
     async getAccounts(addresses: Address[]) { return addresses.map(readAccount); },
     async readVerified(addresses: Address[]) {
       const accounts = addresses.map(readAccount);
-      const receipts = accounts.flatMap((a) =>
-        a
-          ? [{
-              address: a.address,
-              slot: a.slot,
-              dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex"),
-            }]
-          : [],
-      );
+      const receipts = accounts.map((a, index) => ({
+        address: addresses[index]!,
+        slot: a?.slot ?? Number(svm.getClock().slot),
+        dataHash: createHash("sha256").update(Buffer.from([a ? 1 : 0]))
+          .update(Buffer.from(a?.dataB64 ?? "", "base64")).digest("hex"),
+      }));
       return { accounts, read: { accounts: receipts, endpoints: ["http://local-rpc-1.test", "http://local-rpc-2.test"] as [string, string], match: true } };
     },
     async getProgramAccounts(_programId: Address, filters: readonly ({ memcmp: { offset: number; bytesB58: string } } | { dataSize: number })[]) {
@@ -1709,7 +1713,7 @@ test("AG-19: author revisions do not extend pending expiry, over-revised drafts 
   }
 });
 
-test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respect minimum intervals and global concurrency caps, and pollAll stays fair across slow/busy squadrons", async () => {
+test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respect minimum intervals and global concurrency caps, and pollAll stays fair across slow/busy squadrons", async (t) => {
   const root = tempDir("agt02-host-ag20-");
   const { core, close } = makeCore(":memory:");
   try {
@@ -1761,8 +1765,8 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
     let peakAudits = 0;
     let slowMultisig: Address | null = null;
     let slowGate: Promise<void> | null = null;
-    let slowEntered = Promise.withResolvers<void>();
-    const runDelayMs = { value: 0 };
+    const slowEntered = Promise.withResolvers<void>();
+    let overlap = false;
 
     const baseCg = makeCoinGecko(() => now);
     const host = createAgentHost(core, {
@@ -1782,7 +1786,7 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
         activeAudits++;
         peakAudits = Math.max(peakAudits, activeAudits);
         try {
-          if (runDelayMs.value > 0) await new Promise((r) => setTimeout(r, runDelayMs.value));
+          if (overlap) await new Promise<void>((resolve) => setImmediate(resolve));
           return [];
         } finally {
           activeAudits--;
@@ -1797,8 +1801,8 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
             if (snap.multisig === slowMultisig && slowGate) {
               slowEntered.resolve();
               await slowGate;
-            } else if (runDelayMs.value > 0) {
-              await new Promise((r) => setTimeout(r, runDelayMs.value));
+            } else if (overlap) {
+              await new Promise<void>((resolve) => setImmediate(resolve));
             }
             return thinBalances(vaultByMs.get(snap.multisig)!);
           } finally {
@@ -1855,12 +1859,12 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
     now += 10_000;
     peakRuns = 0;
     peakAudits = 0;
-    runDelayMs.value = 25;
+    overlap = true;
     for (const s of [sqA, sqB, sqC, sqD, sqE]) {
       host.enqueueWatcherEvent({ kind: "watcher.proposal", multisig: s.addr, detail: "fanout" });
     }
     await host.drain();
-    runDelayMs.value = 0;
+    overlap = false;
     assert.ok(peakRuns >= 1 && peakRuns <= 2, `global run concurrency exceeded cap 2: peak=${peakRuns}`);
     assert.ok(peakAudits >= 1 && peakAudits <= 2, `global audit concurrency exceeded cap 2: peak=${peakAudits}`);
 
@@ -1871,12 +1875,18 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
     const releaseSlow = Promise.withResolvers<void>();
     slowMultisig = sqA.addr;
     slowGate = releaseSlow.promise;
-    slowEntered = Promise.withResolvers<void>();
-    const startedAt = Date.now();
-    const pollRes = await host.pollAll();
-    const elapsedMs = Date.now() - startedAt;
-    assert.ok(elapsedMs < 2_000, `pollAll stalled behind slow squadron A (${elapsedMs} ms)`);
-    assert.ok(pollRes.errors.includes(sqA.addr), "slow squadron A should time out cleanly in pollAll");
+    // Time out only the deliberately stalled read. On a loaded machine healthy
+    // RPC fixtures and local signature checks can themselves take over 80 ms.
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    t.after(() => releaseSlow.resolve());
+    const firstPoll = host.pollAll();
+    await slowEntered.promise;
+    t.mock.timers.tick(79);
+    await Promise.resolve();
+    assert.equal(activeRuns, 1);
+    t.mock.timers.tick(1);
+    const pollRes = await firstPoll;
+    assert.deepEqual(pollRes.errors, [sqA.addr], "only the deliberately stalled read times out");
     for (const s of [sqB, sqC, sqD, sqE]) {
       assert.equal(
         host.listRuns(s.addr, { limit: 100 }).length,
@@ -1888,10 +1898,11 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
     // 5. While sqA is STILL busy, a second pollAll skips sqA immediately (0 timeout delay!) and advances sqB..sqE.
     now += 10_000;
     const beforeSkipCounts = new Map([sqB, sqC, sqD, sqE].map((s) => [s.addr, host.listRuns(s.addr, { limit: 100 }).length]));
-    const skipStarted = Date.now();
+    // No clock advance is available to this poll. Queuing a second wait on A
+    // would prevent the promise from resolving.
     const skipRes = await host.pollAll();
-    assert.ok(Date.now() - skipStarted < 1_000);
-    assert.ok(!skipRes.errors.includes(sqA.addr), "already-busy squadron A is skipped immediately without waiting");
+    assert.deepEqual(skipRes.errors, [], "busy A is skipped and the other four complete");
+    assert.equal(activeRuns, 1, "the original slow read stays in flight");
     for (const s of [sqB, sqC, sqD, sqE]) {
       assert.equal(host.listRuns(s.addr, { limit: 100 }).length, beforeSkipCounts.get(s.addr)! + 1);
     }
@@ -3266,4 +3277,500 @@ test("AG-24 & AG-27 (ported round-6 reviewer proofs): 1,000-tx spam finishes inc
     assert.equal(out2.status, "executed");
     if (out2.status === "executed") assert.equal(out2.executeSig, realExecAlt.sig);
   }
+});
+test("readiness verifies two endpoints and never presents an unavailable balance as zero", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const svm = makeSvm();
+  const member = makeWallet();
+  const agent = makeWallet();
+  const squad = setupMultisig(svm, {
+    member: member.keypair, threshold: 1, timeLock: 0,
+    members: [
+      { key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      { key: agent.keypair.publicKey, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  const address = squad.multisigPda.toBase58();
+  const key = { multisig: address, address: agent.address, origin: "generated" as const, paused: false, createdAt: NOW, updatedAt: NOW };
+  let mode = "current";
+  let calls = 0;
+  const { rpc } = makeLocalRpc(svm);
+  const host = createAgentHost(core, {
+    rpc: {
+      ...rpc,
+      async readVerified(addresses, options) {
+        calls++;
+        const verified = await rpc.readVerified(addresses, options);
+        if (mode === "disagreement") verified.read.match = false;
+        return verified;
+      },
+      async getAccount(account, options) {
+        calls++;
+        if (mode === "unavailable") throw new Error("RPC temporarily offline");
+        if (mode === "misdirected") return rpc.getAccount(address);
+        if (mode === "concurrent pause") key.paused = true;
+        return rpc.getAccount(account, options);
+      },
+    },
+    now: () => NOW,
+    allowedSquadrons: [address],
+    keys: {
+      list: () => [key], get: () => ({ ...key }), create: () => assert.fail("already issued"),
+      setPaused: (_, paused) => ({ ...key, paused }), pause: () => assert.fail(), resume: () => assert.fail(),
+      signProposal: () => assert.fail("read-only status"),
+    },
+  });
+  const initial = await host.getAgent(address);
+  assert.equal(initial?.state, "active");
+  assert.equal(initial?.rentLamports, "0");
+  assert.equal(initial?.mode, "rule");
+  assert.equal(initial?.provider, "none");
+  svm.airdrop(agent.keypair.publicKey, 150_000_000n);
+  assert.equal((await host.getAgent(address))?.rentLamports, "150000000");
+  for (mode of ["misdirected", "disagreement", "unavailable"]) {
+    await assert.rejects(host.getAgent(address), (error: unknown) =>
+      error instanceof HttpError && error.status === 503 && error.code === "SQUADRON_UNAVAILABLE");
+  }
+  mode = "concurrent pause";
+  assert.equal((await host.getAgent(address))?.state, "paused");
+  key.paused = false;
+  calls = 0;
+  assert.equal((await host.patchAgent(address, { paused: true })).state, "paused");
+  assert.equal(calls, 0);
+});
+
+test("readiness checks zero and duplicate token rows and the oldest venue source clock", async () => {
+  const svm = makeSvm();
+  const member = makeWallet();
+  const squad = setupMultisig(svm, {
+    member: member.keypair, threshold: 1, timeLock: 0,
+    members: [{ key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() }],
+  });
+  const { rpc } = makeLocalRpc(svm);
+  const address = squad.multisigPda.toBase58();
+  const snapshot = await loadSquadron(rpc, address);
+  const account = makeWallet().address;
+  const tokenProgram = makeWallet().address;
+  const zero = { value: "0", observedAt: NOW - 300, source: "chain" as const, stale: false };
+  let scenario = "current";
+  const source = createAgentTreasurySource({
+    ...rpc,
+    getSolBalance: async () => ({ ...zero, value: "1234567", observedAt: NOW - 5 }),
+    getTokenBalances: async owner => {
+      const row = { owner, mint: USDC_MINT, tokenProgram, account, amount: { ...zero, stale: scenario === "stale" } };
+      return scenario === "duplicate" ? [row, row] : [row];
+    },
+  }, {
+    now: () => NOW,
+    venues: [{
+      positions() { return assert.fail("must retain evidence"); },
+      positionsWithEvidence: async () => ({
+        positions: [], observedAt: NOW, sourceAt: scenario === "old mark" ? NOW - 60_001 : NOW - 500,
+      }),
+    }],
+  });
+  assert.equal((await source.balancesWithEvidence!(snapshot)).observedAt, NOW - 300);
+  assert.equal((await source.positionsWithEvidence!(snapshot)).observedAt, NOW - 500);
+  scenario = "duplicate";
+  await assert.rejects(source.balances(snapshot), /token account/i);
+  scenario = "stale";
+  await assert.rejects(source.balances(snapshot), /invalid treasury evidence/i);
+  scenario = "old mark";
+  await assert.rejects(source.positions(snapshot), /invalid treasury evidence/i);
+  assert.ok(createConfiguredPerpsVenues().some(v => v.id === "jupiter" && "positionsWithEvidence" in v));
+  assert.ok(!createConfiguredPerpsVenues().some(v => v.id === "phoenix"));
+});
+
+test("host briefing includes verified margin from an operator-named vault without a new trading venue", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const { rpc, multisig, calls } = historyRpc(0n, []);
+  const owner = vaultPda(multisig, 255);
+  const address = phoenixTraderAddress(owner, 0, 0);
+  const extra = makeChainCtx({ vault: owner, trader: makeTraderAccount({
+    address, authority: owner, collateralQuoteLots: 50_000_000n,
+  }) });
+  const original = rpc.readVerified.bind(rpc);
+  let observed = 0;
+  rpc.readVerified = (keys, options) => {
+    if (!keys.includes(address)) return original(keys, options);
+    observed++;
+    assert.equal(options?.minContextSlot, 100);
+    return extra.rpc.readVerified(keys);
+  };
+  rpc.getSolBalance = async () => ({ source: "chain", observedAt: NOW, value: "0", stale: false });
+  rpc.getTokenBalances = async () => [];
+  const venues = createConfiguredPerpsVenues().map(venue => ({
+    ...venue, positions: async () => [], positionsWithEvidence: async () => ({ positions: [], observedAt: NOW }),
+  }));
+  const host = createAgentHost(core, {
+    rpc, now: () => NOW, keys: null, allowedSquadrons: [multisig], venues, readVaultIndexes: [255, 255],
+  });
+  host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: NOW });
+  await host.pollAll();
+  const stored = await host.briefingStore.latest(multisig);
+  assert.equal(stored?.briefing.nav.navUsd, "50.00");
+  assert.deepEqual(stored?.baseline.positions, []);
+  assert.equal(observed, 1);
+  assert.equal(calls.forbidden, 0);
+  await host.close();
+});
+
+for (const count of [49, 50, 51, 1001]) {
+  test("default scheduled briefing preserves the older approval at " + count + " retained records", async t => {
+    const { core, close } = makeCore(":memory:");
+    t.after(close);
+    const { rpc, multisig, reads, calls } = historyRpc(BigInt(count), retainedRows(count));
+    const host = createAgentHost(core, {
+      rpc, now: () => NOW, keys: null, allowedSquadrons: [multisig],
+      source: { snapshot: m => loadSquadron(rpc, m), balances: async () => [], positions: async () => [] },
+    });
+    host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: NOW });
+    await host.pollAll();
+    const stored = await host.briefingStore.latest(multisig);
+    assert.deepEqual(stored?.briefing.pending.map(p => [p.transactionIndex, p.status]), [["1", "approved"]]);
+    assert.match(stored?.briefing.summary?.text ?? "", /proposal #1 is approved/i);
+    assert.equal(stored?.baseline.proposals?.length, Math.min(count, 51));
+    assert.equal((await host.listBriefings(multisig)).length, 1);
+    assert.deepEqual(calls, { listings: 0, forbidden: 0 });
+    assert.ok(reads.every(r => r.options?.minContextSlot === 100));
+    assert.equal(reads.length, Math.ceil(count / 100) + 4);
+    if (count > 51) assert.ok(!reads.some(r => r.keys.includes(transactionPda(multisig, 2n))));
+  });
+}
+
+test("default briefing never persists interrupted, mismatched, unbounded or timed-out pending totals", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const { rpc, multisig, calls } = historyRpc(1050n, [[1n, "approved"]]);
+  let now = NOW;
+  const original = rpc.readVerified.bind(rpc);
+  const host = createAgentHost(core, {
+    rpc, now: () => now, keys: null, allowedSquadrons: [multisig],
+    source: { snapshot: m => loadSquadron(rpc, m), balances: async () => [], positions: async () => [] },
+  });
+  host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: now });
+  const first = await host.runBriefing(multisig);
+  assert.equal(first.briefing?.pending[0]?.transactionIndex, "1");
+  const previous = await host.briefingStore.latest(multisig);
+  const getAccount = rpc.getAccount.bind(rpc);
+  for (const scenario of ["interrupted", "mismatched", "unbounded", "timed out"]) {
+    now += 86_400_000;
+    let page = 0;
+    const large = historyRpc(10001n, []);
+    rpc.getAccount = scenario === "unbounded" ? large.rpc.getAccount : getAccount;
+    rpc.readVerified = async (keys, options) => {
+      if (scenario === "unbounded") return large.rpc.readVerified(keys, options);
+      if (keys[0] !== multisig && ++page === 2) {
+        if (scenario === "interrupted") throw new Error("RPC refused the second page");
+        if (scenario === "timed out") throw new DOMException("Read timed out", "TimeoutError");
+        const result = await original(keys, options);
+        result.read.match = false;
+        return result;
+      }
+      return original(keys, options);
+    };
+    const failed = await host.runBriefing(multisig);
+    assert.equal(failed.briefing, null, scenario);
+    assert.equal(failed.sections[3]?.status, "missing");
+    assert.equal(failed.sections[3]?.emptyText, undefined);
+    assert.match(failed.summary.text, /pending proposals are unavailable/i);
+    assert.deepEqual(await host.briefingStore.latest(multisig), previous);
+    assert.equal((await host.listBriefings(multisig)).length, 1);
+  }
+  rpc.readVerified = original;
+  rpc.getAccount = getAccount;
+  await host.pollAll();
+  assert.equal((await host.listBriefings(multisig)).length, 2);
+  assert.deepEqual(calls, { listings: 0, forbidden: 0 });
+});
+
+test("a stalled scheduled history is cancelled, drains and can retry without an empty baseline", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const { rpc, multisig } = historyRpc(2n, [[1n, "approved"]]);
+  let now = NOW;
+  const host = createAgentHost(core, {
+    rpc, now: () => now, keys: null, allowedSquadrons: [multisig], pollSquadronTimeoutMs: 120,
+    source: { snapshot: m => loadSquadron(rpc, m), balances: async () => [], positions: async () => [] },
+  });
+  host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: now });
+  const original = rpc.readVerified.bind(rpc);
+  let observed: AbortSignal | undefined;
+  rpc.readVerified = async (keys, options) => {
+    if (keys[0] === multisig) return original(keys, options);
+    observed = (options as { signal: AbortSignal }).signal;
+    return new Promise(() => {});
+  };
+  // The production poll timer is intentionally unref'ed.
+  const guard = setTimeout(() => {}, 2000);
+  try {
+    await host.pollAll();
+    await host.drain();
+  } finally { clearTimeout(guard); }
+  assert.equal(observed?.aborted, true);
+  assert.equal(await host.latestBriefing(multisig), null);
+  rpc.readVerified = original;
+  now += 60_000;
+  await host.pollAll();
+  assert.deepEqual((await host.latestBriefing(multisig))?.pending.map(p => p.transactionIndex), ["1"]);
+});
+
+test("a coalesced watcher burst rechecks up to four older approvals without replaying alerts", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const { rpc, multisig, calls } = historyRpc(55n, retainedRows(55, 5));
+  const deliveries: string[] = [];
+  let now = NOW;
+  const host = createAgentHost(core, {
+    rpc, now: () => now, keys: null, allowedSquadrons: [multisig], webOrigin: "https://app.opensquadron.com",
+    source: { snapshot: m => loadSquadron(rpc, m), balances: async () => [], positions: async () => [] },
+    auditNotify: n => { deliveries.push(n.index); },
+  });
+  host.store.saveProfile(multisig, { duties: ["audit"], updatedAt: now });
+  for (let i = 25; i >= 1; --i) {
+    host.enqueueWatcherEvent({ kind: "watcher.proposal", multisig, detail: "proposal:" + i });
+  }
+  await host.drain();
+  assert.deepEqual(deliveries, ["1", "2", "3", "4"]);
+  assert.ok(calls.listings <= 2);
+  // A fifth event inside the minimum interval can be picked up by the next scheduled turn.
+  await host.handleWatcherEvent({ kind: "watcher.proposal", multisig, detail: "proposal:5" });
+  await host.handleWatcherEvent({ kind: "watcher.proposal", multisig, detail: "proposal:2" });
+  now += 60_000;
+  await host.pollAll();
+  await host.drain();
+  assert.deepEqual(deliveries, ["1", "2", "3", "4", "5"]);
+  assert.equal(calls.forbidden, 0);
+});
+
+test("readiness retries an unavailable scheduled briefing using keyless prices, then respects daily cadence", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const svm = makeSvm();
+  const member = makeWallet();
+  const squad = setupMultisig(svm, {
+    member: member.keypair, threshold: 1, timeLock: 0,
+    members: [{ key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() }],
+  });
+  const { rpc, sent } = makeLocalRpc(svm);
+  const address = squad.multisigPda.toBase58();
+  let now = NOW;
+  let calls = 0;
+  const market: MarketData = {
+    id: "keyless",
+    prices: async () => {
+      calls++;
+      if (calls === 1) throw new Error("rate limit");
+      return { SOL: { source: "pyth", value: "123.45", observedAt: now, stale: false } };
+    },
+    history: async () => [], pools: async () => [], tokenInfo: async () => ({ flags: [] }),
+  };
+  const host = createAgentHost(core, {
+    rpc, now: () => now, keys: null, market, allowedSquadrons: [address],
+    source: {
+      snapshot: async m => loadSquadron(rpc, m),
+      balances: async () => [{
+        holder: "vault", vaultIndex: 0, owner: squad.vaultPda.toBase58(), asset: { mint: "SOL", decimals: 9 }, amount: "2000000000",
+      }],
+      positions: async () => [],
+    },
+    briefingProposals: async () => [],
+  });
+  host.store.saveProfile(address, { duties: ["briefing"], updatedAt: now });
+  await host.pollAll();
+  assert.equal(await host.latestBriefing(address), null);
+  now += 59_999;
+  await host.pollAll();
+  assert.equal(calls, 1);
+  now++;
+  await host.pollAll();
+  const daily = await host.latestBriefing(address);
+  assert.equal(daily?.nav.navUsd, "246.90");
+  assert.deepEqual(daily?.nav.priceSources, ["pyth", "chain"]);
+  assert.match(daily?.summary?.text ?? "", /policy checks are unavailable/i);
+  now += 60_000;
+  await host.pollAll();
+  assert.equal(calls, 2);
+  assert.equal((await host.listBriefings(address)).length, 1);
+  assert.equal(sent.length, 0);
+});
+test("readiness maps a proposal to one exact local run and refuses conflicts", t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const first = AgentRunRecordSchema.parse(runFixture);
+  const address = first.multisig;
+  const second = makeWallet().address;
+  const host = createAgentHost(core, {
+    allowedSquadrons: [address, second], rpc: makeLocalRpc(makeSvm()).rpc, keys: null, now: () => NOW,
+  });
+  const index = "18446744073709551615";
+  const record = { ...first, proposal: { ...first.proposal!, index } };
+  host.store.appendRun({ kind: "run", resolution: "proposed", record });
+  assert.deepEqual(host.getRunForProposal(address, index), record);
+  assert.equal(host.getRunForProposal(second, index), null);
+  assert.equal(host.getRunForProposal(address, "18446744073709551614"), null);
+  assert.equal(host.getRunForProposal(address, "1.8446744073709552e19"), null);
+  assert.throws(() => host.getRunForProposal(makeWallet().address, index),
+    (error: unknown) => error instanceof HttpError && error.code === AGENT_NOT_OFFERED_CODE);
+  host.store.appendRun({ kind: "run", resolution: "proposed", record: { ...record, runId: "another-run" } });
+  assert.equal(host.getRunForProposal(address, index), null);
+});
+
+/** A file-backed key plus SQLite profile, isolated from all external services. */
+function lifecycleFixture(role: "propose" | "elevated" | "absent" = "propose") {
+  const root = tempDir("agent-lifecycle-");
+  const db = join(root, "host.sqlite");
+  const secret = ServerSecret.fromBytes(randomBytes(32));
+  const openKeys = () => new AgentKeyService({ dir: join(root, "keys"), secret, now: () => NOW });
+  const keys = openKeys();
+  const svm = makeSvm();
+  const member = makeWallet();
+  const createKey = Keypair.generate();
+  const address = multisig.getMultisigPda({ createKey: createKey.publicKey })[0].toBase58();
+  const agent = keys.create(address).key;
+  setupMultisig(svm, {
+    member: member.keypair, createKey,
+    members: [
+      { key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      ...(role === "absent" ? [] : [{
+        key: new PublicKey(agent.address),
+        permissions: role === "elevated" ? multisig.types.Permissions.all()
+          : multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]),
+      }]),
+    ],
+  });
+  const { rpc } = makeLocalRpc(svm);
+  const open = () => {
+    const { core, close } = makeCore(db);
+    const host = createAgentHost(core, { keys, rpc, allowedSquadrons: [address], now: () => NOW });
+    return { host, async close() { await host.close(); close(); } };
+  };
+  return { open, openKeys, keys, rpc, member, address };
+}
+
+const refusal = (code: string) => (e: unknown) => e instanceof HttpError && e.code === code;
+
+test("lifecycle verifies before writing a profile or resuming. Pure pause remains local and durable", async t => {
+  const { open, openKeys, rpc, keys, address } = lifecycleFixture();
+  const first = open();
+  const { host } = first;
+  const original = host.store.saveProfile(address, { label: "Desk", duties: ["audit"], updatedAt: NOW - 1 });
+  let checks = 0;
+  const balance = rpc.getAccount;
+  rpc.getAccount = async () => { checks++; throw new Error("Offline"); };
+  await assert.rejects(host.patchAgent(address, { paused: true, duties: [] }), refusal("SQUADRON_UNAVAILABLE"));
+  assert.equal(keys.get(address)?.paused, false);
+  const beforePause = checks;
+  assert.equal((await host.patchAgent(address, { paused: true })).state, "paused");
+  assert.equal(checks, beforePause);
+  for (const patch of [{ paused: false }, { duties: ["briefing"] }, { paused: false, duties: [] }] satisfies AgentPatch[]) {
+    await assert.rejects(host.patchAgent(address, patch), refusal("SQUADRON_UNAVAILABLE"));
+    assert.equal(keys.get(address)?.paused, true);
+    assert.deepEqual(host.store.getProfile(address), original);
+  }
+  rpc.getAccount = balance;
+  // Empty requests and same-duty requests verify readiness without changing timestamps.
+  for (const patch of [{}, { runNow: false }, { duties: ["audit", "audit"] }] satisfies AgentPatch[]) {
+    const current = await host.patchAgent(address, patch);
+    assert.equal(current.state, "paused");
+    assert.deepEqual(current.duties, ["audit"]);
+    assert.deepEqual(host.store.getProfile(address), original);
+  }
+  await first.close();
+  assert.ok(openKeys().get(address)?.paused);
+  const second = open();
+  t.after(second.close);
+  assert.deepEqual(second.host.store.getProfile(address), original);
+  const updated = await second.host.patchAgent(address, { paused: false, duties: ["briefing"] });
+  assert.equal(updated.state, "active");
+  assert.equal(updated.label, "Desk");
+  assert.deepEqual(updated.duties, ["briefing"]);
+  assert.equal(openKeys().get(address)?.paused, false);
+  assert.deepEqual(second.host.store.getProfile(address)?.duties, ["briefing"]);
+});
+
+test("lifecycle repeated pause supersedes a resume already checking the balance", async t => {
+  const { open, keys, rpc, address } = lifecycleFixture();
+  const { host, close } = open();
+  t.after(close);
+  keys.pause(address);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const balance = rpc.getAccount;
+  rpc.getAccount = async (...args) => { started.resolve(); await release.promise; return balance(...args); };
+  const resume = host.patchAgent(address, { paused: false, duties: ["audit"] });
+  await Promise.race([started.promise, resume]);
+  await assert.rejects(host.patchAgent(address, { paused: false }), refusal("AGENT_BUSY"));
+  const stopped = await host.patchAgent(address, { paused: true });
+  assert.equal(stopped.state, "paused");
+  release.resolve();
+  await assert.rejects(resume, refusal("AGENT_CHANGED"));
+  assert.equal(keys.get(address)?.paused, true);
+  assert.equal(host.store.getProfile(address), null);
+});
+
+for (const role of ["elevated", "absent"] as const) {
+  test(`lifecycle ${role} key can lose duties, never resume or add duties`, async t => {
+    const { open, keys, address } = lifecycleFixture(role);
+    const { host, close } = open();
+    t.after(close);
+    const original = await host.patchAgent(address, { duties: ["briefing"] });
+    assert.equal(original.state, "notMember");
+    const code = role === "elevated" ? "AGENT_OVERPRIVILEGED" : "AGENT_NOT_MEMBER";
+    await assert.rejects(host.patchAgent(address, { duties: ["briefing", "audit"] }), refusal(code));
+    await assert.rejects(host.patchAgent(address, { runNow: true }), refusal(code));
+    await host.patchAgent(address, { paused: true });
+    await assert.rejects(host.patchAgent(address, { paused: false, duties: [] }), refusal(code));
+    assert.equal(keys.get(address)?.paused, true);
+    assert.deepEqual(host.store.getProfile(address)?.duties, ["briefing"]);
+  });
+}
+
+test("lifecycle requires current membership and an approved policy before automatic watch", async t => {
+  const { open, keys, member, address } = lifecycleFixture();
+  const { host, close } = open();
+  t.after(close);
+  const requester = { principal: member.address };
+  await assert.rejects(host.patchAgent(address, { duties: [] }, { principal: makeWallet().address }), refusal("NOT_A_MEMBER"));
+  const stopped = await host.patchAgent(address, { paused: true, duties: ["briefing"] }, requester);
+  assert.equal(stopped.state, "paused");
+  await assert.rejects(host.patchAgent(address, { paused: false, duties: ["watch"] }, requester), refusal("POLICY_REQUIRED"));
+  await assert.rejects(host.patchAgent(address, { paused: false, runNow: true }, requester), refusal("POLICY_REQUIRED"));
+  assert.equal(keys.get(address)?.paused, true);
+  assert.deepEqual(host.store.getProfile(address)?.duties, ["briefing"]);
+  await host.putPolicy(address, await signPolicy(address, member), requester);
+  const current = await host.patchAgent(address, { paused: false, duties: ["watch"] }, requester);
+  assert.equal(current.state, "active");
+  assert.equal(current.policyApproval?.state, "approved");
+  assert.deepEqual(current.duties, ["watch"]);
+});
+
+test("lifecycle restores implicit or saved duties when a local write fails", async t => {
+  const { open, keys, address } = lifecycleFixture();
+  const { host, close } = open();
+  t.after(close);
+  keys.pause(address);
+  const apply = keys.setPaused.bind(keys);
+  keys.setPaused = () => { throw new Error("Key unavailable"); };
+  const change = () => host.patchAgent(address, { paused: false, duties: ["briefing"] });
+  await assert.rejects(change(), /Key unavailable/);
+  assert.equal(host.store.getProfile(address), null);
+  const existing = host.store.saveProfile(address, { label: "Original", duties: ["audit"], updatedAt: NOW - 1 });
+  await assert.rejects(change(), /Key unavailable/);
+  assert.deepEqual(host.store.getProfile(address), existing);
+  keys.setPaused = (address, paused) => {
+    const key = apply(address, paused);
+    if (!paused) throw new Error("Directory sync failed");
+    return key;
+  };
+  await assert.rejects(change(), /Directory sync failed/);
+  assert.equal(keys.get(address)?.paused, true);
+  assert.deepEqual(host.store.getProfile(address), existing);
+  keys.setPaused = apply;
+  host.store.saveProfile = () => { throw new Error("Profile unavailable"); };
+  await assert.rejects(change(), /Profile unavailable/);
+  assert.equal(keys.get(address)?.paused, true);
+  assert.deepEqual(host.store.getProfile(address), existing);
 });

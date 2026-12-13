@@ -9,10 +9,12 @@ import { checkMarket, checkProposal } from "@opensquadron/intel";
 import type { PriceReading } from "@opensquadron/intel";
 import { FIXTURE_USDC, createFixtureData } from "../../../data/fixture/index.ts";
 import type { FixtureData } from "../../../data/fixture/index.ts";
+import { DEEP, SMALL } from "./poolData.ts";
 import { OBSERVED_AT, PINNED_NOW } from "../../proposals/tests/support.ts";
 
 export type Scenario =
-  | "default" | "stop" | "review" | "perp" | "oldprice" | "mismatch" | "loading" | "error" | "stale" | "slow";
+  | "depth" | "depth-first" | "depth-ambiguous" | "depth-pending" | "depth-many"
+  | "default" | "stop" | "review" | "perp" | "gap" | "oldprice" | "unknownprice" | "unflagged" | "mismatch" | "loading" | "error" | "stale" | "slow" | "obsolete";
 
 const RPC = "https://api.mainnet-beta.solana.com";
 
@@ -75,6 +77,17 @@ export function edit(scenario: Scenario): FixtureData {
   data.prices = { SOL: composite("130.00", "130.05"), [FIXTURE_USDC]: composite("1", "1") };
   const stop = swapProposal(data, "9", "127.53", true);
   const pass = swapProposal(data, "10", "129.87", false);
+  if (scenario.startsWith("depth")) {
+    data.pools[FIXTURE_USDC] = scenario === "depth-first" ? [DEEP, SMALL]
+      : scenario === "depth-ambiguous" ? [SMALL, { ...DEEP, source: "chain", observedAt: PINNED_NOW - 4_000 }, DEEP]
+      : [SMALL, DEEP];
+    if (scenario === "depth-many") stop.actions.push({
+      kind: "swap",
+      sell: { mint: FIXTURE_USDC, decimals: 6 },
+      buy: { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", decimals: 6 },
+      sellAmount: "4.000001", minBuyAmount: "1", route: "Other route",
+    });
+  }
   data.proposals.push(stop, pass);
   data.intelByIndex["9"] = served(stop, data);
   data.intelByIndex["10"] = served(pass, data);
@@ -88,11 +101,30 @@ export function edit(scenario: Scenario): FixtureData {
   data.proposals.push(paid);
   data.intelByIndex["11"] = served(paid, data).map((f) => (f.check === "recipient.novelty" ? { ...f, verdict: "review" as const, title: "First payment", code: "NEW_RECIPIENT" as const } : f));
 
+  if (scenario === "obsolete") {
+    const row = data.proposals.find(p => p.kind === "config")!;
+    row.status = "approved";
+    row.stale = true;
+    row.actions = [{ kind: "config", op: "changeThreshold", before: "", after: "2 approvals" }];
+    row.creator = data.snapshot.members.find(m => m.kind === "agent")!.key;
+    data.intelByIndex[row.index] = served(row, data);
+  }
   if (scenario === "perp") {
     for (const m of data.markets) if (m.venue === "jupiter" && m.symbol === "SOL") m.mark = composite("139.50", "139.52");
     data.intelByIndex["6"] = [];
   }
+  if (scenario === "unflagged") stop.flags = [];
+  if (scenario === "gap") {
+    data.prices.SOL = composite("130", "135.2");
+    pass.flags = [];
+  }
+  if (scenario === "unknownprice") {
+    delete data.prices.SOL;
+    data.intelByIndex["10"] = [];
+  }
   if (scenario === "oldprice") {
+    data.intelByIndex["9"] = [];
+    stop.flags = [];
     data.prices = { SOL: composite("130.00", "130.05", 360, 12), [FIXTURE_USDC]: composite("1", "1") };
   }
   if (scenario === "mismatch") data.proposals.find((p) => p.index === "9")!.read.match = false;

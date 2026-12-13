@@ -43,24 +43,41 @@ and database without starting polling. Repeated starts and closes do not create 
 | Environment variable | Default | Meaning |
 | --- | --- | --- |
 | `TELEGRAM_BOT_TOKEN` | absent | Telegram bot credential from the host secret environment |
+| `TELEGRAM_BOT_USERNAME` | absent | Public bot username ending in `bot`, without `@` |
+| `TELEGRAM_WEBHOOK_SECRET` | absent | Separate random secret of 32–256 URL-safe characters for authenticated updates |
+| `APNS_ENVIRONMENT` | absent | `sandbox` or `production`, chosen for the app build |
+| `APNS_TOPIC` | absent | App bundle identifier |
+| `APNS_TEAM_ID`, `APNS_KEY_ID` | absent | Apple developer team and signing key identifiers |
+| `APNS_PRIVATE_KEY_BASE64` | absent | Base64 of the PEM P-256 provider key from the host secret environment |
 | `FCM_SERVICE_ACCOUNT_JSON` | absent | Service account JSON containing `project_id`, `client_email` and an RSA `private_key` |
 | `HELIUS_RPC_URL` | `RPC_URL` | First watcher read endpoint |
 | `ORBITFLARE_RPC_URL` | absent | Second watcher read endpoint, with a different hostname |
 | `WATCHER_POLL_INTERVAL_MS` | `15000` | Time between completed polling cycles, from 1000 to 3600000 ms |
 
-When both notification credentials are absent or empty, the runtime is disabled: no polling,
-provider requests, notification tables or device routes are created. Configured notifications
-require two independent RPC hosts and an HTTPS `SIWS_ORIGIN`, which supplies proposal links.
-FCM tokens are obtained from Google's fixed OAuth endpoint using a service account JWT; the
+An empty setup starts without provider calls, polling or new notification tables. The public
+`GET /v1/notify/telegram/availability` then reports `available: false` and `management: false`.
+An existing notification database still permits authenticated removal when all channels are off.
+Configured notifications require two independent RPC hosts and an HTTPS `SIWS_ORIGIN`.
+FCM obtains tokens from Google's fixed OAuth endpoint using a service account JWT. The
 bounded token provider shares concurrent refreshes and refreshes one minute before expiry.
-No wallet key, signing operation, paid API or submitted chain transaction is involved.
 
-Core mounts the runtime's existing device router at `/v1` with the same database and configured
-channels. `POST /v1/devices` and `DELETE /v1/devices/:id` retain the notifier's session and membership
-checks. No separate device router or second runtime is constructed. The integration log's requested
-`src/routes/devices/index.ts` discovery adapter is a change request outside this task's permitted
-`src/core/**` paths; device registration works through the core mount in this change.
-Webhook and APNs environment configuration are outside this Telegram/FCM wiring task.
+All three Telegram settings and an authenticated webhook are required for
+[private pairing](../notify/README.md). A legacy bot token alone leaves Telegram dormant.
+Raw chat IDs cannot enroll a person. The web flow requires a member session, a private
+code and a separate confirmation. Keep webhook updates, authorization headers and
+all destination data out of proxy logs.
+
+For [Apple push](../notify-apns/README.md), supply all five APNs settings. An authorized
+member registers the app’s current token and selected events via `POST /v1/devices`.
+A change of team, topic or environment requires a fresh registration. `DELETE /v1/devices/:id`
+lets the owner remove a private destination even after leaving the squadron. If the
+registration response was lost during a token rotation, use the [owner recovery
+endpoint](../notify/README.md#delivery-and-recovery) with a protected digest.
+
+APNs, Telegram and FCM recheck membership immediately before delivery. APNs and
+Telegram send generic alerts. FCM sends only the event type and routing identifiers.
+Android verifies local preferences before displaying generic copy. A Firebase project
+change or an older unbound device requires a fresh registration.
 
 The frozen health schema has no watcher field. Its existing `providers` array now includes
 `{ id: "proposal-watcher", kind: "rpc", ok, reason }`, describing the read-side polling service.
@@ -73,9 +90,9 @@ this is watcher activity, not proof of a live chain read or physical device deli
 `notifications.test.ts` boots the real server over Unix sockets with local LiteSVM account bytes
 and fake provider sinks. It observes one new-proposal delivery, reopens the same SQLite database
 through a full server restart and proves no duplicate. It also covers an in-flight send at shutdown,
-disabled operation, listener refusal, failure health, authorized device registration, FCM-only startup
-and OAuth token signing/refresh. Live Telegram/FCM delivery remains unchecked without provider
-credentials and destinations; the offline tests establish composition and persistence only.
+disabled operation, listener refusal, failure health, authorized APNs device registration,
+authenticated Telegram pairing, revocation, FCM-only startup and OAuth token signing and
+refresh. Provider delivery and physical devices require separate authorized validation.
 
 ## Wallet sessions
 
@@ -107,6 +124,65 @@ Its lifetime is capped by an explicit expiration time in the signed message.
 Only the token's SHA-256 digest is persisted. Expired sessions, consumed proofs and rate-limit
 windows are pruned on requests. Session creation proves wallet ownership; it grants no squadron
 privilege on its own. The server never receives a wallet key or signs a human's transaction.
+
+## Connected apps
+
+The remote MCP endpoint is `/mcp` on `MCP_ISSUER`, which defaults to `SIWS_ORIGIN`.
+OAuth runs under `/oauth`. Both discovery documents live under `/.well-known`.
+The member session manages connected clients at `/v1/mcp/clients`. Wallet review links
+always point to the web application on `SIWS_ORIGIN`.
+
+Hosted reads use the one squadron in the connection's consent. Even the squadron list
+reads just that account. It calculates pending proposals and current health from the
+chain. The server checks active policy signatures against current voting members
+and the threshold. With no approved policy, `get_policies` still returns the on-chain
+settings checks. A missing price, stale feed or obsolete approval cannot yield a clean
+compliance result. A memo alone cannot identify an agent. A run link requires a matching
+agent creator, squadron, proposal index and stored proposal record. The hosted service
+reports this association for review. OpenSquadron separately verifies the creation
+transaction, run memo and stored plan.
+
+Portfolio totals cover the known vaults, supported Jupiter markets and each
+vault's primary Phoenix trader. `get_positions` lists open legs. A trader with
+no open leg can still hold margin or debt. The treasury card names that signed
+amount by vault. Only USDC in vaults counts toward runway in this projection.
+Missing or conflicting venue evidence prevents a complete valuation.
+
+`READ_VAULT_INDEXES` names additional vaults for the hosted reads, briefings,
+audits and policy monitoring. Use comma-separated indexes from 0 through 255.
+Only vault 0 and vaults identified by spending limits are discovered automatically.
+An extra monitored vault outside the independently verified proposal scope
+keeps the watch advisory. The run explains why no proposal was sent.
+
+`analyze_proposal` uses the same payment share as the proposal review route and agent
+auditor. It includes net equity at the venues covered by the read service and checks
+the age of all observations after market lookups. Missing or stale account evidence
+leaves a payment share unavailable and the card requests review.
+
+`simulate_hedge` estimates the change to short exposure on Jupiter using the actual spot
+balance and existing short positions. The preview rounds size toward zero at USD6 precision.
+An increase uses a fully collateralized size to look up the fee. A decrease requires a
+verified full-close fee on a single position. Mixed directions, pending fills and partial
+closes without a fee quote are unavailable. The preview gives no assurance of a fill.
+
+Transfers, swaps and perp orders produce a wallet review link valid for five minutes.
+The fragment contains the canonical request and its deadline. The server checks the
+selected vault, recipient and exact raw amounts where applicable. It reads the relevant
+balance even when an unrelated holding cannot be priced. A swap preview uses the G-S1
+allowlist and decodes the route. If no current route can be checked, the card requests
+a fresh quote in the app. A perp preview without collateral or slippage leaves those
+choices to the composer. All drafts require review. A price check can raise a stop.
+
+Wallet swap drafts accept 0 through 200 whole basis points. Omitting the limit uses
+50 basis points. Zero requires the full quoted amount. An unavailable quote never
+changes the requested limit. Transfer memos must fit 64 UTF-16 code units on one
+line without surrounding whitespace, malformed Unicode or control characters.
+The server refuses unsupported terms before looking up the requested balance.
+
+The app rebuilds the proposal, verifies the live accounts and requests fresh wallet
+authorization. This server path never passes caller-selected actions to the agent,
+signs a transaction, votes or executes. A confirmed wallet card keeps its original
+deadline if an agent becomes eligible later.
 
 ## Router registration and authorization
 

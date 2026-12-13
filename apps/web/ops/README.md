@@ -1,9 +1,8 @@
 # OpenSquadron web operations
 
 Private loopback deployment assets for `@opensquadron/web` (`apps/web`). The web
-container serves the static Vite single-page application and reverse-proxies all
-`/v1` API paths to the local `@opensquadron/server` container on
-`127.0.0.1:27461`.
+container serves the Vite application and proxies API, MCP and OAuth requests
+to the local `@opensquadron/server` container on `127.0.0.1:27461`.
 
 Human signing stays on each device: the browser decodes transactions locally and
 compares accounts byte for byte from two independent RPC endpoints (by default
@@ -25,7 +24,28 @@ To keep browser traffic on one origin:
   existing API server on `127.0.0.1:27461` without modifying `opensquadron-server`.
 - Requests to `/v1` and `/v1/*` are reverse-proxied to `127.0.0.1:27461` with
   `flush_interval -1` (unbuffered streaming for server-sent events) and full
-  WebSocket and header/cookie pass-through.
+  WebSocket support. The compatibility prefix `/api/v1` maps to `/v1` without
+  changing the method, query or body.
+
+## Hosted connections
+
+Clients connect to `https://app.opensquadron.com/mcp`. The web proxy routes
+`/.well-known/oauth-protected-resource`, `/.well-known/oauth-authorization-server`,
+registration, consent, authorization, token exchange and revocation to the same
+server. Unknown `/oauth/`, `/mcp/` and `/api/` paths return 404. App navigation
+and Android `/.well-known/assetlinks.json` continue to use the static bundle.
+
+Use `https://app.opensquadron.com` as the origin for `VITE_SERVER_URL` and
+`SIWS_ORIGIN`. Leave `MCP_ISSUER` blank so discovery uses that origin. Avoid a
+path suffix in all three settings. Enable `MCP_TRUST_PROXY=true` on the server
+only behind the trusted HTTPS tunnel and this loopback proxy. The proxy sets
+the forwarded host and protocol for OAuth cookies and consent redirects.
+External connectors that encounter a Cloudflare Access login redirect cannot
+complete discovery until public access is approved.
+
+With Caddy v2 installed, run `node --test apps/server/ops/routes.test.ts` from
+the repository root for a local round trip. It uses temporary loopback ports,
+an in-memory database and a temporary test wallet.
 
 ## Files
 
@@ -33,7 +53,7 @@ To keep browser traffic on one origin:
 | --- | --- |
 | `Dockerfile` | Multi-stage build: Node 24 compiles `@opensquadron/web`, then `caddy:2-alpine` serves `/srv` as non-root uid/gid 10001 |
 | `Dockerfile.dockerignore` | Excludes `.git`, `node_modules`, mobile trees, server code and tests while keeping `docs/decisions/owner.json` and `proof/` |
-| `Caddyfile` | Loopback-only (`127.0.0.1:27462`) static server, SPA fallback, cache rules, security headers from `apps/web/public/_headers`, `/healthz`, and `/v1/*` proxy to `127.0.0.1:27461` |
+| `Caddyfile` | Loopback-only (`127.0.0.1:27462`) static server, SPA fallback, cache rules, security headers from `apps/web/public/_headers`, `/healthz`, and API, MCP and OAuth proxy to `127.0.0.1:27461` |
 | `compose.yml` | Single-service Compose project `opensquadron-web` (`container_name: opensquadron-web`, host network, read-only rootfs, dropped capabilities, `unless-stopped`) |
 | `cloudflared-ingress.example.yml` | Tunnel ingress rule for `app.opensquadron.com` pointing to `http://127.0.0.1:27462` |
 | `health.sh` | Probes `127.0.0.1:27462/healthz` and optional HTTPS hosts (with Cloudflare Access service-token headers via stdin); prints one `PASS` or `FAIL` line |
@@ -68,7 +88,38 @@ read by `apps/web`:
   `/proof`, `/s/<multisig>/positions`, or unknown browser paths handled by the
   in-app not-found view): serve `/index.html` with `Cache-Control: no-cache`.
 
-## Operator steps
+## Use a recorded web image
+
+For a release or rollback, use the [paired release procedure](../../../ops/deployment/README.md)
+with Node 24, Docker Compose v2, a trusted SHA-256 of the change file and a
+fresh inventory. Keep both images locally. From the approved checkout, preview
+the candidate and separately authorize the change before applying it.
+
+```sh
+apps/web/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" inventory.json preflight
+apps/web/ops/deploy.sh --apply --release change.json "$APPROVED_SHA256" inventory.json preflight
+```
+
+The script checks the active container, local image IDs and Compose's resolved
+image. Build variables such as `VITE_SERVER_URL` were compiled into the selected
+image. Compose creates a stopped replacement with `--no-build --pull never`. The
+script checks its image ID before starting that exact container and again after
+the seven local checks. A release never invokes the checkout build or `--pull`.
+
+If a fallback is separately authorized, use fresh rollback observations and
+the same pinned plan. Keep the normal log and free-space protections.
+
+```sh
+apps/web/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" rollback.json rollback
+apps/web/ops/deploy.sh --apply --release change.json "$APPROVED_SHA256" rollback.json rollback
+```
+
+An error can leave a stopped replacement. Inspect the observed state before
+any further action. Verify the pair with `postflight` or `recovered` as applicable.
+Local fixture tests exercise the scripts with stub commands. The operator still
+needs to verify Compose support, the real images, routing and public health.
+
+## Operator steps for a checkout build
 
 `app.opensquadron.com` sits behind Cloudflare Access until launch. Nothing in
 `deploy.sh` edits cloudflared, DNS, firewall, or host proxies.

@@ -61,6 +61,9 @@ class MwaWalletTransportTest {
         var onSignTransactions: (Array<ByteArray>) -> MobileWalletAdapterClient.SignPayloadsResult = { payloads ->
             MobileWalletAdapterClient.SignPayloadsResult(payloads)
         },
+        var onMessage: (Array<ByteArray>, Array<ByteArray>) -> MobileWalletAdapterClient.SignMessagesResult = { _, _ ->
+            error("Unexpected message signing")
+        },
     ) : AdapterOperations {
         @Deprecated("Deprecated in MWA 2.0")
         override suspend fun authorize(
@@ -104,7 +107,7 @@ class MwaWalletTransportTest {
         override suspend fun signMessagesDetached(
             messages: Array<ByteArray>,
             addresses: Array<ByteArray>,
-        ): MobileWalletAdapterClient.SignMessagesResult = error("unused")
+        ): MobileWalletAdapterClient.SignMessagesResult = onMessage(messages, addresses)
 
         override suspend fun signTransactions(
             transactions: Array<ByteArray>,
@@ -165,6 +168,12 @@ class MwaWalletTransportTest {
         assertNull(MwaWalletTransport.validHttpsEndpointPrefix("solana-wallet:/v1/associate/local"))
         assertNull(MwaWalletTransport.validHttpsEndpointPrefix("   "))
         assertNull(MwaWalletTransport.validHttpsEndpointPrefix(null))
+        assertNull(MwaWalletTransport.validHttpsEndpointPrefix("https://user@wallet.example/mwa"))
+        assertNull(MwaWalletTransport.validHttpsEndpointPrefix("https:///path"))
+        assertNull(MwaWalletTransport.validHttpsEndpointPrefix("https://wallet.example/mwa#fragment"))
+        assertFailsWith<WalletFailure.NoWallet> {
+            MwaWalletTransport.aimIntent(Intent().setPackage("another.app"), WalletApp.SEED_VAULT_PACKAGE)
+        }
 
         val scenario = LocalAssociationScenario(5_000)
         try {
@@ -187,6 +196,39 @@ class MwaWalletTransportTest {
         } finally {
             scenario.close()
         }
+    }
+
+    @Test fun memberProofSendsOneReviewedMessageToTheConnectedAccountAndHonorsRejection() = runTest {
+        val now = 1_796_460_000_001L
+        val proof = MemberAlertSignIn.create(signer.address, WalletTestData.keyPair(99).address, MemberAlertSignIn.API, now)
+        var requests = 0
+        val operations = FakeAdapterOperations(
+            onAuthorizeV2 = { uri, _, _, chain, authToken ->
+                assertEquals(MemberAlertSignIn.APP, uri.toString())
+                assertEquals(SOLANA_MAINNET, chain)
+                assertEquals("connected", authToken)
+                authResult("renewed", arrayOf(authorizedAccount(signer.publicKey, "Member")), null)
+            },
+            onMessage = { messages, addresses ->
+                requests++
+                assertContentEquals(proof.message.toByteArray(), messages.single())
+                assertContentEquals(signer.publicKey, addresses.single())
+                throw ExecutionException(JsonRpc20Client.JsonRpc20RemoteException(
+                    ProtocolContract.ERROR_NOT_SIGNED, "User declined", null))
+            },
+            onSignAndSend = { error("Unexpected transaction submission") },
+            onSignTransactions = { error("Unexpected transaction signature") },
+        )
+        val transport = MwaWalletTransport(
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            handleFactory = { _, _ -> FakeHandle(SessionProperties.ProtocolVersion.V1, operations) },
+        )
+        transport.attach { _, _ -> }
+        val store = MemoryAuthorizationStore(Authorization("com.solanamobile.seedvault", signer,
+            "connected", null, WalletCapabilities(1, setOf(TxVersion.V0), true, true)))
+        val bridge = WalletBridge(transport, { _, _, _ -> error("Unexpected transaction review") }, store)
+        assertFailsWith<WalletFailure.Declined> { bridge.authenticateAlerts(proof, { now }) { true } }
+        assertEquals(1, requests)
     }
 
     @Test
@@ -406,6 +448,34 @@ class MwaWalletTransportTest {
         assertIs<WalletFailure.Other>(MwaWalletTransport.mapMwaFailure(ExecutionException(IOException("broken pipe"))))
         assertIs<WalletFailure.InvalidPayload>(MwaWalletTransport.mapMwaFailure(ExecutionException(invalidPayloadsException())))
         assertIs<WalletFailure.NotSubmitted>(MwaWalletTransport.mapMwaFailure(ExecutionException(notSubmittedException())))
+    }
+
+    @Test fun aCancelledActivityCannotReturnCredentialsEvenIfTheAdapterCompletes() = runTest {
+        var reject: ((Int) -> Unit)? = null
+        var capabilities = 0
+        val ops = FakeAdapterOperations(
+            onAuthorizeV2 = { _, _, _, _, _ ->
+                requireNotNull(reject)(Activity.RESULT_CANCELED)
+                authResult("late", arrayOf(authorizedAccount(signer.publicKey, "Member")), null)
+            },
+            onCapabilities = { capabilities++; error("Cancelled request") },
+        )
+        val handle = FakeHandle(operations = ops)
+        val transport = MwaWalletTransport(
+            ioDispatcher = StandardTestDispatcher(testScheduler), handleFactory = { _, _ -> handle },
+        )
+        transport.attach { intent, callback ->
+            assertEquals(WalletApp.SEED_VAULT_PACKAGE, intent.`package`)
+            reject = callback
+        }
+        val store = MemoryAuthorizationStore()
+        val bridge = WalletBridge(transport, { _, _, _ -> error("No transaction") }, store)
+        val wallet = WalletApp(WalletApp.SEED_VAULT_PACKAGE, WalletApp.SEED_VAULT_WALLET, true)
+        assertIs<ConnectOutcome.Declined>(bridge.connect(wallet))
+        assertNull(store.load())
+        assertEquals(0, capabilities)
+        assertEquals(1, handle.asyncClosedCount)
+        assertEquals(1, handle.closedCount)
     }
 
     companion object {

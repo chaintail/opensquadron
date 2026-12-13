@@ -10,7 +10,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { AddressSchema, BriefingSchema, SHA256_HEX_PATTERN, SigSchema, UnixMsSchema } from "@opensquadron/contracts";
+import { AddressSchema, BriefingSchema, SHA256_HEX_PATTERN, SigSchema, U64Schema, UnixMsSchema } from "@opensquadron/contracts";
 import type {
   Address, Briefing, FindingVerdict, MarketData, PerpsVenue, PreparedTx, ProposalView, PushType,
   Rpc, RpcClient, Severity, Sig, SignIntent, SquadsBuilders, SquadronSnapshot, U64, UnixMs,
@@ -44,6 +44,7 @@ import {
   RunRpcBudgetError,
   RunTimeoutError,
   createRuleProvider,
+  readTreasury,
   parseAuditProposalKey,
   parseAuditRunId,
   validateWebOrigin,
@@ -58,6 +59,7 @@ import type {
 import {
   AgentRunner,
   DEFAULT_SCHEDULE_INTERVAL_MS,
+  MAX_WATCHER_AUDIT_HINTS,
   FileBriefingStore,
   MemoryBriefingStore,
   ProposalAuditor,
@@ -69,11 +71,12 @@ import {
   makeRunId,
   runBriefingDuty,
   verifyOnChainAgentPermissions,
+  watcherProposalIndex,
 } from "@opensquadron/agent/server";
 import type { DraftStepSigner, GuardedSignature } from "@opensquadron/agent/server";
 import { canReplacePendingPolicy, checkPolicy, checkPolicyThreshold } from "@opensquadron/policy";
 import type { PolicySignature } from "@opensquadron/policy";
-import { decodeMultisig, loadProposals, squadronSnapshot } from "@opensquadron/squads";
+import { loadProposalHistory, loadSquadron, squadronSnapshot } from "@opensquadron/squads";
 import { HttpError } from "../../core/errors.ts";
 import { validateAgentSquadrons } from "../../core/config.ts";
 import type { CoreServices } from "../../core/app.ts";
@@ -266,6 +269,12 @@ export const AgentStateViewSchema = AgentViewSchema.extend({
   policyApproval: AgentPolicyApprovalSchema.optional(),
   pendingPolicyApproval: PendingPolicyApprovalSchema.nullable().optional(),
   policySummary: AgentPolicySummarySchema.optional(),
+  runReceipt: z.strictObject({
+    state: z.literal("recorded"),
+    runId: AgentRunRecordSchema.shape.runId,
+    at: UnixMsSchema,
+    statusRead: z.enum(["before", "after"]),
+  }).optional(),
 });
 export type AgentStateView = z.infer<typeof AgentStateViewSchema>;
 
@@ -314,6 +323,8 @@ export interface AgentHostOptions {
   keys: AgentKeyServiceLike | null;
   store?: AgentHostStore;
   source?: TreasurySource;
+  /** Additional observed vaults. This does not authorize new proposal sources. */
+  readVaultIndexes?: readonly number[];
   coingecko?: MarketData;
   /** Composite or single market source passed to the proposal auditor and briefing fallback. */
   market?: AuditMarketSource | CompositeMarket;
@@ -340,7 +351,7 @@ export interface AgentHostOptions {
   briefingsDir?: string;
   /** Minimum interval between scheduled briefings per squadron in milliseconds (default 24 h). */
   briefingIntervalMs?: number;
-  /** Optional proposal loader for briefing runs (defaults to `loadProposals`). */
+  /** Optional briefing projection. Return null unless all open decisions and recent activity are available. */
   briefingProposals?: (multisig: Address, snapshot: SquadronSnapshot | null) => Promise<ProposalView[] | null> | ProposalView[] | null;
   /** Optional discovery callbacks for squadrons subscribed to `audit.verdict` without an agent key. */
   auditSquadrons?: () => Address[];
@@ -410,6 +421,10 @@ function viewProvider(llm: NamedLlmProvider): { mode: "rule" | "model"; provider
   if (llm.providerId === "none") return { mode: "rule", provider: "none" };
   const provider: LlmProviderId = llm.providerId === "anthropic" ? "anthropic" : "openai-compatible";
   return { mode: "model", provider, ...(llm.model ? { model: llm.model } : {}) };
+}
+
+function runUncertain(): HttpError {
+  return new HttpError(503, "AGENT_RUN_UNCERTAIN", "The run could not be confirmed. Check the run history before trying again.");
 }
 
 function keyErrorToHttp(error: unknown): never {
@@ -800,6 +815,7 @@ export class AgentHost {
   readonly #auditRpc: AuditReadOnlyRpc;
   readonly #keys: AgentKeyServiceLike | null;
   readonly #source: TreasurySource;
+  readonly #readVaultIndexes: number[];
   readonly #coingecko: MarketData | undefined;
   readonly #market: AuditMarketSource | CompositeMarket | undefined;
   readonly #auditCoingeckoSource: AuditCoinGeckoSource | undefined;
@@ -833,8 +849,12 @@ export class AgentHost {
   readonly #hooks: RunnerHooks | undefined;
   readonly #runners = new Map<Address, AgentRunner>();
   readonly #auditors = new Map<Address, { auditor: ProposalAuditor; agentKey: Address | undefined }>();
+  readonly #watcherAuditHints = new Map<Address, Set<string>>();
   readonly #briefingQueues = new Map<Address, Promise<unknown>>();
   readonly #policyLocks = new Map<Address, Promise<unknown>>();
+  readonly #agentRevisions = new Map<Address, number>();
+  readonly #editingAgents = new Set<Address>();
+  readonly #provisionalSettings = new Set<Address>();
   readonly #lastBriefingAttempt = new Map<Address, UnixMs>();
   readonly #watchContext = new AsyncLocalStorage<HostExecContext>();
   readonly #auditContext = new AsyncLocalStorage<HostExecContext>();
@@ -893,7 +913,13 @@ export class AgentHost {
     this.#cmc = options.cmc;
     this.#webOrigin = options.webOrigin ?? core.config.siwsOrigin;
     this.#auditLoadProposals = options.auditLoadProposals;
-    this.#auditLoadSquadron = options.auditLoadSquadron;
+    this.#readVaultIndexes = [...new Set(options.readVaultIndexes ?? [])];
+    if (this.#readVaultIndexes.some(index => !Number.isInteger(index) || index < 0 || index > 255)) {
+      throw new Error("Invalid READ_VAULT_INDEXES");
+    }
+    this.#auditLoadSquadron = options.auditLoadSquadron ?? (this.#readVaultIndexes.length
+      ? (rpc, multisig) => loadSquadron(rpc as Rpc, multisig, { vaultIndexes: this.#readVaultIndexes })
+      : undefined);
     this.#auditTokenCheckOptions = options.auditTokenCheckOptions;
     this.#auditSimulate = options.auditSimulate;
     this.#briefingIntervalMs = options.briefingIntervalMs ?? DEFAULT_BRIEFING_INTERVAL_MS;
@@ -1059,6 +1085,7 @@ export class AgentHost {
       });
     };
     this.#source = options.source ?? createAgentTreasurySource(this.#wrapRpcForContext(this.#rpc, this.#watchContext), {
+      vaultIndexes: this.#readVaultIndexes,
       agentKeyFor: (multisig) => this.#keys?.get(multisig)?.address,
       ...(this.#venues.length > 0 ? { venues: this.#venues } : {}),
       now: this.#now,
@@ -1602,41 +1629,156 @@ export class AgentHost {
     return AgentCreatedSchema.parse({ agent, addMember: issued.addMember });
   }
 
-  async patchAgent(multisig: Address, patch: AgentPatch): Promise<AgentStateView> {
+  /** Captured before route membership checks, even for an already-paused key. */
+  agentRevision(multisig: Address): number {
+    return this.#agentRevisions.get(multisig) ?? 0;
+  }
+
+  async patchAgent(
+    multisig: Address,
+    patch: AgentPatch,
+    options: { principal?: Address; revision?: number; assertSession?: () => void } = {},
+  ): Promise<AgentStateView> {
     this.#requireOffered(multisig);
-    if (!this.#keys) {
-      throw new HttpError(503, "AGENT_UNAVAILABLE", "The agent key service is not configured.");
-    }
-    let key = this.#safeGetKey(multisig);
+    if (!this.#keys) throw new HttpError(503, "AGENT_UNAVAILABLE", "The agent key service is not configured.");
+    const key = this.#safeGetKey(multisig);
     if (!key) throw new HttpError(404, "AGENT_NOT_FOUND", "This squadron has no agent key.");
-    const isPurePause = patch.paused === true && patch.duties === undefined && patch.runNow === undefined;
-    if (isPurePause) {
-      // AG-21 & AG-24 point 4: pure pause NEVER touches agent run slots, agent RPC budgets, or
-      // outbound chain reads — it persists the paused state immediately and returns locally.
-      if (!key.paused) {
-        try {
-          key = this.#keys.setPaused(multisig, true);
-        } catch (error) {
-          keyErrorToHttp(error);
-        }
-      }
-      return this.#buildView(multisig, key, { skipChainReads: true });
+    if (patch.paused === true && patch.runNow === true) {
+      throw new HttpError(400, "INVALID_REQUEST", "Cannot pause and run the agent in the same request.");
     }
-    if (patch.paused !== undefined) {
+    if (patch.paused === true && patch.duties === undefined && patch.runNow === undefined) {
+      // The route has verified the member. Never queue an emergency pause behind a status read or run.
+      // A repeated pause also supersedes earlier requests still checking membership or readiness.
+      this.#agentRevisions.set(multisig, this.agentRevision(multisig) + 1);
       try {
-        key = this.#keys.setPaused(multisig, patch.paused);
+        const stopped = key.paused ? key : this.#keys.setPaused(multisig, true);
+        return this.#buildView(multisig, stopped, { skipChainReads: true });
       } catch (error) {
         keyErrorToHttp(error);
       }
     }
-    if (patch.duties !== undefined) {
-      this.store.saveProfile(multisig, { duties: patch.duties, updatedAt: this.#now() });
+
+    const revision = options.revision ?? this.agentRevision(multisig);
+    const checkCurrent = () => {
+      if (revision !== this.agentRevision(multisig)) {
+        throw new HttpError(409, "AGENT_CHANGED", "Agent settings changed. Review the current settings first.");
+      }
+    };
+    checkCurrent();
+    const priorProfile = this.store.getProfile(multisig);
+    const previous = priorProfile?.duties ?? DEFAULT_AGENT_DUTIES;
+    const duties = [...new Set(patch.duties ?? previous)];
+    const added = duties.some(d => !previous.includes(d));
+    const changeDuties = added || duties.length !== previous.length;
+    const paused = patch.paused ?? key.paused;
+    const resume = key.paused && !paused;
+    const run = patch.runNow === true;
+    if (run && paused) throw new HttpError(409, "AGENT_PAUSED", "Resume the agent before starting a run.");
+    if (this.#editingAgents.has(multisig)) throw new HttpError(409, "AGENT_BUSY", "Another member request is in progress.");
+    this.#editingAgents.add(multisig);
+    try {
+      // This is also the full acknowledgement for a settings-only write. No
+      // fallible network work follows that write, even on a repeated request.
+      const before = await this.#buildView(multisig, key, {
+        ...(options.principal ? { principal: options.principal } : {}),
+        requireProposer: resume || added || run,
+      });
+      checkCurrent();
+      options.assertSession?.();
+      const current = this.#safeGetKey(multisig);
+      if (!current || current.address !== key.address || current.paused !== key.paused ||
+          current.updatedAt !== key.updatedAt || JSON.stringify(this.store.getProfile(multisig)) !== JSON.stringify(priorProfile)) {
+        throw new HttpError(409, "AGENT_CHANGED", "Agent settings changed. Review the current settings first.");
+      }
+      if ((resume || added) && duties.includes("watch") && (before.policyApproval?.state !== "approved" ||
+          before.policyApproval.policyHash !== this.store.getActivePolicy(multisig)?.hash)) {
+        throw new HttpError(409, "POLICY_REQUIRED", "Verify an approved policy before enabling automatic watch runs.");
+      }
+      // A manual run with a pending policy can produce advice only. The runner
+      // verifies the policy again and enforces the signed proposal limits.
+      if (run && !this.store.getActivePolicy(multisig) && !this.getPendingPolicy(multisig)) {
+        throw new HttpError(409, "POLICY_REQUIRED", "A member-signed policy is required before running the agent.");
+      }
+      if (run && this.#watchCoalescer.isBusy(multisig)) {
+        throw new HttpError(409, "AGENT_BUSY", "A run is already in progress. Check the run history.");
+      }
+      const next = AgentStateViewSchema.parse({
+        ...before, duties: changeDuties ? duties : before.duties,
+        state: paused ? "paused" : resume ? "active" : before.state,
+      });
+      if (!run && !changeDuties && paused === key.paused) return next;
+      this.#agentRevisions.set(multisig, revision + 1);
+      if (run && (resume || changeDuties)) this.#provisionalSettings.add(multisig);
+      // The key and profile have separate stores. Write the profile first so
+      // a failed profile save cannot accidentally resume a paused key.
+      if (changeDuties) this.store.saveProfile(multisig, { duties, updatedAt: this.#now() });
+      const restoreSettings = () => {
+        // A key write can fail while syncing the directory after replacement.
+        // Never resume here. A pause that arrived during the run always wins.
+        try {
+          if (resume) {
+            const latest = this.#safeGetKey(multisig);
+            if (latest?.address === key.address && !latest.paused) this.#keys!.setPaused(multisig, true);
+          }
+        } finally {
+          if (changeDuties) this.store.restoreProfile(multisig, priorProfile);
+        }
+      };
+      if (key.paused !== paused) {
+        try {
+          this.#keys.setPaused(multisig, paused);
+        } catch (error) {
+          restoreSettings();
+          keyErrorToHttp(error);
+        }
+      }
+      if (!run) return next;
+
+      try {
+        const record = await this.runNow(multisig);
+        return await this.#acknowledgeRun(key, next, record);
+      } catch (error) {
+        try {
+          restoreSettings();
+        } catch {
+          throw runUncertain();
+        }
+        if (error instanceof HttpError && error.status < 500) throw error;
+        throw runUncertain();
+      }
+    } finally {
+      this.#provisionalSettings.delete(multisig);
+      this.#editingAgents.delete(multisig);
     }
-    if (patch.runNow === true) {
-      await this.runNow(multisig);
+  }
+
+  async #acknowledgeRun(key: AgentKeyInfo, before: AgentStateView, record: AgentRunRecord): Promise<AgentStateView> {
+    const { multisig } = key;
+    // A concurrent audit can share this run's timestamp or finish more recently.
+    // Never infer the requested run from the most recent row.
+    const { runId, at } = record;
+    let stored: AgentRunRecord | null;
+    try { stored = this.store.getRun(multisig, runId); } catch { throw runUncertain(); }
+    if (!stored || stored.trigger !== "runNow" || stored.at !== at || record.multisig !== multisig ||
+        stored.multisig !== multisig || stored.runId !== runId || record.trigger !== stored.trigger) throw runUncertain();
+    const receipt = { state: "recorded" as const, runId, at };
+    try {
+      const after = await this.#buildView(multisig, key);
+      return { ...after, lastRunId: runId, lastRunAt: at, runReceipt: { ...receipt, statusRead: "after" } };
+    } catch {
+      // The run is durable. A later balance or policy outage must not suggest
+      // that it failed. Keep the preflight snapshot explicitly marked as such
+      // and omit policy evidence, which cannot authorize a later action.
+      const { policyApproval, pendingPolicyApproval, policySummary, ...snapshot } = before;
+      try {
+        if (this.#safeGetKey(multisig)?.paused) snapshot.state = "paused";
+        snapshot.proposalsCreated = this.store.stats(multisig).proposalsCreated;
+      } catch { /* The expressly marked preflight snapshot is still available. */ }
+      return {
+        ...snapshot,
+        lastRunId: runId, lastRunAt: at, runReceipt: { ...receipt, statusRead: "before" },
+      };
     }
-    const freshKey = this.#safeGetKey(multisig) ?? key;
-    return this.#buildView(multisig, freshKey);
   }
 
   // ---- Run & briefing reads ----
@@ -1649,6 +1791,11 @@ export class AgentHost {
   getRun(multisig: Address, runId: string): AgentRunRecord | null {
     this.#requireOffered(multisig);
     return this.store.getRun(multisig, runId);
+  }
+
+  getRunForProposal(multisig: Address, index: U64): AgentRunRecord | null {
+    this.#requireOffered(multisig);
+    return this.store.getRunForProposal(multisig, index);
   }
 
   async listBriefings(multisig: Address, options: ListBriefingsOptions = {}): Promise<Briefing[]> {
@@ -1717,7 +1864,11 @@ export class AgentHost {
    */
   async runBriefing(multisig: Address): Promise<RenderedBriefing> {
     this.#requireOffered(multisig);
-    const execute = (): Promise<RenderedBriefing> => this.#executeBriefing(multisig);
+    return this.#queueBriefing(multisig);
+  }
+
+  #queueBriefing(multisig: Address, signal?: AbortSignal): Promise<RenderedBriefing> {
+    const execute = () => this.#executeBriefing(multisig, signal ?? AbortSignal.timeout(this.#pollSquadronTimeoutMs));
     const prev = this.#briefingQueues.get(multisig) ?? Promise.resolve();
     const next = prev.then(execute, execute);
     const settled = next.then(() => undefined, () => undefined);
@@ -1788,8 +1939,10 @@ export class AgentHost {
         const value = Reflect.get(target, prop, target);
         if (typeof value !== "function") return value;
         const cost = prop === "readVerified" ? 2 : 1;
-        return (...args: unknown[]) =>
-          this.#withExecContext(ctxStore, () => Promise.resolve(value.apply(target, args)), cost);
+        return (...args: unknown[]) => {
+          const active = this.#auditContext.getStore() ? this.#auditContext : ctxStore;
+          return this.#withExecContext(active, () => Promise.resolve(value.apply(target, args)), cost);
+        };
       },
     });
   }
@@ -1839,8 +1992,18 @@ export class AgentHost {
   #scheduleAudit(
     multisig: Address,
     trigger: string,
-    options: { bypassMinInterval?: boolean } = {},
+    options: { bypassMinInterval?: boolean; detail?: string } = {},
   ): Promise<AuditScanResult | null> {
+    const index = watcherProposalIndex(options.detail);
+    if (index) {
+      // Retain the oldest exact hints across a burst. The ordinary scan already covers recent rows.
+      const hints = this.#watcherAuditHints.get(multisig) ?? new Set<string>();
+      hints.add(index);
+      if (hints.size > MAX_WATCHER_AUDIT_HINTS) {
+        hints.delete([...hints].reduce((a, b) => BigInt(a) > BigInt(b) ? a : b));
+      }
+      this.#watcherAuditHints.set(multisig, hints);
+    }
     const squadronBudget = this.#squadronBudgetFor(multisig);
     return this.#auditCoalescer.enqueue(
       multisig,
@@ -1850,10 +2013,12 @@ export class AgentHost {
           { signal, deadlineMs: this.#auditDeadlineMs, kind: "audit", budget: squadronBudget },
           async () => {
             const key = this.#safeGetKey(multisig);
-            if (key?.paused) return null;
+            if (key?.paused || !this.#dutiesFor(multisig, { allowImplicitAudit: true }).includes("audit")) return null;
             const auditor = await this.#auditorFor(multisig);
             if (!auditor) return null;
-            return auditor.scan(activeTrigger);
+            const hints = this.#watcherAuditHints.get(multisig);
+            this.#watcherAuditHints.delete(multisig);
+            return auditor.scan(activeTrigger, hints ? [...hints] : []);
           },
         ),
       {
@@ -1876,7 +2041,7 @@ export class AgentHost {
     if (key?.paused) return;
     const duties = this.#dutiesFor(event.multisig, { allowImplicitAudit: event.kind === "watcher.proposal" });
     if (event.kind === "watcher.proposal" && duties.includes("audit")) {
-      void this.#scheduleAudit(event.multisig, "watcher.proposal").catch(() => undefined);
+      void this.#scheduleAudit(event.multisig, "watcher.proposal", { detail: event.detail }).catch(() => undefined);
     }
     if (this.#keys && key && duties.includes("watch") && (this.store.getActivePolicy(event.multisig) || this.getPendingPolicy(event.multisig))) {
       const trigger = event.detail ? `${event.kind}:${event.detail}` : event.kind;
@@ -1897,7 +2062,7 @@ export class AgentHost {
     let auditRecord: AgentRunRecord | null = null;
     if (event.kind === "watcher.proposal" && duties.includes("audit")) {
       try {
-        const auditRes = await this.#scheduleAudit(event.multisig, "watcher.proposal");
+        const auditRes = await this.#scheduleAudit(event.multisig, "watcher.proposal", { detail: event.detail });
         auditRecord = auditRes?.audited.at(-1)?.record ?? null;
       } catch {
         // Isolate audit errors so watch-duty triggers still proceed cleanly.
@@ -1936,6 +2101,7 @@ export class AgentHost {
       const duties = this.#dutiesFor(multisig);
       let timedOut = false;
       let watchAttempted = false;
+      const briefing = new AbortController();
 
       const work = (async () => {
         if (
@@ -1963,6 +2129,7 @@ export class AgentHost {
           }
         }
 
+        if (timedOut || this.#safeGetKey(multisig)?.paused) return;
         if (duties.includes("audit") && !this.#auditCoalescer.isBusy(multisig)) {
           try {
             await this.#scheduleAudit(multisig, "schedule");
@@ -1971,9 +2138,10 @@ export class AgentHost {
           }
         }
 
-        if (duties.includes("briefing")) {
+        if (timedOut || this.#safeGetKey(multisig)?.paused) return;
+        if (duties.includes("briefing") && this.#dutiesFor(multisig).includes("briefing")) {
           try {
-            await this.#maybeRunScheduledBriefing(multisig);
+            await this.#maybeRunScheduledBriefing(multisig, briefing.signal);
           } catch {
             // Briefing failures are isolated per squadron and must not halt the schedule loop.
           }
@@ -1989,6 +2157,7 @@ export class AgentHost {
         const outcome = await Promise.race([work.then(() => "done" as const), timeoutPromise]);
         if (outcome === "timeout") {
           timedOut = true;
+          briefing.abort();
           if (watchAttempted) {
             result.squadrons++;
             result.errors.push(multisig);
@@ -2115,6 +2284,8 @@ export class AgentHost {
   }
 
   #dutiesFor(multisig: Address, options: { allowImplicitAudit?: boolean } = {}): readonly AgentDuty[] {
+    // A combined resume/settings + run must not start scheduled work until the run succeeds.
+    if (this.#provisionalSettings.has(multisig)) return [];
     const profile = this.store.getProfile(multisig);
     if (profile) return profile.duties;
     if (this.#safeGetKey(multisig) || this.store.getActivePolicy(multisig) || this.getPendingPolicy(multisig)) return DEFAULT_AGENT_DUTIES;
@@ -2166,21 +2337,24 @@ export class AgentHost {
       notify: this.#auditNotify,
       webOrigin: this.#webOrigin,
       ...(agentKey ? { agentKeys: [agentKey] } : {}),
-      balances: async (snapshot) => {
-        const raw = await this.#withExecContext(this.#auditContext, () => this.#source.balances(snapshot));
-        if (!auditMarket) return raw;
-        const held = [...new Set(raw.filter((b) => b.holder === "vault" && b.amount !== "0" && !b.price).map((b) => b.asset.mint))];
-        if (held.length === 0) return raw;
-        try {
-          const prices = await auditMarket.prices(held);
-          return raw.map((b) => {
-            if (b.price || b.holder !== "vault") return b;
-            const reading = prices[b.asset.mint];
-            return reading ? { ...b, price: reading } : b;
-          });
-        } catch {
-          return raw;
-        }
+      treasury: async (snapshot) => {
+        const source = this.#source;
+        const read = await this.#withExecContext(this.#auditContext, () => readTreasury({
+          snapshot: async () => snapshot,
+          balances: s => source.balances(s),
+          positions: s => source.positions(s),
+          ...(source.balancesWithEvidence ? { balancesWithEvidence: source.balancesWithEvidence.bind(source) } : {}),
+          ...(source.positionsWithEvidence ? { positionsWithEvidence: source.positionsWithEvidence.bind(source) } : {}),
+        }, multisig, this.#now));
+        const raw = read.balances.filter(b => b.amount !== "0");
+        const held = [...new Set(raw.filter(b => !b.price).map(b => b.asset.mint))];
+        const prices = held.length && auditMarket ? await auditMarket.prices(held) : {};
+        const balances = raw.map(b => {
+          const price = b.price ?? prices[b.asset.mint];
+          return price ? { ...b, price } : b;
+        });
+        return { balances, positions: read.positions, observedAt: read.observedAt,
+          ...(read.idleEquity !== undefined ? { idleEquity: read.idleEquity } : {}) };
       },
       policy: () => this.store.getActivePolicy(multisig),
       ...(auditMarket ? { market: auditMarket } : {}),
@@ -2196,7 +2370,8 @@ export class AgentHost {
         : {}),
       ...(this.#auditTokenCheckOptions ? { tokenCheckOptions: this.#auditTokenCheckOptions } : {}),
       ...(this.#auditSimulate !== undefined ? { simulate: this.#auditSimulate } : {}),
-      isPaused: () => this.#safeGetKey(multisig)?.paused ?? false,
+      isPaused: () => this.#safeGetKey(multisig)?.paused === true ||
+        !this.#dutiesFor(multisig, { allowImplicitAudit: true }).includes("audit"),
       now: this.#now,
     });
     this.#auditors.set(multisig, { auditor, agentKey });
@@ -2219,6 +2394,10 @@ export class AgentHost {
         tokenInfo: (mint) => composite.tokenInfo(mint),
       };
     }
+    const source = this.#market;
+    if (source && "id" in source && "history" in source && "tokenInfo" in source &&
+        (source.id === "keyless" || source.id === "coingecko" || source.id === "cmc") &&
+        typeof source.history === "function" && typeof source.tokenInfo === "function") return source as MarketData;
     return null;
   }
 
@@ -2244,27 +2423,35 @@ export class AgentHost {
     return checks;
   }
 
-  async #maybeRunScheduledBriefing(multisig: Address): Promise<RenderedBriefing | null> {
+  async #maybeRunScheduledBriefing(multisig: Address, signal: AbortSignal): Promise<RenderedBriefing | null> {
     const now = this.#now();
     const latest = await this.briefingStore.latest(multisig);
+    if (signal.aborted) return null;
     if (latest && now - latest.briefing.at < this.#briefingIntervalMs) return null;
     const lastAttempt = this.#lastBriefingAttempt.get(multisig);
-    if (lastAttempt !== undefined && now - lastAttempt < this.#briefingIntervalMs) return null;
+    if (lastAttempt !== undefined && now - lastAttempt < Math.min(60_000, this.#briefingIntervalMs)) return null;
     this.#lastBriefingAttempt.set(multisig, now);
-    return this.runBriefing(multisig);
+    this.#requireOffered(multisig);
+    return this.#queueBriefing(multisig, signal);
   }
 
-  async #executeBriefing(multisig: Address): Promise<RenderedBriefing> {
+  async #executeBriefing(multisig: Address, signal: AbortSignal): Promise<RenderedBriefing> {
+    signal.throwIfAborted();
     return runBriefingDuty({
       multisig,
       source: this.#source,
       market: this.#briefingMarket(),
+      isPaused: () => signal.aborted || this.#safeGetKey(multisig)?.paused === true ||
+        (this.store.getProfile(multisig)?.duties.includes("briefing") === false),
       policy: () => this.store.getActivePolicy(multisig),
       proposals: async (snapshot) => {
+        signal.throwIfAborted();
         if (this.#briefingProposals) return this.#briefingProposals(multisig, snapshot);
-        return loadProposals(this.#rpc, multisig, {
-          limit: 50,
-          ...(snapshot ? { minContextSlot: snapshot.slot } : {}),
+        if (!snapshot) return null;
+        // Keep recent activity small while counting every decision, even a surviving old approval.
+        return loadProposalHistory(this.#rpc, multisig, {
+          mode: { recent: 50 }, signal,
+          minContextSlot: snapshot.slot, expectedTransactionIndex: snapshot.transactionIndex,
         });
       },
       auditStore: this.store,
@@ -2338,6 +2525,7 @@ export class AgentHost {
       rpc: this.#rpc,
       ...(this.#secondaryRpc ? { secondaryRpc: this.#secondaryRpc } : {}),
       source: this.#source,
+      readVaultIndexes: this.#readVaultIndexes,
       policy: () => this.store.getActivePolicy(multisig),
       noActivePolicyReason: async (snapshot) => {
         const pending = this.store.getPendingPolicy(multisig, this.#now());
@@ -2382,7 +2570,11 @@ export class AgentHost {
       lookupMaxSignaturesPerProposal: this.#lookupMaxSignaturesPerProposal,
       undecidedExecuteMaxRetries: this.#undecidedExecuteMaxRetries,
       hostRpcBudget: this.#squadronBudgetFor(multisig),
-      isPaused: () => this.#keys?.get(multisig)?.paused ?? true,
+      isPaused: trigger => {
+        const key = this.#safeGetKey(multisig);
+        return !key || key.address !== agentKey || key.paused ||
+          (trigger !== "runNow" && !this.#dutiesFor(multisig).includes("watch"));
+      },
       // AgentHost's SquadronCoalescer enforces minRunIntervalMs and global concurrency caps (AG-20).
       minRunIntervalMs: 0,
       ...(this.#toolsConfig ? { toolsConfig: this.#toolsConfig } : {}),
@@ -2447,14 +2639,9 @@ export class AgentHost {
   async #buildView(
     multisig: Address,
     key: AgentKeyInfo,
-    options: { assumeNotMember?: boolean; skipChainReads?: boolean } = {},
+    options: { assumeNotMember?: boolean; skipChainReads?: boolean; principal?: Address; requireProposer?: boolean } = {},
   ): Promise<AgentStateView> {
-    const now = this.#now();
-    const profile = this.store.getProfile(multisig);
-    const stats = this.store.stats(multisig);
     const providerInfo = viewProvider(this.#llm);
-    const activePolicy = this.store.getActivePolicy(multisig);
-    const pendingRecord = this.store.getPendingPolicy(multisig, now);
 
     let rentLamports: U64 = "0";
     let isInitiateOnlyMember = false;
@@ -2462,32 +2649,37 @@ export class AgentHost {
     const skipChain = options.assumeNotMember === true || options.skipChainReads === true;
     if (!skipChain) {
       try {
-        const [multisigAcc, agentAcc] = await this.#rpc.getAccounts([multisig, key.address]);
-        if (agentAcc) rentLamports = agentAcc.lamports;
-        if (multisigAcc) {
-          const decoded = decodeMultisig(multisigAcc);
-          const member = decoded.members.find((m) => m.key.toBase58() === key.address);
-          if (member && member.permissions.mask === 1) {
-            isInitiateOnlyMember = true;
-          }
+        verifiedSnapshot = await this.#readVerifiedMultisigSnapshot(multisig, key.address);
+        const account = await this.#rpc.getAccount(key.address, { minContextSlot: verifiedSnapshot.slot });
+        if (account !== null) {
+          if (!account || account.address !== key.address || !Number.isSafeInteger(account.slot)
+              || account.slot < verifiedSnapshot.slot) throw new Error("Invalid rent account");
+          rentLamports = U64Schema.parse(account.lamports);
         }
+        isInitiateOnlyMember = verifiedSnapshot.members.some(member =>
+          member.key === key.address && member.initiate && !member.vote && !member.execute);
       } catch {
-        // Degrade safely on read projection: never claim `active` when on-chain permissions cannot be read.
-        isInitiateOnlyMember = false;
+        throw new HttpError(503, "SQUADRON_UNAVAILABLE", "Agent membership and balance could not be verified.");
       }
-      if (activePolicy || pendingRecord) {
-        try {
-          verifiedSnapshot = await this.#readVerifiedMultisigSnapshot(multisig, key.address);
-        } catch {
-          verifiedSnapshot = null;
-        }
-      }
+    }
+
+    if (options.principal !== undefined && !verifiedSnapshot?.members.some(m =>
+      m.key === options.principal && m.kind === "human")) {
+      throw new HttpError(403, "NOT_A_MEMBER", "A current squadron member is required.");
+    }
+    if (options.requireProposer && !isInitiateOnlyMember) {
+      const member = verifiedSnapshot?.members.find(m => m.key === key.address);
+      const elevated = member && (member.vote || member.execute);
+      throw new HttpError(409, elevated ? "AGENT_OVERPRIVILEGED" : "AGENT_NOT_MEMBER",
+        "The agent needs Propose permission only. Check the current squadron membership.");
     }
 
     let policyApproval: AgentPolicyApproval | undefined;
     let pendingPolicyApproval: PendingPolicyApproval | null | undefined;
     let policySummary: AgentPolicySummary | undefined;
     if (!skipChain) {
+      const activePolicy = this.store.getActivePolicy(multisig);
+      const pendingRecord = this.store.getPendingPolicy(multisig, this.#now());
       let pendingRemaining: number | null = null;
       let pendingValid: number | null = null;
       let pendingThreshold: number | null = null;
@@ -2649,7 +2841,14 @@ export class AgentHost {
       };
     }
 
-    const state = key.paused ? "paused" : isInitiateOnlyMember ? "active" : "notMember";
+    const current = skipChain ? key : this.#safeGetKey(multisig);
+    if (!current || current.address !== key.address) {
+      throw new HttpError(503, "AGENT_UNAVAILABLE", "The agent key changed during the status check.");
+    }
+    // A pause or duty edit can be acknowledged while the chain read is in flight.
+    const profile = this.store.getProfile(multisig);
+    const stats = this.store.stats(multisig);
+    const state = current.paused ? "paused" : isInitiateOnlyMember ? "active" : "notMember";
     return AgentStateViewSchema.parse({
       multisig,
       key: key.address,

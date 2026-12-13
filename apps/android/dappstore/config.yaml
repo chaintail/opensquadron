@@ -1,0 +1,17 @@
+{
+  "format": "opensquadron-listing-v1",
+  "package": "com.opensquadron.app",
+  "listing": {
+    "name": "OpenSquadron",
+    "subtitle": "Review and approve Solana multisig proposals",
+    "description": "Open a Squads multisig with a compatible Solana wallet. Check vault balances and see which proposals need your vote. Review recipients, assets and amounts before approving or rejecting a payment. Create a proposal to pay one person or several people together. Your wallet handles signing. The multisig’s permissions and approval threshold still apply.",
+    "whatsNew": "This release brings vault balances, proposal review and multisig payments to Android. Review each recipient and the total before proposing a payment to multiple people."
+  },
+  "icon": "assets/icon.png",
+  "banner": "assets/banner.svg",
+  "publisherTemplate": "assets/publisher.example.json",
+  "publisher": null,
+  "signedRelease": null,
+  "screenshots": [],
+  "visualApproval": false
+}

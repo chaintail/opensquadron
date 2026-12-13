@@ -21,6 +21,7 @@ import com.solana.mobilewalletadapter.common.ProtocolContract
 import com.solana.mobilewalletadapter.common.protocol.SessionProperties
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -61,7 +62,9 @@ class ComponentActivityWalletLauncher(
         }
 
     override suspend fun launch(intent: Intent, onResult: (Int) -> Unit) {
+        val caller = currentCoroutineContext()
         activity.withResumed {
+            caller.ensureActive()
             check(pendingCallback == null) { "Another wallet association intent is already in flight" }
             pendingCallback = onResult
             try {
@@ -129,6 +132,7 @@ class MwaWalletTransport internal constructor(
 
     @Volatile
     private var launcher: WalletActivityLauncher? = null
+    private val active = AtomicBoolean()
 
     /** Attaches the foreground activity launcher; call from `onCreate` before `STARTED`. */
     fun attach(launcher: WalletActivityLauncher) {
@@ -144,20 +148,33 @@ class MwaWalletTransport internal constructor(
     fun isWalletAvailable(packageManager: PackageManager): Boolean =
         runCatching { LocalAssociationIntentCreator.isWalletEndpointAvailable(packageManager) }.getOrDefault(false)
 
-    override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T = coroutineScope {
+    override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
+        currentCoroutineContext().ensureActive()
+        if (!active.compareAndSet(false, true)) throw WalletFailure.Other("another wallet session is active")
+        return try {
+            open(target, block)
+        } finally {
+            active.set(false)
+        }
+    }
+
+    private suspend fun <T> open(target: WalletTarget, block: suspend WalletChannel.() -> T): T = coroutineScope {
         val sessionScope = this
         val activeLauncher = launcher
             ?: throw WalletFailure.Other("no foreground activity is attached for wallet signing")
         val handle = handleFactory(clientTimeoutMs, ioDispatcher)
-        val endpointPrefix = validHttpsEndpointPrefix(target.uriBase)
-        val intent = aimIntent(handle.associationIntent(endpointPrefix), target.packageName)
-
+        val rejected = AtomicBoolean()
+        fun valid() = !rejected.get() && activeLauncher === launcher
         var delayedClose: Job? = null
         try {
+            val endpointPrefix = validHttpsEndpointPrefix(target.uriBase)
+            val intent = aimIntent(handle.associationIntent(endpointPrefix), target.packageName)
             try {
                 withTimeout(sendIntentTimeoutMs) {
+                    if (!valid()) throw WalletFailure.Declined()
                     activeLauncher.launch(intent) { resultCode ->
-                        if (resultCode == Activity.RESULT_CANCELED) {
+                        if (resultCode != Activity.RESULT_OK) {
+                            rejected.set(true)
                             runCatching { handle.closeAsync() }
                         } else {
                             delayedClose = sessionScope.launch(ioDispatcher) {
@@ -175,6 +192,7 @@ class MwaWalletTransport internal constructor(
             }
 
             withContext(ioDispatcher) {
+                if (!valid()) throw WalletFailure.Declined()
                 val operations = try {
                     handle.start(connectTimeoutMs)
                 } catch (cancelled: CancellationException) {
@@ -183,7 +201,9 @@ class MwaWalletTransport internal constructor(
                 } catch (error: Throwable) {
                     throw mapMwaFailure(error)
                 }
-                val channel = MwaWalletChannel(operations, handle.protocolVersion)
+                currentCoroutineContext().ensureActive()
+                if (!valid()) throw WalletFailure.Declined()
+                val channel = MwaWalletChannel(operations, handle.protocolVersion, ::valid)
                 channel.block()
             }
         } catch (failure: WalletFailure) {
@@ -213,12 +233,18 @@ class MwaWalletTransport internal constructor(
         internal fun validHttpsEndpointPrefix(uriBase: String?): Uri? {
             val raw = uriBase?.trim()?.takeIf { it.isNotEmpty() } ?: return null
             val parsed = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
-            return parsed.takeIf { it.scheme == "https" && it.isHierarchical }
+            return parsed.takeIf {
+                it.scheme == "https" && it.isHierarchical && !it.host.isNullOrBlank() &&
+                    it.userInfo == null && it.query == null && it.fragment == null
+            }
         }
 
         /** Targets [packageName] directly so Android opens the chosen wallet instead of a chooser. */
         internal fun aimIntent(intent: Intent, packageName: String?): Intent {
-            if (!packageName.isNullOrBlank() && intent.`package` == null && intent.component == null) {
+            if (packageName != null) {
+                if (packageName.isBlank() || (intent.`package` != null && intent.`package` != packageName) ||
+                    (intent.component != null && intent.component?.packageName != packageName)
+                ) throw WalletFailure.NoWallet()
                 intent.setPackage(packageName)
             }
             return intent
@@ -261,7 +287,8 @@ class MwaWalletTransport internal constructor(
 private class MwaWalletChannel(
     private val operations: AdapterOperations,
     private val protocolVersion: SessionProperties.ProtocolVersion,
-) : WalletChannel {
+    private val valid: () -> Boolean,
+) : WalletChannel, StatementChannel {
 
     override suspend fun authorize(identity: AppIdentity, chain: String, authToken: String?): WalletGrant =
         runMapped {
@@ -297,7 +324,7 @@ private class MwaWalletChannel(
             val accounts = result.accounts.map { account ->
                 WalletAccount(account.publicKey, account.accountLabel)
             }
-            val uriBase = result.walletUriBase?.takeIf { it.scheme == "https" && it.isHierarchical }?.toString()
+            val uriBase = MwaWalletTransport.validHttpsEndpointPrefix(result.walletUriBase?.toString())?.toString()
             WalletGrant(
                 authToken = result.authToken,
                 accounts = accounts,
@@ -317,8 +344,21 @@ private class MwaWalletChannel(
             )
         }
 
-    override suspend fun signAndSend(release: Release): ByteArray =
+    override suspend fun prove(proof: WalletStatement, account: WalletAccount): ByteArray =
         runMapped {
+            if (!proof.matches(account)) throw WalletFailure.NotAuthorized()
+            val reply = operations.signMessagesDetached(
+                messages = arrayOf(proof.message.toByteArray()),
+                addresses = arrayOf(account.publicKey),
+            ).messages.singleOrNull() ?: throw WalletFailure.NotAuthorized()
+            if (!reply.message.contentEquals(proof.message.toByteArray()) ||
+                reply.addresses.size != 1 || !account.sameKey(reply.addresses[0])
+            ) throw WalletFailure.NotAuthorized()
+            reply.signatures.singleOrNull()?.copyOf() ?: throw WalletFailure.NotAuthorized()
+        }
+
+    override suspend fun signAndSend(release: Release): ByteArray =
+        runMapped(maySubmit = true) {
             val result = operations.signAndSendTransactions(arrayOf(release.transaction()))
             if (result.signatures.size != 1) {
                 throw WalletFailure.Other("the wallet returned ${result.signatures.size} signatures for 1 transaction")
@@ -336,13 +376,22 @@ private class MwaWalletChannel(
             result.signedPayloads[0]
         }
 
-    private suspend inline fun <T> runMapped(block: suspend () -> T): T =
+    private suspend inline fun <T> runMapped(maySubmit: Boolean = false, block: suspend () -> T): T =
         try {
-            block()
+            currentCoroutineContext().ensureActive()
+            if (!valid()) throw WalletFailure.Declined()
+            val result = block()
+            currentCoroutineContext().ensureActive()
+            if (!valid()) {
+                if (maySubmit) throw WalletFailure.Other("wallet closed after a submission request")
+                throw WalletFailure.Declined()
+            }
+            result
         } catch (failure: WalletFailure) {
             throw failure
         } catch (cancelled: CancellationException) {
             currentCoroutineContext().ensureActive()
+            if (maySubmit) throw WalletFailure.Other("wallet closed after a submission request")
             throw WalletFailure.Declined()
         } catch (error: Throwable) {
             throw MwaWalletTransport.mapMwaFailure(error)

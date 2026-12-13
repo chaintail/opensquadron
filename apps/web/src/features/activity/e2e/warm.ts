@@ -13,6 +13,8 @@ export default async function warm(config: FullConfig): Promise<void> {
   const browser = await chromium.launch(use.launchOptions);
   try {
     const page = await browser.newPage();
+    await page.route("**/*", (route) =>
+      new URL(route.request().url()).hostname === "localhost" ? route.continue() : route.abort());
     await page.goto(`${use.baseURL}/s/${RECORDED}/activity`, { timeout: 180_000 });
     await page.locator('[data-testid="s15-list"], [data-testid="s15-empty"], [data-testid="s15-error"]').first().waitFor({ timeout: 180_000 });
   } finally {

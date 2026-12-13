@@ -36,6 +36,50 @@ test("cache identity covers provider, hook and every contract parameter", async 
   } finally { client.clear(); }
 });
 
+test("roster searches require explicit activation and discard cancelled or superseded browser results", async () => {
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("./roster-check.ts", import.meta.url))],
+    bundle: true, write: false, format: "iife", platform: "browser", define: { "process.env.NODE_ENV": '"production"' },
+    logLevel: "silent",
+  });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(6_000);
+    await page.route("**/*", route => route.abort());
+    await page.setContent('<div id="root"></div>');
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
+    const mount = async (person: number, source: number, count: number) => {
+      await page.evaluate(([person, source]) => window.rosterGate.mount(person!, source!), [person, source]);
+      await page.waitForFunction(count => window.rosterGate.calls.length === count &&
+        window.rosterGate.roster?.data?.length === 1 && !window.rosterGate.roster.searching, count);
+    };
+    const advance = async (next = 21) => {
+      await page.evaluate(() => { window.rosterGate.roster!.advance(); window.rosterGate.roster!.advance(); });
+      await page.waitForFunction(next => window.rosterGate.roster?.progress?.next === next, next);
+    };
+    await mount(0, 0, 1);
+    await advance();
+    await page.evaluate(() => window.rosterGate.roster!.cancelSearch());
+    await page.waitForFunction(() => !window.rosterGate.roster?.searching);
+    await page.evaluate(() => window.rosterGate.finish());
+    assert.deepEqual(await page.evaluate(() => window.rosterGate.calls), ["initial", "next"]);
+    await advance();
+    await page.evaluate(() => window.rosterGate.finish());
+    await page.waitForFunction(() => window.rosterGate.roster?.data?.length === 2);
+    await advance(41);
+    await mount(1, 0, 5);
+    await page.evaluate(() => { window.rosterGate.finish(); window.rosterGate.oldAdvance(); });
+    await advance();
+    await mount(1, 1, 7);
+    await page.evaluate(() => { window.rosterGate.finish(); window.rosterGate.oldAdvance(); });
+    await page.waitForFunction(() => window.rosterGate.aborted === 3);
+    assert.deepEqual(await page.evaluate(() => window.rosterGate.calls),
+      ["initial", "next", "next", "next", "initial", "next", "initial"]);
+    assert.equal(await page.evaluate(() => window.rosterGate.leaks), 0);
+  } finally { await browser.close(); }
+});
+
 test("hooks require an explicitly selected data provider", () => {
   function Probe() { useSquadrons(); return null; }
   assert.throws(() => renderToString(createElement(Probe)), /DataProviderRoot/);
@@ -119,5 +163,47 @@ test("all contract hooks mount in React: loading, success, selection, errors, so
     await cancelPage.evaluate(() => window.web02a.mount("fixture"));
     await cancelPage.waitForFunction(() => window.web02a.aborted === 18);
     assert.equal(await cancelPage.evaluate(() => window.web02a.aborted), 18);
+
+    // One-shot reads have no query client, do not auto-fetch, and cannot
+    // carry a pending request or callable reference across sources.
+    const range = await browser.newPage();
+    await range.route("**/*", route => route.abort());
+    await range.setContent('<div id="root"></div>');
+    await range.addScriptTag({ content: bundle.outputFiles[0]!.text });
+    const mount = async (kind: "fixture" | "waiting" | "changed" | "failing", renders: number) => {
+      await range.evaluate(k => window.web02a.mountRange(k), kind);
+      await range.waitForFunction(n => window.web02a.renders === n, renders);
+    };
+    const input = { multisig: FIXTURE_MULTISIG, from: "1", to: "1", highest: "1" };
+    const read = () => range.evaluate(p => window.web02a.range!(p, new AbortController().signal)
+      .catch(error => error.name), input);
+    await mount("fixture", 1);
+    await mount("fixture", 2);
+    assert.equal(await range.evaluate(() => window.web02a.versions), 1);
+    assert.equal(await range.evaluate(() => window.web02a.calls.fixture), 0);
+    assert.deepEqual(await read(), []);
+    assert.deepEqual(await read(), []);
+    assert.equal(await range.evaluate(() => window.web02a.calls.fixture), 2);
+    const group = () => range.evaluate(ms => window.web02a.group!(ms, new AbortController().signal)
+      .then(value => value.threshold).catch(error => error.name), FIXTURE_MULTISIG);
+    assert.equal(await group(), 2);
+    assert.equal(await range.evaluate(() => window.web02a.calls.fixture), 3);
+    await mount("waiting", 3);
+    const pending = read();
+    const pendingGroup = group();
+    await range.waitForFunction(() => window.web02a.calls.waiting === 2);
+    await mount("changed", 4);
+    assert.equal(await pending, "AbortError");
+    assert.equal(await pendingGroup, "AbortError");
+    assert.equal(await range.evaluate(() => window.web02a.aborted), 2);
+    assert.equal(await range.evaluate(p => window.web02a.previous!(p, new AbortController().signal)
+      .catch(error => error.name), input), "AbortError");
+    assert.equal(await range.evaluate(() => window.web02a.calls.waiting), 2);
+    assert.equal(await group(), 3);
+    assert.deepEqual(await read(), []);
+    assert.equal(await range.evaluate(() => window.web02a.versions), 3);
+    await mount("failing", 5);
+    assert.equal(await read(), "Error");
+    assert.equal(await range.evaluate(() => window.web02a.calls.failing), 1);
   } finally { await browser.close(); }
 });

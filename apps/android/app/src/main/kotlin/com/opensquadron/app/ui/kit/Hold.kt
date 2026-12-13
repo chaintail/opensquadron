@@ -74,10 +74,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 enum class HoldVerb(internal val word: String) {
+    SignIn("sign in"),
+    Pause("pause"),
     Approve("approve"),
     Reject("reject"),
     Execute("execute"),
     Cancel("cancel"),
+    Propose("propose"),
+    Create("create"),
 }
 
 enum class HoldPhase { Idle, Holding, Done }
@@ -93,6 +97,9 @@ data class HoldLabels(
 /** Labels for a hold button. [anyway] is the acknowledged form, "Hold to approve anyway". */
 fun holdLabels(verb: HoldVerb, objectName: String, anyway: Boolean = false): HoldLabels {
     val idle = "Hold to ${verb.word}${if (anyway) " anyway" else ""}"
+    if (verb == HoldVerb.Pause) {
+        return HoldLabels(idle, "Keep holding to pause", "Pausing agent", "Hold to pause $objectName".trim())
+    }
     return HoldLabels(idle, "Keep holding", "Opening wallet", "Hold to ${verb.word} $objectName".trim())
 }
 
@@ -337,6 +344,7 @@ fun HoldToConfirm(
             .clearAndSetSemantics {
                 contentDescription = labels.accessible
                 stateDescription = text
+                if (verb == HoldVerb.Pause) liveRegion = LiveRegionMode.Polite
                 role = Role.Button
                 if (!enabled || phase == HoldPhase.Done) {
                     disabled()

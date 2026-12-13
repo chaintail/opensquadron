@@ -152,3 +152,20 @@ export async function findSmallTouchTargets(page: Page, minPx = 44): Promise<str
     return bad;
   }, minPx);
 }
+
+/** A VM network change can interrupt an unmounted development entry point on localhost.
+ * Repeat only the document load in that case. No actions, RPC errors or assertions are retried. */
+export async function openFixturePage(page: Page, path: string): Promise<void> {
+  let interrupted = false;
+  const failed = (request: import("@playwright/test").Request) => {
+    if (request.resourceType() === "script" && isLocalUrl(request.url()) &&
+      request.failure()?.errorText === "net::ERR_NETWORK_CHANGED") interrupted = true;
+  };
+  page.on("requestfailed", failed);
+  try {
+    await page.goto(path);
+    if (interrupted && !(await page.locator("#root > *").count())) await page.goto(path);
+  } finally {
+    page.off("requestfailed", failed);
+  }
+}

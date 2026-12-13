@@ -11,7 +11,8 @@
  */
 import type { CardData, CardId } from "@opensquadron/contracts/agentic";
 import type { WordingTable } from "@opensquadron/contracts";
-import { DRAFT_IDLE, cardView, draftExpiry } from "./views.ts";
+import { connectFrame } from "./bridge.ts";
+import { DRAFT_IDLE, cardView, draftExpiry, submitMode } from "./views.ts";
 import type { CardEnv, DraftUi } from "./views.ts";
 import { mountNode } from "./vnode.ts";
 import { holdProgress, parseDuration } from "./hold.ts";
@@ -19,10 +20,10 @@ import { holdProgress, parseDuration } from "./hold.ts";
 declare const CARD_KIND: CardId;
 declare const WORDING_TABLE: WordingTable;
 
-interface Host {
+export interface Host {
   toolOutput?: unknown;
   toolResponseMetadata?: Record<string, unknown> | null;
-  widgetState?: { draftUi?: Partial<DraftUi> } | null;
+  widgetState?: { draftId?: string; draftUi?: Partial<DraftUi> } | null;
   theme?: string;
   callTool?: (name: string, args: Record<string, unknown>) => Promise<unknown>;
   sendFollowUpMessage?: (m: { prompt: string }) => Promise<void> | void;
@@ -31,8 +32,15 @@ interface Host {
   notifyIntrinsicHeight?: (h: number) => void;
 }
 
+let frame: Host | undefined;
+
+/** The host speaks light/dark, while the shared tokens use day/night. */
+export function cardTheme(theme?: string): "day" | "night" {
+  return theme === "dark" ? "night" : "day";
+}
+
 function host(): Host {
-  return ((window as unknown as { openai?: Host }).openai ?? {}) as Host;
+  return ((window as unknown as { openai?: Host }).openai ?? frame ?? {}) as Host;
 }
 
 const PHASES = ["idle", "holding", "submitting", "done", "failed"] as const;
@@ -82,12 +90,19 @@ function envNow(): CardEnv {
 function boot(): void {
   const root = document.getElementById("card");
   if (!root) return;
-  let ui: DraftUi = restoreUi(host().widgetState?.draftUi);
+  let ui: DraftUi = { ...DRAFT_IDLE };
+  let activeId: string | undefined;
+  let revision = 0;
   let timer: number | undefined;
 
   const readData = (): CardData | null => {
     const d = host().toolOutput as { kind?: unknown } | null | undefined;
     return d && typeof d === "object" && d.kind === CARD_KIND ? (d as CardData) : null;
+  };
+
+  const identify = () => {
+    const data = readData();
+    return data?.kind === "draft" ? data.draftId : undefined;
   };
 
   const report = (): void => {
@@ -130,7 +145,7 @@ function boot(): void {
   const render = (): void => {
     const d = readData();
     const theme = host().theme;
-    document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
+    document.documentElement.setAttribute("data-theme", cardTheme(theme));
     if (!d) {
       root.replaceChildren();
       report();
@@ -147,7 +162,7 @@ function boot(): void {
 
   const persist = (): void => {
     if (ui.phase === "holding" || ui.phase === "submitting") return;
-    void host().setWidgetState?.({ draftUi: { ack: ui.ack, phase: ui.phase, hold: 0, result: ui.result, reason: ui.reason, walletLink: ui.walletLink } });
+    void host().setWidgetState?.({ draftId: activeId, draftUi: { ack: ui.ack, phase: ui.phase, hold: 0, result: ui.result, reason: ui.reason, walletLink: ui.walletLink } });
   };
 
   // ---- actions ----
@@ -155,6 +170,12 @@ function boot(): void {
   root.addEventListener("click", (ev) => {
     const el = (ev.target as Element | null)?.closest<HTMLElement>("[data-action]");
     if (!el) return;
+    if (el.dataset.testid === "c4-wallet-link") {
+      const d = readData();
+      if (!d || d.kind !== "draft" || d.draftId !== activeId || Date.now() >= d.expiresAt) {
+        ev.preventDefault(); render(); return;
+      }
+    }
     if (el.dataset.action === "open") {
       const href = el.dataset.href;
       if (href && host().openExternal) {
@@ -187,23 +208,29 @@ function boot(): void {
   };
 
   const finishHold = async (): Promise<void> => {
+    const d = readData();
+    const ready = d?.kind === "draft" && d.draftId === activeId && submitMode(d, envNow()) === "hold"
+      && (d.verdict !== "stop" || ui.ack) && holding?.isConnected && !document.hidden;
     holding = null;
+    if (!ready) { ui = { ...DRAFT_IDLE }; render(); return; }
+    const current = revision;
     ui = { ...ui, phase: "submitting", hold: 1 };
     render();
     (navigator as { vibrate?: (n: number) => boolean }).vibrate?.(10);
-    const d = readData();
-    if (!d || d.kind !== "draft") return;
     const meta = host().toolResponseMetadata ?? {};
     const code = meta["opensquadron/confirmCode"];
-    const draftId = typeof meta["opensquadron/draftId"] === "string" ? (meta["opensquadron/draftId"] as string) : d.draftId;
+    const draftId = meta["opensquadron/draftId"];
     const fail = (reason: string): void => {
+      if (revision !== current) return;
       ui = { ...ui, phase: "failed", hold: 0, reason };
       render();
       persist();
     };
-    if (typeof code !== "string" || !host().callTool) return fail("Could not submit.");
+    if (typeof code !== "string" || !code || !host().callTool || draftId !== d.draftId ||
+        meta["opensquadron/expiresAt"] !== d.expiresAt) return fail("Review a fresh draft before submitting.");
     try {
       const res = readSubmitResult(await host().callTool?.("submit_proposal", { multisig: d.multisig, draftId, confirmCode: code }));
+      if (revision !== current) return;
       if (res.error) return fail(res.reason?.slice(0, 120) ?? "Could not submit.");
       if (res.outcome === "openInApp") {
         ui = { ...ui, phase: "idle", hold: 0, walletLink: res.link ?? d.link };
@@ -255,6 +282,9 @@ function boot(): void {
     if (d && d.kind === "draft") setHoldLabel(btn, d.verdict === "stop" ? "Submit proposal anyway" : "Submit proposal");
   };
 
+  window.addEventListener("blur", cancelHold);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) cancelHold(); });
+  root.addEventListener("focusout", cancelHold);
   const holdButton = (ev: Event): HTMLElement | null => (ev.target as Element | null)?.closest<HTMLElement>("[data-action=hold]") ?? null;
   root.addEventListener("pointerdown", (ev) => {
     const btn = holdButton(ev);
@@ -284,21 +314,33 @@ function boot(): void {
 
   const tick = (): void => {
     const d = readData();
-    if (!d || d.kind !== "draft" || holding) return;
+    if (!d || d.kind !== "draft") return;
+    if (holding && Date.now() < d.expiresAt) return;
+    if (holding) cancelHold();
     const e = draftExpiry(d, { now: Date.now() });
     const el = root.querySelector("[data-testid=c4-expiry]");
-    if (e.over && ui.phase !== "done") render();
+    if (e.over && ui.phase !== "done" && el && !el.classList.contains("expired")) render();
     else if (el && el.tagName === "SPAN" && !e.over) el.textContent = e.text;
   };
   timer = window.setInterval(tick, 1000);
   void timer;
 
-  window.addEventListener("openai:set_globals", () => {
-    ui = ui.phase === "idle" ? restoreUi(host().widgetState?.draftUi) : ui;
+  const refresh = () => {
+    cancelHold();
+    const id = identify();
+    if (id !== activeId) {
+      activeId = id;
+      revision++;
+      const stored = host().widgetState;
+      ui = restoreUi(id && stored?.draftId === id ? stored.draftUi : undefined);
+      if (ui.phase === "holding") ui = { ...DRAFT_IDLE };
+    }
     render();
-  });
+  };
+  window.addEventListener("openai:set_globals", refresh);
+  if (!(window as unknown as { openai?: Host }).openai) frame = connectFrame(refresh);
   if (typeof ResizeObserver !== "undefined") new ResizeObserver(report).observe(document.documentElement);
-  render();
+  refresh();
   void document.fonts?.ready.then(() => {
     fit();
     report();

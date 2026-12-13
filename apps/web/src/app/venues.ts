@@ -1,18 +1,20 @@
 import { createVenueRegistry } from "@opensquadron/venues";
 import { venueAdapters } from "./venueAdapters.ts";
 
-// Gate files are build inputs. Missing evidence continues to refuse trading.
-const gates = import.meta.glob<string>("../../../../proof/gates/*.json", { query: "?raw", import: "default", eager: true });
+// Vite supplies only the fields consumed by discovery and the venue registry.
+declare const __OSQ_STARTUP_GATES__: Readonly<Record<string, string>>;
+const gates = Object.freeze(__OSQ_STARTUP_GATES__);
+const gateFile = (path: string) => Object.hasOwn(gates, path) ? gates[path] : undefined;
 
 /** A gate result the build carries, parsed; undefined when the file is missing. */
 export function startupGate(path: string): unknown {
-  const raw = gates[`../../../../${path}`];
+  const raw = gateFile(path);
   return raw === undefined ? undefined : JSON.parse(raw);
 }
 
 export function startupVenues() {
   return createVenueRegistry({
-    readGateFile: async path => gates[`../../../../${path}`] ?? null,
+    readGateFile: async path => gateFile(path) ?? null,
     venues: venueAdapters(),
   });
 }

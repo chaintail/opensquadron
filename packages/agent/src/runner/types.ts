@@ -332,6 +332,8 @@ export interface AgentRunnerCommonOptions {
   agentKey: Address;
   rpc: Rpc;
   source: TreasurySource;
+  /** Extra vaults named for monitoring never extend the independently verified proposal scope. */
+  readVaultIndexes?: readonly number[];
   policy: () => Promise<Policy | null> | Policy | null;
   /**
    * Optional explanation returned when `policy()` returns `null` (no active policy), so the runner
@@ -419,7 +421,8 @@ export interface AgentRunnerCommonOptions {
    * at most one in flight and one queued. Defaults to `DEFAULT_MIN_WATCHER_RUN_INTERVAL_MS` (5_000 ms).
    */
   minRunIntervalMs?: number;
-  isPaused?: () => Promise<boolean> | boolean;
+  /** Check whether the trigger is still allowed at startup, before signing and before sending. */
+  isPaused?: (trigger: AgentTrigger) => Promise<boolean> | boolean;
   toolsConfig?: ToolsConfig;
   onNotify?: (event: AgentRunnerNotification) => Promise<void> | void;
   now?: () => UnixMs;

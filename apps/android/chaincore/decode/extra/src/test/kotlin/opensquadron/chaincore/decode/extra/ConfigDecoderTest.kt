@@ -132,12 +132,12 @@ class ConfigDecoderTest {
         assertEquals(snapshot.rentCollector?.value, decoded.before)
         assertEquals(newKey.value, decoded.after)
         val cleared = describeOne(ConfigActionSetRentCollector(newRentCollector = null))
-        assertEquals("none; returned rent goes to the proposal's creator", cleared.after)
+        assertEquals("No collector. Account rent can’t be reclaimed.", cleared.after)
         val fromNone = describeConfigActions(
             listOf(ConfigActionSetRentCollector(newRentCollector = newKey)),
             snapshot.copy(rentCollector = null),
         ).single()
-        assertEquals("none; returned rent goes to the proposal's creator", fromNone.before)
+        assertEquals("No collector. Account rent can’t be reclaimed.", fromNone.before)
         assertEquals(newKey.value, fromNone.after)
     }
 

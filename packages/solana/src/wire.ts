@@ -1,7 +1,28 @@
+// A token's raw amount must be a JSON string, whereas a lamport balance
+// must be a JSON integer. Preserve that distinction when inspecting history
+// without changing the decoded shape or converting money through Number.
+const wireNumbers = new WeakMap<object, Set<string>>();
+export function wireNumber(parent: object, key: string | number): boolean {
+  return wireNumbers.get(parent)?.has(String(key)) === true;
+}
+
 /** JSON integers stay strings at the RPC boundary, including values above 2^53. */
-export function parseWire(body: string): unknown {
-  return JSON.parse(body.replace(/"(?:[^"\\]|\\.)*"|(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
-    (token, numeric: string | undefined) => numeric === undefined ? token : JSON.stringify(numeric)));
+export function parseWire(body: string, trackNumbers = false): unknown {
+  const json = body.replace(/"(?:[^"\\]|\\.)*"(\s*:)?|(-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
+    (token, key: string | undefined, numeric: string | undefined) => {
+      if (numeric !== undefined) return JSON.stringify(numeric);
+      // Prefix every string value, including escaped ones. Keys stay untouched.
+      return trackNumbers && !key ? '"s' + token.slice(1) : token;
+    });
+  if (!trackNumbers) return JSON.parse(json);
+  return JSON.parse(json, function (this: object, key, value: unknown) {
+    if (typeof value !== 'string') return value;
+    if (value.startsWith('s')) return value.slice(1);
+    let numbers = wireNumbers.get(this);
+    if (!numbers) wireNumbers.set(this, numbers = new Set());
+    numbers.add(key);
+    return value;
+  });
 }
 
 export class ProtocolError extends Error {}

@@ -1,8 +1,5 @@
 package com.opensquadron.app.shell
 
-import android.content.Intent
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +15,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -31,7 +27,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.core.util.Consumer
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -41,14 +36,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import androidx.navigation.navDeepLink
 import com.opensquadron.app.shell.theme.OsSpacing
 
 /** Route of the surface shown when the build has no tab screen. */
 internal const val START_ROUTE = "shell/start"
-
-/** Link scheme of section 4.5: `opensquadron://s/<multisig>/p/<index>`. */
-internal const val APP_SCHEME = "opensquadron"
 
 /**
  * The app frame: app bar or back bar, the screen, and the tab bar. Every screen comes from
@@ -65,7 +56,6 @@ fun Shell(features: List<Feature>, webHost: String) {
     val ruleAfterPx = with(LocalDensity.current) { OsSpacing.xs.toPx() }
     val scroll = remember { ScrollEdge(ruleAfterPx) }
     LaunchedEffect(entry?.id) { scroll.reset() }
-    LinksFromNewIntents(navController)
 
     val showTabBar = current?.placement == Placement.Tab && layout.tabs.size >= 2
     val showTopBar = current != null
@@ -82,6 +72,7 @@ fun Shell(features: List<Feature>, webHost: String) {
                 AppBar(header = layout.header, menu = layout.menu, nav = navigator, ruled = scroll.scrolled)
             else -> BackBar(feature = current, args = entry.routeArgs(current), nav = navigator, ruled = scroll.scrolled)
         }
+        IncomingLinks(webHost, layout.features, navigator)
         Box(
             Modifier
                 .weight(1f)
@@ -107,9 +98,6 @@ fun Shell(features: List<Feature>, webHost: String) {
                         arguments = argumentNames(feature.route).map { name ->
                             navArgument(name) { type = NavType.StringType }
                         },
-                        deepLinks = feature.links.flatMap { path ->
-                            linkPatterns(path, webHost).map { pattern -> navDeepLink { uriPattern = pattern } }
-                        },
                     ) { backStackEntry ->
                         Box(Modifier.fillMaxSize().testTag(feature.screenId)) {
                             feature.Screen(backStackEntry.routeArgs(feature), navigator)
@@ -122,12 +110,6 @@ fun Shell(features: List<Feature>, webHost: String) {
             TabBar(tabs = layout.tabs, current = current, onSelect = { navigator.openTab(it.route) })
         }
     }
-}
-
-/** The two forms of a link path: the app scheme and the https host (section 4.5). */
-internal fun linkPatterns(path: String, webHost: String): List<String> {
-    require(path.startsWith("/")) { "link path must start with /: $path" }
-    return listOf("$APP_SCHEME:/$path", "https://$webHost$path")
 }
 
 /** The features sorted into the places the shell shows them. */
@@ -180,17 +162,6 @@ internal fun NavBackStackEntry?.routeArgs(feature: Feature): RouteArgs {
         bundle.getString(name)?.let { name to it }
     }
     return RouteArgs(values.toMap())
-}
-
-/** A link that arrives while the app is open goes through the same navigation graph. */
-@Composable
-private fun LinksFromNewIntents(nav: NavHostController) {
-    val activity = LocalActivity.current as? ComponentActivity ?: return
-    DisposableEffect(activity, nav) {
-        val listener = Consumer<Intent> { intent -> nav.handleDeepLink(intent) }
-        activity.addOnNewIntentListener(listener)
-        onDispose { activity.removeOnNewIntentListener(listener) }
-    }
 }
 
 /** Tracks how far the screen has scrolled, so the app bar elevates only after 4 dp. */

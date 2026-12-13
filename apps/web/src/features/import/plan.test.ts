@@ -5,10 +5,9 @@ import type { Rpc } from "@opensquadron/contracts";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { describe } from "@opensquadron/decode";
 import { multisigPda, sha256Hex, vaultPda } from "@opensquadron/txcheck";
-import { extractSignature } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { createBank } from "../send/dev/bank.ts";
-import { toBase64, toTransaction } from "../send/engine.ts";
+import { toTransaction, verifiedReply } from "../send/engine.ts";
 import { analyse, broadcastPreparedImport, ImportStop, PACKET_DATA_SIZE, planImport, prepareImport } from "./plan.ts";
 import { transferMessage } from "./check/transfer.ts";
 
@@ -102,8 +101,9 @@ test("FIX-SEND2: import proposal broadcasts through the shared broadcaster, watc
 
   const tx = toTransaction(made.value.prepared);
   tx.sign([signer]);
-  const signedB64 = toBase64(tx);
-  const sig = extractSignature(signedB64)!;
+  const entry = verifiedReply(made.value, input.creator, tx);
+  assert.ok(entry);
+  const { signedB64, signature: sig } = entry;
 
   let clock = 0;
   let landed = false;
@@ -193,7 +193,9 @@ test("FIX-SEND2: import proposal broadcasts through the shared broadcaster, watc
 
   // If proposal #1 landed on chain, a fresh prepareImport rebuilds on index #2.
   await broadcastPreparedImport({ rpc: bank.rpc, signedB64, signature: sig, lastValidBlockHeight: made.value.prepared.lastValidBlockHeight });
-  const rebuilt = await prepareImport(bank.rpc, input, planned, true);
+  await assert.rejects(() => prepareImport(bank.rpc, input, planned, true), { code: "changed" });
+  const next = await planImport(bank.rpc, input, analysis);
+  const rebuilt = await prepareImport(bank.rpc, input, next, true);
   assert.equal(rebuilt.ok, true);
   if (rebuilt.ok) assert.equal(rebuilt.value.intent.transactionIndex, "2");
 });

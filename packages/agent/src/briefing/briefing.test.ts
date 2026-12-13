@@ -39,7 +39,7 @@ import type {
 import type { AgentRunRecord, LlmProvider, Policy, PolicyBody } from "@opensquadron/contracts/agentic";
 import { preparePolicy } from "@opensquadron/policy";
 import { add, calculateRunwayMonths, fromRaw, multiply, subtract } from "@opensquadron/risk";
-import { accountFilters, loadSquadron } from "@opensquadron/squads";
+import { accountFilters, loadProposals, loadSquadron } from "@opensquadron/squads";
 import {
   advance,
   makeSvm,
@@ -103,9 +103,12 @@ function readJson<T>(path: string): T {
 }
 
 function loadContractFixtures() {
+  const legacy = readJson<PerpPosition[]>(join(CORE_FIXTURES, "positions.json"));
   return {
     snapshot: readJson<SquadronSnapshot>(join(CORE_FIXTURES, "snapshot.json")),
-    positions: readJson<PerpPosition[]>(join(CORE_FIXTURES, "positions.json")),
+    legacy,
+    // Model the old fixture after final settlement and explicit reporting of zero fees.
+    positions: legacy.map(({ pending: _request, ...row }) => ({ ...row, accruedFeesUsd: "0" })),
     positionsV13: readJson<PerpPosition[]>(join(CORE_FIXTURES, "v1-3/positions.json")),
     proposals: readJson<ProposalView[]>(join(CORE_FIXTURES, "proposals.json")),
     findings: readJson<Finding[]>(join(CORE_FIXTURES, "findings.json")),
@@ -352,7 +355,7 @@ test("v1.3 positions use net equityUsd after accrued fees for NAV", async () => 
   });
   // 4200 + 269.605 = 4469.605 -> halfEven to 2 decimals = 4469.60
   assert.equal(rendered.briefing?.nav.navUsd, "4469.60");
-  assert.equal(rendered.sections[3].emptyText, "Nothing waits");
+  assert.equal(rendered.sections[3].emptyText, "No open votes or approvals in this snapshot.");
   assert.equal(rendered.sections[4].emptyText, "No agent runs");
 });
 
@@ -499,8 +502,10 @@ test("stale readings are marked old and non-CoinGecko readings never carry CoinG
 
   assert.equal(rendered.attribution, undefined);
   assert.ok(!rendered.text.includes("Powered by Coingecko API"));
-  assert.deepEqual(rendered.briefing?.nav.priceSources, ["cmc", "chain"]);
+  assert.equal(rendered.briefing, null);
   const navFig = rendered.figures.find((x) => x.key === "nav.total")!;
+  assert.deepEqual(navFig.sources.map(s => s.source), ["cmc", "chain"]);
+  assert.equal(navFig.value, null);
   assert.equal(navFig.stale, true);
   assert.ok(navFig.sources.some((s) => s.source === "cmc" && s.stale && s.label === "CMC 6 min old"));
   assert.match(rendered.text, /CMC 6 min old/);
@@ -568,6 +573,73 @@ test("changes detect opened, increased, reduced, closed, liquidated, side flip, 
 
   // Stale active proposal is excluded from Pending.
   assert.deepEqual(rendered.briefing!.pending.map((p) => p.transactionIndex), ["5"]);
+});
+
+test("pending decisions keep old vault and batch approvals without applying today's threshold", async () => {
+  const f = loadContractFixtures();
+  const at = 1796385600000;
+  const vault: ProposalView = { ...f.proposals[4]!, stale: true, threshold: 7, executableAt: at + 1 };
+  const batch: ProposalView = { ...f.proposals[1]!, kind: "batch", status: "approved", stale: true };
+  const config: ProposalView = { ...f.proposals[0]!, status: "approved", stale: true };
+  const vote = f.proposals[5]!;
+  const proposals = [vault, batch, config, vote, { ...f.proposals[6]!, stale: true }, f.proposals[7]!, f.proposals[3]!];
+  const base = { multisig: f.snapshot.multisig, snapshot: f.snapshot, at, positions: [], balances: [], runs: [], proposals };
+  const report = await buildBriefing({ ...base, proposalsObservedAt: at });
+  assert.deepEqual(report.briefing!.pending.map(p => [p.transactionIndex, p.status]), [
+    ["2", "approved"], ["5", "approved"], ["6", "active"],
+  ]);
+  const rows = report.sections[3].rows;
+  assert.match(rows[0]!.value, /Approved before a squadron change\. Check current timing/);
+  assert.match(rows[1]!.value, /Approved before a squadron change\. The time lock is still in effect/);
+  assert.doesNotMatch(rows[1]!.value, /of 7|ready to execute/i);
+  assert.match(rows[2]!.value, /1 of 2 votes/);
+  assert.equal(rows[1]!.sources[0]?.stale, false, "an old approval can have fresh evidence");
+  const boundary = await buildBriefing({ ...base, at: at + 1, proposalsObservedAt: at + 1 });
+  assert.match(boundary.sections[3].rows[1]!.value, /time lock has elapsed\. Review execution checks/);
+  const undated = await buildBriefing(base);
+  assert.match(undated.sections[3].rows[1]!.value, /Check current timing/);
+  const stored = renderBriefing(report.briefing!, { proposals: [{ ...vault, status: "executed", memo: "other state" }] });
+  assert.doesNotMatch(stored.sections[3].rows[1]!.value, /other state/);
+  assert.match(stored.sections[3].rows[1]!.value, /Check current timing/);
+});
+
+test("unverified or expired proposal evidence never becomes an empty or complete stored briefing", async () => {
+  const f = loadContractFixtures();
+  const at = 1796385600000;
+  const base = { multisig: f.snapshot.multisig, snapshot: f.snapshot, at, positions: [], balances: [], runs: [],
+    proposalsObservedAt: at, previous: { at: at - 1_000, proposals: [] } };
+  const p = f.proposals[4]!;
+  const q = f.proposals[5]!;
+  for (const proposals of [
+    null, [p, p], [{ ...p, multisig: f.snapshot.createKey }],
+    [{ ...p, read: { ...p.read, match: false } }],
+    [{ ...p, read: { ...p.read, endpoints: [p.read.endpoints[0], p.read.endpoints[0]] as [string, string] } }],
+    [{ ...p, read: { ...p.read, accounts: p.read.accounts.filter(r => r.address !== p.pdas.transaction) } }],
+  ]) {
+    const report = await buildBriefing({ ...base, proposals });
+    assert.equal(report.briefing, null);
+    assert.equal(report.sections[3].status, "missing");
+    assert.equal(report.sections[3].emptyText, undefined);
+    assert.match(report.summary.text, /pending proposals are unavailable/i);
+    assert.equal(report.sections[1].rows.some(row => row.link?.to === "proposal"), false);
+  }
+  const partial = await buildBriefing({ ...base, proposals: [p, { ...q, read: { ...q.read, match: false } }] });
+  assert.equal(partial.briefing, null);
+  assert.deepEqual(partial.sections[3].rows.map(r => r.label), ["Proposal #5"]);
+  const expired = await buildBriefing({ ...base, proposals: [p], proposalsObservedAt: at - 60_001 });
+  assert.equal(expired.briefing, null);
+  assert.match(expired.sections[3].rows[0]!.value, /Check current timing/);
+  assert.equal(expired.sections[3].rows[0]!.sources[0]!.stale, true);
+  const cutoff = await buildBriefing({ ...base, proposals: [p], proposalsObservedAt: at - 60_000 });
+  assert.equal(cutoff.briefing?.pending[0]?.transactionIndex, p.index);
+  const future = await buildBriefing({ ...base, proposals: [p], proposalsObservedAt: at + 1 });
+  assert.equal(future.briefing, null);
+  const draft = await buildBriefing({ ...base, proposals: [f.proposals[7]!] });
+  assert.deepEqual(draft.briefing!.pending, []);
+  const withGaps = renderBriefing(draft.briefing!, { gaps: expired.gaps });
+  assert.equal(withGaps.sections[3].status, "missing");
+  assert.equal(withGaps.sections[3].emptyText, undefined);
+  assert.match(withGaps.summary.text, /pending proposals are unavailable/i);
 });
 
 // ---- Escaping outside text ----
@@ -1151,38 +1223,13 @@ test("runBriefingDuty integrates AGT-02 AgentRunner, FileAuditStore, and FileBri
   solPrice = "165";
   usdcRaw = "55000000000";
 
-  const activeProposal: ProposalView = {
-    multisig: multisigAddr,
-    index: "1",
-    kind: "vault",
-    status: "active",
-    stale: false,
-    statusAt: nowMs - 3_600_000,
-    threshold: 2,
-    rejectCutoff: 2,
-    approved: [],
-    rejected: [],
-    cancelled: [],
-    creator: agent.address,
-    vaultIndex: 0,
-    memo: `agent:${runRecord!.runId}`,
-    actions: [],
-    flags: [],
-    read: {
-      accounts: [{ address: multisigAddr, dataHash: "0".repeat(64), slot: 1 }],
-      endpoints: ["https://primary.test.invalid", "https://secondary.test.invalid"],
-      match: true,
-    },
-    pdas: { transaction: vault0, proposal: vault0 },
-  };
-
   // Briefing 2: diffs against Briefing 1 and reports the real AgentRunner proposal.
   const second = await runBriefingDuty({
     multisig: multisigAddr,
     source,
     market: coingecko,
     policy: () => policy,
-    proposals: () => Promise.resolve([activeProposal]),
+    proposals: () => loadProposals(rpc, multisigAddr, { commitment: "finalized" }),
     auditStore,
     briefingStore,
     now: () => nowMs,
@@ -1244,7 +1291,115 @@ test("runBriefingDuty never crashes on failing market, positions, or proposals a
   assert.equal(briefingStore.latest(f.snapshot.multisig), null);
   assert.match(rendered.text, /HTTP 429 rate limited/);
   assert.match(rendered.text, /Positions source is missing/);
-  assert.match(rendered.text, /Proposals source is missing/);
+  assert.match(rendered.text, /verify the full proposal list/);
   assert.equal(formatUsd("-12.40"), "\u2212$12.40");
   assert.equal(formatUsd("1290.42", { signed: true }), "+$1,290.42");
+});
+test("incomplete settlement or fees leave venue-only treasury value unknown", async () => {
+  const f = loadContractFixtures();
+  const base = { snapshot: f.snapshot, multisig: f.snapshot.multisig, at: 1796385600000, balances: [], proposals: [], runs: [] };
+  const fresh = await buildBriefing({ ...base, positions: f.positionsV13 });
+  assert.equal(fresh.briefing?.nav.navUsd, "269.60");
+  for (const positions of [
+    [f.legacy[0]!],
+    [{ ...f.legacy[1]!, accruedFeesUsd: "0" }],
+    [{ ...f.positionsV13[0]!, equityUsd: "212.45" }],
+    [{ ...f.positionsV13[0]!, owner: f.snapshot.multisig }],
+  ]) {
+    const result = await buildBriefing({ ...base, positions, policy: f.policy });
+    assert.equal(result.briefing, null);
+    assert.equal(result.sections[2].status, "missing");
+    assert.match(result.text, /equity cannot be verified/);
+  }
+});
+
+test("a briefing counts idle margin once with source age and no synthetic position or runway cash", async () => {
+  const { snapshot } = loadContractFixtures();
+  const { multisig } = snapshot;
+  const at = 1796385600000;
+  const idle = { venue: "phoenix" as const, owner: snapshot.vaults[0]!.address, account: snapshot.createKey,
+    slot: snapshot.slot, observedAt: at - 3_000, amount: "50000000", valueUsd: "50" };
+  const treasury = { snapshot, balances: [], positions: [], idleEquity: [idle], observedAt: at };
+  const current = await buildBriefing({ multisig, at, treasury, proposals: [], runs: [], monthlySpendUsd: "10" });
+  assert.equal(current.briefing?.nav.navUsd, "50.00");
+  assert.equal(current.briefing?.nav.runwayMonths, "0.0");
+  assert.match(current.text, /Included Phoenix margin/);
+  assert.equal(current.figures.find(figure => figure.key === "nav.total")?.sources
+    .find(row => row.source === "phoenix")?.ageMs, 3_000);
+  const stale = await buildBriefing({ multisig, at, treasury, proposals: [], runs: [], maxAgeMs: 2_999 });
+  assert.equal(stale.briefing, null);
+  assert.match(stale.text, /Phoenix margin reading is out of date/);
+  for (const rows of [[idle], [idle, idle], [{ ...idle, observedAt: at - 60_001 }]]) {
+    const briefingStore = new MemoryBriefingStore();
+    const result = await runBriefingDuty({
+      multisig, now: () => at, briefingStore, proposals: async () => [],
+      source: { snapshot: async () => snapshot, balances: async () => [], positions: async () => [],
+        positionsWithEvidence: async () => ({ positions: [], idleEquity: rows, observedAt: at }) },
+    });
+    if (rows.length === 1 && rows[0] === idle) {
+      assert.equal(result.briefing?.nav.navUsd, "50.00");
+      assert.deepEqual(briefingStore.latest(multisig)?.baseline.positions, []);
+      assert.deepEqual(briefingStore.latest(multisig)?.baseline.balances, []);
+    } else {
+      assert.equal(result.briefing, null);
+      assert.equal(briefingStore.latest(multisig), null);
+    }
+  }
+});
+
+test("duty uses the completed read clock and refuses expired or interrupted baselines", async () => {
+  const f = loadContractFixtures();
+  const multisig = f.snapshot.multisig;
+  const at = 1796385600000;
+  for (const scenario of ["ok", "wrong", "expired", "paused", "future", "no proposals response", "mismatch", "slow history"]) {
+    const briefingStore = new MemoryBriefingStore();
+    let now = at;
+    const source: TreasurySource = {
+      snapshot: async () => scenario === "wrong" ? { ...f.snapshot, multisig: f.snapshot.createKey } : f.snapshot,
+      balances() { throw new Error("needs account evidence"); },
+      positions() { throw new Error("needs mark evidence"); },
+      balancesWithEvidence: async () => ({
+        balances: [fixtureBalances(f.snapshot)[1]!],
+        observedAt: at,
+      }),
+      positionsWithEvidence: async () => ({
+        positions: f.positionsV13, observedAt: at, sourceAt: scenario === "expired" ? at - 60_000 : at,
+      }),
+    };
+    const market: MarketData = {
+      id: "keyless",
+      prices: async () => {
+        now = at + 1;
+        return { [USDC_MINT]: { value: "1", source: "pyth", observedAt: scenario === "future" ? now + 1 : now, sourceAt: at, stale: false } };
+      },
+      history: async () => [],
+      pools: async () => [],
+      tokenInfo: async () => ({ flags: [] }),
+    };
+    const result = await runBriefingDuty({
+      multisig, now: () => now, source, market, briefingStore, isPaused: () => scenario === "paused",
+      proposals: async () => {
+        if (scenario === "no proposals response") throw new Error("request interrupted");
+        if (scenario === "slow history") now += 60_001;
+        if (scenario === "mismatch") {
+          const p = f.proposals[4]!;
+          return [{ ...p, read: { ...p.read, match: false } }];
+        }
+        return [];
+      },
+    });
+    if (scenario === "ok") {
+      assert.equal(result.briefing?.nav.navUsd, "4469.60");
+      assert.equal(result.briefing?.at, at + 1);
+      assert.equal(briefingStore.list(multisig).length, 1);
+    } else {
+      assert.equal(briefingStore.latest(multisig), null, scenario);
+      assert.equal(result.briefing, null, scenario);
+      if (scenario === "slow history") {
+        assert.match(result.summary.text, /pending proposals are unavailable/i);
+        assert.match(result.text, /proposal list is out of date/);
+        assert.equal(result.sections[3]?.emptyText, undefined);
+      }
+    }
+  }
 });

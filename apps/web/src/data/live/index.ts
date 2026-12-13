@@ -1,3 +1,4 @@
+export { venueAccount, venueTotals } from "./equity.ts";
 export { createLiveProvider, listingEndpointsFor, NO_INDEXED_RPC_HOSTS, orderEndpointsForDiscovery } from "./provider.ts";
 export type { LiveProviderOptions } from "./provider.ts";
 export { isEndpointBehindError, isNotFoundError, LiveDataError } from "./errors.ts";

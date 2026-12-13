@@ -2,7 +2,8 @@
  * Test page for S12: the real shell and Members screen over the offline data set, in one state.
  * Served by the Vite dev server at /src/features/members/tests/harness.html?state=<state>.
  *
- * States: default (2 humans), agent, authority, limits, long, loading, error, watch, none.
+ * States include default (2 humans), agent, authority, limits, long, loading, error,
+ * watch, none, index-zero, index-max and index-invalid.
  * `window.__s12.failNow()` makes every later read fail, which is the stale state.
  */
 import { createFixtureData } from "../../../data/fixture/index.ts";
@@ -19,8 +20,16 @@ export function membersData(name: string): FixtureData {
   const agent = s.members.find((m) => m.key === AGENT)!;
   const limits = s.spendingLimits;
   Object.assign(s, { members: humans, threshold: 2, timeLockSec: 60, configAuthority: null, rentCollector: s.vaults[0]!.address, spendingLimits: [] });
-  if (name === "agent") s.members = [...humans, agent];
+  if (name === "agent" || name === "agent-wallet") s.members = [...humans, agent];
+  if (name === "excess") s.members = [...humans, { ...agent, execute: true }];
   if (name === "authority") s.configAuthority = DIRECTOR;
+  if (name === "single-vote") Object.assign(s, { threshold: 1, timeLockSec: 0 });
+  if (name === "index-zero") {
+    Object.assign(s, { transactionIndex: "0", staleTransactionIndex: "0" });
+    d.proposals = [];
+  }
+  if (name === "index-max") Object.assign(s, { transactionIndex: "18446744073709551615", staleTransactionIndex: "55" });
+  if (name === "index-invalid") Object.assign(s, { transactionIndex: "12", staleTransactionIndex: "13" });
   if (name === "limits") {
     s.members = [...humans, agent];
     s.spendingLimits = [
@@ -45,5 +54,5 @@ mountHarness({
   hold: state === "loading",
   fail: state === "error",
   who: state === "watch" ? "watch" : state === "none" ? "none" : "wallet",
-  key: state === "long" ? TREASURER : CONTROLLER,
+  key: state === "agent-wallet" ? AGENT : state === "long" ? TREASURER : CONTROLLER,
 });

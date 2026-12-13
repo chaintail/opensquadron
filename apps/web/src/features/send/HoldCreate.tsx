@@ -125,7 +125,8 @@ export function HoldCreate({
     holding.current = true;
     setPhase("holding");
     buzz(PRESS_BUZZ);
-    const t0 = performance.now() - progress.current * total;
+    progress.current = 0;
+    const t0 = performance.now();
     const step = (now: number) => {
       if (!holding.current) return;
       const k = Math.min(1, Math.max(0, (now - t0) / total));
@@ -145,7 +146,15 @@ export function HoldCreate({
   }, [phase]);
 
   const isDisabled = Boolean(disabled) || !settled;
-  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+  useEffect(() => {
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", cancel);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", cancel);
+      cancelAnimationFrame(raf.current);
+    };
+  }, [cancel]);
   useEffect(() => {
     if (isDisabled) cancel();
   }, [isDisabled, cancel]);

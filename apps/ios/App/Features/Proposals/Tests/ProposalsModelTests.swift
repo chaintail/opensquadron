@@ -2,7 +2,66 @@ import ChainCore
 @testable import OpenSquadron
 import XCTest
 
+extension WebPaymentExample {
+    func actions() throws -> [DecodedAction] {
+        try StoredMessages.decode(ByteCodec.decodeCanonicalBase64(compact), encoding: .compact).actions
+    }
+
+    func proposal(_ actions: [DecodedAction]? = nil) throws -> ProposalView {
+        let loader = try CoreFixtureLoader { name in try XCTUnwrap(ShellFixtures.data("core", name)) }
+        let base = try XCTUnwrap(loader.loadAll().proposals.first(where: { $0.kind == .vault }))
+        return ProposalView(
+            multisig: base.multisig, index: base.index, kind: .vault, status: .active, stale: false,
+            statusAt: base.statusAt, threshold: base.threshold, rejectCutoff: base.rejectCutoff,
+            approved: [], rejected: [], cancelled: [], creator: base.creator, vaultIndex: 1,
+            actions: try actions ?? self.actions(), flags: [], read: base.read, pdas: base.pdas
+        )
+    }
+}
+
 final class ProposalsModelTests: XCTestCase {
+    func testWebListsShowExactTotalsInInboxDetailAndReview() throws {
+        for (sample, total, amounts) in [
+            (WebPaymentExample.sol, "2.001000001 SOL", ["0.000000001 SOL", "2.001 SOL"]),
+            (.spl, "100.000001 USDC", ["100 USDC", "0.000001 USDC"])
+        ] {
+            let item = try sample.proposal()
+            XCTAssertEqual(ProposalModel.title(item), "2 payments to 2 accounts")
+            XCTAssertEqual(ProposalModel.kindWord(item), .send)
+            XCTAssertEqual(ProposalModel.stripAmount(item), total)
+            XCTAssertEqual(ProposalModel.amountLine(item), total)
+            let payments = try XCTUnwrap(VaultPaymentSummary(item.actions)).payments
+            XCTAssertEqual(payments.map(\.to.value), sample.destinations)
+            XCTAssertEqual(payments.map(VaultPaymentSummary.amount), amounts)
+        }
+    }
+
+    func testMixedRepeatedAndMislabeledWebPaymentsAreNeverPresentedAsTheFirst() throws {
+        let example = WebPaymentExample.sol
+        let sol = try example.actions()
+        let usdc = try WebPaymentExample.spl.actions()
+        let one = try XCTUnwrap(VaultPaymentSummary(sol)?.payments.first)
+        let repeated = try example.proposal([.transfer(one), .transfer(one)])
+        XCTAssertEqual(ProposalModel.title(repeated), "2 payments to one account")
+        XCTAssertEqual(ProposalModel.amountLine(repeated), "0.000000002 SOL")
+        let mixed = try example.proposal(sol + usdc)
+        XCTAssertEqual(ProposalModel.title(mixed), "4 payments to 4 accounts")
+        XCTAssertNil(ProposalModel.stripAmount(mixed))
+        XCTAssertNil(SignRules.amount(of: mixed.actions))
+        let other = try example.proposal(sol + [.unknown(.init(programId: one.to, accounts: [], dataHex: "ff"))])
+        XCTAssertEqual(ProposalModel.title(other), "2 payments and other actions")
+        XCTAssertEqual(ProposalModel.kindWord(other), .mixed)
+        XCTAssertNil(ProposalModel.amountLine(other))
+        let spoof = DecodedActionTransfer(
+            asset: AssetRef(mint: one.asset.mint, symbol: "USDC", decimals: 9),
+            from: one.from, to: one.to, amount: one.amount
+        )
+        let untrusted = try example.proposal([.transfer(one), .transfer(spoof)])
+        XCTAssertEqual(ProposalModel.amountLine(untrusted), "0.000000002 SOL")
+        XCTAssertEqual(PaymentNotes.actionTitle(.transfer(spoof), fallback: ""), "Send 0.000000001 SOL")
+        XCTAssertTrue(VaultPaymentSummary(untrusted.actions)?.notes.contains { $0.contains("name") } == true)
+    }
+
     private let fixedNowMs: Int64 = 1_796_385_500_000
 
     private func loadFixtures() throws -> CoreFixtureSet {

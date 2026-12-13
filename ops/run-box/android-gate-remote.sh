@@ -19,6 +19,7 @@
 set -uo pipefail
 
 NAME="$1"; LOG="$2"
+MODE=${3:-debug}
 CI="$HOME/opensquadron-ci"
 ROOT="$CI/$NAME"
 SRC="$ROOT/src"
@@ -34,7 +35,7 @@ MIN_FREE_GIB=${OSQ_MIN_FREE_GIB:-20}
 mkdir -p "$(dirname "$LOG")"
 : >"$LOG"
 say() { printf '[%s] %s\n' "$(date -u +%H:%M:%SZ)" "$*" >>"$LOG"; }
-result() { say "result chaincore=$1 app=$2 apptests=$3"; echo "RESULT chaincore=$1 app=$2 apptests=$3"; exit 0; }
+result() { say "result chaincore=$1 app=$2 apptests=$3${4:-}"; echo "RESULT chaincore=$1 app=$2 apptests=$3${4:-}"; exit 0; }
 
 count_junit() {
   python3 -I - "$1" <<'PY'
@@ -108,6 +109,10 @@ if ! flock -w "$LOCK_WAIT" 9; then
   result not-run:lock-held not-run:lock-held not-run:lock-held
 fi
 say "lock acquired after $(( $(date +%s) - t0 ))s"
+if [ "$MODE" = unsigned ] && [ -f "$SRC/apps/android/app/google-services.json" ]; then
+  say "STOP: package verification requires an unprovisioned build"
+  result not-run:configuration not-run:configuration not-run:configuration
+fi
 
 # 4. chaincore JVM tests (the same task as .github/workflows/chaincore.yml).
 say "step chaincore: gradle -p apps/android/chaincore check"
@@ -144,4 +149,35 @@ say "step apptests exit $at_rc: tests=$at_total failed=$at_failed skipped=$at_sk
 if [ "$at_rc" -eq 0 ] && [ "$at_total" -gt 0 ]; then at="$at_passed/$at_total"; else at="FAIL:$at_passed/$at_total"; fi
 [ "$at_skipped" -gt 0 ] && at="$at,skipped:$at_skipped"
 
+# 7. Optional packaging proof with the same unprovisioned inputs, inside the same lock.
+# Never copy APKs back, sign them, or invoke a publication or upload task.
+if [ "$MODE" = unsigned ] && [ "$app" = OK ] && [ "$cc_rc" -eq 0 ] && [ "$at_rc" -eq 0 ]; then
+  unsigned="$SRC/apps/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+  say "step unsigned package separation"
+  if ! (
+    cd "$SRC" || exit 1
+    checker=apps/android/gradle/ci/check-apk.mjs
+    forbid=(--forbid tryfolio --forbid privy)
+    /usr/bin/node "$checker" --debug "$apk" "${forbid[@]}" &&
+      gradle "${GRADLE_ARGS[@]}" -p apps/android :app:assembleRelease &&
+      test -f "$unsigned" &&
+      /usr/bin/node "$checker" --release "$unsigned" "${forbid[@]}" &&
+      python3 -I - "$unsigned" <<'PY'
+import re, sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    if any(re.fullmatch(r"META-INF/[^/]+\.(RSA|DSA|EC|SF)", name, re.I) for name in archive.namelist()):
+        raise SystemExit("STOP: release has JAR signature entries")
+    with open(sys.argv[1], "rb") as raw:
+        raw.seek(archive.start_dir - 16)
+        if raw.read(16) == b"APK Sig Block 42":
+            raise SystemExit("STOP: release has an APK signing block")
+PY
+  ) >>"$LOG" 2>&1; then
+    say "STOP: unsigned release or package isolation check failed"
+    result "$cc" FAIL "$at"
+  fi
+  debug_hash=$(sha256sum "$apk" | cut -d' ' -f1)
+  unsigned_hash=$(sha256sum "$unsigned" | cut -d' ' -f1)
+  result "$cc" "$app" "$at" " debug=$debug_hash unsigned=$unsigned_hash"
+fi
 result "$cc" "$app" "$at"

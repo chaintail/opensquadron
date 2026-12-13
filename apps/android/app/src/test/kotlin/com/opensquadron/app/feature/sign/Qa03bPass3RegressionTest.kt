@@ -57,6 +57,7 @@ import opensquadron.chaincore.model.SimulationCheckScope
 import opensquadron.chaincore.model.SimulationCheckVerdict
 import opensquadron.chaincore.model.U64
 import opensquadron.chaincore.model.VerifiedRead
+import opensquadron.chaincore.model.VerifiedReadAccountsItem
 import opensquadron.chaincore.rpc.Base58
 import opensquadron.chaincore.rpc.RpcTransport
 import opensquadron.chaincore.tx.vote.VoteBuilder
@@ -108,6 +109,7 @@ class Qa03bPass3RegressionTest {
         status: ProposalStatus = ProposalStatus.V_active,
         threshold: Long = 2L,
         approved: List<Address> = emptyList(),
+        slot: Long = 318_000_010L,
     ): VerifiedProposalSnapshot {
         val proposalPda = Address(SquadsPda.proposal(multisig.value, index.value).pubkey)
         val txPda = Address(SquadsPda.transaction(multisig.value, index.value).pubkey)
@@ -126,15 +128,20 @@ class Qa03bPass3RegressionTest {
                 cancelled = emptyList(),
                 creator = voters.first(),
                 vaultIndex = 0L,
-                actions = emptyList(),
+                actions = listOf(opensquadron.chaincore.model.DecodedActionMemo(detail = "Persistence test")),
                 flags = emptyList(),
-                read = VerifiedRead(emptyList(), listOf(primaryUrl, secondaryUrl), true),
+                read = VerifiedRead(
+                    listOf(multisig, txPda, proposalPda).map {
+                        VerifiedReadAccountsItem(it, SignCrypto.sha256Hex(byteArrayOf(1, 2, 3)), slot)
+                    },
+                    listOf(primaryUrl, secondaryUrl), true,
+                ),
                 pdas = ProposalViewPdas(txPda, proposalPda),
             ),
             voters = voters,
             executors = executors,
             timeLockSec = 0L,
-            slot = 318_000_010L,
+            slot = slot,
             payload = byteArrayOf(1, 2, 3),
             transactionAccountBytes = byteArrayOf(1, 2, 3),
             chainNowMs = 1_700_000_010_000L,
@@ -176,6 +183,7 @@ class Qa03bPass3RegressionTest {
             val method = req.getValue("method").jsonPrimitive.content
             val isPrimary = uri.host == "rpc.alpha.example"
             when (method) {
+                "getGenesisHash" -> rpcOk(id, JsonPrimitive("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
                 "getSignatureStatuses" -> rpcOk(id, contextual(JsonArray(listOf(JsonNull))))
                 "getEpochInfo" -> rpcOk(id, if (isPrimary) primaryEpoch else secondaryEpoch)
                 "getBlockHeight" -> rpcOk(id, JsonPrimitive(if (isPrimary) primaryBlockHeight else secondaryBlockHeight))
@@ -371,6 +379,7 @@ class Qa03bPass3RegressionTest {
             val method = req.getValue("method").jsonPrimitive.content
             val isPrimary = uri.host == "rpc.alpha.example"
             when (method) {
+                "getGenesisHash" -> rpcOk(id, JsonPrimitive("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"))
                 "getSignatureStatuses" -> {
                     val status: JsonElement = if (isPrimary) {
                         buildJsonObject {
@@ -397,16 +406,18 @@ class Qa03bPass3RegressionTest {
         )
 
         val (wire, prepared) = preparedVoteFor(member, lastValidBlockHeight = 295_000_650L)
-        val approvedSnapshot = proposalSnapshot(
+        var approvedSlot = 318_000_010L
+        fun approvedSnapshot() = proposalSnapshot(
             voters = listOf(member),
             executors = listOf(member),
             status = ProposalStatus.V_approved,
             threshold = 1L,
             approved = listOf(member),
+            slot = approvedSlot,
         )
         val gateway = object : SignChainGateway {
             override suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult =
-                SignReadResult.Success(approvedSnapshot)
+                SignReadResult.Success(approvedSnapshot())
 
             override suspend fun prepareTransaction(
                 action: SignFlowAction,
@@ -448,6 +459,14 @@ class Qa03bPass3RegressionTest {
         )
 
         holder.execute(multisig, index)
+        advanceUntilIdle()
+        // A receipt from slot 10 predates the archived signature at slot 20. Keep it pending.
+        val stale = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
+        assertTrue(stale.unsettled)
+        assertNotNull(pendingStore.load(multisig, index, SignFlowAction.Execute, member))
+        // Only a complete paired receipt at the current slot settles the pruned history.
+        approvedSlot = 318_000_500L
+        holder.retry()
         advanceUntilIdle()
         val outcome = assertIs<SignResultOutcome.Failed>(assertIs<SignPhase.Result>(holder.state.value.phase).outcome)
         assertFalse(outcome.unsettled)

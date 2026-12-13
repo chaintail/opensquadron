@@ -44,8 +44,8 @@ test('four public GET responses validate with the frozen schemas', async () => {
 });
 
 test('equity enters NAV once and short notional offsets spot with exact arithmetic', async () => {
-  const position: PerpPosition = { ...positions[0]!, venue: 'jupiter', symbol: 'SOL', owner: snapshot.vaults[0]!.address, side: 'short', collateralUsd: '20', unrealizedPnlUsd: '5', notionalUsd: '100' };
-  await withReadHttp(createReadRouter(source({ positions: async () => [position] })), async get => {
+  const position: PerpPosition = { ...positions[0]!, venue: 'jupiter', symbol: 'SOL', owner: snapshot.vaults[0]!.address, side: 'short', collateralUsd: '20', accruedFeesUsd: '0', unrealizedPnlUsd: '5', notionalUsd: '100' };
+  await withReadHttp(createReadRouter(source({ positions: async () => [position] }), () => instant), async get => {
     const overview = SquadronOverviewSchema.parse((await get(path('overview'))).body);
     assert.equal(overview.navUsd, '225');
     assert.equal(overview.exposure.find(e => e.asset === 'SOL')?.netUsd, '0');
@@ -95,4 +95,85 @@ test('positions and health do not depend on valuation availability; empty treasu
     assert.equal(overview.navUsd, '0');
     assert.deepEqual(overview.exposure, []);
   });
+});
+
+function openPosition(fields: Partial<PerpPosition> = {}): PerpPosition {
+  return { ...positions[0]!, collateralUsd: '20', unrealizedPnlUsd: '5', notionalUsd: '100', ...fields };
+}
+
+test('explicit fees or reported equity support NAV, without subtracting a future close cost', async () => {
+  for (const fields of [
+    { accruedFeesUsd: '2.00000001' },
+    { equityUsd: '22.99999999' },
+    { equityUsd: '22.99999999', accruedFeesUsd: '2.00000001' },
+  ]) {
+    const p = openPosition({ ...fields, closeFeeUsd: '0.75' });
+    await withReadHttp(createReadRouter(source({ positions: async () => [p] }), () => instant), async get => {
+      const result = await get(path('positions'));
+      assert.equal(result.headers['x-opensquadron-read-at'], String(instant));
+      assert.equal(result.headers['x-opensquadron-mark-at'], undefined);
+      const overview = SquadronOverviewSchema.parse((await get(path('overview'))).body);
+      const risk = RiskReportSchema.parse((await get(path('risk'))).body);
+      assert.equal(overview.navUsd, '222.99999999');
+      assert.equal(risk.navUsd, overview.navUsd);
+      assert.equal(risk.heldAtVenuesUsd, '22.99999999');
+      assert.deepEqual(risk.exposure, overview.exposure);
+    });
+  }
+});
+
+test('a signed underwater position reduces NAV and shared funded accounts contribute collateral once', async () => {
+  const loss = openPosition({ accruedFeesUsd: '28', equityUsd: '-3' });
+  const account = positions[2]!.account;
+  const primary = openPosition({ account, venue: 'phoenix', equityUsd: '28', accruedFeesUsd: '-2' });
+  const secondary = { ...primary, symbol: 'BTC', unrealizedPnlUsd: '2', accruedFeesUsd: '1' };
+  const read = source({ positions: async () => [loss, primary, secondary] });
+  await withReadHttp(createReadRouter(read, () => instant), async get => {
+    const overview = SquadronOverviewSchema.parse((await get(path('overview'))).body);
+    const risk = RiskReportSchema.parse((await get(path('risk'))).body);
+    assert.equal(overview.navUsd, '225');
+    assert.equal(risk.navUsd, '225');
+    assert.equal(risk.heldAtVenuesUsd, '25');
+    assert.equal(risk.marginUsePct, '17.77777778');
+    assert.equal(risk.exposure.find(row => row.asset === 'SOL')?.perpUsd, '-200');
+    assert.equal(risk.exposure.find(row => row.asset === 'BTC')?.perpUsd, '-100');
+  });
+});
+
+test('unknown or conflicting equity, settlement and account coverage cannot become a partial NAV', async () => {
+  const p = openPosition({ accruedFeesUsd: '3', equityUsd: '22' });
+  for (const rows of [
+    [openPosition()], [{ ...p, markPrice: '0' }], [{ ...p, accruedFeesUsd: '-3' }],
+    [{ ...p, equityUsd: '25' }], [p, p], [p, { ...p, symbol: 'BTC' }],
+    [{ ...p, pending: positions[1]!.pending }],
+    [{ ...p, venue: 'phoenix' }, { ...p, venue: 'phoenix', symbol: 'BTC', equityUsd: '24' }],
+  ] satisfies PerpPosition[][]) {
+    await withReadHttp(createReadRouter(source({ positions: async () => rows }), () => instant), async get => {
+      assert.equal((await get(path('positions'))).status, 200);
+      for (const resource of ['overview', 'risk']) {
+        const response = await get(path(resource));
+        assert.equal(response.status, 503);
+        assert.equal(response.headers['x-opensquadron-mark-at'], undefined);
+        ApiErrorSchema.parse(response.body);
+      }
+    });
+  }
+});
+
+test('an expired balance, valuation, or oracle observation invalidates the responding view', async () => {
+  const p = openPosition({ accruedFeesUsd: '0' });
+  for (const when of [instant - 60_001, instant + 1, 0]) {
+    const stale = balances();
+    stale[0]!.price!.sourceAt = when;
+    for (const change of [
+      { positionsWithEvidence: async () => ({ positions: [p], observedAt: instant, sourceAt: when }) },
+      { balancesWithEvidence: async () => ({ balances: balances(), observedAt: when }) },
+      { balances: async () => stale },
+    ]) {
+      await withReadHttp(createReadRouter(source(change), () => instant), async get => {
+        for (const resource of ['overview', 'risk']) assert.equal((await get(path(resource))).status, 503);
+        assert.equal((await get(path('positions'))).status, change.positionsWithEvidence ? 503 : 200);
+      });
+    }
+  }
 });

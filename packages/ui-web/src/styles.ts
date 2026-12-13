@@ -376,6 +376,8 @@ a.os-strip:active,button.os-strip:active{background:${pressed}}
 .os-table tr.is-best td{background:${accSoft}}
 
 /* ---------- sheet (Onyx .sheet) ---------- */
+/* A nested or unrelated sheet cannot release another dialog's scroll lock. */
+html:has(dialog.os-sheet[open]){overflow:hidden!important}
 .os-sheet{box-sizing:border-box;margin:0;padding:0;border:0;color:${tx1};background:transparent;max-width:none;max-height:none;overflow:visible}
 .os-sheet::backdrop{background:${v("color.scrim")}}
 .os-sheet[open]{position:fixed;inset:auto 0 0 0;width:100%}

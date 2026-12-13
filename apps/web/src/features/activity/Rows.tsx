@@ -2,6 +2,7 @@ import { Button, Glyph, ToneTag, shortKey } from "@opensquadron/ui-web";
 import type { UnixMs } from "@opensquadron/contracts";
 import { Link } from "../../app/index.ts";
 import type { ActivityRow } from "./model.ts";
+import { ActionDetails } from "./ActionDetails.tsx";
 import { W } from "./words.ts";
 
 /** Time of day in the reader's zone, "14:02". The day sits in the header above the row. */
@@ -55,8 +56,20 @@ export function ActivityRowView({
           {row.title}
         </Link>
       )}
-      <span className="s15-row__amount os-t-body" data-testid={t("amount")} role={row.amountText === null ? "img" : undefined} aria-label={row.amountText === null ? W.noAmount : undefined}>
-        {row.amountText ?? "—"}
+      <span className="s15-row__amount os-t-body">
+        {row.kind === "batch" ? (
+          <span className="os-t-caption" data-testid={t("amount")}>See items</span>
+        ) : row.actionDetails && row.amount === null ? (
+          <span className="os-t-caption" data-testid={t("amount")}>See details</span>
+        ) : (
+          <span data-testid={t("amount")} role={row.amountText === null ? "img" : undefined} aria-label={row.amountText === null ? W.noAmount : undefined}>
+            {row.amountText ?? "—"}
+          </span>
+        )}
+        {row.repeatedDestination ? <span className="s15-row__basis os-t-caption">Repeated destination</span> : null}
+        {row.amountText && (row.kind === "hedge" || row.kind === "swap") ? (
+          <span className="s15-row__basis os-t-caption" data-testid={t("basis")}>{row.kind === "hedge" ? "Collateral" : "Sold"}</span>
+        ) : null}
       </span>
       <span className="s15-row__who os-t-caption">
         <span className="s15-row__cp" data-testid={t("who")}>{row.counterparty}</span>
@@ -98,6 +111,7 @@ export function ActivityRowView({
           </button>
         </span>
       </div>
+      {row.actionDetails && <ActionDetails entries={row.actionDetails} index={row.index} />}
     </li>
   );
 }
@@ -115,7 +129,7 @@ export function RentRowView({
   name: string;
   status: string;
   reclaimed: boolean;
-  onReclaim?: () => void;
+  onReclaim?: (button: HTMLButtonElement) => void;
   skeleton?: boolean;
   canSign: boolean;
 }) {
@@ -132,7 +146,7 @@ export function RentRowView({
             {W.reclaimed}
           </ToneTag>
         ) : canSign || skeleton ? (
-          <Button small onClick={onReclaim} testId={skeleton ? undefined : `s15-reclaim-${index}`} aria-label={W.rentFor(index)} tabIndex={skeleton ? -1 : undefined}>
+          <Button small onClick={event => onReclaim?.(event.currentTarget)} testId={skeleton ? undefined : `s15-reclaim-${index}`} aria-label={W.rentFor(index)} tabIndex={skeleton ? -1 : undefined}>
             {W.reclaim}
           </Button>
         ) : null}

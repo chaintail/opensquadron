@@ -11,6 +11,17 @@ interface AuthorizationStore {
     fun clear()
 }
 
+/**
+ * Screens have their own bridge and preferences wrapper. Compare and write under the same
+ * process lock so a late operation can neither revive a disconnected grant nor erase a new one.
+ */
+internal fun AuthorizationStore.replace(expected: Authorization?, next: Authorization?): Boolean =
+    synchronized(AuthorizationStore::class.java) {
+        if (load() != expected) return@synchronized false
+        if (next == null) clear() else save(next)
+        true
+    }
+
 /** Kept in memory only; the connection ends with the process. */
 class MemoryAuthorizationStore(initial: Authorization? = null) : AuthorizationStore {
     @Volatile private var kept: Authorization? = initial
@@ -33,7 +44,7 @@ class PreferencesAuthorizationStore(context: Context) : AuthorizationStore {
 
     override fun load(): Authorization? {
         val key = prefs.getString(ACCOUNT, null) ?: return null
-        val token = prefs.getString(TOKEN, null) ?: return null
+        val token = prefs.getString(TOKEN, null)?.takeIf(String::isNotBlank) ?: return null
         val publicKey = runCatching { Base64.decode(key, Base64.NO_WRAP) }.getOrNull() ?: return null
         if (publicKey.size != 32) return null
         val versions = prefs.getStringSet(VERSIONS, emptySet()).orEmpty()
@@ -49,6 +60,7 @@ class PreferencesAuthorizationStore(context: Context) : AuthorizationStore {
                 versions = versions,
                 signAndSend = true,
                 signTransactions = prefs.getBoolean(SIGN_ONLY, false),
+                implicitSignOnly = prefs.getBoolean(IMPLICIT_SIGN_ONLY, false),
             ),
         )
     }
@@ -63,6 +75,7 @@ class PreferencesAuthorizationStore(context: Context) : AuthorizationStore {
             .putInt(MAX_TX, authorization.capabilities.maxTransactionsPerRequest ?: 0)
             .putStringSet(VERSIONS, authorization.capabilities.versions.map { it.name }.toSet())
             .putBoolean(SIGN_ONLY, authorization.capabilities.signTransactions)
+            .putBoolean(IMPLICIT_SIGN_ONLY, authorization.capabilities.implicitSignOnly)
             .apply()
     }
 
@@ -80,5 +93,6 @@ class PreferencesAuthorizationStore(context: Context) : AuthorizationStore {
         const val MAX_TX = "maxTransactions"
         const val VERSIONS = "versions"
         const val SIGN_ONLY = "signTransactions"
+        const val IMPLICIT_SIGN_ONLY = "implicitSignOnly"
     }
 }

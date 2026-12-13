@@ -1,9 +1,18 @@
 import { VENUE_IDS, VenueIdSchema, VenueStatusSchema } from '@opensquadron/contracts';
-import type { Address, Ctx, PerpsVenue, VenueId, VenueStatus } from '@opensquadron/contracts';
+import type { Address, Ctx, PerpPosition, PerpsVenue, VenueId, VenueStatus } from '@opensquadron/contracts';
 import { gateReasons } from './gates.ts';
 import type { ReadGateFile } from './gates.ts';
 
-function wrapVenue(venue: PerpsVenue, read: ReadGateFile): PerpsVenue {
+/** Optional read metadata, independent of the frozen venue transaction contract. */
+export interface RegisteredVenue extends PerpsVenue {
+  positionsWithEvidence?(c: Ctx, vault: Address): Promise<{
+    positions: PerpPosition[];
+    observedAt: number;
+    sourceAt?: number;
+  }>;
+}
+
+function wrapVenue(venue: RegisteredVenue, read: ReadGateFile): RegisteredVenue {
   // Explicit forwarding preserves class receivers and optional methods without copying adapter state.
   return Object.freeze({
     id: venue.id,
@@ -29,6 +38,9 @@ function wrapVenue(venue: PerpsVenue, read: ReadGateFile): PerpsVenue {
     markets: (c) => venue.markets(c),
     quote: (c, r) => venue.quote(c, r),
     positions: (c, vault) => venue.positions(c, vault),
+    ...(venue.positionsWithEvidence ? {
+      positionsWithEvidence: (c: Ctx, vault: Address) => venue.positionsWithEvidence!(c, vault),
+    } : {}),
     buildOpen: (c, q, e) => venue.buildOpen(c, q, e),
     buildClose: (c, p, fraction, slippage, e) => venue.buildClose(c, p, fraction, slippage, e),
     ...(venue.buildCollateral ? {
@@ -48,8 +60,8 @@ function wrapVenue(venue: PerpsVenue, read: ReadGateFile): PerpsVenue {
 }
 
 /** Only complete adapters are registered. All three known ids remain discoverable. */
-export function createVenueRegistry(options: { venues: readonly PerpsVenue[]; readGateFile: ReadGateFile }) {
-  const adapters = new Map<VenueId, PerpsVenue>();
+export function createVenueRegistry(options: { venues: readonly RegisteredVenue[]; readGateFile: ReadGateFile }) {
+  const adapters = new Map<VenueId, RegisteredVenue>();
   for (const venue of options.venues) {
     VenueIdSchema.parse(venue.id);
     if (adapters.has(venue.id)) throw new Error(`Duplicate venue: ${venue.id}`);
@@ -58,10 +70,10 @@ export function createVenueRegistry(options: { venues: readonly PerpsVenue[]; re
   const ids = Object.freeze([...VENUE_IDS]);
   return Object.freeze({
     ids,
-    get(id: VenueId): PerpsVenue | undefined {
+    get(id: VenueId): RegisteredVenue | undefined {
       return adapters.get(VenueIdSchema.parse(id));
     },
-    list(): PerpsVenue[] {
+    list(): RegisteredVenue[] {
       return ids.flatMap((id) => adapters.has(id) ? [adapters.get(id)!] : []);
     },
     async status(c: Ctx, id: VenueId, vault?: Address): Promise<VenueStatus> {

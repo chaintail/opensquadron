@@ -18,6 +18,7 @@ private actor FakeSignWallet: SignWallet {
         case decline
         case fail(String)
         case slowApprove(delayNs: UInt64)
+        case beforeReturn(@Sendable () throws -> Void)
     }
 
     nonisolated let identity: SignWalletIdentity?
@@ -75,6 +76,10 @@ private actor FakeSignWallet: SignWallet {
         case .slowApprove(let delayNs):
             try await Task.sleep(nanoseconds: delayNs)
             return try Self.makeSignedResult(for: transaction, key: signingKey, mode: .valid)
+        case .beforeReturn(let change):
+            let signed = try Self.makeSignedResult(for: transaction, key: signingKey, mode: .valid)
+            try change()
+            return signed
         case .approve(let tamperMessage):
             return try Self.makeSignedResult(for: transaction, key: signingKey, mode: tamperMessage ? .tamperMessage : .valid)
         case .tamperMessageAndResign:
@@ -409,7 +414,7 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
     let memberB: String
     let memberBPrivateKey: Curve25519.Signing.PrivateKey
     let recipient: String
-    let txIndex: UInt64 = 3
+    let txIndex: UInt64
     let timeLockSec: UInt32
     let recentBlockhash: String
 
@@ -427,6 +432,8 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
     private var corruptSecondaryKeys: Set<String> = []
     private var corruptSecondaryTx = false
     private var simulateError: String? = nil
+    private var secondaryGenesisChecks = 0
+    private var wrongNetworkFromCheck: Int?
     private var sentTransactions: [(sig: String, txB64: String)] = []
     private var primaryEpoch: (slot: UInt64, height: UInt64) = (700, 650)
     private var secondaryEpoch: (slot: UInt64, height: UInt64) = (700, 650)
@@ -436,6 +443,15 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
     private var sendErrorOverride: Error? = nil
     private var signatureStatusOverride: (@Sendable (_ isSecondary: Bool, _ sig: String, _ callCount: Int) -> JSONValue)? = nil
     private var signatureStatusCalls = 0
+    private var simulations: [Data] = []
+    private var statusPause: UInt64 = 0
+    private var startedStatusCalls = 0
+
+    var simulatedTransactions: [Data] { lock.withLock { simulations } }
+    var distinctRequestsSent: Int { lock.withLock { Set(sentTransactions.map(\.txB64)).count } }
+    var statusReads: Int { lock.withLock { signatureStatusCalls } }
+    var requestedStatuses: Int { lock.withLock { startedStatusCalls } }
+    func pauseStatusChecks(_ value: UInt64) { lock.withLock { statusPause = value } }
 
     init(
         timeLockSec: UInt32 = 600,
@@ -444,10 +460,12 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
         approveBothMembers: Bool = false,
         initialClockTimestamp: Int64 = 1_700_000_000,
         memberBKey: Curve25519.Signing.PrivateKey = Curve25519.Signing.PrivateKey(),
+        webPayment: WebPaymentExample? = nil,
         customVaultTxBuilder: ((_ multisig: String, _ creator: String, _ vault: String, _ txIndex: UInt64, _ txBump: UInt8, _ vaultBump: UInt8) throws -> Data)? = nil
     ) throws {
-        self.createKey = Base58.encode(Data(repeating: 0x11, count: 32))
-        self.memberA = Base58.encode(Data(repeating: 0x22, count: 32))
+        self.txIndex = webPayment == nil ? 3 : 1
+        self.createKey = webPayment == nil ? Base58.encode(Data(repeating: 0x11, count: 32)) : WebPaymentExample.createKey
+        self.memberA = webPayment == nil ? Base58.encode(Data(repeating: 0x22, count: 32)) : WebPaymentExample.creator
         self.memberBPrivateKey = memberBKey
         self.memberB = Base58.encode(memberBKey.publicKey.rawRepresentation)
         self.recipient = Base58.encode(Data(repeating: 0x44, count: 32))
@@ -458,7 +476,7 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
         self.multisigPda = msDerived.address
         self.multisigBump = msDerived.bump
 
-        let vaultDerived = try SquadsPda.vault(multisig: multisigPda, index: 0)
+        let vaultDerived = try SquadsPda.vault(multisig: multisigPda, index: webPayment == nil ? 0 : 1)
         self.vaultPda = vaultDerived.address
         self.vaultBump = vaultDerived.bump
 
@@ -483,7 +501,25 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
         self.cancelled = []
         self.clockTimestamp = initialClockTimestamp
 
-        if let customVaultTxBuilder {
+        if let webPayment {
+            let data = try ByteCodec.decodeCanonicalBase64(webPayment.compact)
+            let message = try StoredMessages.parse(data, encoding: .compact)
+            guard message.accountKeys.first == vaultPda, vaultPda == WebPaymentExample.vault,
+                  message.addressTableLookups.isEmpty else { throw VaultProposalError.vault }
+            self.vaultTxData = try SquadsBorshBuilder.encodeVaultTransaction(
+                multisig: multisigPda, creator: memberA, index: txIndex, bump: txBump, vaultIndex: 1, vaultBump: vaultBump,
+                numSigners: message.numSigners, numWritableSigners: message.numWritableSigners,
+                numWritableNonSigners: message.numWritableNonSigners, accountKeys: message.accountKeys,
+                instructions: message.instructions.map {
+                    SquadsBorshBuilder.RawIx(programIdIndex: $0.programIdIndex, accountIndexes: $0.accountIndexes, data: $0.data)
+                }
+            )
+            // Supply rent for the existing one-lamport SOL destination.
+            for address in webPayment.recipients + [vaultPda] { extraAccounts[address] = (DecodePrograms.system, Data()) }
+            for (address, token) in webPayment.tokens {
+                extraAccounts[address] = (DecodePrograms.token, try ByteCodec.decodeCanonicalBase64(token))
+            }
+        } else if let customVaultTxBuilder {
             self.vaultTxData = try customVaultTxBuilder(multisigPda, memberA, vaultPda, txIndex, txBump, vaultBump)
         } else {
             // Default: clean 1 SOL System transfer from vault 0 to recipient.
@@ -503,6 +539,20 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
                 accountKeys: [vaultPda, recipient, DecodePrograms.system],
                 instructions: [SquadsBorshBuilder.RawIx(programIdIndex: 2, accountIndexes: [0, 1], data: transferData)]
             )
+        }
+    }
+
+    func changeSecondaryNetwork(startingAt check: Int) {
+        lock.withLock { wrongNetworkFromCheck = check }
+    }
+
+    func substitutePaymentDestination(_ address: String) throws {
+        let old = try Base58.decodePublicKey(address)
+        let replacement = try Base58.decodePublicKey(recipient)
+        try lock.withLock {
+            guard let range = vaultTxData.range(of: old) else { throw VaultProposalError.recipient }
+            vaultTxData.replaceSubrange(range, with: replacement)
+            extraAccounts[recipient] = (DecodePrograms.system, Data())
         }
     }
 
@@ -610,8 +660,28 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
         let method = parsed["method"]?.stringValue ?? ""
         let isSecondary = endpoint.host == "rpc.secondary.test"
 
+        if method == "getSignatureStatuses" {
+            let delay = lock.withLock {
+                startedStatusCalls += 1
+                return statusPause
+            }
+            if delay > 0 { try await Task.sleep(nanoseconds: delay) }
+        }
         return try lock.withLock {
             switch method {
+            case "getGenesisHash":
+                if isSecondary { secondaryGenesisChecks += 1 }
+                let changed = isSecondary && secondaryGenesisChecks >= (wrongNetworkFromCheck ?? Int.max)
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"), "id": id,
+                    "result": .string(changed ? "other" : "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d")
+                ]), sortedKeys: false)
+            case "getMinimumBalanceForRentExemption":
+                guard let size = parsed["params"]?.arrayValue?.first?.numberLexeme.flatMap(Int.init)
+                else { throw VaultProposalError.rent }
+                return StrictJSON.encodeData(.object([
+                    "jsonrpc": .string("2.0"), "id": id, "result": .int((size + 128) * 6_960)
+                ]), sortedKeys: false)
             case "getMultipleAccounts":
                 let keys = parsed["params"]?.arrayValue?.first?.arrayValue?.compactMap(\.stringValue) ?? []
                 if keys.contains(where: { failingReadKeys.contains($0) }) {
@@ -623,7 +693,7 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
                     return .object([
                         "data": .array([.string(entry.data.base64EncodedString()), .string("base64")]),
                         "owner": .string(entry.owner),
-                        "lamports": .number("2000000"),
+                        "lamports": .number(key == vaultPda ? "20000000000" : "2000000"),
                         "executable": .bool(false),
                         "rentEpoch": .number("0"),
                     ])
@@ -682,6 +752,8 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
                 ]), sortedKeys: false)
 
             case "simulateTransaction":
+                let wire = parsed["params"]?.arrayValue?.first?.stringValue ?? ""
+                simulations.append(try ByteCodec.decodeCanonicalBase64(wire))
                 let errVal: JSONValue = simulateError.map { .string($0) } ?? .null
                 return StrictJSON.encodeData(.object([
                     "jsonrpc": .string("2.0"),
@@ -826,6 +898,422 @@ private final class TwoEndpointChainStub: RpcTransport, @unchecked Sendable {
 // MARK: - Fake-Wallet Sign Flow Tests (Acceptance Cases 1-3 + Invariants)
 
 final class SignFlowTests: XCTestCase {
+    @MainActor
+    private func paymentSession(
+        _ chain: TwoEndpointChainStub, _ wallet: FakeSignWallet, action: SignSheetAction = .approve
+    ) async throws -> SignSessionController {
+        let backend = ChainCoreSignBackend(
+            rpc: try chain.makeRpcClient(), pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_000_000 }
+        )
+        let controller = SignSessionController(
+            multisig: chain.multisigPda, index: String(chain.txIndex), action: action,
+            wallet: wallet, backend: backend, nowProvider: { 1_700_000_000_000 }
+        )
+        await controller.load()
+        return controller
+    }
+
+    @MainActor
+    func testApproveAndExecuteWebPaymentListsWithEveryAddressAndRent() async throws {
+        for (fixture, total, rent) in [
+            (WebPaymentExample.sol, "2.001000001 SOL", UInt64(0)),
+            (.spl, "100.000001 USDC", 2_039_280)
+        ] {
+            let chain = try TwoEndpointChainStub(timeLockSec: 0, webPayment: fixture)
+            let wallet = chain.makeWallet()
+            for action in [SignSheetAction.approve, .execute] {
+                let session = try await paymentSession(chain, wallet, action: action)
+                guard case .ready(let read, _, let simulated, _) = session.phase else {
+                    return XCTFail("Expected a verified web payment list for \(action) · \(total)")
+                }
+                let proof = try XCTUnwrap(read.paymentReview)
+                XCTAssertTrue(read.paymentsVerified)
+                XCTAssertEqual(proof.summary.payments.map(\.to.value), fixture.destinations)
+                XCTAssertEqual(proof.accountRentLamports, rent)
+                XCTAssertEqual(proof.newTokenAccounts.count, rent > 0 ? 1 : 0)
+                XCTAssertEqual(SignRules.summary(of: read.actions), "2 payments to 2 accounts")
+                XCTAssertEqual(SignRules.amount(of: read.actions), total)
+                XCTAssertEqual(simulated, action == .execute)
+                XCTAssertTrue(session.canConfirmHold)
+                await session.confirmHold()
+                guard case .done(_, let updated, _, _) = session.phase else {
+                    return XCTFail("Expected confirmation for \(action) · \(total)")
+                }
+                XCTAssertEqual(updated?.status, action == .approve ? .approved : .executed)
+            }
+            let calls = await wallet.receivedTransactions.count
+            XCTAssertEqual(calls, 2)
+            XCTAssertEqual(chain.distinctRequestsSent, 2)
+        }
+    }
+
+    @MainActor
+    func testSecondDestinationChangesBeforeAndDuringWalletStopTheOriginalSubmission() async throws {
+        let sample = WebPaymentExample.sol
+        let second = sample.destinations[1]
+        for whileSigning in [false, true] {
+            let chain = try TwoEndpointChainStub(timeLockSec: 0, webPayment: sample)
+            let wallet = chain.makeWallet()
+            let session = try await paymentSession(chain, wallet)
+            XCTAssertTrue(session.canConfirmHold)
+            if whileSigning {
+                await wallet.setBehavior(.beforeReturn { try chain.substitutePaymentDestination(second) })
+            } else {
+                try chain.substitutePaymentDestination(second)
+            }
+            await session.confirmHold()
+            if whileSigning {
+                guard case .blocked = session.phase else { return XCTFail("Expected revocation after wallet") }
+            } else {
+                guard case .ready(let read, _, _, true) = session.phase else { return XCTFail("Expected fresh review") }
+                XCTAssertEqual(read.paymentReview?.summary.payments.last?.to.value, chain.recipient)
+            }
+            let calls = await wallet.receivedTransactions.count
+            XCTAssertEqual(calls, whileSigning ? 1 : 0)
+            XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+        }
+    }
+
+    @MainActor
+    func testSecondTokenAccountDisagreementBlocksApprovalButNotRejection() async throws {
+        let sample = WebPaymentExample.spl
+        let chain = try TwoEndpointChainStub(timeLockSec: 0, webPayment: sample)
+        chain.setCorruptSecondaryKeys([sample.destinations[1]])
+        let wallet = chain.makeWallet()
+        let session = try await paymentSession(chain, wallet)
+        guard case .blocked(_, .refused(let message)) = session.phase else { return XCTFail("Expected mismatch") }
+        XCTAssertEqual(message, SignRules.unverifiedPayments)
+        await session.confirmHold()
+        let calls = await wallet.receivedTransactions.count
+        XCTAssertEqual(calls, 0)
+        let reject = try await paymentSession(chain, wallet, action: .reject)
+        XCTAssertTrue(reject.canConfirmHold)
+    }
+
+    func testSwapRateAndImpactPreserveNativeUnitsWithoutFloatingPointAmounts() {
+        XCTAssertEqual(SwapCopy.rate(sell: .usdc, buy: .sol, amount: 2_000_000, output: 34_737_528), "1 USDC ≈ 0.017368764 SOL")
+        XCTAssertEqual(SwapCopy.rate(sell: .sol, buy: .usdc, amount: 10_000_000, output: 575_879), "1 SOL ≈ 57.5879 USDC")
+        XCTAssertEqual(SwapCopy.rate(sell: .usdc, buy: .usdt, amount: .max, output: 1), "1 USDC ≈ under 0.000000001 USDT")
+        XCTAssertEqual(SwapCopy.impact("0.000203546077862319754418931"), "0.0203%")
+        XCTAssertEqual(SwapCopy.impact("0.0000000001"), "Under 0.0001%")
+        XCTAssertEqual(SwapCopy.impact("-0.012"), "−1.2%")
+        XCTAssertTrue(SwapCopy.highImpact("0.01"))
+        XCTAssertFalse(SwapCopy.highImpact("0.00999"))
+        XCTAssertEqual(SwapCopy.percent(10), "0.10%")
+    }
+
+    @MainActor
+    func testRecognizedSwapWithoutVerifiedPoolNeverReachesVoteOrExecutionWallet() async throws {
+        struct UnavailableQuote: SwapBuildTransport {
+            func fetch(_ url: URL) async throws -> Data { throw SwapError.provider }
+        }
+        for action in [SignSheetAction.approve, .execute] {
+            let chain = try TwoEndpointChainStub(
+                timeLockSec: 0, initialStatus: action == .approve ? .active : .approved,
+                approveBothMembers: action == .execute
+            ) { multisig, creator, vault, index, bump, vaultBump in
+                let message = try SwapSigningFixture.message(vault: vault)
+                return try SquadsBorshBuilder.encodeVaultTransaction(
+                    multisig: multisig, creator: creator, index: index, bump: bump, vaultIndex: 0, vaultBump: vaultBump,
+                    numSigners: message.numSigners, numWritableSigners: message.numWritableSigners,
+                    numWritableNonSigners: message.numWritableNonSigners, accountKeys: message.accountKeys,
+                    instructions: message.instructions.map {
+                        .init(programIdIndex: $0.programIdIndex, accountIndexes: $0.accountIndexes, data: $0.data)
+                    }
+                )
+            }
+            let wallet = chain.makeWallet()
+            let backend = try ChainCoreSignBackend(
+                rpc: chain.makeRpcClient(), swapClient: JupiterBuildClient(transport: UnavailableQuote()),
+                nowProvider: { 1_700_000_000_000 }
+            )
+            guard case .verified(let read) = try await backend.readProposal(multisig: chain.multisigPda, index: String(chain.txIndex))
+            else { return XCTFail("Expected the stored proposal") }
+            XCTAssertTrue(read.requiresSwapProof)
+            XCTAssertEqual(read.actions.map(\.kind), ["swap"])
+            let controller = SignSessionController(
+                multisig: chain.multisigPda, index: String(chain.txIndex), action: action,
+                wallet: wallet, backend: backend, nowProvider: { 1_700_000_000_000 }
+            )
+            controller.swapForeground.update(true)
+            await controller.load()
+            controller.acknowledged = true
+            XCTAssertFalse(controller.canConfirmHold)
+            XCTAssertNil(controller.swapReview)
+            await controller.confirmHold()
+            let calls = await wallet.receivedTransactions.count
+            XCTAssertEqual(calls, 0)
+            XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+        }
+    }
+
+    @MainActor
+    private func liveStore(
+        chain: TwoEndpointChainStub,
+        wallet: FakeSignWallet,
+        pending: any PendingSubmissionStoring
+    ) -> (ProposalsStore, IdentityStore, SquadronsStore, SettingsStore) {
+        let identity = IdentityStore(
+            connector: StubWalletConnector(),
+            defaults: I05TestHelper.makeEphemeralDefaults(),
+            initialMode: .wallet(.phantom, chain.memberB)
+        )
+        let squadrons = SquadronsStore(
+            defaults: I05TestHelper.makeEphemeralDefaults(),
+            initialBook: SquadronBook(
+                seeded: true, added: [chain.multisigPda, chain.recipient], current: chain.multisigPda
+            ),
+            initialItems: [],
+            initialLoadState: .loaded
+        )
+        let settings = SettingsStore(
+            defaults: I05TestHelper.makeEphemeralDefaults(),
+            initialSettings: AppSettings(rpcPrimary: chain.primaryEndpoint, rpcSecondary: chain.secondaryEndpoint)
+        )
+        let store = ProposalsStore.live(
+            identity: identity, settings: settings, squadrons: squadrons, wallet: wallet, rpcTransport: chain,
+            pendingStore: pending, nowOverrideMs: 1_700_000_000_000
+        )
+        return (store, identity, squadrons, settings)
+    }
+
+    @MainActor
+    func testLiveStartupAndResumeOnlyCheckSelectedMembersSignature() async throws {
+        let chain = try TwoEndpointChainStub()
+        let wallet = chain.makeWallet()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let file = directory.appendingPathComponent("pending.json")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pending = FilePendingSubmissionStore(fileURL: file)
+        let signature = Base58.encode(Data(repeating: 0x47, count: 64))
+        let own = PendingSubmissionRecord(
+            multisig: chain.multisigPda, index: "1", action: .approve, signer: chain.memberB,
+            stage: .sending, signature: signature, lastValidBlockHeight: 800, recordedAtMs: 10
+        )
+        try pending.save(own)
+        for (address, signer) in [(chain.recipient, chain.memberB), (chain.multisigPda, chain.memberA)] {
+            try pending.save(PendingSubmissionRecord(
+                multisig: address, index: "1", action: .approve, signer: signer,
+                stage: .sending, signature: Base58.encode(Data(repeating: 0x48, count: 64)),
+                lastValidBlockHeight: 800, recordedAtMs: 11
+            ))
+        }
+        let (store, identity, squads, _) = liveStore(
+            chain: chain, wallet: wallet, pending: FilePendingSubmissionStore(fileURL: file)
+        )
+        XCTAssertEqual(store.submissions.map(\.record), [own])
+        XCTAssertTrue(store.proposals.isEmpty, "Recovery is independent of the recent proposal list")
+        XCTAssertEqual(chain.statusReads, 0, "Initialization only loads scoped local data")
+        await store.resumePending()
+        XCTAssertEqual(store.submissions.first?.state, .pending)
+        XCTAssertGreaterThanOrEqual(chain.statusReads, 2)
+        XCTAssertEqual(pending.loadPending(multisig: chain.multisigPda, signer: chain.memberB), [own])
+
+        squads.openSquadron(chain.recipient)
+        XCTAssertEqual(store.submissions.map(\.record.multisig), [chain.recipient])
+        squads.openSquadron(chain.multisigPda)
+        chain.setSignatureStatusOverride { _, sig, _ in
+            guard sig == signature else { return .null }
+            return .object(["slot": .uint64(700), "confirmationStatus": .string("confirmed"), "err": .null])
+        }
+        await store.resumePending()
+        XCTAssertEqual(store.submissions.first?.state, .confirmed)
+        XCTAssertTrue(pending.loadPending(multisig: chain.multisigPda, signer: chain.memberB).isEmpty)
+        XCTAssertEqual(pending.loadPending(multisig: chain.multisigPda, signer: chain.memberA).count, 1)
+        let reads = chain.statusReads
+        await store.resumePending()
+        XCTAssertEqual(chain.statusReads, reads, "Repeated resumes never recheck cleared signatures")
+        await identity.disconnect()
+        XCTAssertTrue(identity.watch(chain.memberB))
+        XCTAssertTrue(store.submissions.isEmpty)
+        XCTAssertNil(store.snapshot)
+        XCTAssertTrue(store.proposals.isEmpty)
+        XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+        let walletCount = await wallet.receivedTransactions.count
+        XCTAssertEqual(walletCount, 0)
+    }
+
+    @MainActor
+    func testInterruptedWalletRequiresExplicitDismissalAndNewReview() async throws {
+        let chain = try TwoEndpointChainStub()
+        let wallet = chain.makeWallet()
+        let pending = InMemoryPendingSubmissionStore()
+        let interrupted = PendingSubmissionRecord(
+            multisig: chain.multisigPda, index: "3", action: .approve, signer: chain.memberB,
+            stage: .awaitingWallet, signature: nil, lastValidBlockHeight: 800, recordedAtMs: 10
+        )
+        try pending.save(interrupted)
+        let (store, _, _, _) = liveStore(chain: chain, wallet: wallet, pending: pending)
+        await store.resumePending()
+        let row = try XCTUnwrap(store.submissions.first)
+        XCTAssertEqual(row.state, .interrupted)
+        let controller = store.makeSignController(multisig: chain.multisigPda, index: "3", action: .reject)
+        await controller.load()
+        guard case .blocked = controller.phase else { return XCTFail("An interrupted vote blocks a conflicting vote") }
+        await controller.confirmHold()
+        XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+        let walletCount = await wallet.receivedTransactions.count
+        XCTAssertEqual(walletCount, 0)
+        store.dismissSubmission(row)
+        await controller.retry()
+        XCTAssertTrue(controller.canConfirmHold)
+        XCTAssertTrue(store.submissions.isEmpty)
+    }
+
+    @MainActor
+    func testScopeChangesInvalidateReadySheetAndSameIndexInAnotherSquadron() async throws {
+        let chain = try TwoEndpointChainStub()
+        let wallet = chain.makeWallet()
+        let (store, _, squads, settings) = liveStore(
+            chain: chain, wallet: wallet, pending: InMemoryPendingSubmissionStore()
+        )
+        await store.openProposals(index: "3")
+        let proposal = try XCTUnwrap(store.proposal(multisig: chain.multisigPda, index: "3"))
+        XCTAssertNil(store.proposal(multisig: chain.recipient, index: "3"))
+        let controller = store.makeSignController(for: ActiveSignRequest(proposal: proposal, action: .approve))
+        await controller.load()
+        XCTAssertTrue(controller.canConfirmHold)
+        try settings.saveEndpoint("https://unrelated.example.org", for: .secondary).get()
+        XCTAssertFalse(controller.canConfirmHold)
+        XCTAssertNil(controller.phase.read)
+        XCTAssertNil(store.snapshot)
+        await controller.confirmHold()
+        squads.openSquadron(chain.recipient)
+        XCTAssertNil(store.proposal(multisig: chain.multisigPda, index: "3"))
+        let wrong = store.makeSignController(for: ActiveSignRequest(proposal: proposal, action: .approve))
+        await wrong.load()
+        XCTAssertFalse(wrong.canConfirmHold)
+        let count = await wallet.receivedTransactions.count
+        XCTAssertEqual(count, 0)
+        XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+    }
+
+    @MainActor
+    func testReviewSimulatesVaultAndExactVoteAndRechecksOnEveryHold() async throws {
+        let chain = try TwoEndpointChainStub()
+        let wallet = chain.makeWallet()
+        let (store, _, _, _) = liveStore(chain: chain, wallet: wallet, pending: InMemoryPendingSubmissionStore())
+        let controller = store.makeSignController(multisig: chain.multisigPda, index: "3", action: .approve)
+        await controller.load()
+        guard case .ready(_, let vote, _, _) = controller.phase else { return XCTFail("Missing verified approval") }
+        let simulated = chain.simulatedTransactions
+        XCTAssertEqual(simulated.count, 2)
+        XCTAssertEqual(simulated.first?.first, 2, "Vault and separate fee payer must sign the simulation envelope")
+        XCTAssertEqual(simulated.last?.base64EncodedString(), vote.wireB64)
+        XCTAssertTrue(controller.vaultChecked && controller.voteChecked)
+        chain.setCorruptSecondary(true)
+        await controller.confirmHold()
+        guard case .blocked(nil, .endpoints) = controller.phase else { return XCTFail("A new mismatch must block") }
+        XCTAssertFalse(controller.canConfirmHold)
+        let count = await wallet.receivedTransactions.count
+        XCTAssertEqual(count, 0)
+        XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+    }
+
+    @MainActor
+    func testOverlappingResumeAndChangedRecordNeverDropTheNewSignature() async throws {
+        let chain = try TwoEndpointChainStub()
+        let pending = InMemoryPendingSubmissionStore()
+        let wallet = chain.makeWallet()
+        func record(_ seed: UInt8) -> PendingSubmissionRecord {
+            PendingSubmissionRecord(
+                multisig: chain.multisigPda, index: "3", action: .approve, signer: chain.memberB, stage: .sending,
+                signature: Base58.encode(Data(repeating: seed, count: 64)), lastValidBlockHeight: 800, recordedAtMs: 10
+            )
+        }
+        let first = record(0x42)
+        let next = record(0x43)
+        try pending.save(first)
+        let (store, _, _, _) = liveStore(chain: chain, wallet: wallet, pending: pending)
+        chain.setSignatureStatusOverride { _, _, _ in
+            .object(["slot": .uint64(700), "confirmationStatus": .string("confirmed"), "err": .null])
+        }
+        chain.pauseStatusChecks(200_000_000)
+        let resumed = Task { await store.resumePending() }
+        for _ in 0..<200 where chain.requestedStatuses == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertGreaterThan(chain.requestedStatuses, 0)
+        await store.resumePending()
+        try pending.save(next)
+        await resumed.value
+        XCTAssertEqual(chain.statusReads, 2)
+        XCTAssertEqual(pending.loadPending(multisig: chain.multisigPda, signer: chain.memberB), [next])
+        XCTAssertEqual(store.submissions.map(\.record), [next])
+        XCTAssertFalse(pending.clearIfMatching(first))
+        XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+    }
+
+    @MainActor
+    func testWalletReturnAfterScopeChangeNeverSendsOrSignsTwice() async throws {
+        let chain = try TwoEndpointChainStub()
+        let wallet = chain.makeWallet(behavior: .slowApprove(delayNs: 200_000_000))
+        let pending = InMemoryPendingSubmissionStore()
+        let (store, _, squads, _) = liveStore(chain: chain, wallet: wallet, pending: pending)
+        let controller = store.makeSignController(multisig: chain.multisigPda, index: "3", action: .approve)
+        await controller.load()
+        let held = Task { await controller.confirmHold() }
+        for _ in 0..<400 {
+            if await wallet.receivedTransactions.count > 0 { break }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        guard case .wallet = controller.phase else { return XCTFail("Expected a wallet request in flight") }
+        await controller.confirmHold()
+        squads.openSquadron(chain.recipient)
+        squads.openSquadron(chain.multisigPda)
+        await held.value
+        XCTAssertFalse(controller.canConfirmHold)
+        XCTAssertNil(controller.phase.read)
+        XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+        XCTAssertTrue(pending.loadPending(multisig: chain.multisigPda, signer: chain.memberB).isEmpty)
+        let count = await wallet.receivedTransactions.count
+        XCTAssertEqual(count, 1)
+    }
+
+    @MainActor
+    func testNetworkChangeBeforeReviewHoldOrBroadcastNeverSends() async throws {
+        for boundary in 1...3 {
+            let chain = try TwoEndpointChainStub(timeLockSec: 0)
+            chain.changeSecondaryNetwork(startingAt: boundary)
+            let wallet = chain.makeWallet()
+            let pending = InMemoryPendingSubmissionStore()
+            let (store, _, _, _) = liveStore(chain: chain, wallet: wallet, pending: pending)
+            let controller = store.makeSignController(multisig: chain.multisigPda, index: "3", action: .approve)
+            await controller.load()
+            if boundary > 1 { XCTAssertTrue(controller.canConfirmHold) }
+            await controller.confirmHold()
+            guard case .blocked(_, .refused(let reason)) = controller.phase else {
+                return XCTFail("Expected a network refusal at boundary \(boundary)")
+            }
+            XCTAssertTrue(reason.contains("mainnet"))
+            XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+            XCTAssertTrue(pending.loadPending(multisig: chain.multisigPda, signer: chain.memberB).isEmpty)
+            let calls = await wallet.receivedTransactions.count
+            XCTAssertEqual(calls, boundary == 3 ? 1 : 0)
+        }
+    }
+
+    @MainActor
+    func testSimulationFailureAndCombinedActionBlockBeforeWallet() async throws {
+        let chain = try TwoEndpointChainStub(timeLockSec: 0)
+        let wallet = chain.makeWallet()
+        let (store, _, _, _) = liveStore(chain: chain, wallet: wallet, pending: InMemoryPendingSubmissionStore())
+        chain.setSimulateError("failed")
+        for action in [SignSheetAction.approve, .approveAndExecute] {
+            let controller = store.makeSignController(multisig: chain.multisigPda, index: "3", action: action)
+            await controller.load()
+            guard case .blocked = controller.phase else { return XCTFail("Unexpected signable action") }
+            await controller.confirmHold()
+        }
+        XCTAssertEqual(chain.simulatedTransactions.count, 1)
+        XCTAssertEqual(chain.currentProposalSnapshot().sentCount, 0)
+        let count = await wallet.receivedTransactions.count
+        XCTAssertEqual(count, 0)
+    }
+
+    func testExactReviewPreservesEveryDigit() {
+        let exact = "0.000000000000000000123456789"
+        XCTAssertEqual(SignRules.exactFigure(exact, minPlaces: 2), exact)
+    }
+
     /// Acceptance Case 1: Approve, enforce the time lock, then execute after the time lock with
     /// the real execute simulation gate and one transaction per wallet session.
     @MainActor
@@ -861,6 +1349,7 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(afterApprove?.status, .approved)
         XCTAssertEqual(afterApprove?.approved.count, 2)
 
+        // Each backend timestamps the read at the same instant as the controller.
         // Step 2: Before the 600 s time lock expires, execute stays locked and never opens the wallet.
         chain.setClock(1_700_000_300)
         let lockedController = SignSessionController(
@@ -868,7 +1357,7 @@ final class SignFlowTests: XCTestCase {
             index: String(chain.txIndex),
             action: .execute,
             wallet: wallet,
-            backend: backend,
+            backend: ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_300_000 }),
             nowProvider: { 1_700_000_300_000 }
         )
         await lockedController.load()
@@ -887,7 +1376,7 @@ final class SignFlowTests: XCTestCase {
             index: String(chain.txIndex),
             action: .execute,
             wallet: wallet,
-            backend: backend,
+            backend: ChainCoreSignBackend(rpc: rpc, pollIntervalNanoseconds: 1_000_000, nowProvider: { 1_700_000_700_000 }),
             nowProvider: { 1_700_000_700_000 }
         )
         await executeController.load()
@@ -1027,6 +1516,24 @@ final class SignFlowTests: XCTestCase {
         let newNonceAuthority = Data(repeating: 0x4d, count: 32)
 
         let unknownCases: [(name: String, expectedCode: RiskCode, builder: (String, String, String, UInt64, UInt8, UInt8) throws -> Data)] = [
+            (
+                "unbound_jupiter_route",
+                .UNKNOWN_PROGRAM,
+                { multisig, creator, vault, txIndex, txBump, vaultBump in
+                    // A known program with valid data and redirected or missing accounts
+                    // must remain unknown even if a projection describes it as a swap.
+                    let data = try ByteCodec.hexDecode(
+                        "bb64facc31c4af1480841e0000000000780d120200000000320000000000010000003010270001"
+                    )
+                    return try SquadsBorshBuilder.encodeVaultTransaction(
+                        multisig: multisig, creator: creator, index: txIndex, bump: txBump,
+                        vaultIndex: 0, vaultBump: vaultBump, numSigners: 1,
+                        numWritableSigners: 1, numWritableNonSigners: 1,
+                        accountKeys: [vault, targetAccount, JupiterSwap.program],
+                        instructions: [SquadsBorshBuilder.RawIx(programIdIndex: 2, accountIndexes: [0, 1], data: Array(data))]
+                    )
+                }
+            ),
             (
                 "unknown_program",
                 .UNKNOWN_PROGRAM,
@@ -1255,7 +1762,7 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(completed, 1)
     }
 
-    /// A payload exceeding the wallet deeplink size limit routes to the web hand-off instead of the wallet.
+    /// A raw packet above a signer's byte limit offers the reviewed proposal on the web.
     @MainActor
     func testPayloadAboveDeeplinkLimitHandsOffToWeb() async throws {
         let chain = try TwoEndpointChainStub(timeLockSec: 600)
@@ -1278,7 +1785,10 @@ final class SignFlowTests: XCTestCase {
         }
         XCTAssertEqual(walletName, "Phantom")
         XCTAssertGreaterThan(byteLength, limit)
-        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/p/\(chain.txIndex)")
+        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/proposals/\(chain.txIndex)")
+        let notice = SignRules.handoffNotice(.tooLarge(walletName: walletName, byteLength: byteLength, limit: limit, webURL: webURL))
+        XCTAssertTrue(notice.contains("transaction is \(byteLength) bytes"))
+        XCTAssertTrue(notice.contains("Nothing was sent"))
         XCTAssertFalse(controller.canConfirmHold)
     }
 
@@ -1395,6 +1905,22 @@ final class SignFlowTests: XCTestCase {
     /// Rule 3(c): A settings change whose spending-limit baseline could not be read from both
     /// endpoints is shown as "effect unknown", never as "no effect" or "No change".
     @MainActor
+    func testRentCollectionReviewsShowFullRecipientAndDisabledBehavior() {
+        let recipient = "4N3P7rriDd8okPK1t2FKS2JDU5oDt6RrFbxv7m6iCx4v"
+        let disabled = ConfigDecoder.disabledRentCollection
+        let disable = DecodedActionConfig(op: .setRentCollector, before: recipient, after: disabled)
+        let enable = DecodedActionConfig(op: .setRentCollector, before: disabled, after: recipient)
+        let summary = SignRules.describeAction(.config(disable))
+        XCTAssertEqual(summary.title, "Disable rent collection")
+        XCTAssertTrue(summary.lines.contains { $0.contains(recipient) })
+        XCTAssertTrue(summary.lines.contains { $0.contains("cannot be reclaimed") })
+        XCTAssertFalse(summary.lines.contains { $0.contains("creator") })
+        XCTAssertEqual(RentCollectionChange(enable).after, recipient)
+        XCTAssertTrue(RentCollectionChange(enable).effect.contains("created earlier"))
+        let malformed = DecodedActionConfig(op: .setRentCollector, before: disabled, after: "payer")
+        XCTAssertEqual(RentCollectionChange(malformed).after, "Unverified collector")
+    }
+
     func testConfigSettingsBaselineUnreadableShowsEffectUnknownNeverNoEffect() async throws {
         let limitCreateKey = Base58.encode(Data(repeating: 0x67, count: 32))
 
@@ -2145,9 +2671,8 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(walletCalls, 0)
     }
 
-    /// End-to-end check: a real `DeeplinkWalletManager` with a tight configured URL limit sends an
-    /// oversized transaction straight into S11's typed `.tooLarge` ("continue in the web app") state
-    /// without ever opening the wallet app.
+    /// A real deeplink manager with a tight URL limit refuses the encoded link
+    /// before opening the wallet. The raw transaction still fits.
     @MainActor
     func testDeeplinkWalletTooLargeGoesToContinueInWebAppState() async throws {
         let chain = try TwoEndpointChainStub(timeLockSec: 0)
@@ -2199,13 +2724,24 @@ final class SignFlowTests: XCTestCase {
             nowProvider: { 1_700_000_000_000 }
         )
         await controller.load()
-        guard case .blocked(_, .tooLarge(let walletName, let urlLen, let limit, let webURL)) = controller.phase else {
-            return XCTFail("Expected .tooLarge block, got \(controller.phase)")
+        guard case .blocked(_, .linkTooLarge(let walletName, let urlLen, let limit, let webURL)) = controller.phase else {
+            return XCTFail("Expected .linkTooLarge block, got \(controller.phase)")
         }
         XCTAssertEqual(walletName, "Phantom")
         XCTAssertGreaterThan(urlLen, limit)
         XCTAssertEqual(limit, 500)
-        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/p/\(chain.txIndex)")
+        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/proposals/\(chain.txIndex)")
+        let notice = SignRules.handoffNotice(.linkTooLarge(walletName: walletName, byteLength: urlLen, limit: limit, webURL: webURL))
+        XCTAssertTrue(notice.contains("encrypted wallet link is \(urlLen) bytes"))
+        XCTAssertTrue(notice.contains("Nothing was sent"))
+        XCTAssertTrue(notice.contains("same proposal"))
+        XCTAssertEqual(SignRules.webProposalURL(host: "bad.example", multisig: chain.multisigPda, index: "3").host,
+                       ShellRegistry.webHost)
+        for index in ["0", "03", "3?token=ignored", "3/approve", "18446744073709551616"] {
+            let invalid = SignRules.webProposalURL(multisig: chain.multisigPda, index: index)
+            XCTAssertTrue(invalid.path.isEmpty)
+            XCTAssertNil(invalid.query)
+        }
         XCTAssertFalse(controller.canConfirmHold)
         XCTAssertEqual(opener.openCount, 0, "Oversized payload must never open Phantom")
     }

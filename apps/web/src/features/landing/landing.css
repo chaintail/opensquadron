@@ -1,167 +1,173 @@
-/*
- * Landing styles that the kit and the utility classes do not cover. Every value is a design token.
- */
-
-/* Cover sheet: the hero card with chart-paper rules and four registration marks. */
-.lp-hero {
-  position: relative;
-  padding: var(--layout-hero-padding-phone);
-  background-image:
-    linear-gradient(to right, var(--color-line-tick) var(--stroke-hairline), transparent var(--stroke-hairline)),
-    linear-gradient(to bottom, var(--color-line-tick) var(--stroke-hairline), transparent var(--stroke-hairline));
-  background-size: var(--spacing-5) var(--spacing-5);
-  background-position: calc(var(--spacing-5) / 2) calc(var(--spacing-5) / 2);
-  background-color: var(--color-surface-raised);
+.lp-home {
+  max-width: var(--layout-detail-max);
+  margin: 0 auto;
+  padding-top: var(--spacing-3);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-4);
+  overflow-wrap: anywhere;
 }
-.lp-hero::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(to bottom, transparent 55%, var(--color-surface-raised) 100%);
-  pointer-events: none;
+.lp-home :is(h1, h2, p) { margin: 0; }
+.lp-home a { text-decoration: none; }
+.lp-home a:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-you-base);
+  outline-offset: var(--stroke-focus-offset);
 }
-.lp-hero > * {
-  position: relative;
-}
-.lp-mark {
-  position: absolute;
-  width: var(--spacing-3);
-  height: var(--spacing-3);
-  border: 0 solid var(--color-line-strong);
-  pointer-events: none;
-}
-.lp-mark--tl { top: var(--spacing-2); left: var(--spacing-2); border-top-width: var(--stroke-hairline); border-left-width: var(--stroke-hairline); }
-.lp-mark--tr { top: var(--spacing-2); right: var(--spacing-2); border-top-width: var(--stroke-hairline); border-right-width: var(--stroke-hairline); }
-.lp-mark--bl { bottom: var(--spacing-2); left: var(--spacing-2); border-bottom-width: var(--stroke-hairline); border-left-width: var(--stroke-hairline); }
-.lp-mark--br { bottom: var(--spacing-2); right: var(--spacing-2); border-bottom-width: var(--stroke-hairline); border-right-width: var(--stroke-hairline); }
-@media (min-width: 80rem) {
-  .lp-hero { padding: var(--layout-hero-padding-desktop); }
+.lp-feature.os-card {
+  padding: var(--spacing-5);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
 }
 
-/* Rows of figures with a hairline between them. */
-.lp-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.lp-rows > li + li {
-  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
-}
-
-/* One caption and one figure, side by side, the figure never splitting from its unit. */
-.lp-fact {
+.lp-welcome {
   display: flex;
-  flex-direction: column;
-  gap: var(--spacing-1);
-  min-width: 0;
-}
-.lp-fact dt {
-  margin: 0;
-}
-.lp-fact dd {
-  margin: 0;
-  white-space: nowrap;
-}
-
-/* Link row: three small buttons that wrap as whole buttons. */
-.lp-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-2);
-}
-a.os-btn {
-  text-decoration: none;
-}
-
-/* A block that says what happened and what to do, next to where it happened. */
-.lp-note {
-  display: flex;
-  flex-wrap: wrap;
+  flex-direction: column-reverse;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-2) var(--spacing-4);
-  padding: var(--layout-card-padding);
-  border: var(--stroke-hairline) solid var(--color-line-subtle);
+  gap: var(--spacing-5);
+  text-align: center;
+}
+.lp-intro p {
+  margin: var(--spacing-3) 0 var(--spacing-5);
+  max-width: var(--layout-queue-max);
+  text-wrap: pretty;
+}
+.lp-art {
+  color: var(--color-you-base);
+  width: 50%;
+  max-width: var(--layout-sidebar);
+  height: auto;
+}
+.lp-intro .os-btn, .lp-actions .os-btn { width: 100%; }
+.lp-options {
+  display: grid;
+  gap: var(--spacing-3);
+}
+.lp-choice {
+  display: flex;
+  padding: var(--spacing-4);
+  gap: var(--spacing-3);
+  align-items: center;
+  color: var(--color-text-primary);
+}
+.lp-choice > .os-glyph { margin-left: auto; color: var(--color-text-secondary); }
+.lp-choice strong { display: block; margin-bottom: var(--spacing-1); }
+.lp-choice .os-muted { display: block; text-wrap: pretty; }
+.lp-icon {
+  display: grid;
+  place-items: center;
+  width: var(--layout-chip-height);
+  height: var(--layout-chip-height);
+  flex: none;
+  border-radius: var(--radius-sm);
+  font-size: var(--layout-icon);
+  color: var(--color-you-base);
+  background: var(--color-you-wash);
+}
+.lp-example-entry {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: var(--spacing-3);
+}
+.lp-example-entry button { max-width: 100%; white-space: normal; text-wrap: pretty; }
+.lp-payment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-4);
+  overflow-wrap: anywhere;
+}
+.lp-payment :is(h3, ul, dl, dd) { margin: 0; }
+.lp-payment p { text-wrap: pretty; }
+.lp-payment :is(h3, p, dl) + p { margin-top: var(--spacing-1); }
+.lp-maths {
+  padding: var(--spacing-3) var(--spacing-4);
   border-radius: var(--radius-md);
   background: var(--color-surface-sunken);
 }
-.lp-note--col {
-  flex-direction: column;
-  align-items: flex-start;
+.lp-maths > div { display: flex; justify-content: space-between; gap: var(--spacing-2); }
+.lp-maths > div + div { margin-top: var(--spacing-2); }
+.lp-maths > div:last-child {
+  padding-top: var(--spacing-2);
+  border-top: 1px solid var(--color-line-subtle);
+  font-weight: var(--font-weight-semibold);
 }
-.lp-note--review {
-  background: var(--color-verdict-review-wash);
-  border-color: var(--color-line-strong);
-}
-.lp-note--stop {
-  background: var(--color-verdict-stop-wash);
-  border-color: var(--color-line-strong);
-}
-.lp-note p {
-  margin: 0;
-}
-
-/* Skeleton: the real parts with stand-in text. Text becomes a bar of the same size, so the layout
-   of the loaded page is the layout already on screen and nothing moves when data arrives. */
-.lp-skel {
-  pointer-events: none;
-  user-select: none;
-}
-.lp-skel :is(span, b, p, h1, h2, h3, time, dt, dd, small):not(:has(*)) {
-  color: transparent;
-  background: var(--color-surface-inset);
+.lp-maths dd { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lp-voters, .lp-example-actions { display: flex; gap: var(--spacing-2); flex-wrap: wrap; }
+.lp-voters { list-style: none; padding: var(--spacing-3) 0 0; }
+.lp-voters li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  padding: var(--spacing-1) var(--spacing-2);
   border-radius: var(--radius-sm);
-}
-.lp-skel :is(svg, button, .os-key__text) {
-  opacity: 0.55;
-}
-.lp-skel .lp-mark {
-  background: none;
-}
-.lp-skel .os-alloc i {
-  background: var(--color-surface-inset);
-  box-shadow: none;
-}
-.lp-skel .os-sw {
-  background: var(--color-surface-inset);
-  box-shadow: none;
-}
-.lp-skel :is(.os-tag, .os-src, .os-form__cnt, .os-chk, .os-legend__pct) {
-  color: transparent;
-  background: var(--color-surface-inset);
-  box-shadow: none;
-  border-color: transparent;
-}
-.lp-skel :is(.os-tag, .os-src, .os-chk) svg {
-  visibility: hidden;
-}
-.lp-skel .os-chk::before {
-  visibility: hidden;
-}
-.lp-skel .os-form__cnt b {
-  color: transparent;
-}
-.lp-skel .os-sec h2 {
-  background: none;
   color: var(--color-text-secondary);
+  background: var(--color-surface-sunken);
 }
-.lp-skel .os-copy {
-  visibility: hidden;
+.lp-voters [data-approved="true"] { color: var(--color-you-base); background: var(--color-you-wash); }
+.lp-example-actions .os-btn { flex: 1 0 auto; }
+.lp-links {
+  display: flex;
+  justify-content: center;
+  gap: 0 var(--spacing-5);
+  flex-wrap: wrap;
 }
+.lp-links a {
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  min-height: var(--layout-control-height-small);
+  border-radius: var(--radius-inner);
+}
+.lp-links .os-glyph { font-size: var(--layout-icon-small); }
 
-/* Bridge until the kit reads the token file's family names: the type roles in tokens.json name a
-   family ("sans", "mono"), not a font stack, so the kit's `var(--type-*-family)` would resolve to
-   a name no browser knows. Mapped here to the family tokens. Change request to D-03. */
-.lp-bridge {
-  --type-display-family: var(--font-sans);
-  --type-title-family: var(--font-sans);
-  --type-figure-family: var(--font-sans);
-  --type-heading-family: var(--font-sans);
-  --type-placard-family: var(--font-sans);
-  --type-body-family: var(--font-sans);
-  --type-label-family: var(--font-sans);
-  --type-caption-family: var(--font-sans);
-  --type-tag-family: var(--font-sans);
-  --type-mono-family: var(--font-mono);
-  --type-mono-small-family: var(--font-mono);
+.lp-treasury, .lp-summary { display: flex; flex-direction: column; gap: var(--spacing-5); }
+.lp-treasury .os-t-page-title {
+  margin-top: var(--spacing-2);
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--spacing-1) var(--spacing-3);
+}
+.lp-line, .lp-notice, .lp-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2) var(--spacing-4);
+}
+.lp-summary {
+  padding-top: var(--spacing-5);
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+  gap: var(--spacing-3);
+}
+.lp-summary .os-display {
+  white-space: normal;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.lp-line, .lp-notice { justify-content: space-between; }
+.lp-notice {
+  padding: var(--spacing-4);
+  border-radius: var(--radius-md);
+  background: var(--color-verdict-review-wash);
+}
+.lp-notice > span { flex: 1 1 var(--layout-sidebar); }
+
+@media (hover: hover) {
+  .lp-choice:hover { box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-you-base); }
+  .lp-links a:hover { color: var(--color-you-base); text-decoration: underline; }
+}
+@media (min-width: 45rem) {
+  .lp-home { padding-top: var(--spacing-7); gap: var(--spacing-5); }
+  .lp-feature.os-card { padding: var(--layout-column-gap-wide); }
+  .lp-welcome {
+    text-align: left;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+  .lp-art { width: 34%; }
+  .lp-options { grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--spacing-4); }
+  .lp-choice { padding: var(--spacing-5); }
+  .lp-intro .os-btn, .lp-actions .os-btn { width: auto; }
 }

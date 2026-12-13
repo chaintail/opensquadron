@@ -5,7 +5,7 @@
  * Below 1100 px (layout.desktopMin): a top bar of layout.appBar (60 px) plus the safe area with the
  * squadron button (the mark, the squadron's name and its member line) or, on a pushed screen, a back
  * link; the key chip on the right. The tab bar (64 px) is anchored to the bottom edge: Overview,
- * Assets, Proposals, Risk and More once a squadron is open; from 720 px it floats at 560 px.
+ * Assets, Proposals, Apps and More once a squadron is open; from 720 px it floats at 560 px.
  * From 1100 px: the sidebar (272 px) with the brand, the squadron card, the grouped navigation and
  * a foot with Settings, Proof and the network line; a 72 px top bar with the breadcrumb, the SOL
  * price, the theme button and the key chip.
@@ -14,10 +14,11 @@
  * path needs a parameter (such as `:multisig`) appears once that parameter is known from a visited
  * page. More (`/more`) lists what the tab bar leaves out, and the appearance control.
  */
-import { Component, createElement, isValidElement, useEffect, useMemo, useRef } from "react";
-import type { ErrorInfo, ReactNode } from "react";
+import { Component, Suspense, createElement, isValidElement, useEffect, useMemo, useReducer, useRef } from "react";
+import type { ReactNode } from "react";
 import { Chevrons, Glyph, IconButton, KitStyles, Mark, SectionHead, Segmented, SetRow, SourceChip, usd, WordMark } from "@opensquadron/ui-web";
-import { usePrices, useProposals, useSquadron } from "../data/api/index.ts";
+import { usePrices, useDecisionProposals, useSquadron } from "../data/api/index.ts";
+import { useBook } from "../features/squadrons/useBook.ts";
 import { navigation } from "./discover.ts";
 import { fillPath } from "./match.ts";
 import { Link, navigate, useLocation, useMatch, usePageArrival, useStickyParams } from "./router.tsx";
@@ -28,8 +29,12 @@ import { PushedProvider, goBack, useDesktop, usePushArrival, usePushedState } fr
 import type { PushedScreen } from "./pushed.tsx";
 import { useIdentity } from "./identity.tsx";
 import { useSettings } from "./SettingsProvider.tsx";
+import { personalQueue, type PersonalQueue } from "./attention.ts";
+import { QueueStatus, queueHint } from "./QueueStatus.tsx";
+import { ReadContinuity, ReloadPage, useReadContinuity } from "./ReadContinuity.tsx";
 import { shortAddress } from "./address.ts";
 import { iconOf, moreGroups, sideGroups, tabItems } from "./nav.ts";
+import { FindButton, QuickFind } from "./QuickFind.tsx";
 import { applyTheme, resolvePalette, systemPalette, syncThemeColor, watchSystem } from "./theme.ts";
 import type { Theme } from "./settings.ts";
 
@@ -62,20 +67,6 @@ function useCurrentFeature(): string | null {
 
 // ---- the open squadron: name, member count, proposals that need you ----
 
-const BOOK_KEY = "opensquadron.squadrons.v1";
-
-/** The name this device gave the squadron (S03's book), if any. */
-function bookName(multisig: string): string | null {
-  try {
-    const raw = window.localStorage.getItem(BOOK_KEY);
-    const names = raw ? (JSON.parse(raw) as { names?: Record<string, unknown> }).names : undefined;
-    const name = names?.[multisig];
-    return typeof name === "string" && name.trim() !== "" ? name : null;
-  } catch {
-    return null;
-  }
-}
-
 function waitText(sec: number): string {
   if (sec <= 0) return "No wait";
   if (sec < 60) return `${sec} s wait`;
@@ -91,32 +82,54 @@ interface Squad {
   threshold: number;
   wait: string;
   slot: number | null;
-  /** Active proposals still waiting for your vote (or every active one when no key is known). */
-  needsYou: number;
+  queue: PersonalQueue | null;
+  retryQueue: () => void;
+  mayPropose: boolean;
+  mayVote: boolean;
+  vaultIndexes: number[];
   /** The last read of the multisig account from both endpoints: done, failed, or not yet. */
   read: "ok" | "failed" | "waiting";
 }
 
-function useSquad(): Squad | null {
+function useSquad(countPaused: boolean): Squad | null {
+  const { book } = useBook();
   const multisig = useStickyParams().multisig ?? null;
   const enabled = multisig !== null;
   const snap = useSquadron({ multisig: multisig ?? "" }, { enabled });
-  const props = useProposals({ multisig: multisig ?? "" }, { enabled });
   const { identity } = useIdentity();
-  if (!multisig) return null;
   const s = snap.data;
-  const me = identity.mode === "none" ? null : identity.key;
-  const active = (props.data ?? []).filter((p) => p.status === "active");
-  const needsYou = me ? active.filter((p) => !p.approved.includes(me) && !p.rejected.includes(me)).length : active.length;
+  const current = !snap.isError && s?.multisig === multisig ? s : undefined;
+  const member = identity.mode === "wallet" ? current?.members.find(m => m.key === identity.key) : undefined;
+  // A visitor has no personal queue. Do not force a full archive read on every route.
+  const props = useDecisionProposals({ multisig: multisig ?? "" },
+    { enabled: !!member && (member.vote || member.execute) });
+  const [tick, wake] = useReducer((i: number) => i + 1, 0);
+  const queue = personalQueue(current, member?.key ?? null, countPaused ? { ...props, fetchStatus: "paused" } : props, Date.now());
+  const nextUnlock = queue?.state === "known" ? queue.nextUnlock : null;
+  const refreshProposals = props.refetch;
+  useEffect(() => {
+    if (nextUnlock === null) return;
+    // Keep one wake-up per wallet, even if several proposals are waiting on a time lock.
+    const id = window.setTimeout(() => {
+      if (Date.now() >= nextUnlock) void refreshProposals({ cancelRefetch: false });
+      wake();
+    }, Math.min(2_147_483_647, Math.max(0, nextUnlock - Date.now())));
+    return () => window.clearTimeout(id);
+  }, [multisig, nextUnlock, tick, refreshProposals]);
+  if (!multisig) return null;
   return {
     multisig,
-    name: bookName(multisig) ?? shortAddress(multisig),
-    voters: s ? s.members.filter((m) => m.vote).length : 0,
-    threshold: s?.threshold ?? 0,
-    wait: s ? waitText(s.timeLockSec) : "",
-    slot: s?.slot ?? null,
-    needsYou,
-    read: snap.isError ? "failed" : s ? "ok" : "waiting",
+    name: book.names[multisig] ?? shortAddress(multisig),
+    voters: current ? current.members.filter((m) => m.vote).length : 0,
+    threshold: current?.threshold ?? 0,
+    wait: current ? waitText(current.timeLockSec) : "",
+    slot: current?.slot ?? null,
+    queue,
+    retryQueue: () => { void refreshProposals({ cancelRefetch: false }); },
+    mayPropose: member?.initiate === true,
+    mayVote: member?.vote === true,
+    vaultIndexes: current?.vaults.map(vault => vault.index) ?? [],
+    read: current ? "ok" : snap.isError || s ? "failed" : "waiting",
   };
 }
 
@@ -176,16 +189,14 @@ function Appearance() {
 
 // ---- sidebar ----
 
-function NavLink({ item, current, badge }: { item: NavItem; current: boolean; badge?: number }) {
+function NavLink({ item, current, queue }: { item: NavItem; current: boolean; queue?: PersonalQueue | null }) {
+  const hint = queueHint(queue);
   return (
-    <Link to={item.href} className="os-nav" aria-current={current ? "page" : undefined}>
+    <Link to={item.href} className="os-nav" aria-current={current ? "page" : undefined}
+      aria-label={hint ? item.label + ", " + hint.label : undefined} title={hint?.label}>
       <Glyph name={iconOf(item.feature)} />
       <span>{item.label}</span>
-      {badge ? (
-        <span className="os-nav__badge" aria-label={`${badge} need you`}>
-          {badge}
-        </span>
-      ) : null}
+      {hint?.desktop && <span className="os-nav__badge" aria-hidden="true" data-state={queue?.state}>{hint.desktop}</span>}
     </Link>
   );
 }
@@ -231,15 +242,25 @@ function SideNav({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
           <MemberLine squad={squad} />
         </Link>
       ) : null}
-      <nav aria-label="Main" style={{ display: "contents" }}>
-        {groups.map((g) => (
-          <div key={g.title} style={{ display: "contents" }}>
-            <div className="os-side__grp">{g.title}</div>
-            {g.items.map((item) => (
-              <NavLink key={item.route.path} item={item} current={item.feature === current} badge={item.feature === "proposals" ? squad?.needsYou : undefined} />
-            ))}
-          </div>
-        ))}
+      <nav aria-label="Main" className="os-side__nav">
+        {groups.map((g) => {
+          const links = g.items.map((item) => (
+            <NavLink key={item.route.path} item={item} current={item.feature === current} queue={item.feature === "proposals" ? squad?.queue : undefined} />
+          ));
+          // Keep everyday vault actions visible. Opening a deep link reveals its group, too.
+          if (!squad || g.title === "Treasury") {
+            return <div key={g.title} aria-label={g.title} role="group">{links}</div>;
+          }
+          return (
+            <details key={g.title} open={g.items.some((item) => item.feature === current)}>
+              <summary className="os-side__grp">
+                {g.title === "App" ? "Tools" : g.title}
+                <Glyph name="right" />
+              </summary>
+              {links}
+            </details>
+          );
+        })}
         <div className="os-side__foot">
           {foot.map((item) => (
             <NavLink key={item.route.path} item={item} current={item.feature === current} />
@@ -262,18 +283,16 @@ function TabBar({ items, hidden, squad }: { items: NavItem[]; hidden: boolean; s
   return (
     <nav aria-label="Main" hidden={hidden} className="os-tabbar">
       {tabs.map((item) => {
-        const badge = item.feature === "proposals" ? squad?.needsYou : undefined;
+        const queue = item.feature === "proposals" ? squad?.queue : undefined;
+        const hint = queueHint(queue);
         return (
-          <Link key={item.route.path} to={item.href} className="os-tab" aria-current={item.feature === current ? "page" : undefined}>
+          <Link key={item.route.path} to={item.href} className="os-tab" aria-current={item.feature === current ? "page" : undefined}
+            aria-label={hint ? item.label + ", " + hint.label : undefined} title={hint?.label}>
             <span className="os-tab__pill">
               <Glyph name={iconOf(item.feature)} />
             </span>
             <span>{item.label}</span>
-            {badge ? (
-              <span className="os-tab__badge" aria-label={`${badge} need you`}>
-                {badge}
-              </span>
-            ) : null}
+            {hint?.phone && <span className="os-tab__badge" aria-hidden="true" data-state={queue?.state}>{hint.phone}</span>}
           </Link>
         );
       })}
@@ -296,24 +315,12 @@ class ScreenBoundary extends Component<{ children: ReactNode; resetKey: string }
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };
   }
-  override componentDidCatch(error: unknown, info: ErrorInfo): void {
-    console.error(error, info.componentStack);
-  }
   override componentDidUpdate(prev: { resetKey: string }): void {
     if (prev.resetKey !== this.props.resetKey && this.state.failed) this.setState({ failed: false });
   }
   override render(): ReactNode {
     if (!this.state.failed) return this.props.children;
-    return (
-      <div className="os-empty" role="alert">
-        <p className="os-empty__title">This screen stopped with an error</p>
-        <div className="os-empty__act">
-          <button type="button" onClick={() => window.location.reload()} className="os-btn os-btn--secondary">
-            Reload
-          </button>
-        </div>
-      </div>
-    );
+    return <ReloadPage title="Couldn’t open this page" />;
   }
 }
 
@@ -359,6 +366,7 @@ function More({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
         <h1 className="os-t-page-title">More</h1>
         {squad ? <p className="os-ph__sub">{squad.name}</p> : null}
       </div>
+      <FindButton phone />
       {groups.map((g) => (
         <section key={g.title} aria-label={g.title}>
           <SectionHead variant="list" title={g.title} />
@@ -404,7 +412,22 @@ function Page({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
   if (match) {
     const el = match.route.element;
     const node = isValidElement(el) || typeof el !== "function" ? el : createElement(el);
-    return <ScreenBoundary resetKey={pathname}>{node}</ScreenBoundary>;
+    // Reset the loading boundary as we leave a feature. A delayed import must
+    // never keep the previous screen or its controls visible on the new URL.
+    return (
+      <ScreenBoundary resetKey={pathname}>
+        {match.route.path === "/s/:multisig/proposals" && squad?.queue &&
+          squad.queue.state !== "known" && squad.queue.state !== "checking" && squad.queue.state !== "paused" &&
+          <QueueStatus queue={squad.queue} retry={squad.retryQueue} />}
+        <Suspense key={match.route.feature} fallback={
+          <div className="os-empty" role="status" data-testid="page-opening">
+            <p className="os-empty__title">Opening {match.route.title}…</p>
+          </div>
+        }>
+          {node}
+        </Suspense>
+      </ScreenBoundary>
+    );
   }
   if (pathname === "/") return startHref ? null : <Start />;
   if (pathname === MORE_PATH) return <More items={items} squad={squad} />;
@@ -462,8 +485,8 @@ function Crumb({ squad }: { squad: Squad | null }) {
   );
 }
 
-function Price({ enabled }: { enabled: boolean }) {
-  const prices = usePrices({ mints: ["SOL"] }, { enabled });
+function Price() {
+  const prices = usePrices({ mints: ["SOL"] });
   const sol = prices.data?.SOL;
   if (!sol) return null;
   return (
@@ -478,6 +501,7 @@ function Price({ enabled }: { enabled: boolean }) {
 
 function TopBar({ pushed, squad }: { pushed: PushedScreen | null; squad: Squad | null }) {
   const desktop = useDesktop();
+  const feature = useCurrentFeature();
   return (
     <header className={!pushed && !squad ? "os-top os-top--brand" : "os-top"} data-testid="app-header">
       <div className="os-top__start os-only-p">{pushed ? <BackLink screen={pushed} /> : <SquadronButton squad={squad} />}</div>
@@ -485,7 +509,8 @@ function TopBar({ pushed, squad }: { pushed: PushedScreen | null; squad: Squad |
         <Crumb squad={squad} />
       </div>
       <div className="os-top__end">
-        {desktop ? <Price enabled={squad !== null} /> : null}
+        {desktop ? <FindButton /> : null}
+        {desktop && squad && feature !== "overview" ? <Price /> : null}
         {desktop ? <ThemeButton /> : null}
         {pushed && !desktop ? (pushed.trailing ?? null) : <IdentityControl />}
       </div>
@@ -502,24 +527,33 @@ export function Shell() {
   const { pathname } = useLocation();
   const shownPushed = desktop ? null : pushed;
   usePushArrival(shownPushed !== null, pathname);
-  const { settings } = useSettings();
+  const { settings, temporary } = useSettings();
   useThemeSync(settings.theme);
-  const squad = useSquad();
+  const continuity = useReadContinuity();
+  const squad = useSquad(continuity.countPaused);
 
   return (
     <PushedProvider api={api}>
       <IdentitySheets>
-        <div className="os-app" data-pushed={shownPushed ? "" : undefined}>
-          <KitStyles />
-          <SideNav items={items} squad={squad} />
-          <div className="os-col">
-            <TopBar pushed={shownPushed} squad={squad} />
-            <main ref={mainRef} tabIndex={-1} className="os-main">
-              <Page items={items} squad={squad} />
-            </main>
-            <TabBar items={items} hidden={shownPushed !== null} squad={squad} />
+        <QuickFind squad={squad} pushed={pushed !== null}>
+          <div className="os-app" data-pushed={shownPushed ? "" : undefined}>
+            <KitStyles />
+            <SideNav items={items} squad={squad} />
+            <div className="os-col">
+              <TopBar pushed={shownPushed} squad={squad} />
+              <main ref={mainRef} tabIndex={-1} className="os-main">
+                {temporary ? (
+                  <p className="os-settings-alert os-t-body-small" role="status" data-testid="settings-temporary">
+                    Settings apply to this tab only. Your browser couldn’t save them. Check the network after reloading.
+                  </p>
+                ) : null}
+                <ReadContinuity {...continuity} />
+                <Page items={items} squad={squad} />
+              </main>
+              <TabBar items={items} hidden={shownPushed !== null} squad={squad} />
+            </div>
           </div>
-        </div>
+        </QuickFind>
       </IdentitySheets>
     </PushedProvider>
   );

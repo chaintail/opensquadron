@@ -36,7 +36,7 @@ not carry `ops/run-box` can be gated too. Commands and the versions that built a
   `not-run:lock-held`.
 - Disk: stops with `not-run:disk-<n>GiB` below `OSQ_MIN_FREE_GIB` (default 20) GiB free.
 - Gradle runs with `--no-daemon --max-workers=2`, a 3 GiB heap and the Kotlin compiler in
-  process. Debug builds only; no signing key is on the box.
+  process. The default gate builds debug only. It never needs a release signing key.
 
 ## Running it
 
@@ -48,6 +48,12 @@ ls -t ~/claudes-world/tmp/opensquadron-ci/*.result | head -1 | xargs cat
 ```
 
 On FAIL read `<log>.first-error`, not the whole log.
+
+For a packaging check, append `--unsigned-release` to the same command. This includes the
+developer source set from `tools/gates/a1/debug`, keeps provisioning files and keystores out of
+the copy, and uses the same lock. After a successful debug gate, it runs the CI APK checker
+on debug, builds the unsigned release and checks it for debug code, fixtures and signatures.
+Only log files and the two SHA-256 values in `<log>.apks` come back. No APK is exported.
 
 # run-box: web gate
 
@@ -66,11 +72,15 @@ WEB-GATE PASS|FAIL suites=<passed>/<total> tests=<passed>/<total> failed=<names>
 | `web-gate-remote.sh run <name> <log> [suite ...]` | run-box | takes a web gate slot, then in a CPU-capped scope: `npm ci`, the Playwright Chromium, typecheck and the suites |
 
 - `<name>`: letters, digits and hyphens. `<suite>`: a folder name under `apps/web/src/features/`
-  or `apps/web/src/panels/` (a panel named like a feature is `panel-<name>`), `e2e` (the
+  or `apps/web/src/panels/` (a panel named like a feature is `panel-<name>`),
+  `shell-session` (the app shell, signing session and offline checks), `e2e` (the
   consolidated fixture suite, `apps/web/e2e/playwright.config.ts`), `e2e-rehearsal` (a production
   build, then the offline LiteSVM rehearsal approve, `apps/web/e2e/playwright.rehearsal.config.ts`),
   or `typecheck`.
   With no suite: typecheck plus every suite found. An unknown name fails as that suite.
+- `shell-session` runs `apps/web/src/app/e2e/playwright.config.ts` once in the default gate.
+  Request it alone by passing `shell-session` after the run name. It uses one worker
+  and shares Connect’s Vite port lock, including across simultaneous gates.
 - A suite is the folder's Playwright config (`*/tests/`, `*/e2e/` or `*/check/playwright*.config.ts`)
   and/or its node check script (`*/check/*.check.ts`, run with node; counted from its PASS/FAIL
   lines). Features that hold only `e2e/*.spec.ts` (settings, squadrons, notifications) run under

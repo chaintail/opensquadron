@@ -3,8 +3,8 @@
 # Listens strictly on loopback 127.0.0.1:27462 (admin API and auto-HTTPS off)
 # behind the Cloudflare Tunnel and Cloudflare Access login on
 # app.opensquadron.com. Serves the static Vite bundle from /srv and proxies
-# every /v1 API route to the local API server on 127.0.0.1:27461 so browser
-# API requests stay same-origin under one Access session cookie.
+# API, MCP and OAuth routes to the local server on 127.0.0.1:27461 so browser
+# requests stay same-origin under one Access session cookie.
 #
 # Security headers mirror apps/web/public/_headers verbatim.
 # Default browser connect targets in code: same origin ('self'), public Solana
@@ -14,6 +14,24 @@
 {
 	admin off
 	auto_https off
+}
+
+(local_api) {
+	request_body {
+		max_size 64KB
+	}
+	reverse_proxy 127.0.0.1:27461 {
+		flush_interval -1
+		# TLS terminates at the app tunnel. Do not trust client-supplied
+		# forwarding headers when the OAuth provider builds a resume URL.
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-Proto https
+		header_up X-Forwarded-Host app.opensquadron.com
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 20s
+		}
+	}
 }
 
 http://:27462 {
@@ -36,19 +54,27 @@ http://:27462 {
 		respond "ok" 200
 	}
 
-	@api path /v1 /v1/*
+	@api path /v1 /v1/* /mcp /oauth/register /oauth/authorize /oauth/token /oauth/revoke /oauth/assets/login.js
 	handle @api {
-		request_body {
-			max_size 64KB
-		}
-		reverse_proxy 127.0.0.1:27461 {
-			flush_interval -1
-			header_up X-Real-IP {remote_host}
-			transport http {
-				dial_timeout 5s
-				response_header_timeout 20s
-			}
-		}
+		import local_api
+	}
+
+	@interaction path_regexp oauth ^/oauth/(?:authorize/[A-Za-z0-9_-]+|interaction/[A-Za-z0-9_-]+(?:/challenge|/complete)?)$
+	handle @interaction {
+		import local_api
+	}
+
+	# Older API bases may include /api. OAuth discovery and the resource
+	# identifier always use their canonical root paths.
+	@prefixed path /api/v1 /api/v1/*
+	handle @prefixed {
+		uri strip_prefix /api
+		import local_api
+	}
+
+	@reserved path /api /api/* /oauth /oauth/* /mcp/*
+	handle @reserved {
+		respond 404
 	}
 
 	handle /_headers {
@@ -67,6 +93,10 @@ http://:27462 {
 	}
 
 	handle /.well-known/* {
+		@metadata path /.well-known/oauth-protected-resource /.well-known/oauth-authorization-server
+		handle @metadata {
+			import local_api
+		}
 		@assetlinks path /.well-known/assetlinks.json
 		header @assetlinks {
 			Content-Type "application/json"

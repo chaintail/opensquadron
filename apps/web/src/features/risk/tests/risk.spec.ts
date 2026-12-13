@@ -27,6 +27,7 @@ async function box(l: Locator): Promise<Box> {
 
 /** Opens a state and waits for the data, the wallet and the fonts. */
 async function open(page: Page, state: string): Promise<void> {
+  await page.route(url => url.hostname !== "127.0.0.1", route => route.abort());
   // A fresh device: saved spends are cleared once per page, then kept across visits to the harness.
   await page.addInitScript(() => {
     if (!sessionStorage.getItem("s21-fresh")) {
@@ -36,7 +37,7 @@ async function open(page: Page, state: string): Promise<void> {
   });
   await page.goto(`${HARNESS}?state=${state}`);
   await expect(page.getByTestId("s21")).toBeVisible();
-  if (state !== "loading" && state !== "error") await expect(page.getByTestId("s21-nav")).not.toHaveText("$0.00");
+  if (!["loading", "error", "unpriced", "missing-primary"].includes(state)) await expect(page.getByTestId("s21-nav")).not.toHaveText("$0.00");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
@@ -228,6 +229,47 @@ test("high concentration takes the review line", async ({ page }) => {
   await expect(line).toContainText("SOL");
 });
 
+test("a price gap is visible without changing the risk report or offering a disputed SOL estimate", async ({ page }) => {
+  await open(page, "gap");
+  const warning = page.getByTestId("price-warning");
+  await expect(warning.locator("summary")).toContainText("SOL prices differ by 4.24%");
+  await warning.locator("summary").click();
+  await expect(warning).toContainText("CoinGecko");
+  await expect(warning).toContainText("CoinMarketCap");
+  await expect(warning).toContainText("$144.05");
+  await expect(page.getByTestId("s21-exposure-SOL-units")).toHaveCount(0);
+  await expect(page.getByTestId("s21-nav")).toHaveText("$16,587.43");
+  await expect(page.getByTestId("s21-exposure-SOL-net")).toHaveText("+$474.03");
+  expect(await noSideScroll(page)).toBe(true);
+});
+
+test("an old quote cannot appear as a current SOL amount", async ({ page }) => {
+  await open(page, "expired");
+  await expect(page.getByTestId("s21-coverage")).toContainText("out of date");
+  await expect(page.getByTestId("price-check-SOL")).toHaveAttribute("data-status", "stale");
+  await expect(page.getByTestId("s21-exposure-SOL-units")).toHaveCount(0);
+});
+
+test("missing prices are excluded, never merged by symbol", async ({ page }) => {
+  await open(page, "partial");
+  const mint = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
+  await expect(page.getByTestId("s21-coverage")).toContainText("Partial valuation");
+  const row = page.getByTestId("price-check-" + mint);
+  await expect(row).toHaveAttribute("data-status", "missing");
+  await expect(row.locator("summary")).not.toContainText("SOL");
+  await row.locator("summary").click();
+  await expect(row).toContainText(mint);
+  await expect(page.getByTestId("price-check-SOL")).toHaveAttribute("data-status", "single");
+  expect(await noSideScroll(page)).toBe(true);
+});
+
+test("a wholly unpriced treasury never looks like zero risk", async ({ page }) => {
+  await open(page, "unpriced");
+  await expect(page.getByTestId("s21-coverage")).toContainText("No dollar values available");
+  await expect(page.getByTestId("s21-nav")).toHaveCount(0);
+  await expect(page.getByTestId("s21-stress")).toHaveCount(0);
+});
+
 test("monthly spend: set, save, runway follows, survives a reload", async ({ page }) => {
   await open(page, "nospend");
   await expect(page.getByTestId("s21-runway-value")).toHaveText("—");
@@ -367,4 +409,18 @@ test("every control is a hit area of at least 44 px", async ({ page }) => {
     }),
   );
   for (const h of hits) expect(h.h, h.name).toBeGreaterThanOrEqual(44 - 0.5);
+});
+
+test("a missing primary price remains visible even if risk calculation fails", async ({ page }) => {
+  await open(page, "missing-primary");
+  await expect(page.getByTestId("s21-error")).toBeVisible();
+  await expect(page.getByTestId("s21-coverage")).toContainText("no usable price");
+  await expect(page.getByTestId("price-check-SOL")).toHaveAttribute("data-status", "missing");
+  await expect(page.getByTestId("s21-exposure-SOL-units")).toHaveCount(0);
+});
+
+test("a future report is marked invalid and cannot produce a current SOL amount", async ({ page }) => {
+  await open(page, "future");
+  await expect(page.getByTestId("s21-old")).toContainText("Report time invalid");
+  await expect(page.getByTestId("s21-exposure-SOL-units")).toHaveCount(0);
 });

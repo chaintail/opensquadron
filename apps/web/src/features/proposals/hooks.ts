@@ -2,13 +2,33 @@
  * Small React hooks for S09 and S10: who is reading, the clock, the window width class, and the
  * space the shell's phone tab bar takes at the bottom edge.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { Address, ProposalView, SimulationCheck, UnixMs } from "@opensquadron/contracts";
 import { useIdentity, useSettings } from "../../app/index.ts";
 import { loadSignStack } from "../sign/stack.ts";
 import { checkExecute, watchExecuteCheck } from "./executeCheck.ts";
 import type { CheckPage } from "./executeCheck.ts";
 import type { Viewer } from "./model.ts";
+
+/** A retry can temporarily unmount the focused button. Don't take focus back
+ * if the reader has already moved to search, another proposal or the shell. */
+export function useReadRetry(waiting: boolean) {
+  const origin = useRef<Element | null>(null);
+  const region = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (waiting || !origin.current) return;
+    const previous = origin.current;
+    origin.current = null;
+    const root = region.current;
+    if (!root || previous.isConnected || document.activeElement !== document.body) return;
+    const target = root.querySelector<HTMLElement>('[role="alert"] button, a.os-strip');
+    (target ?? root).focus({ preventScroll: true });
+  });
+  return {
+    root: (node: HTMLElement | null) => { region.current = node; },
+    remember: () => { origin.current = document.activeElement; },
+  };
+}
 
 export function useViewer(): Viewer & { walletName: string | null } {
   const { identity } = useIdentity();
@@ -30,7 +50,7 @@ export function useNow(everyMs = 30_000, alsoAt?: UnixMs): UnixMs {
   useEffect(() => {
     if (alsoAt === undefined) return;
     const wait = alsoAt - Date.now();
-    if (wait <= 0) return;
+    if (wait <= 0 || wait > 2_147_483_000) return;
     const t = setTimeout(() => setNow(Date.now()), wait + 50);
     return () => clearTimeout(t);
   }, [alsoAt]);
@@ -91,11 +111,11 @@ const browserPage: CheckPage = {
  * online again; it shows the last answer meanwhile, so Execute opens only on a confirmed check. A
  * new endpoint pair is a new key, so it checks at once.
  */
-export function useExecuteCheck(p: ProposalView, executor: Address | null, wanted: boolean): SimulationCheck | undefined {
+export function useExecuteCheck(p: ProposalView, executor: Address | null, wanted: boolean, checkedAt: number): SimulationCheck | undefined {
   const { pair } = useSettings();
   const ends = pair.ok ? pair.pair : null;
   const run = wanted && !p.executeCheck && executor !== null;
-  const key = run ? `${p.multisig}|${p.index}|${p.status}|${p.statusAt}|${executor}|${ends?.join("|") ?? ""}` : "";
+  const key = run ? `${p.multisig}|${p.index}|${p.status}|${p.statusAt}|${p.executableAt}|${checkedAt}|${executor}|${ends?.join("|") ?? ""}` : "";
   const [state, setState] = useState<{ key: string; check: SimulationCheck } | null>(null);
   useEffect(() => {
     if (!key || executor === null) return;

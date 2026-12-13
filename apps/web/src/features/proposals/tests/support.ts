@@ -14,6 +14,7 @@ export const KEYS = {
 } as const;
 
 export const WALLET_NAME = "Desk wallet";
+export const FORMER_MEMBER = "BZ2azrCVtHjfMVCPi7DefsMTS9xcHzVrZwnPZFogCjBj";
 
 /**
  * Runs in the page before any app script: registers one wallet-standard wallet holding `key` and
@@ -79,6 +80,7 @@ export function injectWallet(args: { key: string; name: string }): void {
         version: "1.0.0",
         supportedTransactionVersions: ["legacy", 0],
         signTransaction: async () => {
+          document.documentElement.dataset.walletRequested = "yes";
           throw new Error("This wallet does not sign");
         },
       },
@@ -96,12 +98,15 @@ export function injectWatch(key: string): void {
 }
 
 export type Scenario =
+  | "accessibility"
+  | "twoOrders" | "lateReading" | "repeatedLeg" | "closedOrder"
+  | "nested" | "batch" | "paged" | "records" | "payments" | "paymentRepeat" | "paymentMixed"
   | "default" | "needs4" | "needsEmpty" | "loading" | "error" | "stale" | "mismatch" | "ready" | "execFailed"
-  | "repropose" | "keeperWait" | "approveExecute" | "staleStrip";
+  | "repropose" | "keeperWait" | "approveExecute" | "staleStrip"
+  | "search" | "cancelVote" | "staleApproved" | "missingUnlock" | "cachedDetail";
 
-/** The page a scenario opens: the harness for edited data sets, the app itself for the plain one. */
+/** The path under test always uses an isolated fixture provider. */
 export function urlFor(scenario: Scenario, at: string): string {
-  if (scenario === "default") return at;
   return `/src/features/proposals/tests/harness.html?scenario=${scenario}&at=${encodeURIComponent(at)}`;
 }
 

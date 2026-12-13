@@ -3,7 +3,9 @@
  * pushed screen, so it has no navigation entry.
  */
 import "./runtime.ts";
-import { ChecksScreen } from "./Checks.tsx";
+import { lazy } from "react";
+
+const ChecksScreen = lazy(() => import("./Checks.tsx").then(m => ({ default: m.ChecksScreen })));
 
 export const path = "/s/:multisig/proposals/:index/checks";
 export const title = "Checks";

@@ -3,11 +3,12 @@
  * carries a copy of that table and of the field rules of `describe.ts`; a test holds this port to
  * `describe()` for every action kind, so a line on a card is the line the apps show.
  *
- * Only keys are shortened afterwards (`shortenKeys`), as the number rules of the screen specs ask: a card is
+ * Asset names come from pinned mints and precision. Only keys are shortened afterwards (`shortenKeys`), as the number rules of the screen specs ask: a card is
  * narrower than a full key.
  */
 import type { DecodedAction, AssetRef, ConfigOp, VenueId, WordingEntry, WordingKey, WordingTable } from "@opensquadron/contracts";
 import { shortKey } from "./time.ts";
+import { paymentUnit } from "../../tools/payments.ts";
 
 /** A decoded action as the card shows it: one title and its lines. */
 export interface Description {
@@ -33,7 +34,7 @@ const CONFIG_TITLES: Record<ConfigOp, string> = {
 const MAX_DATA_CHARS = 64;
 
 const short = (address: string): string => (address.length > 12 ? `${address.slice(0, 4)}...${address.slice(-4)}` : address);
-const symbolOf = (asset: AssetRef): string => asset.symbol ?? (asset.mint === "SOL" ? "SOL" : short(asset.mint));
+const symbolOf = paymentUnit;
 const amountOf = (value: string, asset: AssetRef): string => `${value} ${symbolOf(asset)}`;
 const settleNote = (settle: "sync" | "keeper"): string =>
   settle === "keeper" ? "Fills a moment after you run it, not in the same step." : "Fills in the same step.";
@@ -150,6 +151,9 @@ export function renderWording(key: WordingKey, vars: Vars, table: WordingTable):
   const entry: WordingEntry = table[key];
   const title = fill(entry.title, vars);
   if (title === undefined) throw new Error(`wording title for ${key} names a field with no value`);
+  if (key === "config" && vars.before === "") {
+    return { key, title, lines: vars.after ? vars.after.split("\n") : [] };
+  }
   const lines: string[] = [];
   for (const template of entry.lines) {
     const line = fill(template, vars);
@@ -168,5 +172,5 @@ const KEY = /(?<!Data )\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g;
 
 /** Writes every full key in a text in its short form, "5Fq2…Wd8K"; also "5Fq2...Wd8K" from the table becomes "5Fq2…Wd8K". */
 export function shortenKeys(text: string): string {
-  return text.replace(KEY, (k) => shortKey(k)).replace(/([A-Za-z0-9]{4})\.\.\.([A-Za-z0-9]{4})/g, "$1…$2");
+  return text.replace(KEY, (k) => /^\d+$/.test(k) ? k : shortKey(k)).replace(/([A-Za-z0-9]{4})\.\.\.([A-Za-z0-9]{4})/g, "$1…$2");
 }

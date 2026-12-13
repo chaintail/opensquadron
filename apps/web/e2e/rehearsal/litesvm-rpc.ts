@@ -23,6 +23,7 @@ import {
 } from "@opensquadron/testkit";
 import type { Svm, TestMultisig } from "@opensquadron/testkit";
 import { encodeBase58 } from "../support/wallet.ts";
+import type { LocalHistory } from "./localHistory.ts";
 
 interface SignatureRecord {
   slot: number;
@@ -182,7 +183,7 @@ function closeServer(server: Server): Promise<void> {
  * (2 voters + 1 Initiate-only agent, threshold 2, timeLock 60 s, vault funded with 0.5 SOL,
  * active vault transfer proposal #1) served over two independent loopback HTTP RPC endpoints.
  */
-export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
+export async function startRehearsalChain(history?: LocalHistory): Promise<RehearsalChainFixture> {
   const svm = makeSvm();
   const voter1 = Keypair.generate();
   const voter2 = Keypair.generate();
@@ -226,6 +227,9 @@ export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
     const method = req.method ?? "";
     const params = Array.isArray(req.params) ? req.params : [];
     const slot = Number(svm.getClock().slot);
+    // Model one skipped slot before this snapshot, then one block for each slot we advance.
+    // Block heights equal to slots are rejected by the app's plausibility check.
+    const blockHeight = slot - 1;
 
     const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
     const err = (code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
@@ -261,17 +265,33 @@ export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
             });
           return ok(cfg.withContext ? { context: { slot }, value: rows } : rows);
         }
+        case "getGenesisHash":
+          // Local chain fixture uses Mainnet semantics. The app must still ask both providers.
+          return ok("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d");
         case "getLatestBlockhash": {
           return ok({
             context: { slot },
             value: {
               blockhash: svm.latestBlockhash(),
-              lastValidBlockHeight: slot + 150,
+              lastValidBlockHeight: blockHeight + 150,
             },
           });
         }
-        case "getBlockHeight": {
+        // Both providers must corroborate height before a live send can reach the wallet.
+        case "getEpochInfo": {
+          const slotsInEpoch = 432_000;
+          return ok({
+            absoluteSlot: slot,
+            blockHeight,
+            epoch: Math.floor(slot / slotsInEpoch),
+            slotIndex: slot % slotsInEpoch,
+            slotsInEpoch,
+          });
+        }
+        case "getSlot":
           return ok(slot);
+        case "getBlockHeight": {
+          return ok(blockHeight);
         }
         case "getBalance": {
           const key = new PublicKey(String(params[0] ?? ""));
@@ -279,8 +299,13 @@ export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
           return ok({ context: { slot }, value: Number(bal) });
         }
         case "getTokenAccountsByOwner": {
-          return ok({ context: { slot }, value: [] });
+          const keys = history?.tokenAccounts(svm, params) ?? [];
+          return ok({ context: { slot }, value: keys.map(pubkey => ({ pubkey, account: wireAccount(svm, pubkey, false) })) });
         }
+        case "getTransaction":
+        case "getSignaturesForAddress":
+          if (!history) return err(-32601, `Method not found: ${method}`);
+          return ok(history.read(method, params, isSecondary));
         case "getRecentPrioritizationFees": {
           return ok([{ slot, prioritizationFee: 0 }]);
         }
@@ -345,12 +370,14 @@ export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
             return err(-32002, "Transaction missing fee payer signature");
           }
           const signature = encodeBase58(sigBytes);
+          const landed = history?.before(svm, tx);
           const result = isVersionedWire(raw)
             ? svm.inner.sendVersionedTransaction(raw)
             : svm.inner.sendLegacyTransaction(raw);
           if ("err" in result) {
             return err(-32002, `Transaction simulation failed: ${result.toString()}`);
           }
+          landed?.(result);
           const landedSlot = Number(svm.getClock().slot);
           signatures.set(signature, { slot: landedSlot, err: null, confirmationStatus: "finalized" });
           advance(svm, { slots: 1n, secs: 1n });

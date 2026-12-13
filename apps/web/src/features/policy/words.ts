@@ -12,6 +12,10 @@ export const ATTRIBUTION = {
 
 export const W = {
   title: "Policy",
+  loading: "Loading policy rules…",
+  offline: "Offline. Reconnect to check the policy.",
+  loadingPrices: "Loading prices…",
+  holdingsUnavailable: "Couldn’t refresh the assets used for pricing.",
   edit: "Edit policy",
   export: "Export JSON",
   cancel: "Cancel",
@@ -65,12 +69,14 @@ export const W = {
   versionShort: (v: number) => `v${v}`,
   hash: "Hash",
   signedBy: "Signed by",
-  agentReads: (v: number) => `Agent reads v${v}`,
-  agentReadsOlder: "Agent reads an older version", // not in the spec: the run record carries a hash, not a version
+  agentReads: (v: number) => `Last agent run used v${v}`,
+  agentReadsOlder: "The last agent run used a different policy", // not in the spec: the run record carries a hash, not a version
   copy: "Copy",
 
   emptyTitle: "No policy",
   emptyBody: "Set the rules the agent follows.",
+  notOffered: "This server doesn’t offer the hosted agent for this squadron.",
+  unavailable: "The policy service is unavailable on this server.",
   readError: "Could not read the policy.",
   retry: "Try again",
   numberFrom: (min: number, max: number) => `Enter a number from ${min} to ${max}.`,
@@ -78,7 +84,7 @@ export const W = {
   minAboveMax: "Min is above max.",
 
   watchOnly: "Connect a wallet to edit", // not in the spec
-  membersOnly: "Only members edit the policy", // not in the spec
+  membersOnly: "Only voting members can sign a policy.", // not in the spec
   connect: "Connect", // S05's watch-only action
   noMessageSigning: "This wallet cannot sign a message.", // not in the spec
   notSent: "Not sent", // S11's failure line (cut1 README, "Optimistic vote")

@@ -43,10 +43,12 @@ function rig(reply: Reply, options: Partial<ProxyOptions> = {}) {
     calls.push({ at: c.now() - T0, host, body });
     return reply(body, c.now() - T0, host);
   }) as typeof fetch;
-  const proxy = new RpcProxy({
+  const transport = new RpcProxy({
     providers: [{ name: "only", url: "https://only.test/" }], fetcher, timeoutMs: 1_000, now: c.now, sleep: c.sleep,
     cooldownMs: 30_000, queueMaxMs: 6_000, drainRps: 10, cacheMs: 2_000, ...options,
   });
+  // These tests exercise the opt-in portfolio sharing policy.
+  const proxy = { handle: (body: unknown) => transport.handle(body, "projection") };
   /** Sends every body at once, runs the clock to the end and returns each outcome. */
   const all = async (bodies: unknown[]) => {
     const outcomes = Promise.allSettled(bodies.map((b) => proxy.handle(b)));

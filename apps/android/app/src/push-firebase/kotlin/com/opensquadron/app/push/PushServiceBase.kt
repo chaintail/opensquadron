@@ -1,6 +1,10 @@
 package com.opensquadron.app.push
 
+import com.google.firebase.FirebaseApp
+import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
 import com.google.firebase.messaging.RemoteMessage
 
 /**
@@ -18,4 +22,18 @@ abstract class PushServiceBase : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) =
         onPushData(message.messageId, message.data, message.notification?.title, message.notification?.body)
+}
+
+internal object FirebasePush : PushTokenSource {
+    val project: String? get() = runCatching {
+        val options = FirebaseApp.getInstance().options
+        val project = requireNotNull(options.projectId).also { require(it.isNotBlank()) }
+        digest("$project/${options.applicationId}")
+    }.getOrNull()
+
+    override suspend fun token(): String? = suspendCancellableCoroutine { pending ->
+        FirebaseMessaging.getInstance().token.addOnCompleteListener { result ->
+            if (pending.isActive) pending.resume(if (result.isSuccessful) result.result else null)
+        }
+    }
 }

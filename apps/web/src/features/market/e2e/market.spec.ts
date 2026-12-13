@@ -1,5 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { openFixture } from "../../members/tests/openFixture.ts";
+import { TAIL } from "./scenarios.ts";
 import { tokens } from "@opensquadron/ui-tokens";
 
 /** The fixture data's readings were observed at this time; the page's clock stands 4 s later. */
@@ -14,7 +16,7 @@ const phone = (info: TestInfo) => info.project.name === "phone";
 
 async function open(page: Page, scenario = "default", view = "market", extra = ""): Promise<void> {
   await page.clock.setFixedTime(NOW);
-  await page.goto(`/src/features/market/e2e/harness.html?case=${scenario}&page=${view}${extra}`);
+  await openFixture(page, `/src/features/market/e2e/harness.html?case=${scenario}&page=${view}${extra}`, view === "asset" ? "s16-asset-page" : "s16-page");
 }
 
 const box = async (page: Page, id: string) => {
@@ -85,6 +87,15 @@ test("an old reading says so", async ({ page }) => {
   await open(page, "old");
   await expect(page.getByTestId("s16-chip")).toHaveText(`CMC${NB}6${NB}min${NB}old`);
   await expect(page.getByTestId("s16-chip")).toHaveAttribute("data-old", "true");
+});
+
+test("an earlier expiry takes precedence over an older, still valid keyed price", async ({ page }) => {
+  await open(page, "mixed-clocks");
+  const chip = page.getByTestId("s16-chip");
+  await expect(chip).toHaveText("CMC 1 min");
+  await page.clock.setFixedTime(NOW + 1);
+  await expect(chip).toHaveText("Jupiter 1 min old");
+  await expect(chip).toHaveAttribute("data-old", "true");
 });
 
 test("a stablecoin off its band turns review", async ({ page }) => {
@@ -185,8 +196,30 @@ test("asset stats: price with its source, day change, the three largest pools, t
 });
 
 test("a long-tail token shows its mark value, its liquidity value and the gap", async ({ page }) => {
-  await open(page, "longtail", "asset", "&symbol=SBR");
+  await open(page, "longtail", "asset", "&symbol=" + TAIL);
   await expect(page.getByTestId("s16-stats-liquidity-value")).toBeVisible();
+  await expect(page.getByTestId("s16-stats-mark-value")).toContainText("$1,500.00");
+  await expect(page.getByTestId("s16-stats-liquidity-value")).toContainText("$1,224.00");
+  await expect(page.getByTestId("s16-stats-liquidity-value")).toContainText("−18.4%");
+});
+
+test("an unverified ticker cannot resolve another token’s market page", async ({ page }) => {
+  await open(page, "longtail", "asset", "&symbol=SBR");
+  await expect(page.getByTestId("s16-unknown")).toContainText("No market data for SBR");
+  await expect(page.getByTestId("s16-stats")).toHaveCount(0);
+});
+
+test("a long-tail holding links by full mint and shows its own quoted price and age", async ({ page }) => {
+  await open(page, "longtail");
+  const cell = page.locator('[data-testid="s16-strip"] a[href$="/market/' + TAIL + '"]');
+  await expect(cell).toHaveCount(1);
+  await expect(cell).toContainText("$1,000.00");
+  await expect(cell).not.toContainText("SBR");
+  await cell.click();
+  await expect(page).toHaveURL(new RegExp("/market/" + TAIL + "$"));
+  await expect(page.getByTestId("s16-asset-page").locator("h1")).toHaveText("9xQe…VFin");
+  await expect(page.getByTestId("s16-stats-price-cmc")).toContainText("$1,000.00");
+  await expect(page.getByTestId("s16-stats-price-cmc")).toContainText("CMC 4 s");
   await expect(page.getByTestId("s16-stats-mark-value")).toContainText("$1,500.00");
   await expect(page.getByTestId("s16-stats-liquidity-value")).toContainText("$1,224.00");
   await expect(page.getByTestId("s16-stats-liquidity-value")).toContainText("−18.4%");

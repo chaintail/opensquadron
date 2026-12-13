@@ -1,55 +1,20 @@
-/** Notification choices in localStorage, shared by the screens that show them. */
-import { useCallback, useSyncExternalStore } from "react";
-import { parsePrefs, PREFS_KEY, serializePrefs } from "./store.ts";
-import type { Prefs } from "./store.ts";
+import { useIdentity, useSettings } from "../../app/index.ts";
+import { localRecord } from "../connect/bridge/localRecord.ts";
+import { LEGACY_PREFS_KEY, migrateEvents, parsePrefs, prefsKey, serializePrefs } from "./store.ts";
 
-const listeners = new Set<() => void>();
-let cache: { raw: string | null; prefs: Prefs } | null = null;
-
-function storage(): Storage | null {
+const useStoredPreferences = localRecord((raw) => {
+  if (raw !== null) return parsePrefs(raw);
   try {
-    return window.localStorage;
+    return migrateEvents(window.localStorage.getItem(LEGACY_PREFS_KEY));
   } catch {
-    return null;
+    return parsePrefs(null);
   }
-}
+}, serializePrefs);
 
-function read(): Prefs {
-  const raw = storage()?.getItem(PREFS_KEY) ?? null;
-  if (!cache || cache.raw !== raw) cache = { raw, prefs: parsePrefs(raw) };
-  return cache.prefs;
-}
-
-/** True when this device has saved choices from an earlier visit. */
-export function hasSavedPrefs(): boolean {
-  return (storage()?.getItem(PREFS_KEY) ?? null) !== null;
-}
-
-function write(next: Prefs): void {
-  const raw = serializePrefs(next);
-  try {
-    storage()?.setItem(PREFS_KEY, raw);
-  } catch {
-    // Storage unavailable (private mode): the change lasts for this page only.
-  }
-  cache = { raw, prefs: next };
-  for (const l of listeners) l();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === PREFS_KEY || e.key === null) listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-export function usePrefs(): { prefs: Prefs; change: (f: (p: Prefs) => Prefs) => void } {
-  const prefs = useSyncExternalStore(subscribe, read, read);
-  const change = useCallback((f: (p: Prefs) => Prefs) => write(f(read())), []);
-  return { prefs, change };
+export function usePrefs() {
+  const { identity } = useIdentity();
+  const { settings } = useSettings();
+  const scope = prefsKey(settings.network, settings.serverUrl, identity.mode, identity.mode === "none" ? undefined : identity.key);
+  const { value: prefs, change, persistent } = useStoredPreferences(scope);
+  return { prefs, change, scope, persistent };
 }

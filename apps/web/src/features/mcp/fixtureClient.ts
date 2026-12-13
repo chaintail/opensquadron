@@ -4,7 +4,7 @@
  * paired ChatGPT.
  */
 import type { PairedClient } from "@opensquadron/contracts";
-import type { McpClient, NewCode } from "./client.ts";
+import type { McpClient } from "./client.ts";
 
 export interface FixtureCase {
   clients?: PairedClient[];
@@ -13,7 +13,6 @@ export interface FixtureCase {
   /** Reads fail from the first one, or after the first `n` reads that worked. */
   listFails?: boolean | { after: number };
   removeFails?: boolean;
-  createFails?: boolean;
   /** Milliseconds a removal takes. */
   removeDelay?: number;
 }
@@ -25,10 +24,6 @@ export function fixtureApps(now = Date.now()): PairedClient[] {
   return [
     { clientId: "client-chatgpt", name: "ChatGPT", mode: "oauth", key: KEY, scopes: ["read", "write"], pairedAt: Date.UTC(2026, 11, 3, 14, 2), lastCallAt: now - 2 * MINUTE },
   ];
-}
-
-export function fixtureCode(now = Date.now()): PairedClient {
-  return { clientId: "code-1", name: "Access code", mode: "local", key: KEY, scopes: ["read"], pairedAt: now, lastCallAt: null };
 }
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -49,12 +44,6 @@ export function createFixtureClient(options: FixtureCase = {}): McpClient {
       if (options.removeDelay) await wait(options.removeDelay);
       if (options.removeFails) throw new Error("Server answered 500");
       clients = clients.filter((c) => c.clientId !== id);
-    },
-    createCode: async (): Promise<NewCode> => {
-      if (options.createFails) throw new Error("Server answered 500");
-      const client = fixtureCode();
-      clients = [client, ...clients];
-      return { client, code: "K7Q2-M9XD-4TPB" };
     },
   };
 }

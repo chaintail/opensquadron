@@ -1,33 +1,33 @@
 # S23 Policy
 
-Route `/s/:multisig/policy`. Spec: `docs/design/screens/cut23/S23-policy.md`.
+The public route is `/s/:multisig/policy`. A pending version appears above the rules currently in force. The page compares the proposed changes against the active version and lets readers expand the unchanged rules, full signer keys, expiry and hash. People can inspect the stored version without connecting a wallet.
 
-Design intent: two breaches first, then ten rules as ticks and crosses, then the four the chain enforces. Targets at 1280 and 390 px: breach summary top 0.16 (desktop) of window height, first rule row top at most 0.30, rule row 52 px (64 px on phones, two lines), one filled button, 62% rules and 38% version card, hold 1100 ms.
+## Public reads
 
-## Signing path
+The page reads `/policy`, `/policy/pending` and `/agent` together from the selected server under `/v1/squadrons/:multisig`. Each endpoint has its own missing-record code. Other 404s, network failures, invalid schemas, unverifiable primary signatures, conflicting versions or mismatched signer counts stop authorization. A previous trusted read can appear under “Last verified rules” without current pass marks or actions.
 
-The wallet signs `policySigningMessage` (squadron, version, hash) after a hold. What comes back is checked on this device with `checkPolicy` (hash, a human member's key, the signature, a rising version) before it is stored. A policy read from the server is checked the same way before it is shown as in force; a failed check reads as "Could not read the policy."
+A policy hash covers the canonical policy body. The primary signature also covers the squadron and version. The server exposes the extra signers and threshold counts without their signature bytes, so the page labels that evidence as a server report. If an agent has a prior run, only an existing member grant can fetch it. The run contains a policy hash and no version, so the display can identify an exact match or a different policy.
 
-## Data
+The active rule checks use the squadron and risk hooks. Balance labels use pinned mint addresses and decimal precision. Live reads verify the account and mint owners against supported token programs. A conflicting symbol cannot establish stablecoin status.
 
-Core hooks: `useSquadron`, `useRisk`, `useOverview`, `usePrices`, `usePools`. `usePolicy` and the agent's last read are not in `src/data/api` yet, so `client.ts` bridges them (server client for releases, local-storage client behind `import.meta.env.DEV`). Moving them to the data layer changes imports in this folder only.
+## Active policy checks for trades
 
-## Checks
+Trade callers can use `readActivePolicy(serverUrl, multisig, snapshot, signal, network)` with fresh paired membership data. The result is the verified active version or null for a confirmed absence. Unknown service state, a missing approval for a multi-vote squadron, a suspended version, a failed verification or a rollback blocks the request. The caller also compares the returned version and hash against the reviewed version.
 
-From the repository root:
+`knownPolicy(multisig, network)` returns a local reference containing only the last active version and its hash. This reference prevents a later missing or changed record from silently replacing a known policy. It cannot authorize a trade. Browser storage restrictions can limit this memory to the current tab. A new device has no local history.
 
-    npm -w @opensquadron/web test
-    npx playwright test -c apps/web/src/features/policy/tests/playwright.config.ts
-    node apps/web/src/features/policy/tests/capture.ts [directory]
+## Member authorization
 
-The browser checks run Chrome (`CHROME`, default `/usr/bin/google-chrome`) against a test page with a wallet-standard wallet that holds a fixed test key. Not run here: a live server (no `PUT` route or member session exists yet), a real wallet app, night renders (the night palette is not in `packages/ui-tokens`).
+1. A human voter edits the rules or selects a pending version. The first hold signs in for member services if needed. The member session limits its bearer credential to an approved origin and the matching wallet.
+2. A separate action opens review of the exact diff, wallet, squadron, threshold, network, hash and signed message. One more hold authorizes this policy. A released hold, rejected wallet request or changed wallet cannot send the policy.
+3. The client verifies both RPC networks, checks matching Squads account bytes and reads the current policy state before the wallet opens. It verifies the returned signature locally and repeats the paired checks after the wallet returns.
+4. A new version uses authenticated `PUT /policy`. A co-signature uses authenticated `POST /policy/signatures` with only the hash, signer and signature. After a response the client reads the active and pending records again. A successful PUT can still be awaiting signatures. A changed response or uncertain delivery requires a refresh before another attempt.
 
-## Change requests
+## Offline checks
 
-- D-03 (`packages/ui-web`): rule row, attribution row (line form), `out` and `refresh` glyphs, number field with a unit after it, switch, a "sign" verb for hold-to-confirm (`HoldSign` here is the same button), provider names spelled as the G-CG1 file spells them ("Coingecko"; `SOURCE_NAMES` has "CoinGecko").
-- Data layer (`apps/web/src/data`): `usePolicy`, `useAgent`, `useAgentRuns` (named in `AGENTIC_DATA_HOOKS`).
-- Contracts: `Policy` has no signing time, so the version card cannot show "Signed 3 Dec 14:02"; `AgentRunRecord` has a policy hash but no version, so an older agent version reads "Agent reads an older version" unless the server sends it; no per-day count of agent proposals, so "1 today" is not shown.
-- Server: `GET` and `PUT /v1/squadrons/:multisig/policy` with the member session.
-- S23 word list: "Connect a wallet to edit", "Only members edit the policy", "This wallet cannot sign a message.", "Enter a number from 0." and the other bounds, "Agent reads an older version".
-- Shell: at 390 px the top bar's two controls stack to a 112 px header, which alone puts the breach summary at 0.22 of window height against the 0.16 target; one 56 px row gives 0.15.
-- Members screen (S12): the on-chain rows link to `/s/:multisig/members`, which opens when that screen is in the build.
+Run the focused checks from the repository root, using the project job wrapper.
+
+    node --test apps/web/src/features/policy/*.test.ts
+    node node_modules/@playwright/test/cli.js test --config=apps/web/src/features/policy/tests/playwright.config.ts --workers=1
+
+The isolated Vite page at `/src/features/policy/tests/harness.html?state=pending&actor=treasurer` renders the co-signature review path. Other useful states include `default`, `empty`, `single`, `watch`, `expired`, `unverified`, `custom` and `unavailable`. The test wallet signs local messages with deterministic test keys. A local HTTP fixture answers the paired RPC calls, verifies the two separate wallet messages, and persists only synthetic policies across a `keep=1` test reload. These checks cover the browser contract and exclude live wallets and deployed services.

@@ -1,11 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PublicKey } from "@solana/web3.js";
+import { PublicKey, SystemProgram, TransactionMessage } from "@solana/web3.js";
 import * as squads from "@sqds/multisig";
 import type { AccountInfo, PerpsVenue } from "@opensquadron/contracts";
 import { proposalPda, SQUADS_PROGRAM_ID, transactionPda } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
-import { createFixtureData, FIXTURE_USDC } from "../data/fixture/data.ts";
+import { createFixtureData, FIXTURE_OBSERVED_AT, FIXTURE_USDC } from "../data/fixture/data.ts";
 import { createConfiguredLiveProvider } from "../data/live/index.ts";
 import { context, LIVE_INDEX, LIVE_MULTISIG, LIVE_VAULT, testSource, TOKEN_ACCOUNT } from "../data/live/testsupport/source.ts";
 import { applyPatch, defaultSettings, endpointPair } from "./settings.ts";
@@ -30,7 +30,8 @@ function wireAccount(a: AccountInfo | null | undefined) {
   return a ? { owner: a.owner, lamports: Number(a.lamports), executable: a.executable, data: [a.dataB64, "base64"] } : null;
 }
 
-test("createStartupProvider never sends indexed listings to PublicNode and verifies accounts on both endpoints", async () => {
+test("createStartupProvider never sends indexed listings to PublicNode and verifies accounts on both endpoints", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: FIXTURE_OBSERVED_AT });
   const source = testSource();
   const seen: { host: string; method: string }[] = [];
 
@@ -104,13 +105,24 @@ test("createStartupProvider never sends indexed listings to PublicNode and verif
   assert.ok(seen.some(s => s.host === "app.opensquadron.com" && s.method === "getTokenAccountsByOwner"));
   assert.ok(seen.some(s => s.host === "solana-rpc.publicnode.com" && s.method === "getMultipleAccounts"));
   assert.ok(seen.some(s => s.host === "app.opensquadron.com" && s.method === "getMultipleAccounts"));
+
+  // The server still returns the recorded readings. Advancing the caller's clock
+  // must invalidate the valuation without hiding the raw token amounts.
+  t.mock.timers.tick(24 * 60 * 60 * 1000);
+  await assert.rejects(provider.read("useOverview", { multisig: LIVE_MULTISIG }, context()), /Fresh prices/);
+  const unpriced = await provider.read("useBalances", { multisig: LIVE_MULTISIG }, context());
+  assert.equal(unpriced.find(b => b.asset.mint === FIXTURE_USDC)?.amount, usdc!.amount);
+  assert.equal(unpriced.find(b => b.asset.mint === FIXTURE_USDC)?.valueUsd, undefined);
 });
 
-test("createStartupProvider supplies venueBalances, treasury and executionSignature from verified reads when a position is open", async () => {
+test("createStartupProvider supplies venueBalances, treasury and executionSignature from verified reads when a position is open", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: FIXTURE_OBSERVED_AT });
   const source = testSource();
   const data = createFixtureData();
   const position = { ...data.positions.find(p => p.venue === "jupiter")!, owner: LIVE_VAULT };
-  const execSig = "5".repeat(64);
+  let feesKnown = true;
+  const execSig = encodeBase58(new Uint8Array(64).fill(5));
+  const newerSig = encodeBase58(new Uint8Array(64).fill(4));
   const propAddr = proposalPda(LIVE_MULTISIG, LIVE_INDEX);
   const txAddr = transactionPda(LIVE_MULTISIG, LIVE_INDEX);
 
@@ -123,14 +135,30 @@ test("createStartupProvider supplies venueBalances, treasury and executionSignat
   }).serialize();
   source.store.set(propAddr, { ...propAcc, dataB64: executedBytes.toString("base64") });
 
-  const execDiscB58 = encodeBase58(Uint8Array.from(squads.generated.vaultTransactionExecuteInstructionDiscriminator));
-  const otherDiscB58 = encodeBase58(Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]));
-  const approveSig = "4".repeat(64);
+  // A later transfer to the proposal address is part of its history, but cannot settle it.
+  const member = prop.approved[0]!;
+  const { instruction: execute } = await squads.instructions.vaultTransactionExecute({
+    multisigPda: new PublicKey(LIVE_MULTISIG), transactionIndex: BigInt(LIVE_INDEX), member,
+    programId: new PublicKey(SQUADS_PROGRAM_ID),
+    connection: { async getAccountInfo(address: PublicKey) {
+      assert.equal(address.toBase58(), txAddr);
+      return { data: Buffer.from(source.store.get(txAddr)!.dataB64, "base64") };
+    } } as never,
+  });
+  const transfer = SystemProgram.transfer({ fromPubkey: member, toPubkey: new PublicKey(propAddr), lamports: 1 });
+  const history = [
+    { signature: newerSig, slot: 101, blockTime: 1796385591, err: null, confirmationStatus: "confirmed" },
+    { signature: execSig, slot: 100, blockTime: 1796385590, err: null, confirmationStatus: "confirmed" },
+  ];
+  let malformed: "order" | "signature" | undefined;
+  const historyReads: { endpoint: string; key: string }[] = [];
   const seenSettlementSigs: string[] = [];
 
   const venue: PerpsVenue = {
     ...source.venue,
-    async positions() { return [position]; },
+    async positions() {
+      return [feesKnown ? { ...position, accruedFeesUsd: "0.20" } : position];
+    },
     decode: () => ({
       kind: "perp.open",
       venue: "jupiter",
@@ -173,29 +201,30 @@ test("createStartupProvider supplies venueBalances, treasury and executionSignat
       return Response.json({ jsonrpc: "2.0", id: req.id, result: { context: { slot: 100 }, value: list } });
     }
     if (req.method === "getSignaturesForAddress") {
-      return Response.json({
-        jsonrpc: "2.0",
-        id: req.id,
-        result: [
-          { signature: approveSig, slot: 99, err: null },
-          { signature: execSig, slot: 100, err: null },
-        ],
-      });
+      assert.deepEqual(req.params, [propAddr, { commitment: "confirmed", limit: 25 }]);
+      historyReads.push({ endpoint: url.href, key: propAddr });
+      return Response.json({ jsonrpc: "2.0", id: req.id, result: malformed === "order" ? [...history].reverse() : history });
     }
     if (req.method === "getTransaction") {
-      const sig = req.params[0] as string;
-      const isExec = sig === execSig;
+      const row = history.find(entry => entry.signature === req.params[0]);
+      assert.ok(row);
+      assert.deepEqual(req.params[1], { commitment: "confirmed", encoding: "json", maxSupportedTransactionVersion: 1 });
+      historyReads.push({ endpoint: url.href, key: row.signature });
+      const isExec = row.signature === execSig;
+      const message = new TransactionMessage({
+        payerKey: member, recentBlockhash: PublicKey.default.toBase58(), instructions: [isExec ? execute : transfer],
+      }).compileToLegacyMessage();
       return Response.json({
         jsonrpc: "2.0",
         id: req.id,
         result: {
-          slot: isExec ? 100 : 99,
-          meta: { err: null },
+          slot: row.slot, blockTime: row.blockTime, version: "legacy",
+          meta: { err: null, innerInstructions: isExec ? null : [] },
           transaction: {
-            signatures: [sig],
+            signatures: [malformed === "signature" && isExec ? newerSig : row.signature],
             message: {
-              accountKeys: [SQUADS_PROGRAM_ID, LIVE_MULTISIG, propAddr, txAddr, new PublicKey(Uint8Array.from({ length: 32 }, () => 9)).toBase58()],
-              instructions: [{ programIdIndex: 0, accounts: [1, 2, 3], data: isExec ? execDiscB58 : otherDiscB58 }],
+              header: message.header, recentBlockhash: message.recentBlockhash,
+              accountKeys: message.accountKeys.map(key => key.toBase58()), instructions: message.instructions,
             },
           },
         },
@@ -216,13 +245,31 @@ test("createStartupProvider supplies venueBalances, treasury and executionSignat
   // Overview and risk must succeed once a position is open (no UNAVAILABLE for missing venueBalances/treasury).
   const overview = await provider.read("useOverview", { multisig: LIVE_MULTISIG }, context());
   const risk = await provider.read("useRisk", { multisig: LIVE_MULTISIG }, context());
-  assert.equal(risk.heldAtVenuesUsd, "265.05");
+  // $250 of collateral plus $15.05 PnL less $0.20 of accrued fees.
+  assert.equal(risk.heldAtVenuesUsd, "264.85");
   assert.equal(overview.liquidReservesUsd, "9007199254.740993");
-  assert.ok(overview.balances.some(b => b.holder === "jupiter" && b.valueUsd === "265.05"));
+  assert.ok(overview.balances.some(b => b.holder === "jupiter" && b.valueUsd === "264.85"));
   assert.equal(risk.stress.length, 4);
 
   // Settlement must discover the execute signature from two-endpoint verified history and resolve filled.
   const settlement = await provider.read("useSettlement", { multisig: LIVE_MULTISIG, index: LIVE_INDEX }, context());
+  const pair = endpointPair(hosted);
+  assert.ok(pair.ok);
+  assert.equal(historyReads.length, 6);
+  for (const endpoint of pair.pair) {
+    assert.deepEqual(historyReads.filter(r => r.endpoint === new URL(endpoint).href).map(r => r.key), [propAddr, newerSig, execSig]);
+  }
   assert.deepEqual(seenSettlementSigs, [execSig]);
   assert.deepEqual(settlement, { state: "filled", fillSig: "6".repeat(64) });
+
+  feesKnown = false;
+  await assert.rejects(provider.read("useOverview", { multisig: LIVE_MULTISIG }, context()), /Net venue equity is unavailable/);
+  await assert.rejects(provider.read("useRisk", { multisig: LIVE_MULTISIG }, context()), /Net venue equity is unavailable/);
+
+  const checkAgain = () => provider.read("useSettlement", { multisig: LIVE_MULTISIG, index: LIVE_INDEX }, context());
+  malformed = "order";
+  await assert.rejects(checkAgain(), /Invalid signature history order/);
+  malformed = "signature";
+  await assert.rejects(checkAgain(), /History transaction signature mismatch/);
+  assert.deepEqual(seenSettlementSigs, [execSig]);
 });

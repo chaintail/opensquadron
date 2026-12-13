@@ -56,16 +56,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
         rpcPrimary ?? Self.publicMainnetRpc
     }
 
-    public var proxyEndpoint: String? {
-        serverUrl.isEmpty ? nil : "\(serverUrl)/v1/rpc"
-    }
-
+    /// The optional valuation server must never become a signing or verification endpoint.
     public var secondaryEndpoint: String? {
-        rpcSecondary ?? proxyEndpoint ?? Self.publicSecondaryMainnetRpc
+        rpcSecondary ?? Self.publicSecondaryMainnetRpc
     }
 
     public var readEndpoint: String {
-        rpcPrimary ?? proxyEndpoint ?? Self.publicMainnetRpc
+        primaryEndpoint
     }
 
     public var networkDisplayName: String { "Mainnet" }
@@ -310,11 +307,11 @@ public struct SystemBiometricAuthenticator: BiometricAuthenticating {
     public func authenticate(reason: String) async -> Bool {
         let context = LAContext()
         var error: NSError?
-        guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error) else {
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else {
             return false
         }
         return await withCheckedContinuation { continuation in
-            context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, _ in
+            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in
                 continuation.resume(returning: ok)
             }
         }
@@ -334,6 +331,8 @@ public final class SettingsStore: ObservableObject {
 
     @Published public private(set) var settings: AppSettings
     @Published public var testRun: EndpointTestRun
+    @Published private(set) var changingAppLock = false
+    @Published private(set) var appLockChangeFailed = false
 
     public let transport: any SettingsProbeTransport
     public let biometrics: any BiometricAuthenticating
@@ -422,19 +421,22 @@ public final class SettingsStore: ObservableObject {
     }
 
     public func setAppLock(_ enabled: Bool) async {
-        if !enabled {
-            settings.appLockEnabled = false
-            persist()
-            return
-        }
-        let ok = await biometrics.authenticate(reason: "Unlock OpenSquadron with \(biometrics.label).")
+        guard !changingAppLock, enabled != settings.appLockEnabled else { return }
+        changingAppLock = true
+        appLockChangeFailed = false
+        defer { changingAppLock = false }
+        let reason = enabled ? "Turn on app lock for OpenSquadron." : "Turn off app lock for OpenSquadron."
+        let ok = await biometrics.authenticate(reason: reason)
         if ok {
-            settings.appLockEnabled = true
+            settings.appLockEnabled = enabled
             persist()
+        } else {
+            appLockChangeFailed = true
         }
     }
 
     public func testEndpoints() async {
+        guard testRun != .testing else { return }
         testRun = .testing
         let firstUrl = settings.primaryEndpoint
         let secondUrl = settings.secondaryEndpoint
@@ -444,6 +446,8 @@ public final class SettingsStore: ObservableObject {
             return await SettingsProbe.probe(endpoint: secondUrl, transport: transport)
         }()
         let (a, b) = await (firstProbe, secondProbe)
+        guard testRun == .testing,
+              firstUrl == settings.primaryEndpoint, secondUrl == settings.secondaryEndpoint else { return }
         let verdict = SettingsProbe.compare(a, b)
         testRun = .done(first: a, second: b, verdict: verdict)
     }

@@ -2,78 +2,16 @@
  * The squadrons this device lists: names given here, the archive, and the squadrons added by
  * address, QR code, link or discovery. Pure; storage is passed in. Tested under `node --test`.
  *
- * Nothing here is chain data. A squadron enters the book only after a read of both endpoints
- * showed it (the preview in S03); the book keeps the address and what the person typed.
+ * The device keeps explicit choices and addresses awaiting creation confirmation. Live
+ * discovery results belong to the active key and are never written as a batch.
  */
+import { U64Schema } from "@opensquadron/contracts";
 import { isAddress } from "../../app/address.ts";
-
-export interface PendingCreated {
-  signature: string;
-  createdAt: number;
-}
-
-export const PENDING_TTL_MS = 10 * 60_000;
-
-const SIG_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{64,88}$/;
-
-export interface Book {
-  version: 1;
-  /** False until a list that found something has joined the roster (see `seedBook`). */
-  seeded: boolean;
-  added: string[];
-  archived: string[];
-  names: Record<string, string>;
-  /** The squadron opened last. */
-  current: string | null;
-  /** Newly created squadrons waiting for both RPC endpoints to serve them. */
-  pending?: Record<string, PendingCreated>;
-}
-
-export const BOOK_KEY = "opensquadron.squadrons.v1";
-
-export function emptyBook(): Book {
-  return { version: 1, seeded: false, added: [], archived: [], names: {}, current: null };
-}
-
-export function parseBook(raw: string | null): Book {
-  if (raw === null) return emptyBook();
-  let data: unknown;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    return emptyBook();
-  }
-  if (typeof data !== "object" || data === null) return emptyBook();
-  const d = data as Record<string, unknown>;
-  const list = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && isAddress(x)))] : []);
-  const names: Record<string, string> = {};
-  if (typeof d.names === "object" && d.names !== null) {
-    for (const [k, v] of Object.entries(d.names)) if (isAddress(k) && typeof v === "string" && v.trim() !== "") names[k] = v.trim().slice(0, 40);
-  }
-  const pending: Record<string, PendingCreated> = {};
-  if (typeof d.pending === "object" && d.pending !== null) {
-    for (const [k, v] of Object.entries(d.pending)) {
-      if (!isAddress(k) || typeof v !== "object" || v === null) continue;
-      const entry = v as Record<string, unknown>;
-      if (typeof entry.signature === "string" && SIG_PATTERN.test(entry.signature) && typeof entry.createdAt === "number" && Number.isFinite(entry.createdAt) && entry.createdAt >= 0) {
-        pending[k] = { signature: entry.signature, createdAt: entry.createdAt };
-      }
-    }
-  }
-  return {
-    version: 1,
-    seeded: d.seeded === true,
-    added: list(d.added),
-    archived: list(d.archived),
-    names,
-    current: typeof d.current === "string" && isAddress(d.current) ? d.current : null,
-    ...(Object.keys(pending).length > 0 ? { pending } : {}),
-  };
-}
-
-export function serializeBook(b: Book): string {
-  return JSON.stringify(b);
-}
+import { PENDING_TTL_MS, SIG_PATTERN, type Book, type PendingCreated } from "./storedBook.ts";
+export {
+  BOOK_KEY, LEGACY_BOOK_KEY, PENDING_TTL_MS, bookKey, emptyBook, parseBook, serializeBook,
+  type Book, type PendingCreated,
+} from "./storedBook.ts";
 
 const without = (list: readonly string[], key: string) => list.filter((k) => k !== key);
 
@@ -160,18 +98,33 @@ export function roster(b: Book, listed: readonly string[]): { active: string[]; 
 
 const LINK_PATH = /^\/s\/([1-9A-HJ-NP-Za-km-z]{32,44})(?:\/(?:p|proposals)\/[0-9]+)?\/?$/;
 
-export type Parsed = { ok: true; multisig: string } | { ok: false };
+export type Parsed = { ok: true; multisig: string; proposal?: string } | { ok: false };
+
+const PUBLIC_PROPOSAL = /^https:\/\/app\.opensquadron\.com\/s\/([1-9A-HJ-NP-Za-km-z]{32,44})\/(?:proposals|p)\/([1-9][0-9]{0,19})\/?$/;
+export function proposalPath(multisig: string, index: string) {
+  return "/s/" + multisig + "/proposals/" + index;
+}
 
 /** An address, an https link `/s/<multisig>` (with or without `/proposals/<index>` or `/p/<index>`), or `opensquadron://s/<multisig>`. */
 export function parseSquadronInput(text: string): Parsed {
   const t = text.trim();
   if (isAddress(t)) return { ok: true, multisig: t };
+  // Only an exact, public review route can carry an index. No fragments, query, action or redirect.
+  // A self-hosted /p/ link still imports an address as it did in previous versions.
+  const proposal = PUBLIC_PROPOSAL.exec(t);
+  if (proposal) {
+    const [, key, index] = proposal;
+    return key && index && isAddress(key) && U64Schema.safeParse(index).success
+      ? { ok: true, multisig: key, proposal: index } : { ok: false };
+  }
   let url: URL;
   try {
     url = new URL(t);
   } catch {
     return { ok: false };
   }
+  if (url.username || url.password || url.pathname.includes("/proposals/") ||
+      (url.hostname === "app.opensquadron.com" && url.pathname.includes("/p/"))) return { ok: false };
   if (url.protocol === "https:" || url.protocol === "http:") {
     const m = LINK_PATH.exec(url.pathname);
     if (m?.[1] && isAddress(m[1])) return { ok: true, multisig: m[1] };

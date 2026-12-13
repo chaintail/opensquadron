@@ -1,380 +1,253 @@
 package com.opensquadron.app.push
 
+import com.opensquadron.app.feature.links.AppLink
+import com.opensquadron.app.wallet.MemberAlertSignIn
+import com.opensquadron.app.wallet.MemberPurpose
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import opensquadron.chaincore.model.Address
-import opensquadron.chaincore.model.ContractJson
-import opensquadron.chaincore.model.DeviceRegistration
-import opensquadron.chaincore.model.NotificationChannel
 import opensquadron.chaincore.model.PushType
-import com.opensquadron.app.feature.links.AppLinks
-import com.opensquadron.app.feature.links.InMemoryLinkStore
-import com.opensquadron.app.feature.links.LinkKeyValueStore
 
-/** Persisted record of a server device registration (`POST /v1/devices` -> `id`). */
-data class StoredDeviceRegistration(
-    val id: String,
-    val multisig: Address,
-    val token: String,
-    val events: List<PushType>,
+internal fun interface AlertSigner {
+    suspend fun sign(proof: MemberAlertSignIn, valid: suspend () -> Boolean): String
+}
+
+internal fun interface AlertVerifier {
+    suspend fun verify(scope: AlertScope, requireMember: Boolean, index: String?)
+}
+
+internal data class AlertState(
+    val scope: AlertScope? = null,
+    val registration: AlertRegistration = AlertRegistration(),
+    val confirmed: Boolean = false,
+    val busy: Boolean = false,
+    val problem: AlertFailure? = null,
 )
 
-/** Keeps server-assigned device ids across restarts so disconnect/unsubscribe can call `DELETE /v1/devices/:id`. */
-class PushDeviceStore(private val store: LinkKeyValueStore) {
-    @Synchronized
-    fun all(): Map<Address, StoredDeviceRegistration> {
-        val raw = store.getString(KEY)?.takeIf { it.isNotBlank() } ?: return emptyMap()
-        val array = runCatching { ContractJson.codec.parseToJsonElement(raw).jsonArray }.getOrNull()
-            ?: return emptyMap()
-        val result = LinkedHashMap<Address, StoredDeviceRegistration>()
-        for (item in array) {
-            val obj = runCatching { item.jsonObject }.getOrNull() ?: continue
-            val id = obj["id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
-            val multisig = obj["multisig"]?.jsonPrimitive?.contentOrNull?.let(AppLinks::parseAddress) ?: continue
-            val token = obj["token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
-            val events = obj["events"]?.jsonArray
-                ?.mapNotNull { parsePushType(it.jsonPrimitive.contentOrNull) }
-                ?: emptyList()
-            result[multisig] = StoredDeviceRegistration(id, multisig, token, events)
-        }
-        return result
-    }
+internal class AlertReview(
+    val scope: AlertScope,
+    val proof: MemberAlertSignIn,
+    val events: Set<PushType>,
+    val project: String?,
+    val revision: Long,
+)
 
-    @Synchronized
-    fun put(entry: StoredDeviceRegistration) {
-        val updated = LinkedHashMap(all())
-        updated[entry.multisig] = entry
-        write(updated.values)
-    }
-
-    @Synchronized
-    fun remove(multisig: Address) {
-        val updated = LinkedHashMap(all())
-        if (updated.remove(multisig) != null) write(updated.values)
-    }
-
-    @Synchronized
-    fun clear() {
-        store.remove(KEY)
-    }
-
-    private fun write(entries: Collection<StoredDeviceRegistration>) {
-        if (entries.isEmpty()) {
-            store.remove(KEY)
-            return
-        }
-        val array = JsonArray(
-            entries.map { entry ->
-                buildJsonObject {
-                    put("id", JsonPrimitive(entry.id))
-                    put("multisig", JsonPrimitive(entry.multisig.value))
-                    put("token", JsonPrimitive(entry.token))
-                    put("events", JsonArray(entry.events.map { JsonPrimitive(it.wireName()) }))
-                }
-            },
-        )
-        store.putString(KEY, array.toString())
-    }
-
-    private companion object {
-        const val KEY = "push.devices.v1"
-    }
-}
-
-/**
- * Keeps the server updated with this phone's FCM push token and per-squadron event subscriptions
- * through `POST /v1/devices` and `DELETE /v1/devices/:id`.
- *
- * Registration runs single-flight: one coroutine job at a time, never cancelled while a request is
- * out. A trigger arriving mid-flight schedules one follow-up pass once the current call finishes.
- * Log-outs run ahead of new registrations on the same serialized job and cut short any retry
- * backoff. When [tokenSource] returns null (push off / no `google-services.json`), every operation
- * no-ops cleanly.
- */
-class PushRegistrar(
-    private val endpoint: DeviceEndpoint,
-    private val scope: CoroutineScope,
-    private val tokenSource: PushTokenSource,
-    private val sessionProvider: () -> PushSession?,
-    private val deviceStore: PushDeviceStore = PushDeviceStore(InMemoryLinkStore()),
-    private val delays: List<Long> = DEFAULT_DELAYS,
+/** Serializes writes and binds every asynchronous return to the wallet and both RPCs in review. */
+internal class PushRegistrar(
+    private val active: () -> AlertScope?,
+    private val trusted: () -> Boolean,
+    private val project: () -> String?,
+    private val allowed: () -> Boolean,
+    private val journal: AlertJournal,
+    private val token: PushTokenSource,
+    private val signer: AlertSigner,
+    private val verifier: AlertVerifier,
+    private val api: DeviceEndpoint,
+    private val clearNotifications: () -> Unit = {},
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
-    private data class SyncedSignature(
-        val sessionToken: String,
-        val pushToken: String,
-        val events: List<PushType>,
-    )
+    private val writer = Mutex()
+    private val revision = AtomicLong()
+    private val mutable = MutableStateFlow(AlertState())
+    val state = mutable.asStateFlow()
+    @Volatile private var session: PushSession? = null
+    @Volatile private var latestHash: String? = null
 
-    private data class Logout(
-        val session: PushSession?,
-        val done: CompletableDeferred<Unit>,
-    )
-
-    @Volatile private var token: String? = null
-
-    private val lock = Any()
-    private var job: Job? = null
-    private var again = false
-    private val logOuts = mutableListOf<Logout>()
-    private var stops = 0
-    private val stopSignal = Channel<Unit>(Channel.CONFLATED)
-    private var desired: Map<Address, List<PushType>> = emptyMap()
-    private val synced = LinkedHashMap<Address, SyncedSignature>()
-
-    /** Firebase handed out a refreshed FCM registration token. */
-    fun tokenChanged(newToken: String) {
-        if (newToken.isBlank()) return
-        token = newToken
-        sync()
+    fun invalidate() {
+        revision.incrementAndGet()
+        session = null
+        mutable.value = AlertState()
     }
 
-    /** Updates desired event subscriptions per squadron and reconciles with the server. */
-    fun subscriptionsChanged(subscriptions: Map<Address, List<PushType>>): Job {
-        val normalized = LinkedHashMap<Address, List<PushType>>()
-        for ((multisig, events) in subscriptions) {
-            normalized[multisig] = events.distinct().sortedBy { it.wireName() }
-        }
-        synchronized(lock) {
-            desired = normalized
-            again = true
-            return worker()
+    fun review(scope: AlertScope, events: Set<PushType>): AlertReview {
+        require(active() == scope && trusted() && (events.isEmpty() || project() != null))
+        val proof = MemberAlertSignIn.create(scope.member.value, scope.multisig.value, MemberAlertSignIn.API, now())
+        return AlertReview(scope, proof, events.toSet(), project(), revision.get())
+    }
+
+    private fun live(scope: AlertScope, stamp: Long) = trusted() && revision.get() == stamp && active() == scope
+
+    private fun checkScope(scope: AlertScope, stamp: Long) {
+        if (!live(scope, stamp)) {
+            session = null
+            throw AlertException(AlertFailure.Interrupted)
         }
     }
 
-    /** The member session changed: signed in syncs, signed out halts pending retries. */
-    fun sessionChanged(loggedIn: Boolean) {
-        if (loggedIn) sync() else stop()
-    }
-
-    /** Schedules a single-flight reconciliation pass and returns the active worker job. */
-    fun sync(): Job = synchronized(lock) {
-        again = true
-        worker()
-    }
-
-    internal fun currentSession(): PushSession? = sessionProvider()
-
-    /**
-     * Called before closing the server session: stops pending retries, waits for any in-flight
-     * register to settle, and best-effort deletes every registered device row while [session] is
-     * still valid. Never throws.
-     */
-    suspend fun loggedOut(session: PushSession? = currentSession()) {
-        val done = CompletableDeferred<Unit>()
-        synchronized(lock) {
-            logOuts += Logout(session, done)
-            worker()
-        }
-        stop()
-        done.await()
-    }
-
-    private fun stop() {
-        synchronized(lock) {
-            again = false
-            stops++
-        }
-        stopSignal.trySend(Unit)
-    }
-
-    private fun worker(): Job {
-        job?.let { return it }
-        val next = scope.launch(start = CoroutineStart.LAZY) { work() }
-        job = next
-        next.invokeOnCompletion { ended(next) }
-        next.start()
-        return next
-    }
-
-    private suspend fun work() {
-        while (true) {
-            var stopsAtPick = 0
-            val owed: List<Logout>? = synchronized(lock) {
-                stopsAtPick = stops
-                when {
-                    logOuts.isNotEmpty() -> logOuts.toList().also { logOuts.clear() }
-                    again -> {
-                        again = false
-                        null
-                    }
-                    else -> {
-                        job = null
-                        return
-                    }
-                }
-            }
-            if (owed == null) {
-                reconcile(stopsAtPick)
-            } else {
-                owed.forEach { logout ->
-                    try {
-                        unregisterAll(logout.session)
-                    } finally {
-                        logout.done.complete(Unit)
-                    }
-                }
-            }
-        }
-    }
-
-    private fun ended(finished: Job) {
-        val owed = synchronized(lock) {
-            if (job !== finished) return
-            job = null
-            again = false
-            logOuts.toList().also { logOuts.clear() }
-        }
-        owed.forEach { it.done.complete(Unit) }
-    }
-
-    private suspend fun reconcile(stopsAtStart: Int) {
-        val session = sessionProvider() ?: return
-        val pushToken = currentToken() ?: return
-        val targetMap = synchronized(lock) { LinkedHashMap(desired) }
-        val existing = deviceStore.all()
-
-        // Remove devices for squadrons no longer desired or with an empty event set.
-        for ((multisig, record) in existing) {
-            val wantedEvents = targetMap[multisig]
-            if (wantedEvents.isNullOrEmpty()) {
-                deleteBestEffort(record, session)
-                synchronized(lock) { synced.remove(multisig) }
-            }
-        }
-
-        for ((multisig, events) in targetMap) {
-            if (events.isEmpty()) continue
-            val signature = SyncedSignature(session.token, pushToken, events)
-            val alreadySynced = synchronized(lock) { synced[multisig] == signature }
-            if (alreadySynced) continue
-
-            val ok = registerOne(multisig, pushToken, events, session, stopsAtStart)
-            if (ok) {
-                synchronized(lock) { synced[multisig] = signature }
-            }
-            if (aborted(stopsAtStart, session.token, pushToken)) return
-        }
-    }
-
-    private suspend fun registerOne(
-        multisig: Address,
-        pushToken: String,
-        events: List<PushType>,
-        session: PushSession,
-        stopsAtStart: Int,
-    ): Boolean {
-        val request = DeviceRegistration(
-            multisig = multisig,
-            channel = NotificationChannel.V_fcm,
-            target = pushToken,
-            events = events,
-        )
-        for (attempt in 0..delays.size) {
-            try {
-                val registered = endpoint.registerDevice(request, session)
-                deviceStore.put(
-                    StoredDeviceRegistration(
-                        id = registered.id,
-                        multisig = multisig,
-                        token = pushToken,
-                        events = events,
-                    ),
-                )
-                return true
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: PushApiException) {
-                if (!retryable(error)) return false
-            } catch (_: Exception) {
-                // Unexpected I/O error: retry with backoff.
-            }
-            if (attempt < delays.size) {
-                backoff(delays[attempt], stopsAtStart)
-                if (aborted(stopsAtStart, session.token, pushToken)) return false
-            }
-        }
-        return false
-    }
-
-    private fun aborted(stopsAtStart: Int, sessionToken: String, pushToken: String): Boolean =
-        synchronized(lock) { stops } != stopsAtStart ||
-            sessionProvider()?.token != sessionToken ||
-            token != pushToken
-
-    private suspend fun backoff(ms: Long, stopsAtStart: Int) {
-        withTimeoutOrNull(ms) {
-            while (synchronized(lock) { stops } == stopsAtStart) {
-                stopSignal.receive()
-            }
-        }
-    }
-
-    private suspend fun unregisterAll(session: PushSession?) {
-        if (session == null) return
-        synchronized(lock) {
-            synced.entries.removeAll { it.value.sessionToken == session.token }
-        }
-        val records = deviceStore.all().values.toList()
-        for (record in records) {
-            deleteBestEffort(record, session)
-        }
-    }
-
-    private suspend fun deleteBestEffort(record: StoredDeviceRegistration, session: PushSession) {
-        try {
-            endpoint.unregisterDevice(record.id, session)
-            deviceStore.remove(record.multisig)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: PushApiException) {
-            if (error.status == 404) deviceStore.remove(record.multisig)
-        } catch (_: Exception) {
-            // Best effort: the server expires or cleans up unreachable devices.
-        }
-    }
-
-    private suspend fun currentToken(): String? = token ?: try {
-        tokenSource.token()?.takeIf { it.isNotBlank() }?.also { token = it }
+    private suspend fun <T> attempt(problem: AlertFailure, block: suspend () -> T): T = try {
+        block()
     } catch (cancelled: CancellationException) {
         throw cancelled
+    } catch (specific: AlertException) {
+        throw specific
     } catch (_: Exception) {
-        null
+        throw AlertException(problem)
     }
 
-    companion object {
-        /** 2 s doubling to a 5 min cap: eight retries, about 13 minutes total. */
-        val DEFAULT_DELAYS: List<Long> = listOf(
-            2_000L, 4_000L, 8_000L, 16_000L, 32_000L, 64_000L, 128_000L, 300_000L,
-        )
-
-        /** Transient transport, timeout, rate-limit, or server errors may succeed on retry. */
-        fun retryable(error: PushApiException): Boolean =
-            error.status == 0 || error.status == 408 || error.status == 429 || error.status >= 500 || error.retryable
+    private fun save(scope: AlertScope, record: AlertRegistration) {
+        try { journal.write(scope, record) } catch (_: Exception) { throw AlertException(AlertFailure.Local) }
     }
-}
 
-/** Bounds push unregistration before always closing the member session. */
-suspend fun closeServerSession(
-    push: PushRegistrar,
-    session: PushSession? = push.currentSession(),
-    closeSession: suspend (PushSession?) -> Unit,
-) {
-    try {
-        withTimeoutOrNull(5_000L) { push.loggedOut(session) }
-    } finally {
-        closeSession(session)
+    private fun publish(scope: AlertScope, busy: Boolean, problem: AlertFailure? = null) {
+        mutable.value = try {
+            val record = journal.read(scope)
+            AlertState(scope, record, record.current(project(), latestHash), busy, problem)
+        } catch (_: Exception) {
+            AlertState(scope, problem = AlertFailure.Local)
+        }
+    }
+
+    private suspend fun change(scope: AlertScope, stamp: Long, block: suspend (AlertRegistration) -> Unit) =
+        writer.withLock {
+            if (!live(scope, stamp)) return@withLock
+            publish(scope, busy = true)
+            var problem: AlertFailure? = null
+            try {
+                val record = attempt(AlertFailure.Local) { journal.read(scope) }
+                attempt(AlertFailure.Network) { block(record) }
+            } catch (failure: AlertException) {
+                problem = failure.reason
+                if (problem == AlertFailure.Expired || problem == AlertFailure.Interrupted) session = null
+            } finally {
+                if (live(scope, stamp)) publish(scope, busy = false, problem = problem)
+                else invalidate()
+            }
+        }
+
+    /** Stop showing immediately, even if the server is offline or the member has left. */
+    suspend fun stop(scope: AlertScope) = change(scope, revision.get()) { record ->
+        val paused = record.copy(desired = emptySet())
+        save(scope, paused)
+        clearNotifications()
+        if (paused.removing) synchronize(scope, revision.get(), paused)
+    }
+
+    /** This is the only method that can open the wallet. Call it from the explicit review hold. */
+    suspend fun confirm(review: AlertReview) {
+        val scope = review.scope
+        val stamp = review.revision
+        change(scope, stamp) { previous ->
+            if (review.proof.purpose != MemberPurpose.Alerts) throw AlertException(AlertFailure.Interrupted)
+            val adding = review.events.isNotEmpty()
+            if (!adding && !previous.removing) throw AlertException(AlertFailure.Interrupted)
+            if (adding && (!allowed() || project() == null || project() != review.project)) {
+                throw AlertException(AlertFailure.Permission)
+            }
+            suspend fun verified(): Boolean {
+                checkScope(scope, stamp)
+                attempt(AlertFailure.Membership) { verifier.verify(scope, adding, null) }
+                return live(scope, stamp) && review.proof.fresh(now()) &&
+                    (!adding || (allowed() && project() == review.project))
+            }
+            if (!verified()) throw AlertException(AlertFailure.Expired)
+            val signature = attempt(AlertFailure.Wallet) {
+                signer.sign(review.proof) { live(scope, stamp) && review.proof.fresh(now()) &&
+                    (!adding || (allowed() && project() == review.project)) }
+            }
+            if (!verified()) throw AlertException(AlertFailure.Expired)
+            val identity = api.session(scope, review.proof, signature)
+            checkScope(scope, stamp)
+            if (identity.scope != scope || identity.purpose != MemberPurpose.Alerts ||
+                !identity.validAt(now()) || identity.expiresAt > review.proof.expiresAt
+            ) {
+                throw AlertException(AlertFailure.Expired)
+            }
+            session = identity
+            val next = if (adding) previous.copy(project = requireNotNull(review.project), desired = review.events)
+                else previous
+            save(scope, next)
+            synchronize(scope, stamp, next, renew = adding)
+        }
+    }
+
+    /** Resume only previously authorized work. No permission request or silent signature. */
+    suspend fun resume() {
+        val current = active()
+        if (state.value.scope != current || !trusted()) {
+            if (state.value.scope != null) clearNotifications()
+            invalidate()
+        }
+        if (current == null || !trusted()) return
+        val stamp = revision.get()
+        change(current, stamp) { record ->
+            if (record.removing || record.desired.isNotEmpty()) synchronize(current, stamp, record)
+        }
+    }
+
+    fun tokenChanged(value: String) {
+        if (validToken(value)) latestHash = digest(value)
+    }
+
+    private fun validToken(value: String) = value.length in 1..4096 && value.all { it.code in 33..126 }
+
+    private suspend fun synchronize(scope: AlertScope, stamp: Long, initial: AlertRegistration, renew: Boolean = false) {
+        var record = initial
+        fun credential(): PushSession {
+            checkScope(scope, stamp)
+            return session?.takeIf { it.scope == scope && it.purpose == MemberPurpose.Alerts && it.validAt(now()) }
+                ?: throw AlertException(AlertFailure.Expired)
+        }
+        checkScope(scope, stamp)
+        if (session?.let { !it.validAt(now()) || it.scope != scope || it.purpose != MemberPurpose.Alerts } == true) session = null
+        var keep: String? = null
+        if (record.desired.isNotEmpty()) {
+            if (project() != record.project) throw AlertException(AlertFailure.Expired)
+            if (!allowed()) throw AlertException(AlertFailure.Permission)
+            val target = attempt(AlertFailure.Device) {
+                requireNotNull(withTimeoutOrNull(15_000L) { token.token() }?.takeIf(::validToken))
+            }
+            val hash = digest(target)
+            latestHash = hash
+            keep = hash
+            val existing = record.targets[hash]
+            if (renew || existing?.id == null || existing.events != record.desired) {
+                val auth = credential()
+                attempt(AlertFailure.Membership) { verifier.verify(scope, true, null) }
+                checkScope(scope, stamp)
+                if (!allowed() || project() != record.project) throw AlertException(AlertFailure.Permission)
+                // Commit recovery material before sending. A response lost during rotation remains removable.
+                record = record.copy(targets = record.targets + (hash to AlertTarget(existing?.id, emptySet())))
+                save(scope, record)
+                val id = api.register(auth, target, record.desired)
+                checkScope(scope, stamp)
+                record = record.copy(targets = record.targets + (hash to AlertTarget(id, record.desired)))
+                save(scope, record)
+            }
+        }
+        for ((hash, target) in record.targets) {
+            if (hash == keep) continue
+            api.remove(credential(), hash, target.id)
+            checkScope(scope, stamp)
+            record = record.copy(targets = record.targets - hash)
+            save(scope, record)
+        }
+    }
+
+    /** Cold service starts re-read the connected wallet. A stale journal cannot sign a member in. */
+    fun recipient(): PushRecipient? = runCatching {
+        if (!trusted() || !allowed()) return null
+        val scope = active() ?: return null
+        val events = journal.read(scope).permitted(project())
+        if (events.isEmpty()) return null
+        PushRecipient(scope.member, setOf(scope.multisig), events)
+    }.getOrNull()
+
+    suspend fun destination(tap: MemberTap): AppLink? {
+        val stamp = revision.get()
+        val scope = active() ?: return null
+        fun permitted(): Boolean {
+            val recipient = recipient() ?: return false
+            return live(scope, stamp) && recipient.member == tap.member && tap.message.multisig in recipient.squadrons &&
+                tap.message.type in recipient.events
+        }
+        if (!permitted()) return null
+        try { verifier.verify(scope, true, tap.message.index?.value) }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { return null }
+        return tap.message.link.takeIf { permitted() }
     }
 }

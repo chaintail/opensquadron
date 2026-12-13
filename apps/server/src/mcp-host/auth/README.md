@@ -17,8 +17,16 @@ Tables use an `mcp_` prefix and preserve core's schema version.
 The router serves protected-resource metadata, authorization-server metadata, public client
 registration, authorization, token exchange and `/oauth/revoke`. Registration permits HTTPS and
 loopback HTTP callback URLs, accepts the frozen public-client metadata only, and never fetches
-client URLs. Every connection requests a fresh wallet login. The page discovers Wallet Standard
-wallets, uses `solana:signIn`, and falls back to `solana:signMessage`. The user selects a squadron;
+client URLs. The bearer challenge and protected resource advertise `read` so clients following
+the [MCP scope selection rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization#scope-selection-strategy)
+can start without requesting proposal access. The authorization server also supports explicit
+`write` requests. Every connection requests fresh consent, even with an existing login.
+
+The page shows the app name, client ID prefix and suffix, callback origin and requested
+permissions. Cancel consumes the interaction and returns `access_denied` and the original
+state through the OAuth provider. It works while a wallet prompt is pending. The page
+discovers Wallet Standard wallets, uses `solana:signIn`, and falls back to `solana:signMessage`.
+The user selects a squadron and
 the exact signed message binds the interaction, client, permissions, squadron, nonce, origin and
 expiry. Core verifies the Ed25519 proof and replay nonce. The temporary core session is removed
 immediately and its token is never returned. Login requests also require the interaction cookie,
@@ -86,3 +94,18 @@ review remain external checks. No chain or device result is inferred from offlin
 
 Protocol references: [oidc-provider](https://github.com/panva/node-oidc-provider) and
 [Sign In With Solana](https://github.com/phantom/sign-in-with-solana).
+
+## Connected apps
+
+The signed-in wallet manages its connections through `GET /v1/mcp/clients` and
+`DELETE /v1/mcp/clients/:id`. Both require a member session issued by core.
+A connection uses the public OAuth client id. The list combines the same client's
+active permissions across squadrons, orders by newest consent and records the
+last tool call. Disconnecting revokes all of that client's grants for this wallet
+in a single database transaction, even if the wallet has since left the squadron.
+Other wallets and other clients keep their own grants.
+
+Use `connection(header)` for hosted calls. Its request-scoped binding carries the
+consented squadron, checks that a grant is still current and separates pending
+confirmations by grant. The plain principal alone is insufficient for dispatch.
+Local snapshot readers do not authorize with this host and are managed locally.

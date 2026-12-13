@@ -1,15 +1,36 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig, normalizePath } from "vite";
 import type { Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { tokens } from "@opensquadron/ui-tokens";
 import { tokensToThemeCss } from "./src/app/tokens.ts";
+import { startupGateInputs } from "./src/app/startupGates.ts";
 
 const SHELL_CSS = fileURLToPath(new URL("./src/app/shell.css", import.meta.url));
 const OWNER_DECISIONS = fileURLToPath(new URL("../../docs/decisions/owner.json", import.meta.url));
 const APP_ICON = fileURLToPath(new URL("../../packages/ui-tokens/brand/app-icon-512.png", import.meta.url));
+
+/** Watching the same four files, including missing ones, refreshes dev
+ * decisions on a change without importing proof documents as modules. */
+function startupGates(): Plugin {
+  const files: string[] = [];
+  const gates = startupGateInputs(path => {
+    const file = fileURLToPath(new URL("../../" + path, import.meta.url));
+    files.push(normalizePath(file));
+    try { return readFileSync(file, "utf8"); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  });
+  return {
+    name: "opensquadron:startup-gates",
+    config: () => ({ define: { __OSQ_STARTUP_GATES__: JSON.stringify(gates) } }),
+    configResolved(config) { config.configFileDependencies.push(...files); },
+  };
+}
 
 /**
  * Appends the theme generated from @opensquadron/ui-tokens to the shell stylesheet before Tailwind
@@ -82,7 +103,7 @@ function appIcon(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [designTokens(), tailwindcss(), react(), assetLinks(), appIcon()],
+  plugins: [designTokens(), startupGates(), tailwindcss(), react(), assetLinks(), appIcon()],
   build: {
     target: "es2022",
     sourcemap: true,

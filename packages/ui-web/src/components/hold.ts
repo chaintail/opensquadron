@@ -166,6 +166,19 @@ export function HoldToConfirm({ verb, object, onConfirm, long, danger, tone, dis
     raf.current = requestAnimationFrame(step);
   }, [isLong, phase]);
 
+  // The next step can replace the button before the finger lifts. Chromium
+  // then synthesizes a tap on whatever occupies those coordinates. Cancel only
+  // this touch sequence's compatibility click. Pointer and key events still
+  // handle progress, slide-off and cancellation.
+  useEffect(() => {
+    const button = btn.current;
+    if (!button) return;
+    const suppressTap = (event: TouchEvent) => {
+      if (event.cancelable && !button.disabled) event.preventDefault();
+    };
+    button.addEventListener("touchstart", suppressTap, { passive: false });
+    return () => button.removeEventListener("touchstart", suppressTap);
+  }, []);
   useEffect(() => () => cancelAnimationFrame(raf.current), []);
   useEffect(() => {
     if (disabled) cancel();

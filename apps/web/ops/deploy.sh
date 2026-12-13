@@ -5,6 +5,9 @@
 #   apps/web/ops/deploy.sh --check [--log-file PATH]
 #   apps/web/ops/deploy.sh --apply [--pull] [--no-pull] [--wait SEC] [--log-file PATH]
 #
+# Add --release CHANGE_JSON SHA256 INVENTORY_JSON preflight|rollback to either mode
+# to select a verified local image in place of the default checkout build.
+#
 # --check performs read-only validation of the deployment configuration and
 # prints the plan. It builds nothing, starts nothing, opens no port, and edits
 # no file.
@@ -41,6 +44,8 @@ API_PORT="27461"
 MIN_FREE_KIB="31457280" # 30 GiB
 
 MODE=""
+RELEASE_ARGS=()
+REQUESTED_PULL=0
 PULL_BASE=0
 WAIT_SECONDS=30
 LOG_FILE="${OPENSQUADRON_WEB_DEPLOY_LOG:-/tmp/opensquadron-web-deploy.log}"
@@ -50,21 +55,30 @@ usage() {
 Usage:
   apps/web/ops/deploy.sh --check [--log-file PATH]
   apps/web/ops/deploy.sh --apply [--pull] [--no-pull] [--wait SEC] [--log-file PATH]
+  Optional for either mode: --release CHANGE_JSON SHA256 INVENTORY_JSON preflight|rollback
 EOF
   exit 2
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --release)
+      [ "$#" -ge 5 ] && [ "${#RELEASE_ARGS[@]}" -eq 0 ] || usage
+      RELEASE_ARGS=("$2" "$3" "$4" "$5")
+      shift 5
+      ;;
     --check)
+      [ -z "$MODE" ] || usage
       MODE="check"
       shift
       ;;
     --apply)
+      [ -z "$MODE" ] || usage
       MODE="apply"
       shift
       ;;
     --pull)
+      REQUESTED_PULL=1
       PULL_BASE=1
       shift
       ;;
@@ -73,12 +87,12 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --wait)
-      [ "$#" -ge 2 ] || usage
+      [ "$#" -ge 2 ] && [[ -n "$2" && "$2" != --* ]] || usage
       WAIT_SECONDS="$2"
       shift 2
       ;;
     --log-file)
-      [ "$#" -ge 2 ] || usage
+      [ "$#" -ge 2 ] && [[ -n "$2" && "$2" != --* ]] || usage
       LOG_FILE="$2"
       shift 2
       ;;
@@ -91,7 +105,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-if [ -z "$MODE" ]; then
+if [ -z "$MODE" ] || { [ "${#RELEASE_ARGS[@]}" -gt 0 ] && [ "$REQUESTED_PULL" -eq 1 ]; }; then
   usage
 fi
 
@@ -162,12 +176,16 @@ validate_required_files() {
 }
 
 validate_caddyfile_static() {
+  IFS=$'\t' read -r APP_HOST API_HOST TUNNEL_ID TUNNEL_CONFIG <<<"$(read_gate_facts)"
   grep -qE '^\s*admin\s+off\s*$' "$CADDYFILE" || { printf 'Caddyfile missing admin off\n' >&2; return 1; }
   grep -qE '^\s*auto_https\s+off\s*$' "$CADDYFILE" || { printf 'Caddyfile missing auto_https off\n' >&2; return 1; }
   grep -qE '^\s*bind\s+127\.0\.0\.1\s*$' "$CADDYFILE" || { printf 'Caddyfile must bind 127.0.0.1\n' >&2; return 1; }
   grep -qE "^http://:${WEB_PORT}[[:space:]]*\{" "$CADDYFILE" || { printf 'Caddyfile must serve port %s\n' "$WEB_PORT" >&2; return 1; }
   grep -qE "reverse_proxy[[:space:]]+127\.0\.0\.1:${API_PORT}" "$CADDYFILE" || { printf 'Caddyfile must proxy to 127.0.0.1:%s\n' "$API_PORT" >&2; return 1; }
   grep -qE 'flush_interval[[:space:]]+-1' "$CADDYFILE" || { printf 'Caddyfile must set flush_interval -1\n' >&2; return 1; }
+  grep -qF '@api path /v1 /v1/* /mcp ' "$CADDYFILE" || { printf 'Caddyfile missing API and MCP routes\n' >&2; return 1; }
+  grep -qF '@metadata path /.well-known/oauth-protected-resource /.well-known/oauth-authorization-server' "$CADDYFILE" || { printf 'Caddyfile missing OAuth discovery\n' >&2; return 1; }
+  grep -qF "header_up X-Forwarded-Host $APP_HOST" "$CADDYFILE" || { printf 'Caddyfile OAuth host must match %s\n' "$APP_HOST" >&2; return 1; }
   grep -qE 'handle[[:space:]]+/healthz' "$CADDYFILE" || { printf 'Caddyfile missing /healthz\n' >&2; return 1; }
   if grep -qE '0\.0\.0\.0|\[::\]' "$CADDYFILE"; then
     printf 'Caddyfile must not bind non-loopback address\n' >&2
@@ -205,21 +223,31 @@ if [ "$PULL_BASE" -eq 1 ]; then
 fi
 UP_CMD=(docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" up -d --force-recreate --no-deps web)
 
+IMAGE_PLAN="Build image from current checkout (output logged to $LOG_FILE)
+       ${BUILD_CMD[*]}"
+START_PLAN="${UP_CMD[*]}"
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+  source "$REPO_ROOT/apps/server/ops/release.sh"
+  release_prepare web "${RELEASE_ARGS[@]}" || exit 1
+  COMMIT_SHA=$RELEASE_COMMIT
+  SERVER_URL="fixed in the selected image"
+fi
+
 if [ "$MODE" = "check" ]; then
   validate_required_files
   validate_caddyfile_static
 
   COMPOSE_CONFIG_STATUS="skipped_no_compose"
   if [ "$COMPOSE_STATUS" = "available" ]; then
-    if docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" config -q >/dev/null 2>&1; then
+    if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+      COMPOSE_CONFIG_STATUS="verified local image"
+    elif docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" config -q >/dev/null 2>&1; then
       COMPOSE_CONFIG_STATUS="valid"
     else
       printf 'FAIL compose.yml validation failed\n' >&2
       exit 1
     fi
   fi
-
-  IFS=$'\t' read -r APP_HOST API_HOST TUNNEL_ID TUNNEL_CONFIG <<<"$(read_gate_facts)"
 
   cat <<EOF
 OpenSquadron web deploy check (read-only; no build or host changes performed)
@@ -231,7 +259,9 @@ OpenSquadron web deploy check (read-only; no build or host changes performed)
   project_name:   $PROJECT_NAME
   container_name: $CONTAINER_NAME
   listen_local:   127.0.0.1:$WEB_PORT (host network, loopback bind only, admin off)
-  upstream_api:   127.0.0.1:$API_PORT (same-origin /v1 and /v1/* proxy)
+  upstream_api:   127.0.0.1:$API_PORT (same-origin /v1, /api/v1, /mcp and OAuth)
+  mcp_endpoint:   https://$APP_HOST/mcp
+  oauth_issuer:   https://$APP_HOST
   vite_server:    $SERVER_URL
   free_disk:      ${FREE_GIB}GiB (status: $DISK_STATUS, minimum: 30GiB)
   docker_cli:     $DOCKER_STATUS (compose: $COMPOSE_STATUS)
@@ -242,11 +272,10 @@ OpenSquadron web deploy check (read-only; no build or host changes performed)
   log_file:       $LOG_FILE
 
 Planned container steps (executed only with --apply):
-  1. Require at least 30 GiB free disk before building.
-  2. Build image from current checkout (output logged to $LOG_FILE):
-       ${BUILD_CMD[*]}
+  1. Require at least 30 GiB free disk.
+  2. $IMAGE_PLAN
   3. Replace only container $CONTAINER_NAME listening on 127.0.0.1:$WEB_PORT:
-       ${UP_CMD[*]}
+       $START_PLAN
   4. Wait for health (timeout ${WAIT_SECONDS}s) and run 7 local loopback checks:
        $HEALTH_SCRIPT
 
@@ -265,10 +294,11 @@ EOF
   exit 0
 fi
 
-# --apply mode: build, replace only opensquadron-web, verify, print one line.
+# --apply mode: replace only opensquadron-web, verify, print one line.
 TOTAL_CHECKS=7
 PASSED_CHECKS=0
 IMAGE_ID="none"
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then IMAGE_ID=$RELEASE_IMAGE; fi
 
 report_and_exit() {
   local status="$1"
@@ -301,19 +331,23 @@ if [ "$COMPOSE_STATUS" != "available" ]; then
   report_and_exit "FAIL" 1
 fi
 
-if ! "${BUILD_CMD[@]}" >>"$LOG_FILE" 2>&1; then
-  printf 'ERROR docker compose build failed\n' >>"$LOG_FILE"
-  report_and_exit "FAIL" 1
-fi
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+  if ! release_start 2>>"$LOG_FILE"; then report_and_exit "FAIL" 1; fi
+else
+  if ! "${BUILD_CMD[@]}" >>"$LOG_FILE" 2>&1; then
+    printf 'ERROR docker compose build failed\n' >>"$LOG_FILE"
+    report_and_exit "FAIL" 1
+  fi
 
-RAW_IMAGE_ID=$(docker image inspect "$IMAGE_TAG" --format '{{.Id}}' 2>>"$LOG_FILE" || true)
-if [ -n "$RAW_IMAGE_ID" ]; then
-  IMAGE_ID=$(printf '%s' "$RAW_IMAGE_ID" | sed 's/^sha256://' | cut -c1-12)
-fi
+  RAW_IMAGE_ID=$(docker image inspect "$IMAGE_TAG" --format '{{.Id}}' 2>>"$LOG_FILE" || true)
+  if [ -n "$RAW_IMAGE_ID" ]; then
+    IMAGE_ID=$(printf '%s' "$RAW_IMAGE_ID" | sed 's/^sha256://' | cut -c1-12)
+  fi
 
-if ! "${UP_CMD[@]}" >>"$LOG_FILE" 2>&1; then
-  printf 'ERROR docker compose up failed\n' >>"$LOG_FILE"
-  report_and_exit "FAIL" 1
+  if ! "${UP_CMD[@]}" >>"$LOG_FILE" 2>&1; then
+    printf 'ERROR docker compose up failed\n' >>"$LOG_FILE"
+    report_and_exit "FAIL" 1
+  fi
 fi
 
 HEALTHY=0
@@ -422,6 +456,9 @@ else
   printf 'check 7/7 FAIL missing asset status=%s\n' "$MISS_STATUS" >>"$LOG_FILE"
 fi
 
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ] && ! release_running 2>>"$LOG_FILE"; then
+  report_and_exit "FAIL" 1
+fi
 if [ "$PASSED_CHECKS" -eq "$TOTAL_CHECKS" ]; then
   report_and_exit "PASS" 0
 else

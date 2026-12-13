@@ -86,3 +86,14 @@ ssh dev-mac cat /Volumes/Work/opensquadron-ci/<name>/gate.first-error
 
 A run folder that is no longer needed is removed by its literal path, for example
 `ssh dev-mac rm -rf -- /Volumes/Work/opensquadron-ci/I-01`.
+
+### Run application tests
+
+Set `OSQ_IOS_APP_TESTS=1` when invoking the gate to run the app XCTest target too.
+The Mac must have an iOS 26 or newer runtime for iPhone 17. Under the same lock the
+gate creates one disposable simulator, runs the Debug tests without signing and
+deletes that simulator on exit. It never selects a connected phone or reuses another
+simulator. The summary adds `tests=passed/total failed=N skipped=N`. The gate fails
+if the app test result is missing, empty or unsuccessful, including cleanup failure.
+Each test run keeps its result bundle and summary under `app-tests.*/` in the run folder.
+The default build checks compilation only for the app target.

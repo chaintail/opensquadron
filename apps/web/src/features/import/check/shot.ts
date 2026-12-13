@@ -6,8 +6,8 @@
 import { chromium } from "playwright-core";
 import type { Browser, Page } from "playwright-core";
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { RECIPIENT, READ_AT, TREASURER } from "../../send/check/constants.ts";
-import { walletInit } from "../../send/check/fakeWallet.ts";
+import { RECIPIENT, READ_AT } from "../../send/check/constants.ts";
+import { installTransferWallet } from "../../send/check/signingWallet.ts";
 import { toBase58, transferBytes } from "./transfer.ts";
 
 const base = process.argv[2] ?? "http://localhost:5251";
@@ -21,7 +21,7 @@ interface Go {
 }
 
 async function go(page: Page, o: Go = {}) {
-  if (o.wallet !== false && !o.watch) await page.addInitScript(walletInit, { address: TREASURER, refuse: o.refuse ?? false });
+  if (o.wallet !== false && !o.watch) await installTransferWallet(page, o.refuse);
   if (o.watch) await page.addInitScript((k) => localStorage.setItem("opensquadron.watch.v1", k), "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf");
   await page.clock.setFixedTime(READ_AT + 4_000);
   await page.goto(`${base}/src/features/import/check/harness.html?case=${o.case ?? "default"}`);

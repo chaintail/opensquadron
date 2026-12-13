@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import {
-  ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction,
+  AddressLookupTableAccount, AddressLookupTableProgram, ComputeBudgetProgram, Keypair,
+  PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction,
 } from "@solana/web3.js";
 import * as multisig from "@sqds/multisig";
 import {
@@ -23,13 +24,13 @@ import {
 } from "@opensquadron/contracts";
 import type {
   AccountInfo, Address, DecodedAction, Notification, NotificationSink, PoolLiquidity, ProposalView,
-  PushPayload, Reading, SquadronSnapshot, U64, ValuedBalance, VerifiedRead,
+  PushPayload, Reading, Rpc, SquadronSnapshot, U64, ValuedBalance, VerifiedRead,
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema } from "@opensquadron/contracts/agentic";
 import { describePush } from "@opensquadron/decode";
 import type { CoinGeckoTokenSource, PriceReading } from "@opensquadron/intel";
 import type { OnchainTokenInfo } from "@opensquadron/market";
-import { accountFilters } from "@opensquadron/squads";
+import { accountFilters, loadProposals, spendingLimitView, squadronSnapshot, transactionPda } from "@opensquadron/squads";
 import {
   TOKEN, USDC, advance, approve, associatedTokenAddress, createVaultTransaction, execute,
   fundVaultUsdc, makeSvm, nextTxPda, propose, requireSuccess, sendV0, setupMultisig, systemTransferData,
@@ -48,6 +49,8 @@ import {
   createProposalAuditor,
   createSinkNotificationPublisher,
   createStoreNotificationPublisher,
+  decodeAuditProposal,
+  isAuditableProposal,
   sanitizeNotificationText,
   summarizeAuditFindings,
 } from "./server.ts";
@@ -1173,10 +1176,324 @@ test("untrusted memos and token names neither sway verdicts nor enter notificati
 });
 
 // ============================================================================
-// 7. LIFECYCLE EDGE CASES: draft/stale/terminal skipped, batch Review, retry on notify failure, endpoint mismatch Stop
+// 7. LIFECYCLE EDGE CASES: stale boundary, batch Review, retry on notify failure, endpoint mismatch Stop
 // ============================================================================
 
-test("skips draft/stale/terminal proposals, flags batch as Review, stops on endpoint mismatch, and retries after notify failure", async () => {
+test("only open votes and surviving approvals need review, regardless of current permission or time lock", () => {
+  for (const kind of ["vault", "batch", "config"] as const) {
+    for (const stale of [false, true]) {
+      for (const status of ["draft", "executed", "rejected", "cancelled"] as const) {
+        assert.equal(isAuditableProposal({ kind, status, stale }), false);
+      }
+      assert.equal(isAuditableProposal({ kind, status: "active", stale }), !stale);
+      const approved = { kind, status: "approved" as const, stale, threshold: 3, approved: [] };
+      assert.equal(isAuditableProposal(approved), !stale || kind !== "config");
+      assert.equal(isAuditableProposal({ ...approved, executableAt: NOW + 60_000 }), !stale || kind !== "config");
+    }
+  }
+});
+
+test("one audit for an approved vault at the stale boundary, including the original transfer", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm, { timeLock: 60 });
+  const recipient = Keypair.generate().publicKey;
+  const tx = createVaultTransaction(svm, squad, [solTransferIx(squad.vaultPda, recipient, 100_000n)]);
+  requireSuccess(propose(svm, squad, tx.idx));
+  requireSuccess(approve(svm, squad, tx.idx));
+  // Model the new stale boundary in the account fixture. The read path still
+  // verifies and decodes multisig, transaction and proposal account bytes.
+  const account = svm.getAccount(squad.multisigPda)!;
+  const [state] = multisig.accounts.Multisig.deserialize(account.data);
+  const [data] = multisig.accounts.Multisig.fromArgs({ ...state, staleTransactionIndex: state.transactionIndex }).serialize();
+  svm.setAccount(squad.multisigPda, { ...account, data });
+  const address = squad.multisigPda.toBase58();
+  const deliveries: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: address, rpc: makeReadOnlySvmRpc(svm), webOrigin: WEB_ORIGIN,
+    store: new FileAuditStore(join(tempDir("agt05-boundary-"), "audit")),
+    notify: (n) => { deliveries.push(n); }, now: () => NOW,
+  });
+  const first = await auditor.handleWatcherEvent({ kind: "watcher.proposal", multisig: address });
+  assert.deepEqual(first?.errors, []);
+  assert.deepEqual(first?.audited.map(r => r.index), ["1"]);
+  assert.ok(first!.audited[0]!.findings.some(f => f.code === "NEW_RECIPIENT"));
+  assert.deepEqual((await auditor.scan()).skippedIndexes, ["1"]);
+  assert.equal(await auditor.auditProposal("1"), null);
+  assert.equal(deliveries.length, 1);
+});
+
+test("an audit uses a paired lookup table to resolve the actual recipient and never delivers from the wrong owner", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  const address = squad.multisigPda.toBase58();
+  const recipient = Keypair.generate().publicKey;
+  const key = Keypair.generate().publicKey;
+  const data = Buffer.concat([Buffer.alloc(56), recipient.toBuffer()]);
+  data.writeUInt32LE(1);
+  data.writeBigUInt64LE(0xffffffffffffffffn, 4);
+  const table = new AddressLookupTableAccount({ key, state: AddressLookupTableAccount.deserialize(data) });
+  const tx = createVaultTransaction(svm, squad, [solTransferIx(squad.vaultPda, recipient, 100n)], { innerAlts: [table] });
+  requireSuccess(propose(svm, squad, tx.idx));
+  const setTable = (owner: PublicKey) => svm.setAccount(key, { lamports: 1_461_600n, data, owner, executable: false });
+  setTable(TOKEN);
+  const store = new FileAuditStore(join(tempDir("agt05-table-"), "audit"));
+  const deliveries: AuditNotification[] = [];
+  const inspected: ProposalView[] = [];
+  const auditor = createProposalAuditor({
+    multisig: address, rpc: makeReadOnlySvmRpc(svm), store, webOrigin: WEB_ORIGIN, now: () => NOW,
+    simulate: async proposal => { inspected.push(proposal); return undefined; },
+    notify: delivery => { deliveries.push(delivery); return true; },
+  });
+  const blocked = await auditor.scan("manual");
+  assert.deepEqual(blocked.errors.map(row => row.index), [String(tx.idx)]);
+  assert.equal(deliveries.length, 0);
+  assert.equal(inspected.length, 0);
+  assert.equal(store.readEvents(address).length, 0);
+  setTable(AddressLookupTableProgram.programId);
+  const verified = await auditor.scan("manual");
+  assert.deepEqual(verified.errors, []);
+  assert.equal(deliveries.length, 1);
+  const proposal = inspected[0]!;
+  const action = proposal.actions[0];
+  assert.ok(action?.kind === "transfer");
+  assert.equal(action.to, recipient.toBase58());
+  assert.deepEqual(proposal.read.accounts.map(r => r.address),
+    [address, tx.proposalPda.toBase58(), tx.transactionPda.toBase58(), key.toBase58()]);
+});
+
+test("audit history keeps the original grant through revocation and warns only on the live agent proposal", async () => {
+  const svm = makeSvm();
+  const human = Keypair.generate(), agent = Keypair.generate();
+  const member = human.publicKey, creator = agent.publicKey;
+  svm.airdrop(creator, 5_000_000_000n);
+  const squad = setupMultisig(svm, {
+    member: human, members: [
+      { key: member, permissions: multisig.types.Permissions.all() },
+      { key: creator, permissions: multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]) },
+    ],
+  });
+  const { multisigPda } = squad;
+  const address = multisigPda.toBase58(), createKey = Keypair.generate().publicKey;
+  const [spendingLimit] = multisig.getSpendingLimitPda({ multisigPda, createKey });
+  const recipient = Keypair.generate().publicKey;
+  const rpc = makeReadOnlySvmRpc(svm);
+  async function read(index: U64) {
+    const [account, limit] = await rpc.getAccounts([address, spendingLimit.toBase58()]);
+    assert.ok(account);
+    const snapshot = squadronSnapshot(account, limit ? [spendingLimitView(limit, address)] : [], [0], [creator.toBase58()]);
+    // Mirror the auditor's read-only use of the public Squads loader.
+    const raw = (await loadProposals(rpc as Rpc, address)).find(row => row.index === index);
+    assert.ok(raw);
+    const { proposal } = await decodeAuditProposal(rpc, snapshot, raw, { now: NOW });
+    const action = proposal.actions[0];
+    assert.ok(action?.kind === "config");
+    return { snapshot, raw, proposal, action };
+  }
+  function executeChange() {
+    const ix = multisig.instructions.configTransactionExecute({
+      multisigPda, transactionIndex: squad.index, member, rentPayer: member, spendingLimits: [spendingLimit],
+    });
+    requireSuccess(sendV0(svm, human, [human], [
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 300_000 }),
+      ComputeBudgetProgram.requestHeapFrame({ bytes: 262_144 }), ix,
+    ], "config_transaction_execute"));
+    advance(svm);
+  }
+  type Grant = Extract<multisig.types.ConfigAction, { __kind: "AddSpendingLimit" }>;
+  const grant = createConfigProposalByMember(svm, squad, agent, [{
+    __kind: "AddSpendingLimit", createKey, vaultIndex: 0, mint: PublicKey.default,
+    // Pinned Beet writes bigint for u64 while its older declarations omit it.
+    amount: 25_000_001n as unknown as Grant["amount"], period: multisig.types.Period.Week,
+    members: [member], destinations: [recipient],
+  }]);
+  requireSuccess(approve(svm, squad));
+  const approved = await read(grant);
+  assert.equal(approved.proposal.status, "approved");
+  assert.equal(approved.action.before, "0 spending limits");
+  assert.ok(approved.proposal.flags.some(flag => flag.code === "AGENT_CONFIG_PROPOSAL"));
+  executeChange();
+  const recorded = await read(grant);
+  assert.equal(recorded.snapshot.spendingLimits.length, 1);
+  assert.equal(recorded.proposal.status, "executed");
+  assert.equal(recorded.action.before, "");
+  assert.ok(recorded.action.after.startsWith("0.025000001 SOL per week (7 days) from vault 0"));
+  for (const key of [spendingLimit, createKey, member, recipient]) assert.ok(recorded.action.after.includes(key.toBase58()));
+  assert.deepEqual(recorded.proposal.flags, []);
+
+  const revoke = createConfigProposalByMember(svm, squad, human, [{ __kind: "RemoveSpendingLimit", spendingLimit }]);
+  requireSuccess(approve(svm, squad));
+  executeChange();
+  const removed = await read(revoke);
+  assert.equal(removed.snapshot.spendingLimits.length, 0);
+  assert.equal(removed.proposal.status, "executed");
+  assert.deepEqual(removed.action, { kind: "config", op: "removeSpendingLimit", before: "", after: spendingLimit.toBase58() });
+  assert.deepEqual((await read(grant)).action, recorded.action);
+  const conflict = makeReadOnlySvmRpc(svm, { mismatchAddresses: new Set([removed.raw.pdas.transaction]) });
+  await assert.rejects(decodeAuditProposal(conflict, removed.snapshot, removed.raw, { now: NOW }));
+  await assert.rejects(decodeAuditProposal(rpc, removed.snapshot, { ...removed.raw, multisig: recipient.toBase58() },
+    { now: NOW }), /different squadron/);
+
+  const live = createConfigProposalByMember(svm, squad, agent, [{ __kind: "ChangeThreshold", newThreshold: 1 }]);
+  const deliveries: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: address, rpc, store: new FileAuditStore(join(tempDir("agt05-records-"), "audit")),
+    webOrigin: WEB_ORIGIN, now: () => NOW, agentKeys: [creator.toBase58()],
+    notify: delivery => { deliveries.push(delivery); return true; },
+  });
+  const scan = await auditor.scan("manual");
+  assert.deepEqual(scan.errors, []);
+  assert.deepEqual(deliveries.map(row => row.index), [live]);
+  assert.match(deliveries[0]!.notification.body, /^Stop .*An agent key proposed/s);
+});
+
+test("a changed configuration is never retried within an audit or recorded as a delivery", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  const address = squad.multisigPda.toBase58();
+  const indexes = Array.from({ length: 4 }, () =>
+    createConfigProposalByMember(svm, squad, squad.member, [{ __kind: "ChangeThreshold", newThreshold: 1 }]));
+  const transactions = indexes.map(index => transactionPda(address, index));
+  const store = new FileAuditStore(join(tempDir("agt05-changed-config-"), "audit"));
+  const rpc = makeReadOnlySvmRpc(svm);
+  const paired = rpc.readVerified;
+  const deliveries: AuditNotification[] = [];
+  const attempts = [0, 0, 0, 0];
+  let active = 0, peak = 0, conflict = true;
+  rpc.readVerified = async (keys, options) => {
+    if (keys.length !== 3) return paired(keys, options);
+    const index = transactions.indexOf(keys[2]!);
+    assert.ok(index >= 0);
+    attempts[index] = attempts[index]! + 1;
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    const result = await paired(keys, options);
+    if (conflict && attempts[index] === 1) {
+      if (index === 0) result.read.match = false;
+      if (index === 1) {
+        const original = result.accounts[2]!;
+        const bytes = Buffer.concat([Buffer.from(original.dataB64, "base64"), Buffer.of(0)]);
+        result.accounts[2] = { ...original, dataB64: bytes.toString("base64") };
+        result.read.accounts[2]!.dataHash = createHash("sha256").update(Buffer.of(1)).update(bytes).digest("hex");
+      }
+      if (index === 2) result.read.accounts.pop();
+      if (index === 3) {
+        const slot = options!.minContextSlot! - 1;
+        result.accounts[2] = { ...result.accounts[2]!, slot };
+        result.read.accounts[2]!.slot = slot;
+      }
+    }
+    return result;
+  };
+  const auditor = createProposalAuditor({
+    multisig: address, rpc, store, webOrigin: WEB_ORIGIN, now: () => NOW,
+    notify: delivery => { deliveries.push(delivery); return true; },
+  });
+  const scan = await auditor.scan("watcher.proposal");
+  assert.deepEqual(scan.errors.map(row => row.index), indexes);
+  assert.deepEqual(scan.audited, []);
+  assert.deepEqual(attempts, [1, 1, 1, 1]);
+  // Reads can finish before their peers reach RPC. Three is the limit, not a required overlap.
+  assert.ok(peak <= 3, "more than three configuration reads overlapped");
+  attempts.fill(0);
+  await assert.rejects(auditor.auditProposal(indexes[0]!), /Could not verify and decode/);
+  assert.deepEqual(attempts, [1, 1, 1, 1]);
+  assert.equal(deliveries.length, 0);
+  assert.equal(store.readEvents(address).length, 0);
+  conflict = false;
+  const retry = await auditor.scan("manual");
+  assert.deepEqual(retry.errors, []);
+  assert.deepEqual(retry.audited.map(row => row.index), indexes);
+  assert.deepEqual(deliveries.map(row => row.index), indexes);
+  assert.deepEqual((await auditor.scan("manual")).audited, []);
+});
+
+test("a verified watcher index can reach an older approval outside the recent audit window exactly once", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  const address = squad.multisigPda.toBase58();
+  const first = createProposalByMember(svm, squad, squad.member, [
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 1_000_000n),
+  ]);
+  requireSuccess(approve(svm, squad, BigInt(first)));
+  createProposalByMember(svm, squad, squad.member, [
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 2_000_000n),
+  ], { draft: true });
+  const [key] = multisig.getProposalPda({ multisigPda: squad.multisigPda, transactionIndex: BigInt(first) });
+  const mismatch = new Set([key.toBase58()]);
+  const deliveries: AuditNotification[] = [];
+  const store = new FileAuditStore(join(tempDir("agt05-history-"), "audit"));
+  const auditor = createProposalAuditor({
+    multisig: address, rpc: makeReadOnlySvmRpc(svm, { mismatchAddresses: mismatch }), historyLimit: 1,
+    store, webOrigin: WEB_ORIGIN, notify: n => { deliveries.push(n); }, now: () => NOW,
+  });
+  const event = { kind: "watcher.proposal" as const, multisig: address, detail: "proposal:" + first };
+  assert.equal((await auditor.scan()).inspected, 0);
+  await assert.rejects(auditor.handleWatcherEvent(event), /Stop/);
+  assert.equal(deliveries.length, 0);
+  assert.equal(store.readEvents(address).length, 0);
+  mismatch.clear();
+  const [a, b] = await Promise.all([auditor.handleWatcherEvent(event), auditor.handleWatcherEvent(event)]);
+  assert.deepEqual(a?.audited.map(row => row.index), [first]);
+  assert.deepEqual(b?.audited, []);
+  assert.equal(deliveries.length, 1);
+  assert.equal(await auditor.auditProposal(first), null);
+});
+
+test("watcher hints are bounded exact addresses, never an alternative to the recent history check", async () => {
+  const p = makeProposalFixture({ kind: "batch" });
+  const lookups: string[] = [];
+  const deliveries: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: p.multisig, rpc: makeReadOnlySvmRpc(makeSvm()), webOrigin: WEB_ORIGIN,
+    store: new FileAuditStore(join(tempDir("agt05-bounded-"), "audit")),
+    loadSquadron: async () => ({ ...makeSnapshotFixture(p.multisig, p.creator), transactionIndex: "1001" }),
+    loadProposals: async (_rpc, _multisig, options) => {
+      if (options?.beforeIndex) {
+        const index = String(BigInt(options.beforeIndex) - 1n);
+        lookups.push(index);
+        if (index === "1") return [{ ...p, index: "2" }];
+        if (index === "2") return [{ ...p, index, read: { ...p.read, match: false } }];
+        if (index === "3") return [{ ...p, index, status: "executed" }];
+        return [{ ...p, index }];
+      }
+      assert.equal(options?.limit, 50);
+      return Array.from({ length: 50 }, (_, n) => ({ ...p, index: String(1001 - n), status: "executed" as const }));
+    },
+    notify: n => { deliveries.push(n); }, now: () => NOW,
+  });
+  for (const detail of ["proposal:0", "proposal:01", "proposal:1e2", "proposal:18446744073709551616", "proposal:1002", "1"]) {
+    assert.deepEqual((await auditor.handleWatcherEvent({ kind: "watcher.proposal", multisig: p.multisig, detail }))?.audited, []);
+  }
+  assert.deepEqual(lookups, []);
+  const scan = await auditor.scan("watcher.proposal", ["1", "2", "3", "4", "5", "6"]);
+  assert.deepEqual(lookups, ["1", "2", "3", "4"]);
+  assert.deepEqual(scan.audited.map(r => r.index), ["4"]);
+  assert.equal(deliveries.length, 1);
+});
+
+test("direct lookups cannot turn drafts, stale votes, stale config approvals or terminal rows into alerts", async () => {
+  const p = makeProposalFixture();
+  let rows: ProposalView[] = [];
+  const delivered: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: p.multisig, rpc: makeReadOnlySvmRpc(makeSvm()), webOrigin: WEB_ORIGIN,
+    store: new FileAuditStore(join(tempDir("agt05-closed-"), "audit")),
+    loadSquadron: async () => makeSnapshotFixture(p.multisig, p.creator),
+    loadProposals: async () => rows,
+    notify: n => { delivered.push(n); }, now: () => NOW,
+  });
+  for (const status of ["draft", "active", "executed", "cancelled", "rejected", "approved"] as const) {
+    rows = [{ ...p, status, kind: "config", stale: status === "active" || status === "approved" }];
+    assert.equal(await auditor.auditProposal(p.index), null);
+  }
+  assert.equal(delivered.length, 0);
+  rows = [{ ...p, kind: "batch", status: "approved", stale: true }];
+  assert.equal((await auditor.auditProposal(p.index))?.summary.verdict, "review");
+  assert.equal(delivered.length, 1);
+});
+
+test("skips drafts, flags batch as Review, stops on endpoint mismatch, and retries after notify failure", async () => {
   const svm = makeSvm();
   const squad = setupMultisig(svm);
   svm.airdrop(squad.vaultPda, 10_000_000_000n);
@@ -1345,4 +1662,31 @@ test("duty runner routes watcher.proposal events, supports pause and schedule, a
   const empty = summarizeAuditFindings([]);
   assert.equal(empty.verdict, "review");
   assert.equal(empty.verdictWord, "Review");
+});
+test("paused or misdirected scans do not publish or consume the proposal", async () => {
+  const prop = makeProposalFixture();
+  const snapshot = makeSnapshotFixture(prop.multisig, prop.creator);
+  const store = new FileAuditStore(join(tempDir("agt05-late-pause-"), "audit"));
+  const notices: AuditNotification[] = [];
+  let paused = false;
+  let wrongAccount = true;
+  const auditor = createProposalAuditor({
+    multisig: prop.multisig,
+    rpc: makeReadOnlySvmRpc(makeSvm()),
+    store,
+    notify: (n) => { notices.push(n); return true; },
+    webOrigin: WEB_ORIGIN,
+    isPaused: () => paused,
+    loadSquadron: async () => wrongAccount ? { ...snapshot, multisig: prop.creator } : snapshot,
+    loadProposals: async () => { paused = true; return [prop]; },
+    now: () => NOW,
+  });
+  await assert.rejects(auditor.scan("manual"), /another account/);
+  wrongAccount = false;
+  const result = await auditor.scan("manual");
+  assert.equal(result.inspected, 1);
+  assert.deepEqual(result.errors, []);
+  assert.deepEqual(result.audited, []);
+  assert.deepEqual(notices, []);
+  assert.deepEqual(await store.readEvents(prop.multisig), []);
 });

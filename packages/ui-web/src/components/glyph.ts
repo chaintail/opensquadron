@@ -17,6 +17,7 @@ const G = {
   overview: `<circle cx="12" cy="12" r="8.5"/><path d="M12 12l4.2-3.6"/><path d="M12 3.5v1.8M20.5 12h-1.8M3.5 12h1.8M6 6l1.3 1.3M18 6l-1.3 1.3"/>${dot(12, 12, 1.2)}`,
   assets: `<ellipse cx="12" cy="6.5" rx="7" ry="2.8"/><path d="M5 6.5v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-5"/><path d="M5 11.5v5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-5"/>`,
   proposals: `<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/><path d="M9.6 14.2l2 2 3.6-4"/>`,
+  apps: `<rect x="3.5" y="3.5" width="6.5" height="6.5" rx="2"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="2"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="2"/><rect x="14" y="14" width="6.5" height="6.5" rx="2"/>`,
   members: `<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19.5c.4-3 2.6-4.8 5.5-4.8s5.1 1.8 5.5 4.8"/><path d="M15.5 5.6a3.1 3.1 0 010 5.8M17.5 15.2c1.8.5 3 2 3.3 4.3"/>`,
   more: `${dot(5.5, 12, 1.5)}${dot(12, 12, 1.5)}${dot(18.5, 12, 1.5)}`,
   right: `<path d="M9.5 5.5L16 12l-6.5 6.5"/>`,

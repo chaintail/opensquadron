@@ -26,11 +26,14 @@ private struct ConnectFeatureHost: View {
         ConnectScreen(
             identity: identity,
             settings: settings,
-            discoveredSquadrons: squadrons.listedItems,
+            savedSquadrons: squadrons.activeRows,
             onOpenSquadron: { multisig in
                 squadrons.openSquadron(multisig)
+                nav.back()
+                nav.paths["home"] = []
                 nav.open("home")
-            }
+            },
+            onManageSquadrons: { nav.open("squadrons") }
         )
     }
 }

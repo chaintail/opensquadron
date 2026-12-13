@@ -1,25 +1,33 @@
 # Proposal watcher
 
 The watcher polls only squadrons with active device subscriptions. `squadsProposalSource(rpc)` uses
-`@opensquadron/squads` to read finalized multisig, proposal and transaction accounts. Proposal
-discovery uses the package's GPA/index-walk behavior, and returned views carry its verified account
-read receipts. This is a convenience projection; clients must perform their own signing-path reads.
+`@opensquadron/squads` to verify finalized multisig, proposal and transaction accounts. Each
+index is checked on the pair, including closed accounts. An incomplete program listing cannot
+hide a pending decision. Clients must perform their own signing checks.
 The source never calls `Rpc.send`, constructs a transaction or holds a member key.
 
-Every poll walks all proposal pages, fifty per page, up to one hundred pages. Reaching that explicit
-bound fails the squadron without committing a partial observation; an operator can raise `maxPages`
-when constructing the source. The package's default per-page fallback scan bound also applies.
+Each poll allows 60 seconds per squadron, at most 10,000 indexes and 5,000 retained proposals
+by default. `maxPages` sets the inclusive retained count in units of 50 up to 10,000.
+Exactly reaching the bound is valid. A larger or incomplete history commits no observations.
 One failing squadron is reported by address and does not prevent another from being polled or
 pending deliveries from being retried. Provider errors and secrets are not copied into results.
 
-The first observation of an active non-stale proposal sends `proposal.new`. Drafts establish a
-baseline and produce no event until activation. First seeing an approved proposal sends new and
-approved events, and an unlocked event if its wait has elapsed. An approved stale vault or batch
-can still unlock; an approved stale config cannot. First seeing historical executed, rejected or
-cancelled proposals only establishes a baseline. A later observed execution sends executed, even
-if polling missed the intermediate approved state. Terminal state, older timestamps and older
-slots cannot regress the stored observation. Reaching a time lock is checked each poll and is
-deduplicated independently from approval. Rejected/cancelled have no frozen push type.
+Only a fresh active vote triggers `proposal.new`. First seeing an approval triggers
+`proposal.approved` for a vault, batch or current configuration. A stale vault or batch
+approval survives a squadron change. A stale configuration cannot execute and generates
+no approval or unlock notice. Drafts, stale active votes and terminal history stay quiet.
+The treasury count can include drafts before any vote or alert.
+
+The watcher checks the recorded time lock each poll. A verified approval with a known,
+elapsed wait can trigger `proposal.unlocked` once, independently of the approval notice.
+Members still need permission, current account checks and simulation to execute.
+A later observed execution triggers `proposal.executed` even if the watcher missed approval.
+Terminal state, older timestamps and older slots cannot regress the stored observation.
+
+The same committed observation triggers one `watcher.proposal` event on first seeing an
+open decision, including a draft that went straight to approved between polls.
+A rolled-back page never wakes an agent duty. The host controls duty scheduling and
+pausing. Private delivery still checks device subscriptions and current membership.
 
 Agent, risk and intelligence producers can use the runtime's `publish` function for `agent.proposal`,
 `position.health`, `policy.breach` and `audit.verdict`. They supply a stable source `eventId`, squadron,
@@ -27,39 +35,18 @@ optional proposal index/market and severity. Different source ids permit repeate
 events; retries reuse the same id. The watcher does not infer agent identity from member permissions
 or manufacture position/risk readings.
 
-## Integration change request
+## Integration
 
-Ownership permits edits only under `src/watcher/**` and `src/notify/**`. Core currently discovers
-only `src/routes/<area>/index.ts` and has no notification lifecycle hook. The owned composition
-function is ready for the integration owner:
+[Server core](../core/README.md) owns one watcher and the shared SQLite connection.
+It creates a runtime only when at least one sender is fully configured. The listener
+starts before polling. Each subsequent poll runs after the previous one finishes.
+Shutdown drains active delivery and polling before closing the database.
 
-```ts
-import { createNotificationRuntime } from "../../watcher/index.ts";
-
-// Construct once with core's existing services, before mounting the final error handlers.
-const notifications = createNotificationRuntime(core, {
-  rpc,                         // Rpc configured with two independent endpoint hosts
-  webOrigin,                   // HTTPS origin used in proposal links
-  senders: {
-    telegram: { botToken },     // read from the host secret environment
-    fcm: { projectId, accessToken }, // bounded, refreshing OAuth access-token provider
-    webhook: { origins, secretFor }, // operator-controlled allowlist and per-recipient secrets
-  },
-});
-app.use("/v1", notifications.router);
-notifications.start();
-
-// During shutdown, before core closes its database:
-await notifications.close();
-```
-
-The integration owner adds `src/routes/devices/index.ts`, exporting a configured router using this
-runtime, and wires exactly one watcher startup and awaited shutdown in core. The router must share
-the runtime's database and sender configuration. No unowned file has been modified here. Merely
-importing these modules starts no polling and makes no external calls. The runtime and direct
-watcher both expose polling for a one-shot job. `close()` drains active polling and delivery work;
-the caller owns the shared SQLite connection. Scheduling uses an unreferenced timer and schedules
-the next poll only after completion.
+The runtime uses two independent endpoints for proposal reads, the approved HTTPS app
+origin for links and a fresh membership check for private delivery. Management routes use
+the same registration store and sender scopes. [Consent and recovery](../notify/README.md)
+cover private Telegram pairing, device-token rotation and owner revocation. Importing
+the modules alone starts no polling or external calls.
 
 ## Verification
 
@@ -81,12 +68,5 @@ read receipts for local bytes; it does not establish independence of live endpoi
 
 HTTP route tests run over Unix sockets with temporary route folders and clean up listeners,
 databases and temporary files. No TCP port, VM lease, live chain transaction, live notification,
-paid endpoint or API key is used. Telegram/FCM delivery to a physical device and the production
-webhook endpoint remain unchecked; provider credentials and the integration startup wiring settle
-those checks. All offline test sends use injected transports.
-
-The repository-wide guard run currently rejects three pre-existing text-gate findings in
-`packages/market/src/coingecko/README.md`, `index.ts` and `smoke.ts`. The same command with
-`--head main` reproduces them. These files are outside SRV-05 ownership and require the market
-owner's correction. `check-guards.py` compares the current and control diagnostics and fails on
-any added finding; it does not claim the full repository guard is green.
+paid endpoint or API key is used. All offline test sends use injected transports.
+Physical device delivery and live webhook acceptance require separate authorized validation.

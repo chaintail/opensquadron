@@ -1,0 +1,78 @@
+{
+  "source": "Synthetic offline AGT-02 fixture, @solana/kit 8.6.0. No on-chain activity.",
+  "multisig": "GeUmP2zTc1YoVqNdBFS3y3DdvMEssavgan8FFUqj8wow",
+  "index": "7",
+  "proposal": "4H5FaDvU3bhc8LBcc4mcMv6FpXUK7zJy9GVop5hNEiFT",
+  "transaction": "5LdGFKxbhokvNd9H59He9ChzwMAcGqAwjAhseYBrUX6m",
+  "feePayer": "9WLEXrq5dYH7reRjJqmSfZghyRxnzArLpUYwhHc6ywR4",
+  "executor": "D6skc3yqCx5fHtuE3WkXwDsTLf9zra3i1Zud2xrwVriN",
+  "priorityFeeExact": "9007199254740993",
+  "bytesBase64": "gQIBBB8AAACFuwTwhQ1hJY3oJsY6xs046CQygpa3gbz5sYsBkhKJEAIHfmEWB0RKOQK4eWqyfpXT6xRU8QwUMgQq1Fc8Rf9lMfuzzYhLmPN58Ez7YmfD5WKjvVU3BrvAuoD1wK5HSyEM4zCxKR9OQlcAklMe92YGcUib67VKqRQxZ6r61xuoz83i6HkwIWcmEboxeE321TPsgsv1S1sXYRpHJA7gzKN2ZbJAdckgIL6420TVxP1aLUqW4sADRiLD8xI9Hpw5r5TCTgaBxM5H4iNouLFVXsiHrwku/H77tmyj9S+/aNSsnLeoAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAABAAAAAAAgAOCTBAAAkNADAAABAAYABQAFBAgAAgEAAAADAgQBwgihV5mkGasgHtCzHvqg5pdt1ANUcqMNOtgX4ajuBdeqoThb66RCbI/kjWb+3yxUD0aYZFm2+1nXEPLgaTLuMdiYbDqm3LIGDHlo0D7tnP6RtKNmOE7t+HaNdUj2N8jEqs9s0tLGdPO/n78ezVioi96RvixPVl+gaJAbsYpcQ4LWgrT5yjhrBg==",
+  "messageBase64": "gQIBBB8AAACFuwTwhQ1hJY3oJsY6xs046CQygpa3gbz5sYsBkhKJEAIHfmEWB0RKOQK4eWqyfpXT6xRU8QwUMgQq1Fc8Rf9lMfuzzYhLmPN58Ez7YmfD5WKjvVU3BrvAuoD1wK5HSyEM4zCxKR9OQlcAklMe92YGcUib67VKqRQxZ6r61xuoz83i6HkwIWcmEboxeE321TPsgsv1S1sXYRpHJA7gzKN2ZbJAdckgIL6420TVxP1aLUqW4sADRiLD8xI9Hpw5r5TCTgaBxM5H4iNouLFVXsiHrwku/H77tmyj9S+/aNSsnLeoAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAABAAAAAAAgAOCTBAAAkNADAAABAAYABQAFBAgAAgEAAAADAgQBwgihV5mkGas=",
+  "sha256": "2d9a2c23aef52d4ee4fb28fdd4397c838629dd95604fef58f660ddca111a24d4",
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "slot": 91234,
+      "version": 1,
+      "blockTime": null,
+      "meta": {
+        "err": null,
+        "status": {
+          "Ok": null
+        },
+        "loadedAddresses": {
+          "writable": [],
+          "readonly": []
+        }
+      },
+      "transaction": {
+        "signatures": [
+          "eFKoZz6SKVYmPfAV6pEjrngHDWvHEYvdgYWJbkGxnHurTW299wgc792EStxwkSRK66ibwEQmWsupF3iE7WmnX9P",
+          "FTyzmG181BG3EU2VDo2RQ1xkpYZku9V5oosqwi94FnM6ePnfRauhYPREEwriZ74fGh7SAxm5VxBdQ1H5si45nWq"
+        ],
+        "message": {
+          "header": {
+            "numRequiredSignatures": 2,
+            "numReadonlySignedAccounts": 1,
+            "numReadonlyUnsignedAccounts": 4
+          },
+          "accountKeys": [
+            "9WLEXrq5dYH7reRjJqmSfZghyRxnzArLpUYwhHc6ywR4",
+            "D6skc3yqCx5fHtuE3WkXwDsTLf9zra3i1Zud2xrwVriN",
+            "4H5FaDvU3bhc8LBcc4mcMv6FpXUK7zJy9GVop5hNEiFT",
+            "GeUmP2zTc1YoVqNdBFS3y3DdvMEssavgan8FFUqj8wow",
+            "5LdGFKxbhokvNd9H59He9ChzwMAcGqAwjAhseYBrUX6m",
+            "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf",
+            "ComputeBudget111111111111111111111111111111"
+          ],
+          "recentBlockhash": "A12dECrTxEoEzpPt4RK1pVNr3ChJYFSyBosuvf7q97n7",
+          "transactionConfig": {
+            "priorityFee": 9007199254740993,
+            "computeUnitLimit": 300000,
+            "loadedAccountsDataSizeLimit": 64000000,
+            "heapSize": 65536
+          },
+          "instructions": [
+            {
+              "programIdIndex": 6,
+              "accounts": [],
+              "data": "E7YeZu"
+            },
+            {
+              "programIdIndex": 5,
+              "accounts": [
+                3,
+                2,
+                4,
+                1
+              ],
+              "data": "ZTNTtVtnvbC"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

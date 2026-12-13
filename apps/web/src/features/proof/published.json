@@ -1,0 +1,70 @@
+{
+  "rehearsal": {
+    "source": "proof/cut1/signatures.json",
+    "run": 2,
+    "collectedAt": "2026-12-05T07:00:44.658Z",
+    "venue": "Jupiter Perps"
+  },
+  "groups": [
+    {
+      "id": "open",
+      "title": "Open · Proposal #6",
+      "receipts": [
+        {
+          "label": "Create and approve",
+          "signature": "5ZdE7UmfqD5FCEQHYijv7YY77h9qmeXEoh6KdLN3Mz7con5CrWjjGRtFJnkYG1U9WhbexE1p8MB2DAhKLkzwhhkr",
+          "slot": 477684051,
+          "succeeded": true
+        },
+        {
+          "label": "Approval 2",
+          "signature": "s1iZ5r3uPQRG7Cz1FyAxQrJQPnoA7op4hBML5tYihb1XrWccCgwEUPC46xYmDDcjrhFF9TbRHnvAf5G6CGJ7d73",
+          "slot": 477684091,
+          "succeeded": true
+        },
+        {
+          "label": "Execute proposal",
+          "signature": "5mLPE48siSQ8tFrYEGX8dMHMqcqjYVPKXfmLzzBEwnooZo1bmPKSs2KNRzKozUmkMKNeMFyAEvRud1EmAcEMYnre",
+          "slot": 477684417,
+          "succeeded": true
+        },
+        {
+          "label": "Keeper fill",
+          "signature": "4UZgvnrhc6e5MafBTaWhY24Tz6Bc74WGUphbG2oiA45amqNzz3kP8BCTiGR9Fd7sTSZZd4DdRWPy79mL1Aft7fjA",
+          "slot": 477684421,
+          "succeeded": true
+        }
+      ]
+    },
+    {
+      "id": "close",
+      "title": "Close · Proposal #7",
+      "receipts": [
+        {
+          "label": "Create and approve",
+          "signature": "2pQokABnYiHWiNepV41AHFXyDmrkQyx6TX52NYFp7tRXDEKcaGf94YgjFAuqbzzgnXqpVPBHDRbo5NtQkqgyBMUh",
+          "slot": 477684476,
+          "succeeded": true
+        },
+        {
+          "label": "Approval 2",
+          "signature": "mtNgekZhEDkqvRPRHK7pkAwdQeSfcD7HzAYYsw8z5kfbXrmcQo6dP9qkFDdnsL54mBiZmf4eyKePYK9StkgVMdY",
+          "slot": 477684513,
+          "succeeded": true
+        },
+        {
+          "label": "Execute proposal",
+          "signature": "39RpyB7Bz1rduvGiAwC1nCvaQBZYc4avEWX68oSt65UvbK3WMBckyHm1txTnxpeCHM28Cp8388FJcEV76CMYM8Kn",
+          "slot": 477684829,
+          "succeeded": true
+        },
+        {
+          "label": "Keeper fill",
+          "signature": "26jYhfvSGzYDMQXzfRhnXNHfzg4vjjix7mgsoySpe2QaR8erJvGQVTj5xXPNHMidE8ywD9j6r9aRCh9fyTHpcHbj",
+          "slot": 477684834,
+          "succeeded": true
+        }
+      ]
+    }
+  ]
+}

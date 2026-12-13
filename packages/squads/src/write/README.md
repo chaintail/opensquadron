@@ -15,6 +15,41 @@ The caller must still render the decoded actions and unlock hold-to-confirm only
 after its signing verification succeeds. The offline tests use two deterministic
 local readers; they do not establish independence of any public RPC deployment.
 
+## Stopping a batch
+
+`prepareBatchStopVote(rpc, { multisig, index, member, vote, reviewed }, options?)`
+prepares one unsigned rejection or cancellation vote. Pass a device-local signing
+RPC with independent endpoints and no shared display cache. The reviewed
+`VerifiedRead` must contain exactly the multisig, proposal and batch accounts in
+that order. Use the receipt from the proposal itself, even when a child page is
+missing. Each receipt hash covers the existence byte followed by account data.
+The builder rechecks all three accounts at or above the maximum reviewed slot,
+simulates the vote, then checks the accounts again before returning it.
+
+Only current voting members can reject an active, non-stale batch. A rejection
+replaces the same member's prior approval. Rejection takes effect when the
+number of rejections exceeds the current voter count minus the threshold.
+For an approved batch, even after a governance change, cancellation requires
+the current threshold. The program retains cancellation votes from members
+still on the roster. Completed items remain settled and more items can run
+until cancellation reaches quorum. A vote alone does not establish the result.
+
+`proposal_cancel_v2` can charge the voter rent to grow the proposal account.
+`batchCancellationNeedsResize(proposalByteLength, currentMemberCount)` uses the
+full roster. A required increase causes `BatchCancellationResizeRequired`.
+The instruction cannot cap rent or condition execution on a particular batch
+hash. Membership, fees and progress could still change after the last read.
+
+The caller must bind the connected human wallet and exclude known agents.
+The on-chain accounts establish voting permission alone. Before handing off
+to the wallet, independently compare the current state with what was shown
+and run `verifyPrepared` on the exact transaction. Bind the negative action,
+multisig, index, vault index and SHA-256 of the entire untagged batch account
+in the signing intent. Repeat verification before sending and read the resulting
+votes and batch progress from both endpoints before reporting the outcome.
+This path cannot approve or execute anything and makes no claim about the safety
+or availability of the individual child transactions.
+
 ## Proposal transport
 
 Selection measures the complete v0 wire size, including all required signatures,

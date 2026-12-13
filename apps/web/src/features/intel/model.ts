@@ -5,6 +5,7 @@
  */
 import type { DecodedAction, Finding, FindingVerdict, Reading, Source, UnixMs } from "@opensquadron/contracts";
 import { compareExact, percent, shortKey, tokenAmount, usd, age } from "@opensquadron/ui-web";
+import { assetName, millis } from "../../data/market/prices.ts";
 import { TITLES, W } from "./words.ts";
 
 export type Section = "market" | "proposal" | "data";
@@ -115,7 +116,7 @@ function price(value: string): string {
   const frac = (value.split(".")[1] ?? "").replace(/0+$/, "");
   if (frac.length <= 2) return usd(value, "towardZero");
   const whole = value.split(".")[0] ?? "0";
-  return `$${whole}.${frac.slice(0, 6)}`;
+  return `$${whole}.${frac}`;
 }
 
 /** The tolerance a set of findings was judged against, as text ("0.50%"), when they say. */
@@ -147,28 +148,23 @@ const UNAVAILABLE: Record<string, string> = {
 };
 
 const providers = (sources: readonly Reading<string>[]): string[] => [...new Set(sources.map((s) => PROVIDER[s.source]))];
-const sinceOf = (r: Pick<Reading<unknown>, "observedAt" | "sourceAt">, now: UnixMs): number => Math.max(0, now - (r.sourceAt ?? r.observedAt));
-
-function symbolOf(a: { symbol?: string | undefined; mint: string }): string {
-  return a.symbol ?? shortKey(a.mint);
-}
+const sinceOf = (r: Pick<Reading<unknown>, "observedAt" | "sourceAt">, now: UnixMs): number => Math.max(0, now - millis(r));
 
 function actionAt(f: Finding, ctx: Context): DecodedAction | undefined {
   const n = Number(f.inputs.action ?? "");
   return Number.isInteger(n) ? ctx.actions[n] : undefined;
 }
 
-/** Price readings as table rows. For a swap the first half sold, the second half bought. */
+/** Source counts belong to this exact action. Never guess from the number or order of providers. */
 function priceRows(f: Finding, ctx: Context): InputRow[] {
-  const a = actionAt(f, ctx);
-  const rows: InputRow[] = [];
+  const action = actionAt(f, ctx);
   const all = f.sources.filter((s) => isDecimal(s.value));
-  const split = a?.kind === "swap" && all.length >= 2 && all.length % 2 === 0 ? all.length / 2 : 0;
-  all.forEach((s, i) => {
-    const sym = split ? symbolOf(i < split ? (a as Extract<DecodedAction, { kind: "swap" }>).sell : (a as Extract<DecodedAction, { kind: "swap" }>).buy) : undefined;
-    rows.push({ label: `${PROVIDER[s.source]}${sym ? ` ${sym}` : ""} price`, value: price(s.value), reading: s });
+  const split = Number(f.inputs.sellCount);
+  const partitioned = Number.isSafeInteger(split) && split >= 0 && split + Number(f.inputs.buyCount) === all.length;
+  return all.map((s, index) => {
+    const sym = partitioned && action?.kind === "swap" ? assetName(index < split ? action.sell : action.buy) : undefined;
+    return { label: `${PROVIDER[s.source]}${sym ? ` ${sym}` : ""} price`, value: price(s.value), reading: s };
   });
-  return rows;
 }
 
 function unavailable(f: Finding): Part | undefined {
@@ -185,7 +181,7 @@ function swapPart(f: Finding, ctx: Context): Part {
   const a = actionAt(f, ctx);
   const buy = a?.kind === "swap" ? a.buy : undefined;
   const amount = (v: string | undefined): string =>
-    v === undefined ? "" : buy && isDecimal(v) ? tokenAmount(v, symbolOf(buy), buy.decimals, "towardZero") : v;
+    v === undefined ? "" : buy && isDecimal(v) ? tokenAmount(v, assetName(buy), buy.decimals, "towardZero") : v;
   const inputs: InputRow[] = [...priceRows(f, ctx)];
   const min = first(f.inputs, "minBuyAmount");
   if (min !== undefined) inputs.push({ label: "Minimum received", value: amount(min), tag: W.decoded });
@@ -214,14 +210,31 @@ function perpPart(f: Finding, ctx: Context): Part {
 }
 
 function poolPart(f: Finding, ctx: Context): Part {
+  const inputs: InputRow[] = [];
+  const prices = priceRows(f, ctx);
+  const action = f.inputs.action === undefined ? undefined : actionAt(f, ctx);
+  if (action?.kind === "swap") {
+    const { sell, sellAmount } = action;
+    inputs.push({ label: "Sell amount", value: tokenAmount(sellAmount, assetName(sell), sell.decimals, "towardZero"), tag: W.decoded });
+  }
   const u = unavailable(f);
-  if (u) return { ...u, inputs: [...priceRows(f, ctx), ...u.inputs] };
+  if (u) return { ...u, inputs: [...inputs, ...prices, ...u.inputs] };
+
   const share = f.inputs.tradeSharePct;
   const limit = bpsExact(f.inputs.maxPoolImpactBps ?? "");
-  const inputs: InputRow[] = [];
-  const pool = f.sources.find((s) => s.value.includes(" pool "));
-  if (f.inputs.tradeUsd) inputs.push({ label: "Trade", value: usd(f.inputs.tradeUsd, "towardZero"), tag: W.decoded });
-  if (f.inputs.reserveUsd) inputs.push({ label: "Pool", value: usd(f.inputs.reserveUsd, "towardZero"), ...(pool ? { reading: pool } : {}) });
+  const { dex, pool, tradeUsd, reserveUsd } = f.inputs;
+  if (tradeUsd) inputs.push({ label: "Trade at reference price", value: usd(tradeUsd, "towardZero") });
+  if (reserveUsd) {
+    // The market check supplies the selected identity separately from its evidence.
+    const identity = dex && pool ? `${dex} pool ${pool}` : undefined;
+    const matches = identity ? f.sources.filter(s => s.value === identity) : [];
+    const [match] = matches;
+    const reading = matches.length === 1 && match && !match.stale ? match : undefined;
+    inputs.push({ label: "Reference pool reserve", value: usd(reserveUsd, "towardZero"), ...(reading ? { reading } : {}) });
+    if (identity) inputs.push({ label: "Reference pool", value: identity });
+    if (!reading) inputs.push({ label: "Pool evidence", value: matches.length > 1 ? "Ambiguous source" : "Source unavailable" });
+  }
+  inputs.push(...prices);
   if (!isDecimal(share)) return { words: f.title, inputs };
   inputs.push({ label: "Share", value: pct(share) });
   if (limit) inputs.push({ label: W.limit, value: pct(limit) });
@@ -233,12 +246,12 @@ function spreadPart(f: Finding, ctx: Context): Part {
   const limit = bpsExact(f.inputs.maxProviderSpreadBps ?? "");
   const names = providers(f.sources);
   const inputs: InputRow[] = priceRows(f, ctx);
-  if (f.inputs.reason || names.length < 2 || widest === undefined) {
-    return { words: names.length < 2 ? "One source only" : "Could not compare", inputs };
+  if (f.inputs.reason || f.inputs.uncompared || names.length < 2 || widest === undefined) {
+    return { words: names.length === 1 ? "One source only" : "Could not compare all prices", inputs };
   }
   inputs.push({ label: "Widest gap", value: pct(widest) });
   if (limit) inputs.push({ label: W.limit, value: pct(limit) });
-  return { words: `${names.join(" and ")} ${pct(widest)} ${W.apart}`, figure: pct(widest), ...(limit ? { rule: `Review above ${pct(limit)}` } : {}), inputs };
+  return { words: `Widest price gap ${pct(widest)}`, figure: pct(widest), ...(limit ? { rule: `Review above ${pct(limit)}` } : {}), inputs };
 }
 
 function humanize(key: string): string {
@@ -357,7 +370,7 @@ function partOf(f: Finding, ctx: Context): Part {
     case "simulation.verdict":
       return plainPart(f, v === "pass" ? (f.inputs.requiredScope === "execute" ? "Execute check passed" : "Simulated as vault") : v === "review" ? "Not simulated" : "Contradicted", undefined, ctx);
     case "agent.configProposal":
-      return plainPart(f, v === "pass" ? "No" : v === "review" ? "Could not tell who proposed" : "Agent wants a settings change", undefined, ctx);
+      return plainPart(f, v === "pass" ? "No" : v === "review" ? "Proposer role unknown" : "Agent wants a settings change", undefined, ctx);
     case "endpoint.mismatch":
       return plainPart(f, v === "pass" ? "Match" : "Disagree", undefined, ctx);
     default:
@@ -388,7 +401,7 @@ export function viewsOf(findings: readonly Finding[], ctx: Context): CheckView[]
       key: n === 0 ? f.check : `${f.check}-${n}`,
       check: f.check,
       section: sectionOf(f.check),
-      title: TITLES[f.check] ?? f.title,
+      title: f.check === "agent.configProposal" && f.verdict === "review" ? "Settings change" : TITLES[f.check] ?? f.title,
       verdict: f.verdict,
       words: part.words,
       figure: part.figure,
@@ -432,7 +445,7 @@ export function summarize(views: readonly CheckView[]): Summary {
 export function panelRows(views: readonly CheckView[], max = 5): CheckView[] {
   const market = views.filter((v) => v.market);
   const rest = views.filter((v) => !v.market && v.verdict !== "pass").sort((a, b) => WORST[b.verdict] - WORST[a.verdict]);
-  return [...market, ...rest].slice(0, max);
+  return [...market, ...rest].sort((a, b) => Number(b.verdict === "stop") - Number(a.verdict === "stop")).slice(0, max);
 }
 
 /** Readings behind the price checks, one per provider, for the chips beside the panel title. */
@@ -440,15 +453,19 @@ export function priceSources(views: readonly CheckView[]): Reading<string>[] {
   const out = new Map<string, Reading<string>>();
   for (const v of views) {
     if (!v.market) continue;
-    for (const s of v.sources) if (isDecimal(s.value) && !out.has(s.source)) out.set(s.source, s);
+    for (const s of v.sources) {
+      const prior = out.get(s.source);
+      if (isDecimal(s.value) && (!prior || (s.stale && !prior.stale) || millis(s) < millis(prior))) out.set(s.source, s);
+    }
   }
   return [...out.values()].slice(0, 2);
 }
 
 /** Distinct provider readings of one check, at most three, for its chips. */
-export function chipSources(v: Pick<CheckView, "sources">): Reading<string>[] {
+export function chipSources(v: Pick<CheckView, "check" | "inputs" | "sources">): Reading<string>[] {
+  const sources = v.check === "market.poolDepth" ? v.inputs.flatMap(row => row.reading ? [row.reading] : []) : v.sources;
   const out = new Map<string, Reading<string>>();
-  for (const s of v.sources) if (!out.has(s.source)) out.set(s.source, s);
+  for (const s of sources) if (!out.has(s.source)) out.set(s.source, s);
   return [...out.values()].slice(0, 3);
 }
 

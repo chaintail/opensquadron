@@ -4,6 +4,66 @@ import UIKit
 import XCTest
 
 final class KitLogicTests: XCTestCase {
+    @MainActor
+    func testExactPaymentAmountWrapsAtNarrowAndAccessibleSizes() {
+        let exact = "18446744073.709551615 LONGTICKER"
+        for (width, size) in [(CGFloat(256), DynamicTypeSize.large), (CGFloat(320), .accessibility3)] {
+            let bounds = CGSize(width: width, height: 2_000)
+            func row(_ amount: String) -> CGSize {
+                let strip = FlightStrip(state: .ready, index: "#7", kind: "Send",
+                                        title: "Two payments", amount: amount) {
+                    Text("2 of 3").font(.subheadline).fixedSize()
+                }
+                let host = UIHostingController(rootView: strip.environment(\.dynamicTypeSize, size))
+                return host.sizeThatFits(in: bounds)
+            }
+            // Measure the full, unrestricted label at the actual content width.
+            // Just moving the status down would still lose digits if the figure
+            // were left on one line.
+            let label = Text(verbatim: exact)
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.dynamicTypeSize, size)
+            let host = UIHostingController(rootView: label)
+            let full = host.sizeThatFits(in: CGSize(width: width - 12, height: bounds.height))
+            let wide = host.sizeThatFits(in: CGSize(width: 2_000, height: bounds.height))
+            let compact = row("1 SOL")
+            let wrapped = row(exact)
+            XCTAssertGreaterThan(full.height, wide.height)
+            XCTAssertGreaterThanOrEqual(compact.height, 44)
+            XCTAssertLessThanOrEqual(wrapped.width, width + 0.5)
+            XCTAssertGreaterThanOrEqual(wrapped.height - compact.height + 1, full.height)
+        }
+    }
+
+    @MainActor
+    func testProposeOnlyHasNoImpliedAgentIdentity() {
+        let row = FlightStrip(state: .ready, index: "#7", kind: "Transfer", proposeOnly: true, title: "Review payment")
+        XCTAssertTrue(row.proposeOnly)
+        XCTAssertNil(row.agent)
+    }
+
+    func testProposalHoldDoesNotPromiseAnApproval() {
+        let labels = KitLogic.holdLabels(.propose, object: "a vault transfer")
+        XCTAssertEqual(labels.idle, "Hold to propose")
+        XCTAssertEqual(labels.accessible, "Hold to propose a vault transfer")
+        XCTAssertEqual(KitLogic.holdMs(.propose, long: nil), KitLogic.holdDurationMs)
+    }
+
+    func testCreateHoldStatesTheActionAndObject() {
+        let labels = KitLogic.holdLabels(.create, object: "a squadron")
+        XCTAssertEqual(labels.idle, "Hold to create")
+        XCTAssertEqual(labels.accessible, "Hold to create a squadron")
+        XCTAssertEqual(KitLogic.holdMs(.create, long: nil), KitLogic.holdDurationMs)
+    }
+
+    func testMemberSignInHasDistinctAccessibleWording() {
+        let labels = KitLogic.holdLabels(.signIn, object: "for alerts")
+        XCTAssertEqual(labels.idle, "Hold to sign in")
+        XCTAssertEqual(labels.accessible, "Hold to sign in for alerts")
+        XCTAssertEqual(KitLogic.holdMs(.signIn, long: nil), KitLogic.holdDurationMs)
+    }
+
     func testHoldLabels() {
         let l = KitLogic.holdLabels(.approve, object: "proposal 3")
         XCTAssertEqual(l.idle, "Hold to approve")

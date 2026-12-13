@@ -1,6 +1,8 @@
 /** S26 Notification toggles at 1280 and 390 px: the Telegram channel and the five events. */
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { LEGACY_PREFS_KEY, prefsKey } from "../store.ts";
+import { WALLET_KEY } from "../../connect/e2e/harness/wallet.ts";
 import { tokens } from "@opensquadron/ui-tokens";
 import { connectWallet, fraction, go, lines, open, shot, smallTargets } from "../../connect/e2e/harness/open.ts";
 
@@ -10,7 +12,8 @@ const hexRgb = (hex: string) => {
   const n = Number.parseInt(hex.slice(1), 16);
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`;
 };
-const PREFS = "opensquadron.notifications.v1";
+const PREFS = prefsKey("mainnet-beta", "", "wallet", WALLET_KEY);
+const CHANNEL = `opensquadron.dev.telegram.${PREFS}`;
 const LINKED = JSON.stringify({ version: 1, telegram: { linked: true, handle: "@ops_crew" }, events: {}, test: null });
 const EVENTS = ["new", "approval", "unlocked", "executed", "health"] as const;
 
@@ -26,6 +29,8 @@ test.describe("S26 notifications", () => {
     await expect(page.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
     await expect(page.getByTestId("s26-telegram")).toBeVisible();
     await expect(page.getByTestId("s26-telegram-state")).toHaveText("Not linked");
+    await expect(page.getByTestId("s26-preview")).toContainText("No Telegram messages are sent.");
+    await expect(page.getByTestId("s26-local")).toContainText("These choices don’t start notifications.");
     const heads = await page.locator("main h2:visible").allInnerTexts();
     expect(heads.map((h) => h.toLowerCase())).toEqual(["channels", "events"]);
     // The channels card sits under the top bar, screen head and section head (Onyx layout.appBar / topBar, controlHeightSmall, space.5 / space.6).
@@ -72,6 +77,7 @@ test.describe("S26 notifications", () => {
     await page.getByTestId("s26-event-health").locator("xpath=ancestor::div[contains(@class,'ob-row')][1]").click({ position: { x: 20, y: 10 } });
     await expect(page.getByTestId("s26-event-health")).toHaveAttribute("aria-checked", "false");
     await page.reload();
+    await page.locator("main").waitFor();
     await expect(page.getByTestId("s26-event-executed")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("s26-event-health")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("s26-event-new")).toHaveAttribute("aria-checked", "true");
@@ -80,45 +86,84 @@ test.describe("S26 notifications", () => {
     await expect(page.getByTestId("s26-event-executed")).toHaveAttribute("aria-checked", "true");
   });
 
-  test("no wallet: Link Telegram waits for one and says why", async ({ page }, info) => {
-    await open(page, "/notifications");
-    await expect(page.getByTestId("s26-telegram-link")).toBeDisabled();
-    const link = page.getByTestId("s26-telegram-connect");
-    await expect(link).toHaveText("Connect a wallet first");
-    await expect(link).toHaveAttribute("href", "/connect");
+  test("no wallet shows local choices without accessing a previous link", async ({ page }, info) => {
+    await open(page, "/notifications", {
+      storage: { [LEGACY_PREFS_KEY]: LINKED, [PREFS]: LINKED, [CHANNEL]: "linked" },
+      scenario: { notify: "error" },
+    });
+    await expect(page.getByTestId("s26-telegram-link")).toHaveCount(0);
+    await expect(page.getByTestId("s26-telegram-test")).toHaveCount(0);
+    await expect(page.getByTestId("s26")).not.toContainText("@ops_crew");
+    await expect(page.getByTestId("s26-telegram-connect")).toHaveAttribute("href", "/connect");
     await shot(page, `S26-${frame(info)}-day-no-wallet`);
   });
 
-  test("watch only: the same, because a watched key cannot link a channel", async ({ page }) => {
-    await open(page, "/notifications", { storage: { "opensquadron.watch.v1": "4Nd1mBQtrMJVYVfKGmTKgSdVSLX5oiGYJs6uHCsLC6dQ" } });
-    await expect(page.getByTestId("s26-telegram-link")).toBeDisabled();
+  test("a watched key cannot access that wallet’s channel", async ({ page }) => {
+    await open(page, "/notifications", { storage: { "opensquadron.watch.v1": WALLET_KEY, [PREFS]: LINKED, [CHANNEL]: "linked" } });
+    await expect(page.getByTestId("s26-telegram-link")).toHaveCount(0);
+    await expect(page.getByTestId("s26-telegram-unlink")).toHaveCount(0);
     await expect(page.getByTestId("s26-telegram-connect")).toBeVisible();
+    await expect(page.getByTestId("s26")).not.toContainText("@ops_crew");
   });
 
-  test("loading: a skeleton in the final layout until the server answers", async ({ page }, info) => {
-    await open(page, "/notifications", { scenario: { notify: "never" } });
+  test("a wallet switch keeps both event choices and links separate", async ({ page }) => {
+    await signedIn(page, { wallets: ["Phantom", "Solflare"], storage: { [CHANNEL]: "linked" } });
+    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Preview linked to @halyard_ops");
+    await page.getByTestId("s26-event-new").click();
+    await go(page, "/connect");
+    await page.getByTestId("s01-switch").click();
+    await page.getByTestId("s01-wallet-solflare").click();
+    await page.getByTestId("s01-switch").waitFor();
+    await go(page, "/notifications");
+    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Not linked");
+    await expect(page.getByTestId("s26-event-new")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("s26-telegram-test")).toHaveCount(0);
+    await go(page, "/connect");
+    await page.getByTestId("s01-switch").click();
+    await page.getByTestId("s01-wallet-phantom").click();
+    await page.getByTestId("s01-switch").waitFor();
+    await go(page, "/notifications");
+    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Preview linked to @halyard_ops");
+    await expect(page.getByTestId("s26-event-new")).toHaveAttribute("aria-checked", "false");
+  });
+
+  test("event choices stay usable while the channel is loading", async ({ page }, info) => {
+    await signedIn(page, { scenario: { notify: "never" } });
     const loading = page.getByTestId("s26-loading");
     await expect(loading).toBeVisible();
     await expect(page.getByTestId("s26-telegram")).toHaveCount(0);
     expect((await loading.locator(".ob-row").first().boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    await page.getByTestId("s26-event-new").click();
+    await expect(page.getByTestId("s26-event-new")).toHaveAttribute("aria-checked", "false");
     await shot(page, `S26-${frame(info)}-day-loading`);
   });
 
-  test("error: says what happened with Try again, and Try again recovers", async ({ page }, info) => {
-    await open(page, "/notifications", { scenario: { notify: "error" } });
-    const error = page.getByTestId("s26-error");
-    await expect(error).toContainText("Notifications did not load.");
-    await expect(error).toContainText("Check your connection, then try again.");
-    await shot(page, `S26-${frame(info)}-day-error`);
-    await error.getByRole("button", { name: "Try again" }).click();
-    await expect(error).toBeVisible();
+  test("a server without Telegram retains preferences and shows no messaging controls", async ({ page }) => {
+    await signedIn(page, { scenario: { notify: "off" }, storage: { [PREFS]: LINKED } });
+    await expect(page.getByTestId("s26-off")).toContainText("Telegram unavailable");
+    await expect(page.getByTestId("s26-off").getByRole("link", { name: "Server setup" })).toHaveAttribute("href", "/settings?help=server");
+    await expect(page.getByTestId("s26-event-new")).toBeEnabled();
+    await expect(page.getByTestId("s26-telegram-unlink")).toHaveCount(0);
+    await expect(page.getByTestId("s26-telegram-link")).toHaveCount(0);
   });
 
-  test("stale: saved choices stay and a refresh that failed is said", async ({ page }, info) => {
-    await open(page, "/notifications", { scenario: { notify: "error" }, storage: { [PREFS]: LINKED } });
-    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Linked to @ops_crew");
-    await expect(page.getByTestId("s26-stale")).toContainText("Notifications did not refresh.");
-    await expect(page.getByTestId("s26-stale").getByText("Stale")).toBeVisible();
+  test("a failed status can be retried without changing event choices", async ({ page }, info) => {
+    await signedIn(page, { scenario: { notify: "error" } });
+    const error = page.getByTestId("s26-error");
+    await expect(error).toContainText("Couldn’t check your Telegram link.");
+    await page.getByTestId("s26-event-new").click();
+    await shot(page, `S26-${frame(info)}-day-error`);
+    await error.getByRole("button", { name: "Try again" }).click();
+    await expect(error).toHaveCount(0);
+    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Not linked");
+    await expect(page.getByTestId("s26-event-new")).toHaveAttribute("aria-checked", "false");
+  });
+
+  test("a stale channel cannot be tested or unlinked", async ({ page }, info) => {
+    await signedIn(page, { scenario: { notify: "error" }, storage: { [PREFS]: LINKED } });
+    await expect(page.getByTestId("s26-stale")).toHaveText("Last known link @ops_crew");
+    await expect(page.getByTestId("s26-telegram-test")).toHaveCount(0);
+    await expect(page.getByTestId("s26-telegram-unlink")).toHaveCount(0);
     await expect(page.getByTestId("s26-event-new")).toBeVisible();
     await shot(page, `S26-${frame(info)}-day-stale`);
   });
@@ -129,16 +174,15 @@ test.describe("S26 notifications", () => {
     const sheet = page.getByTestId("s26-link-sheet");
     await expect(sheet).toBeVisible();
     await expect(page.getByTestId("s26-telegram-code")).toContainText("K7Q2-M9XD");
-    await expect(sheet.getByText("Open the bot").first()).toBeVisible();
-    await expect(sheet.getByText("Send the code to the bot")).toBeVisible();
-    await expect(page.getByTestId("s26-link-waiting")).toHaveText("Waiting for the bot");
-    await expect(page.getByTestId("s26-telegram-open")).toBeEnabled();
+    await expect(sheet).toContainText("Preview only.");
+    await expect(page.getByTestId("s26-link-waiting")).toContainText("Waiting for confirmation");
+    await expect(page.getByTestId("s26-telegram-open")).toHaveCount(0);
+    await expect(sheet.getByRole("link")).toHaveCount(0);
     await page.waitForTimeout(450);
     await shot(page, `S26-${frame(info)}-day-linking`);
     if (phone(info)) expect(await smallTargets(page, '[data-testid="s26-link-sheet"]')).toEqual([]);
-    await expect(page.getByTestId("s26-link-done")).toHaveText("Linked", { timeout: 15_000 });
-    await expect(sheet).toBeHidden({ timeout: 5_000 });
-    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Linked to @halyard_ops");
+    await expect(sheet).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Preview linked to @halyard_ops");
     await expect(page.getByTestId("s26-telegram-link")).toHaveCount(0);
     await shot(page, `S26-${frame(info)}-day-linked`);
   });
@@ -152,11 +196,11 @@ test.describe("S26 notifications", () => {
     await expect(page.getByTestId("s26-telegram-state")).toHaveText("Not linked");
   });
 
-  test("linked: send test says when; unlink goes back", async ({ page }, info) => {
-    await open(page, "/notifications", { storage: { [PREFS]: LINKED, "opensquadron.dev.telegram": "linked" } });
-    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Linked to @halyard_ops");
+  test("the simulated test is clearly marked and unlink clears its result", async ({ page }, info) => {
+    await signedIn(page, { storage: { [PREFS]: LINKED, [CHANNEL]: "linked" } });
+    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Preview linked to @halyard_ops");
     await page.getByTestId("s26-telegram-test").click();
-    await expect(page.getByTestId("s26-telegram-result")).toHaveText(/^Test sent \d{2}:\d{2}$/);
+    await expect(page.getByTestId("s26-telegram-result")).toHaveText("Preview test complete.");
     expect(await page.getByTestId("s26-telegram-result").evaluate((el) => getComputedStyle(el).color)).toBe(hexRgb(tokens.day.color.cleared.text));
     await shot(page, `S26-${frame(info)}-day-test-sent`);
     await page.getByTestId("s26-telegram-unlink").click();
@@ -164,11 +208,28 @@ test.describe("S26 notifications", () => {
     await expect(page.getByTestId("s26-telegram-result")).toHaveCount(0);
   });
 
-  test("linked: a test Telegram refuses says so", async ({ page }, info) => {
-    await open(page, "/notifications", { scenario: { notify: "refusesTest" }, storage: { [PREFS]: JSON.stringify({ version: 1, telegram: { linked: true, handle: "@halyard_ops" }, events: {}, test: null }), "opensquadron.dev.telegram": "linked" } });
+  test("a failed test is reported without claiming delivery", async ({ page }, info) => {
+    await signedIn(page, { scenario: { notify: "refusesTest" }, storage: { [CHANNEL]: "linked" } });
     await page.getByTestId("s26-telegram-test").click();
-    await expect(page.getByTestId("s26-telegram-result")).toHaveText("Telegram did not accept the message. Link again.");
+    await expect(page.getByTestId("s26-telegram-result")).toContainText("Couldn’t confirm the test.");
     await shot(page, `S26-${frame(info)}-day-test-failed`);
+  });
+
+  test("an unlink error preserves the channel and explains the failure", async ({ page }) => {
+    await signedIn(page, { scenario: { notify: "refusesUnlink" }, storage: { [CHANNEL]: "linked" } });
+    await page.getByTestId("s26-telegram-unlink").click();
+    await expect(page.getByTestId("s26-unlink-error")).toContainText("Couldn’t unlink Telegram");
+    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Preview linked to @halyard_ops");
+  });
+
+  test("failed link confirmation offers a new code and can be cancelled", async ({ page }) => {
+    await signedIn(page, { scenario: { notify: "brokenLink" } });
+    await page.getByTestId("s26-telegram-link").click();
+    await expect(page.getByTestId("s26-link-failed")).toContainText("Try again");
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByTestId("s26-link-waiting")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("s26-telegram-state")).toHaveText("Not linked");
   });
 
   test("320 px: nothing clips or scrolls sideways", async ({ page }, info) => {
@@ -180,4 +241,20 @@ test.describe("S26 notifications", () => {
     expect(await lines(page, '[data-testid="s26-event-unlocked"] >> xpath=ancestor::li[1] >> .ob-row__name')).toBe(1);
     await shot(page, "S26-320-day-default");
   });
+});
+
+test("a late response after disconnect cannot save a handle or enable a channel", async ({ page }) => {
+  await signedIn(page, { scenario: { notify: "lateChannel" } });
+  await page.waitForFunction(() => !!window.__scenario?.finishChannel);
+  await go(page, "/connect");
+  await page.getByTestId("s01-disconnect").click();
+  await expect(page.getByTestId("s01-wallet-phantom")).toBeVisible();
+  await go(page, "/notifications");
+  await expect(page.getByTestId("s26-telegram-connect")).toBeVisible();
+  await page.evaluate(async () => {
+    window.__scenario!.finishChannel!();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(page.getByTestId("s26")).not.toContainText("@late_result");
+  expect(await page.evaluate((key) => localStorage.getItem(key), PREFS)).toBeNull();
 });

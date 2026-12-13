@@ -1,7 +1,7 @@
 /**
  * Server-side proposal auditor duty (PLAN section 3.7, task AGT-05).
  *
- * Watches or scans a squadron for every new open proposal from any member, runs the full
+ * Scans a recent window and exact decisions reported by the watcher, runs the full
  * `@opensquadron/intel` suite (proposal checks, market checks, token security and holder checks),
  * pushes exactly one `audit.verdict` notification per proposal through the SRV-05 notification
  * interface, and deduplicates across restarts using the runner's append-only `AgentAuditStore`.
@@ -11,21 +11,21 @@
 import { createHash } from "node:crypto";
 import { AddressSchema, U64Schema } from "@opensquadron/contracts";
 import type {
-  Address, Finding, NotificationSink, ProposalView, Rpc, SquadronSnapshot, U64, UnixMs, ValuedBalance,
+  Address, Finding, NotificationSink, ProposalView, Rpc, SquadronSnapshot, U64, UnixMs,
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, NamedReadingSchema } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord, NamedReading, Policy } from "@opensquadron/contracts/agentic";
-import { loadProposals, loadSquadron } from "@opensquadron/squads";
+import { loadProposalHistory, loadProposals, loadSquadron } from "@opensquadron/squads";
 import { withAgentMemberKind } from "../runner/index.ts";
 import type { RunnerScheduleHandle, WatcherTriggerEvent } from "../runner/index.ts";
 import { computeInputsHash } from "../runner/server.ts";
 import { DEFAULT_MAX_AGE_MS } from "../tools/index.ts";
 import { publicOrigin, publicRead, runAuditIntelligence } from "./checks.ts";
-import { decodeAuditProposal, maybeSimulateProposal } from "./decode.ts";
+import { decodeAuditProposal, decodeAuditProposalInWindow, maybeSimulateProposal } from "./decode.ts";
 import type { DecodedAuditProposal } from "./decode.ts";
 import type {
   AuditNotification, AuditNotificationStoreLike, AuditNotifier, AuditProposalResult,
-  AuditScanResult, AuditSummary, AuditorStartOptions, ProposalAuditorOptions,
+  AuditScanResult, AuditSummary, AuditTreasury, AuditorStartOptions, ProposalAuditorOptions,
 } from "./types.ts";
 import {
   NO_POLICY_HASH, auditEventId, auditProposalKey, auditRunId, auditedProposalIndexes,
@@ -34,6 +34,16 @@ import {
 
 export const DEFAULT_AUDIT_INTERVAL_MS = 60_000;
 export const DEFAULT_AUDIT_HISTORY_LIMIT = 50;
+const DECODE_CONCURRENCY = 3;
+/** A host may coalesce many lifecycle events into one scan. Keep its additional RPC work finite. */
+export const MAX_WATCHER_AUDIT_HINTS = 4;
+
+export function watcherProposalIndex(detail?: string): U64 | undefined {
+  const raw = detail && /^proposal:([1-9][0-9]{0,19})$/.exec(detail)?.[1];
+  if (!raw) return undefined;
+  const parsed = U64Schema.safeParse(raw);
+  return parsed.success ? parsed.data : undefined;
+}
 
 /**
  * Deterministic SHA-256 notification dedupe key, matching SRV-05 `notificationMessage` byte for byte:
@@ -196,7 +206,7 @@ export class ProposalAuditor {
     this.#options = options;
     this.#now = options.now ?? Date.now;
     this.#historyLimit = options.historyLimit ?? DEFAULT_AUDIT_HISTORY_LIMIT;
-    this.#maxAgeMs = options.maxAgeMs ?? DEFAULT_MAX_AGE_MS;
+    this.#maxAgeMs = Math.min(options.maxAgeMs ?? DEFAULT_MAX_AGE_MS, DEFAULT_MAX_AGE_MS);
     if (!Number.isInteger(this.#historyLimit) || this.#historyLimit < 1 || this.#historyLimit > 50) {
       throw new RangeError("historyLimit must be an integer between 1 and 50");
     }
@@ -207,12 +217,13 @@ export class ProposalAuditor {
   }
 
   /**
-   * Scans the squadron for every open, non-stale proposal from any member that has not yet been
-   * audited, runs `@opensquadron/intel` on each one, pushes one `audit.verdict` notification, and
-   * records the run in the append-only store.
+   * Reviews unaudited decisions from any member in the recent proposal window.
+   * Runs `@opensquadron/intel`, sends one `audit.verdict` notification and
+   * records the run in the append-only store for each decision.
    */
-  scan(trigger = "schedule"): Promise<AuditScanResult> {
-    const execute = (): Promise<AuditScanResult> => this.#scanOnce(trigger);
+  scan(trigger = "schedule", watcherIndexes: readonly U64[] = []): Promise<AuditScanResult> {
+    const hints = new Set(watcherIndexes.slice(0, MAX_WATCHER_AUDIT_HINTS).map(index => U64Schema.parse(index)));
+    const execute = (): Promise<AuditScanResult> => this.#scanOnce(trigger, hints);
     const next = this.#queue.then(execute, execute);
     this.#queue = next.then(() => undefined, () => undefined);
     return next;
@@ -220,7 +231,7 @@ export class ProposalAuditor {
 
   /**
    * Audits a single proposal by index if it has not already been audited in the append-only store.
-   * Returns `null` when paused, when the proposal was already audited, or when it does not exist.
+   * Returns `null` when paused, already audited, missing or no longer open for review.
    */
   auditProposal(index: U64, trigger = "watcher.proposal"): Promise<AuditProposalResult | null> {
     const validIndex = U64Schema.parse(index);
@@ -233,7 +244,8 @@ export class ProposalAuditor {
   /** Handles a watcher proposal trigger for this squadron; ignores other squadrons and event kinds. */
   async handleWatcherEvent(event: WatcherTriggerEvent): Promise<AuditScanResult | null> {
     if (event.multisig !== this.#multisig || event.kind !== "watcher.proposal") return null;
-    return this.scan("watcher.proposal");
+    const index = watcherProposalIndex(event.detail);
+    return this.scan("watcher.proposal", index ? [index] : []);
   }
 
   /** Starts a non-overlapping polling loop; `close()` stops the timer and drains any active scan. */
@@ -286,6 +298,7 @@ export class ProposalAuditor {
       : await loadSquadron(this.#options.rpc as Rpc, this.#multisig, {
         ...(this.#options.agentKeys ? { agentKeys: [...this.#options.agentKeys] } : {}),
       });
+    if (raw.multisig !== this.#multisig) throw new Error("The squadron snapshot belongs to another account.");
     return tagAgentKeys(raw, this.#options.agentKeys);
   }
 
@@ -306,26 +319,24 @@ export class ProposalAuditor {
     snapshot: SquadronSnapshot,
     at: UnixMs,
   ): Promise<{
-    decodedByIndex: Map<U64, DecodedAuditProposal>;
+    decodedByIndex: Map<U64, DecodedAuditProposal | null>;
     history: { value: ProposalView[]; source: "chain"; observedAt: UnixMs; slot: number; stale: boolean; endpoint?: string };
   }> {
-    const settled = await Promise.allSettled(
-      rows.map((row) => decodeAuditProposal(this.#options.rpc, snapshot, row, {
-        ...(this.#options.venues ? { venues: this.#options.venues } : {}),
-        now: at,
-      })),
-    );
-    const decodedByIndex = new Map<U64, DecodedAuditProposal>();
+    // A null marks a failed history decode. An absent entry is an older exact watcher
+    // target which has not yet been decoded. Never turn a mismatch into a second attempt.
+    const decodedByIndex = new Map<U64, DecodedAuditProposal | null>(rows.map(row => [row.index, null]));
     const decodedViews: ProposalView[] = [];
-    let unreadable = 0;
-    for (let i = 0; i < rows.length; i++) {
-      const outcome = settled[i]!;
-      const row = rows[i]!;
-      if (outcome.status === "fulfilled") {
-        decodedByIndex.set(row.index, outcome.value);
-        decodedViews.push(outcome.value.proposal);
-      } else {
-        unreadable++;
+    const signal = AbortSignal.timeout(60_000);
+    for (let i = 0; i < rows.length && !signal.aborted; i += DECODE_CONCURRENCY) {
+      const group = rows.slice(i, i + DECODE_CONCURRENCY);
+      const settled = await Promise.allSettled(group.map(row => decodeAuditProposalInWindow(this.#options.rpc, snapshot, row, {
+        ...(this.#options.venues ? { venues: this.#options.venues } : {}), now: at,
+      }, signal)));
+      for (const outcome of settled) {
+        if (outcome.status !== "fulfilled") continue;
+        const { proposal } = outcome.value;
+        decodedByIndex.set(proposal.index, outcome.value);
+        decodedViews.push(proposal);
       }
     }
     const endpoint = rows[0] ? publicRead(rows[0].read).endpoints[0] : undefined;
@@ -336,15 +347,15 @@ export class ProposalAuditor {
         source: "chain",
         observedAt: at,
         slot: snapshot.slot,
-        stale: unreadable > 0,
+        stale: decodedViews.length < rows.length,
         ...(endpoint ? { endpoint } : {}),
       },
     };
   }
 
-  async #loadPolicyAndBalances(snapshot: SquadronSnapshot): Promise<{
+  async #loadPolicyAndTreasury(snapshot: SquadronSnapshot): Promise<{
     policy: Policy | null;
-    balances: readonly ValuedBalance[] | undefined;
+    treasury: AuditTreasury | undefined;
   }> {
     let policy: Policy | null = null;
     if (this.#options.policy) {
@@ -354,30 +365,35 @@ export class ProposalAuditor {
         policy = null;
       }
     }
-    let balances: readonly ValuedBalance[] | undefined;
-    if (this.#options.balances) {
-      try {
-        balances = await this.#options.balances(snapshot);
-      } catch {
-        balances = undefined;
+    let treasury: AuditTreasury | undefined;
+    try {
+      if (this.#options.treasury) treasury = await this.#options.treasury(snapshot);
+      else if (this.#options.balances) {
+        const observedAt = this.#now();
+        const balances = await this.#options.balances(snapshot);
+        if (balances) treasury = { balances, positions: [], observedAt };
       }
+    } catch {
+      // A partial source cannot establish NAV. The remaining checks still run.
+      treasury = undefined;
     }
-    return { policy, balances };
+    return { policy, treasury };
   }
 
   async #auditOne(input: {
     raw: ProposalView;
-    decoded?: DecodedAuditProposal;
+    decoded?: DecodedAuditProposal | null;
     snapshot: SquadronSnapshot;
     history: { value: ProposalView[]; source: "chain"; observedAt: UnixMs; slot: number; stale: boolean; endpoint?: string };
     policy: Policy | null;
-    balances: readonly ValuedBalance[] | undefined;
+    treasury: AuditTreasury | undefined;
     trigger: string;
     at: UnixMs;
-  }): Promise<AuditProposalResult> {
-    const { raw, snapshot, history, policy, balances, trigger, at } = input;
+  }): Promise<AuditProposalResult | null> {
+    const { raw, snapshot, history, policy, treasury, trigger, at } = input;
     const opts = this.#options;
 
+    if (input.decoded === null) throw new Error(`Could not verify and decode proposal #${raw.index}. Refresh its evidence before retrying.`);
     const decoded = input.decoded ?? await decodeAuditProposal(opts.rpc, snapshot, raw, {
       ...(opts.venues ? { venues: opts.venues } : {}),
       now: at,
@@ -391,7 +407,8 @@ export class ProposalAuditor {
       snapshot,
       proposal: simulated.proposal,
       history,
-      ...(balances ? { balances } : {}),
+      ...(treasury ? { treasury } : {}),
+      clock: this.#now,
       rpc: opts.rpc,
       ...(opts.market ? { market: opts.market } : {}),
       policy,
@@ -433,6 +450,7 @@ export class ProposalAuditor {
       status: "advised",
     });
 
+    if (await opts.isPaused?.()) return null;
     const delivered = await opts.notify(notification);
     const notified = delivered !== false;
 
@@ -456,7 +474,23 @@ export class ProposalAuditor {
     };
   }
 
-  async #scanOnce(trigger: string): Promise<AuditScanResult> {
+  async #loadByIndex(snapshot: SquadronSnapshot, index: U64): Promise<ProposalView | undefined> {
+    if (index === "0" || BigInt(index) > BigInt(snapshot.transactionIndex)) return;
+    const rows = this.#options.loadProposals
+      ? await this.#options.loadProposals(this.#options.rpc, this.#multisig, {
+        limit: 1,
+        ...(index === "18446744073709551615" ? {} : { beforeIndex: (BigInt(index) + 1n).toString() }),
+        minContextSlot: snapshot.slot,
+      })
+      : await loadProposalHistory(this.#options.rpc as Rpc, this.#multisig, {
+        mode: { index }, minContextSlot: snapshot.slot, expectedTransactionIndex: snapshot.transactionIndex,
+      });
+    const [row] = rows;
+    if (rows.length !== 1 || row?.multisig !== this.#multisig || row.index !== index || !row.read.match) return;
+    return row;
+  }
+
+  async #scanOnce(trigger: string, hints: ReadonlySet<U64>): Promise<AuditScanResult> {
     const result: AuditScanResult = {
       multisig: this.#multisig,
       inspected: 0,
@@ -469,11 +503,18 @@ export class ProposalAuditor {
     const events = await this.#options.store.readEvents(this.#multisig);
     const alreadyAudited = auditedProposalIndexes(events);
 
+    const observedAt = this.#now();
     const snapshot = await this.#loadSnapshot();
     const rows = await this.#loadRecentProposals(snapshot);
-    const candidates = rows
-      .filter((p) => p.multisig === this.#multisig && isAuditableProposal(p))
-      .sort((a, b) => (BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0));
+    const candidates = rows.filter((p) => p.multisig === this.#multisig && isAuditableProposal(p));
+    // A watcher event is an index hint only. Re-read the exact PDA before considering an older
+    // decision. Keep the history used for pattern checks at its original recent window.
+    for (const index of hints) {
+      if (alreadyAudited.has(index) || rows.some(row => row.index === index)) continue;
+      const target = await this.#loadByIndex(snapshot, index);
+      if (target && isAuditableProposal(target)) candidates.push(target);
+    }
+    candidates.sort((a, b) => (BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0));
 
     result.inspected = candidates.length;
     const pending: ProposalView[] = [];
@@ -486,10 +527,9 @@ export class ProposalAuditor {
     }
     if (pending.length === 0) return result;
 
-    const at = this.#now();
-    const [{ decodedByIndex, history }, { policy, balances }] = await Promise.all([
-      this.#decodeHistory(rows, snapshot, at),
-      this.#loadPolicyAndBalances(snapshot),
+    const [{ decodedByIndex, history }, { policy, treasury }] = await Promise.all([
+      this.#decodeHistory(rows, snapshot, observedAt),
+      this.#loadPolicyAndTreasury(snapshot),
     ]);
 
     for (const raw of pending) {
@@ -504,10 +544,11 @@ export class ProposalAuditor {
           snapshot,
           history,
           policy,
-          balances,
+          treasury,
           trigger,
           at: this.#now(),
         });
+        if (!audited) break;
         alreadyAudited.add(raw.index);
         result.audited.push(audited);
       } catch (error) {
@@ -524,30 +565,16 @@ export class ProposalAuditor {
     const alreadyAudited = auditedProposalIndexes(events);
     if (alreadyAudited.has(index)) return null;
 
+    const observedAt = this.#now();
     const snapshot = await this.#loadSnapshot();
     const rows = await this.#loadRecentProposals(snapshot);
-    let target = rows.find((p) => p.multisig === this.#multisig && p.index === index);
-    if (!target) {
-      const one = this.#options.loadProposals
-        ? await this.#options.loadProposals(this.#options.rpc, this.#multisig, {
-          limit: 1,
-          beforeIndex: (BigInt(index) + 1n).toString(),
-          minContextSlot: snapshot.slot,
-        })
-        : await loadProposals(this.#options.rpc as Rpc, this.#multisig, {
-          limit: 1,
-          beforeIndex: (BigInt(index) + 1n).toString(),
-          minContextSlot: snapshot.slot,
-        });
-      const candidate = one[0];
-      if (!candidate || candidate.multisig !== this.#multisig || candidate.index !== index) return null;
-      target = candidate;
-    }
+    const target = rows.find((p) => p.multisig === this.#multisig && p.index === index)
+      ?? await this.#loadByIndex(snapshot, index);
+    if (!target || !isAuditableProposal(target)) return null;
 
-    const at = this.#now();
-    const [{ decodedByIndex, history }, { policy, balances }] = await Promise.all([
-      this.#decodeHistory(rows, snapshot, at),
-      this.#loadPolicyAndBalances(snapshot),
+    const [{ decodedByIndex, history }, { policy, treasury }] = await Promise.all([
+      this.#decodeHistory(rows, snapshot, observedAt),
+      this.#loadPolicyAndTreasury(snapshot),
     ]);
 
     return this.#auditOne({
@@ -556,9 +583,9 @@ export class ProposalAuditor {
       snapshot,
       history,
       policy,
-      balances,
+      treasury,
       trigger,
-      at,
+      at: this.#now(),
     });
   }
 }

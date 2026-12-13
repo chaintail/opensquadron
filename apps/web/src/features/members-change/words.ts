@@ -38,8 +38,8 @@ export const C = {
   newTimeLock: "New time lock",
   seconds: "Seconds",
   sameTimeLock: "That is the time lock now.",
-  noWait: "With no wait, an approved proposal runs at once.",
-  badSeconds: "Enter whole seconds, 0 or more.",
+  noWait: "With zero delay, a member with Execute can act as soon as a vault proposal is approved.",
+  badSeconds: "Enter 0 to 7,776,000 whole seconds (90 days).",
 
   // rent collector
   newRent: "New rent collector",
@@ -62,9 +62,9 @@ export const C = {
   anyAddress: "Any address",
   approvedTitle: "Approved proposals that stay",
   approvedNote: "They stay approved. Removing a key cancels nothing.",
-  approvedNone: "No approved proposal is waiting.",
+  approvedNone: "No approved vault or batch proposals in this read.",
   approvedByKey: "Approved by this key",
-  stale: (open: number) => `Every open proposal goes stale when this runs. Open now: ${open}.`,
+  stale: (open: number) => `${open} open ${open === 1 ? "proposal" : "proposals"} in this read would become stale. Earlier active proposals stop taking approvals and earlier settings proposals can’t execute. Approved vault and batch proposals survive.`,
 
   // create
   create: "Create proposal",
@@ -81,6 +81,8 @@ export const C = {
   confirmInWallet: (wallet: string) => `Confirm in ${wallet}`,
   signsWith: (wallet: string, key: string) => `Signs with ${wallet}, key ${key}`,
   walletClosed: "The wallet closed before signing.",
+  sessionEnded: "Wallet session ended. Review the changes again before signing.",
+  returnToChanges: "Return to changes",
   walletChanged: "The wallet changed the transaction. Nothing was sent.",
   summary: "Changes",
 
@@ -90,8 +92,8 @@ export const C = {
   cannotPropose: "This key cannot propose in this squadron.",
   needPair: "Signing needs two RPC endpoints. Add the second in Settings.",
   endpointsDisagree: "Endpoints disagree. Nothing to sign.",
-  authoritySet: "A config authority is set. Changes here need none.",
-  loadFailed: "Could not read the squadron from either endpoint.",
+  authoritySet: "The config authority controls changes. Member proposals are unavailable.",
+  loadFailed: "Could not verify the account and its limits.",
   changedSinceShown: "The squadron changed since it was shown. Read it again.",
   readAgain: "Read again",
   tryAgainRead: "Try again",

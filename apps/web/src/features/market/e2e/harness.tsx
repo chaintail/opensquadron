@@ -14,6 +14,7 @@ import "../../../data/live/runtime.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";
+import { PriceSource } from "../../../data/market/PriceSource.tsx";
 import { App } from "../../../app/App.tsx";
 import { createFixtureProvider, FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
 import type { DataProvider } from "../../../data/api/index.ts";
@@ -32,7 +33,7 @@ const params = new URLSearchParams(window.location.search);
 const scenario = params.get("case") ?? "default";
 const page = params.get("page") ?? "market";
 const symbol = params.get("symbol") ?? "SOL";
-const server = params.get("server");
+const server = params.get("server") === "http://127.0.0.1:4191" ? "http://127.0.0.1:4191" : null;
 const base = `/s/${FIXTURE_MULTISIG}`;
 window.history.replaceState(null, "", page === "asset" ? `${base}/market/${symbol}` : page === "sources" ? `${base}/data-sources` : `${base}/market`);
 window.__reads = [];
@@ -104,6 +105,6 @@ const root = document.getElementById("root");
 if (!root) throw new Error("harness.html has no #root element");
 createRoot(root).render(
   <StrictMode>
-    <App dataProvider={provider} />
+    <PriceSource server={scenario === "hosted" ? "http://127.0.0.1:4191" : ""}><App dataProvider={provider} /></PriceSource>
   </StrictMode>,
 );

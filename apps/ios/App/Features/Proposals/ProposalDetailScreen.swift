@@ -13,6 +13,7 @@ public struct ProposalDetailScreen: View {
 
     @ObservedObject private var store: ProposalsStore
     private let proposalIndex: String
+    private let proposalMultisig: String?
     private let nav: ShellNavigator?
     private let onConnect: (() -> Void)?
     private let onRepropose: ((ProposalView) -> Void)?
@@ -27,6 +28,7 @@ public struct ProposalDetailScreen: View {
     public init(
         store: ProposalsStore,
         proposalIndex: String,
+        proposalMultisig: String? = nil,
         initialInstructionMode: InstructionMode = .decoded,
         nav: ShellNavigator? = nil,
         onConnect: (() -> Void)? = nil,
@@ -35,6 +37,7 @@ public struct ProposalDetailScreen: View {
     ) {
         self.store = store
         self.proposalIndex = proposalIndex
+        self.proposalMultisig = proposalMultisig ?? store.selectedMultisig
         self.nav = nav
         self.onConnect = onConnect
         self.onRepropose = onRepropose
@@ -43,15 +46,20 @@ public struct ProposalDetailScreen: View {
     }
 
     public var body: some View {
-        let proposal = store.proposal(index: proposalIndex)
+        let matches = proposalMultisig != nil && proposalMultisig == store.selectedMultisig
+        let proposal = proposalMultisig.flatMap { store.proposal(multisig: $0, index: proposalIndex) }
         let snapshot = store.snapshot
         let nowMs = store.currentNowMs
 
         Group {
-            if let proposal, let snapshot {
+            if !matches {
+                errorState(message: "Select the squadron in this proposal link to view it.", switchSquadron: true)
+            } else if let proposal, let snapshot {
                 detailContent(proposal: proposal, snapshot: snapshot, nowMs: nowMs)
             } else if case .error(let message) = store.loadState {
                 errorState(message: message)
+            } else if store.loadState == .loaded {
+                errorState(message: "This proposal was not found on both endpoints.")
             } else {
                 loadingSkeleton
             }
@@ -59,6 +67,15 @@ public struct ProposalDetailScreen: View {
         .navigationTitle("#\(proposalIndex)")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
+        .task(id: store.scopeID) {
+            guard matches else { return }
+            await store.openProposals(index: proposalIndex)
+        }
+        .onChange(of: store.scopeID) { _ in
+            activeSignRequest = nil
+            dockAcknowledged = false
+        }
+        .onChange(of: proposal) { _ in dockAcknowledged = false }
         .toolbar {
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if let proposal, let snapshot {
@@ -137,6 +154,7 @@ public struct ProposalDetailScreen: View {
         let dock = ProposalModel.dockState(proposal, snapshot: snapshot, viewer: store.viewer, nowMs: nowMs)
 
         return List {
+            SubmissionStatusSection(store: store, index: proposalIndex)
             if !proposal.read.match {
                 mismatchSection(proposal: proposal)
             }
@@ -151,6 +169,11 @@ public struct ProposalDetailScreen: View {
                 changesSection(rows: changes)
             }
 
+            if let nav, !registeredPanels.contains(where: { $0.id == DetailPanelId.intel.rawValue }) {
+                ProposalAdvisorySection(proposal: proposal, snapshot: snapshot, nav: nav,
+                                        showWhy: !registeredPanels.contains { $0.id == DetailPanelId.why.rawValue })
+            }
+
             if let builtInVenue {
                 venueSection(summary: builtInVenue, nowMs: nowMs)
             }
@@ -163,10 +186,10 @@ public struct ProposalDetailScreen: View {
             approvalsSection(proposal: proposal, snapshot: snapshot, needs: needs)
             readFromSection(proposal: proposal)
         }
-        .listStyle(.insetGrouped)
-        .kitImmediateTouches()
+        .treasuryList()
+        .refreshable { await store.openProposals(index: proposalIndex) }
         .safeAreaInset(edge: .bottom) {
-            if dock != .none {
+            if dock != .none && !store.submissions.contains(where: { $0.record.index == proposalIndex && !$0.state.isSettled }) {
                 dockBar(dock: dock, proposal: proposal)
             }
         }
@@ -215,7 +238,7 @@ public struct ProposalDetailScreen: View {
         mark: String?
     ) -> some View {
         let creator = ProposalModel.member(in: snapshot, key: proposal.creator.value)
-        let isAgent = creator?.kind == .agent
+        let proposeOnly = ProposalModel.proposeOnly(creator)
         let isYou = store.viewer.key == proposal.creator.value
         let proposerName = isYou ? ProposalWords.you : (creator?.label ?? KitTime.shortKey(proposal.creator.value))
         let status = ProposalModel.statusView(proposal, needs: needs)
@@ -223,7 +246,7 @@ public struct ProposalDetailScreen: View {
         let permissions: [String] = {
             guard let creator else { return [] }
             var out: [String] = []
-            if creator.initiate { out.append(ProposalWords.permPropose) }
+            if creator.initiate { out.append(proposeOnly ? "Propose only" : ProposalWords.permPropose) }
             if creator.vote { out.append(ProposalWords.permVote) }
             if creator.execute { out.append(ProposalWords.permExecute) }
             return out
@@ -258,16 +281,17 @@ public struct ProposalDetailScreen: View {
                     .kitTestId("s10-title")
 
                 if let amount {
-                    Text(KitNumber.keepUnits(amount))
+                    Text(KitNumber.keepUnits(VaultPaymentSummary(proposal.actions)?.grouped == true ? "Total · " + amount : amount))
                         .kitText(OSType.body, numeric: true)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .kitTestId("s10-amount")
                 }
+                PaymentNotes(actions: proposal.actions, proof: nil)
 
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Image(systemName: isAgent ? "cpu" : "person.circle")
+                        Image(systemName: "key")
                             .font(.subheadline)
                             .foregroundStyle(isYou ? Color.accentColor : Color.secondary)
                             .accessibilityHidden(true)
@@ -280,13 +304,10 @@ public struct ProposalDetailScreen: View {
                     }
                     .kitTestId("s10-proposer")
 
-                    if isAgent || !permissions.isEmpty {
+                    if !permissions.isEmpty {
                         KitFlow(spacing: 6, rowSpacing: 6) {
-                            if isAgent {
-                                KitTag(.agent)
-                            }
                             ForEach(permissions, id: \.self) { perm in
-                                ToneTag(perm, tone: isAgent ? .machine : .ink, showGlyph: false)
+                                ToneTag(perm, tone: .ink, showGlyph: false)
                             }
                         }
                     }
@@ -549,13 +570,20 @@ public struct ProposalDetailScreen: View {
                                     .foregroundStyle(.orange)
                                     .accessibilityHidden(true)
                             }
-                            Text(KitNumber.keepUnits(desc.title))
+                            Text(KitNumber.keepUnits(PaymentNotes.actionTitle(action, fallback: desc.title)))
                                 .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(isUnknown ? Color.orange : Color.primary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
 
-                        if instructionMode == .raw {
+                        if case .transfer = action {
+                            ExactActionReview(action: action)
+                        } else if PaymentNotes.isSetup(action, actions: proposal.actions) {
+                            Text("Verify the destination token account when signing.")
+                                .font(.footnote).foregroundStyle(TreasuryStyle.muted)
+                        } else if case .config(let change) = action, change.op == .setRentCollector {
+                            RentCollectionReview(change: change)
+                        } else if instructionMode == .raw {
                             if case .unknown(let unknown) = action {
                                 rawUnknownDetails(unknown)
                             } else {
@@ -887,6 +915,12 @@ public struct ProposalDetailScreen: View {
             EmptyView()
 
         case .vote(let flagged, let approveExecute):
+            if approveExecute {
+                Text("This approval meets the threshold. Execution needs a separate review.")
+                    .font(.footnote)
+                    .foregroundStyle(TreasuryStyle.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if flagged {
                 Toggle(isOn: $dockAcknowledged) {
                     Text(ProposalWords.ack)
@@ -906,10 +940,6 @@ public struct ProposalDetailScreen: View {
                         activeSignRequest = ActiveSignRequest(proposal: proposal, action: .approve)
                     }
                     .disabled(!dockAcknowledged)
-                } else if approveExecute {
-                    KitButton(ProposalWords.approveAndExecute, tone: .primary, wide: true, testId: "s10-approve") {
-                        activeSignRequest = ActiveSignRequest(proposal: proposal, action: .approveAndExecute)
-                    }
                 } else {
                     KitButton(ProposalWords.approve, tone: .primary, wide: true, testId: "s10-approve") {
                         activeSignRequest = ActiveSignRequest(proposal: proposal, action: .approve)
@@ -976,7 +1006,14 @@ public struct ProposalDetailScreen: View {
 
         case .ready(let canExecute, let canCancel):
             if canExecute {
-                KitTag(.executeCheckPassed)
+                Text("Review the exact transaction and simulate it before signing.")
+                    .font(.footnote)
+                    .foregroundStyle(TreasuryStyle.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if proposal.kind != .vault {
+                Text("Execution of this proposal type is unavailable on this device.")
+                    .font(.footnote)
+                    .foregroundStyle(TreasuryStyle.muted)
             }
             HStack(spacing: 10) {
                 if canCancel {
@@ -984,10 +1021,11 @@ public struct ProposalDetailScreen: View {
                         activeSignRequest = ActiveSignRequest(proposal: proposal, action: .cancel)
                     }
                 }
-                KitButton(ProposalWords.execute, tone: .pass, wide: true, glyph: .play, testId: "s10-execute") {
-                    activeSignRequest = ActiveSignRequest(proposal: proposal, action: .execute)
+                if canExecute {
+                    KitButton("Review execution", tone: .primary, wide: true, glyph: .play, testId: "s10-execute") {
+                        activeSignRequest = ActiveSignRequest(proposal: proposal, action: .execute)
+                    }
                 }
-                .disabled(!canExecute)
             }
 
         case .repropose:
@@ -1062,38 +1100,15 @@ public struct ProposalDetailScreen: View {
     // MARK: - Loading & Error States
 
     private var loadingSkeleton: some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("#00 Hedge Vault 0")
-                        .font(.footnote)
-                    Text("Open a short position on Jupiter")
-                        .kitText(OSType.detailTitle)
-                    Text("1.0000 SOL short, $130.00 notional")
-                        .font(.body)
-                }
-                .padding(.vertical, 4)
-            }
-            Section(ProposalWords.secChanges) {
-                LabeledContent("Vault 0") { Text("−250.00 USDC") }
-                LabeledContent("Position") { Text("+1.0000 SOL") }
-            }
-            Section(ProposalWords.secInstructions) {
-                Text("Open a short SOL-PERP position on Jupiter")
-                Text("Size 483.70 USD")
-            }
-            Section(ProposalWords.secApprovals) {
-                LabeledContent("Treasurer") { Text("Approved") }
-                LabeledContent("Controller") { Text("Waiting on you") }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .kitLoading(true)
-        .kitTestId("s10-loading")
+        ProgressView("Verifying proposal")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(TreasuryStyle.paper)
+            .kitTestId("s10-loading")
     }
 
-    private func errorState(message: String) -> some View {
+    private func errorState(message: String, switchSquadron: Bool = false) -> some View {
         List {
+            if !switchSquadron { SubmissionStatusSection(store: store, index: proposalIndex) }
             Section {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top, spacing: 10) {
@@ -1104,15 +1119,21 @@ public struct ProposalDetailScreen: View {
                             .font(.body)
                             .foregroundStyle(.primary)
                     }
-                    KitButton(ProposalWords.tryAgain, tone: .secondary, small: true) {
-                        Task { await store.reload() }
+                    if switchSquadron {
+                        if let nav {
+                            KitButton("Choose squadron", tone: .secondary) { nav.open("squadrons") }
+                        }
+                    } else {
+                        KitButton(ProposalWords.tryAgain, tone: .secondary, small: true) {
+                            Task { await store.openProposals(index: proposalIndex) }
+                        }
                     }
                 }
                 .padding(.vertical, 4)
                 .kitTestId("s10-error")
             }
         }
-        .listStyle(.insetGrouped)
+        .treasuryList()
     }
 }
 

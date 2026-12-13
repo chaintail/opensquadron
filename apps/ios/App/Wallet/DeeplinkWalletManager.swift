@@ -49,8 +49,8 @@ public enum WalletRedirectDisposition: Equatable, Sendable {
 ///   declared in `LSApplicationQueriesSchemes`.
 /// - Establishes X25519 + NaCl box encrypted sessions (`swift-sodium` `0.9.1`).
 /// - Strictly sign-only (`signTransaction`, never `signAndSendTransaction`).
-/// - Enforces per-wallet URL size limits before opening the wallet, returning `.payloadTooLarge`
-///   when exceeded so S11 transitions to the "continue in the web app" state.
+/// - Enforces per-wallet encrypted URL size limits before opening the wallet.
+///   A `.linkTooLarge` error is independent of the raw transaction size.
 /// - Persists outstanding requests with one-time IDs and expiry so cold starts through
 ///   `opensquadron://wallet/...` complete or fail cleanly while rejecting replays and tampering.
 /// - Verifies every returned signed transaction against the exact cleared message bytes and
@@ -83,6 +83,8 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
     private var pendingConnectWaiter: (requestId: String, wallet: WalletApp, continuation: CheckedContinuation<WalletSession, Error>)?
     private var pendingSignWaiter: (requestId: String, continuation: CheckedContinuation<SignWalletResult, Error>)?
     private var pendingDisconnectWaiter: (requestId: String, continuation: CheckedContinuation<Void, Never>)?
+    private var pendingAlert: AlertRoundTrip?
+    private var usedAlertNonces: [String: Int64] = [:]
     private var sessionObservers: [UUID: @Sendable (WalletSession?) -> Void] = [:]
 
     public init(
@@ -223,6 +225,7 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
     }
 
     public func disconnect() async {
+        cancelAlert()
         let snapshot: (meta: WalletDeeplinkSessionMetadata, bundle: WalletSessionSecretBundle)? = lock.withLock {
             guard let meta = activeSessionMeta,
                   let bundle = loadSecretBundle()
@@ -320,7 +323,7 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
             )
         } catch let protoErr as WalletProtocolError {
             if case .payloadTooLarge(_, let urlLength, let limit) = protoErr {
-                throw SignWalletError.payloadTooLarge(byteLength: urlLength, limit: limit)
+                throw SignWalletError.linkTooLarge(byteLength: urlLength, limit: limit)
             }
             throw SignWalletError.failed(protoErr.localizedDescription)
         }
@@ -338,7 +341,7 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
             shared: Data,
             sessionToken: String
         ) = try lock.withLock {
-            guard pendingSignWaiter == nil else {
+            guard pendingSignWaiter == nil, pendingAlert == nil else {
                 throw SignWalletError.sessionBusy
             }
             guard let meta = activeSessionMeta,
@@ -374,7 +377,7 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
             )
         } catch let protoErr as WalletProtocolError {
             if case .payloadTooLarge(_, let urlLength, let limit) = protoErr {
-                throw SignWalletError.payloadTooLarge(byteLength: urlLength, limit: limit)
+                throw SignWalletError.linkTooLarge(byteLength: urlLength, limit: limit)
             }
             throw SignWalletError.failed(protoErr.localizedDescription)
         }
@@ -430,6 +433,10 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
 
         let now = nowProvider()
 
+        if route.action == .alerts {
+            return handleAlertRedirect(url, route: route, now: now)
+        }
+
         // Atomically validate against outstanding request + replay log and consume requestId.
         let claim: (request: PendingWalletRequest, wasExpired: Bool)? = lock.withLock {
             var snapshot = metadataStore.load()
@@ -473,6 +480,8 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
         }
 
         switch route.action {
+        case .alerts:
+            return .ignored // Member authentication never consumes a persisted transaction request.
         case .connect:
             return handleConnectRedirect(url: url, wallet: route.wallet, pending: pending, now: now)
         case .sign:
@@ -484,6 +493,7 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
 
     /// Cancels any active waiting connect/sign continuation (for example when the user taps Back).
     public func cancelPendingRequest() {
+        cancelAlert()
         let (connectWaiter, signWaiter, pendingId): (
             (String, WalletApp, CheckedContinuation<WalletSession, Error>)?,
             (String, CheckedContinuation<SignWalletResult, Error>)?,
@@ -802,6 +812,7 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
     private func persistPendingRequestReplacingAnyPrevious(_ next: PendingWalletRequest) throws {
         var oldConnectId: String?
         try lock.withLock {
+            guard pendingAlert == nil else { throw MemberAlertProofError.busy }
             var snapshot = metadataStore.load()
             if let existing = snapshot.pendingRequest {
                 if existing.action == .connect {
@@ -873,6 +884,8 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
             var c: CheckedContinuation<WalletSession, Error>?
             var s: CheckedContinuation<SignWalletResult, Error>?
             switch pending.action {
+            case .alerts:
+                break
             case .connect:
                 if pendingConnectWaiter?.requestId == pending.requestId {
                     c = pendingConnectWaiter?.continuation
@@ -906,6 +919,7 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
     }
 
     private func clearLocalSession() {
+        cancelAlert()
         lock.withLock {
             activeSessionMeta = nil
             var snapshot = metadataStore.load()
@@ -921,6 +935,115 @@ public final class DeeplinkWalletManager: WalletConnecting, SignWallet, @uncheck
         for observer in observers {
             observer(session)
         }
+    }
+
+    // MARK: - Member confirmation
+
+    /// The message, proof and continuation are memory-only. A cold callback cannot
+    /// revive an old opt-in or consume a pending transaction.
+    private struct AlertRoundTrip {
+        let id: String
+        let wallet: WalletApp
+        let session: WalletDeeplinkSessionMetadata
+        let proof: MemberAlertSignIn
+        let outboundNonce: Data
+        let expiresAt: Int64
+        let continuation: CheckedContinuation<String, Error>
+        let expiry: Task<Void, Never>
+    }
+
+    func signMemberAlert(_ proof: MemberAlertSignIn) async throws -> String {
+        guard proof.purpose == .alerts else { throw MemberAlertProofError.invalid }
+        return try await confirmMemberSignIn(proof)
+    }
+
+    func signAgentReview(_ proof: MemberAlertSignIn) async throws -> String {
+        guard proof.purpose == .advisory else { throw MemberAlertProofError.invalid }
+        return try await confirmMemberSignIn(proof)
+    }
+
+    private func confirmMemberSignIn(_ proof: MemberAlertSignIn) async throws -> String {
+        guard cluster == .mainnetBeta, appURL.absoluteString == MemberAlertSignIn.appOrigin
+        else { throw MemberAlertProofError.invalid }
+        let id = try WalletDeeplinkProtocol.generateRequestId()
+        return try await withTaskCancellationHandler(operation: {
+            try await withCheckedThrowingContinuation { continuation in
+                do {
+                    let url = try lock.withLock { () throws -> URL in
+                        let now = nowProvider()
+                        guard !Task.isCancelled else { throw MemberAlertProofError.cancelled }
+                        guard proof.canSign(now: now) else { throw MemberAlertProofError.expired }
+                        guard pendingAlert == nil, pendingConnectWaiter == nil, pendingSignWaiter == nil,
+                              (metadataStore.load().pendingRequest?.expiresAtMs ?? 0) <= now
+                        else { throw MemberAlertProofError.busy }
+                        usedAlertNonces = usedAlertNonces.filter { $0.value > now }
+                        guard usedAlertNonces[proof.nonce] == nil, let meta = activeSessionMeta,
+                              meta.publicKey == proof.address, let wallet = meta.wallet,
+                              let key = try? Base58.decode(meta.dappEncryptionPublicKeyB58),
+                              let bundle = loadSecretBundle(), let shared = Data(base64Encoded: bundle.sharedSecretB64)
+                        else { throw MemberAlertProofError.invalid }
+                        let built = try WalletDeeplinkProtocol.buildMemberAlertURL(
+                            proof: proof, wallet: wallet, dappPublicKey: key, sharedSecret: shared,
+                            session: bundle.sessionToken, requestId: id, limits: limits
+                        )
+                        usedAlertNonces[proof.nonce] = proof.expiresAt
+                        let wait = min(max(requestTTLMs, 1), proof.issuedAt + 300_000 - now)
+                        let expiry = Task { [weak self] in
+                            do { try await Task.sleep(nanoseconds: UInt64(wait) * 1_000_000) }
+                            catch { return }
+                            self?.cancelAlert(id: id, reason: .expired)
+                        }
+                        pendingAlert = AlertRoundTrip(
+                            id: id, wallet: wallet, session: meta, proof: proof, outboundNonce: built.nonce,
+                            expiresAt: now + wait, continuation: continuation, expiry: expiry
+                        )
+                        return built.url
+                    }
+                    Task { @MainActor in
+                        guard self.lock.withLock({ self.pendingAlert?.id == id }) else { return }
+                        if !(await self.urlOpener.open(url)) {
+                            self.cancelAlert(id: id, reason: .unavailable)
+                        }
+                    }
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }, onCancel: { self.cancelAlert(id: id) })
+    }
+
+    private func cancelAlert(id: String? = nil, reason: MemberAlertProofError = .cancelled) {
+        let trip = lock.withLock { () -> AlertRoundTrip? in
+            guard let trip = pendingAlert, id == nil || trip.id == id else { return nil }
+            pendingAlert = nil
+            return trip
+        }
+        trip?.expiry.cancel()
+        trip?.continuation.resume(throwing: reason)
+    }
+
+    private func handleAlertRedirect(_ url: URL, route: WalletRedirectRoute, now: Int64) -> WalletRedirectDisposition {
+        let pending = lock.withLock { () -> AlertRoundTrip? in
+            guard let trip = pendingAlert, trip.id == route.requestId, trip.wallet == route.wallet else { return nil }
+            pendingAlert = nil
+            return trip
+        }
+        guard let trip = pending else { return .ignored }
+        trip.expiry.cancel()
+        guard now < trip.expiresAt, trip.proof.canSign(now: now) else {
+            trip.continuation.resume(throwing: MemberAlertProofError.expired)
+            return .expired
+        }
+        guard let bundle = loadSecretBundle(), let key = Data(base64Encoded: bundle.sharedSecretB64),
+              let signature = try? WalletDeeplinkProtocol.memberAlertSignature(
+                url: url, proof: trip.proof, sharedSecret: key, outboundNonce: trip.outboundNonce
+              ), lock.withLock({ activeSessionMeta == trip.session })
+        else {
+            trip.continuation.resume(throwing: MemberAlertProofError.invalid)
+            return .handledFailure(.alerts, "Sign-in could not be verified. Review the request and try again.")
+        }
+        trip.continuation.resume(returning: signature)
+        return .handledSuccess(.alerts)
     }
 
     private func loadSecretBundle() -> WalletSessionSecretBundle? {

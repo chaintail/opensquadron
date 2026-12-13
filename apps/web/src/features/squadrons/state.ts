@@ -3,7 +3,7 @@
  * A lagging second endpoint (`EndpointBehindError`) maps to checking/loading or stale with
  * automatic re-check, never to "not a Squads multisig", "did not load" or an empty list.
  */
-import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
+import { isEndpointBehindError, isNotFoundError } from "../../data/live/errors.ts";
 import type { PendingCreated } from "./book.ts";
 
 export interface SquadronsListState {
@@ -50,7 +50,7 @@ export function classifyExtraRow(input: {
 }
 
 export interface PreviewState {
-  kind: "loading" | "invalid" | "ready";
+  kind: "loading" | "invalid" | "error" | "ready";
   autoRecheck: boolean;
 }
 
@@ -61,7 +61,10 @@ export function classifyPreview(input: {
 }): PreviewState {
   if (input.isError && isEndpointBehindError(input.error)) return { kind: "loading", autoRecheck: true };
   if (input.isPending) return { kind: "loading", autoRecheck: false };
-  if (input.isError) return { kind: "invalid", autoRecheck: false };
+  if (input.isError) {
+    const invalidAccount = input.error instanceof Error && /^Invalid (Squads owner|Multisig discriminator): /.test(input.error.message);
+    return { kind: invalidAccount || isNotFoundError(input.error) ? "invalid" : "error", autoRecheck: false };
+  }
   return { kind: "ready", autoRecheck: false };
 }
 

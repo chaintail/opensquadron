@@ -80,7 +80,7 @@ export function splitClients(list: readonly PairedClient[]): { apps: PairedClien
   return { apps: list.filter((c) => c.mode === "oauth"), codes: list.filter((c) => c.mode === "local") };
 }
 
-export const SCOPE_WORDS: Record<PairedClientScope, string> = { read: "Read", write: "Write" };
+export const SCOPE_WORDS: Record<PairedClientScope, string> = { read: "Read", write: "Propose" };
 
 /** "3 Dec 14:02": the date is always shown, 24-hour clock. `timeZone` defaults to the device's. */
 export function pairedAt(at: number, timeZone?: string): string {

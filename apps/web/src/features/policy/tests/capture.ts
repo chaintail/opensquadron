@@ -5,8 +5,7 @@
  *
  * Writes `<id>-<frame>-day-<state>.png` for the spec's render set (docs/design/screens/cut23/S23-policy.md,
  * "Renders") to the directory, by default /tmp/claude-1000/opensquadron-shots/WEB-18. Starts its own
- * Vite dev server and drives Chrome (CHROME, default /usr/bin/google-chrome). Night renders wait for
- * the night palette in packages/ui-tokens.
+ * Vite dev server and drives Chrome (CHROME, default /usr/bin/google-chrome). The wallet is isolated to the offline test harness.
  */
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
@@ -44,6 +43,7 @@ async function open(browser: Browser, f: Frame, state: string, extra = ""): Prom
   const context = await browser.newContext({ viewport: { width: f.width, height: f.height }, deviceScaleFactor: f.scale, isMobile: f.width < 900, hasTouch: f.width < 900 });
   const page = await context.newPage();
   page.on("pageerror", (e) => console.error(`[${state} ${f.name}] page error: ${e.message}`));
+  await page.route(url => url.hostname !== "localhost", route => route.abort());
   await page.goto(`${BASE}?state=${state}${extra}`);
   await page.getByTestId("s23").waitFor();
   return page;
@@ -68,7 +68,7 @@ async function main(): Promise<void> {
   try {
     for (const f of [DESKTOP, PHONE].filter((x) => !process.env.FRAME || x.name === process.env.FRAME)) {
       // States that need no interaction.
-      for (const state of ["default", "allhold", "empty", "error", "loading", "watch", "nonmember", "agentold", "wrongperm"]) {
+      for (const state of ["default", "allhold", "empty", "error", "loading", "watch", "nonmember", "pending", "expired", "wrongperm"]) {
         const page = await open(browser, f, state);
         await settle(page, state);
         await shot(page, `S23-${f.name}-day-${state}.png`, true);
@@ -101,9 +101,21 @@ async function main(): Promise<void> {
         await page.getByTestId("s23-field-maxSingleAssetPct").fill("55");
         await page.getByTestId("s23-field-hedgeBand-SOL-min").fill("50");
         await page.getByTestId("s23-sign").click();
-        await page.getByTestId("s23-hold").waitFor();
+        const login = page.getByTestId("member-sign-hold");
+        await page.locator('[data-testid="member-sign-hold"]:enabled').waitFor();
+        await shot(page, `S23-${f.name}-day-sign-in.png`);
+        await login.focus();
+        await page.keyboard.down("Space");
+        try {
+          await page.getByTestId("member-sign-in").waitFor({ state: "detached" });
+        } finally {
+          await page.keyboard.up("Space");
+        }
+        await page.getByTestId("s23-sign").click();
+        await page.locator('[data-testid="s23-hold"]:enabled').waitFor();
         await page.waitForTimeout(600);
         await shot(page, `S23-${f.name}-day-sign.png`);
+        await page.getByTestId("s23-hold").scrollIntoViewIfNeeded();
         const box = (await page.getByTestId("s23-hold").boundingBox())!;
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.down();

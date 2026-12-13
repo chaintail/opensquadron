@@ -110,6 +110,7 @@ function ms(el: Element, name: string, fallback: number): number {
 export function Sheet({ open, onClose, dismissible = true, label, testId, ...surface }: SheetProps): ReactElement {
   const dlg = useRef<HTMLDialogElement | null>(null);
   const dragClosed = useRef(false);
+  const cancelDrag = useRef<(() => void) | null>(null);
   const opening = useRef(0);
   const close = useRef(onClose);
   close.current = onClose;
@@ -119,14 +120,12 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
   useEffect(() => {
     const d = dlg.current;
     if (!d) return;
-    const root = document.documentElement;
-    if (open && !d.open) {
+    if (open && (!d.open || d.classList.contains("is-closing"))) {
       d.classList.remove("is-closing", "is-dragging");
       markSettled(d, false);
       const p = d.querySelector<HTMLElement>(".os-sheet__panel");
       if (p) p.style.transform = "";
-      d.showModal();
-      root.style.overflow = "hidden";
+      if (!d.open) d.showModal();
       // The entrance animations exist once the open styles apply: look on the next frame. No
       // cleanup cancels this (a second effect pass finds the dialog open and skips this branch);
       // the serial drops a look that a close or a later open has overtaken.
@@ -140,7 +139,6 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
     }
     if (!open && d.open) {
       opening.current++;
-      root.style.overflow = "";
       if (dragClosed.current) {
         dragClosed.current = false;
         d.close();
@@ -157,13 +155,15 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
     return undefined;
   }, [open]);
 
-  useEffect(() => () => void (document.documentElement.style.overflow = ""), []);
+  // An in-flight wallet request can make the sheet non-dismissible during a drag
+  // or its exit animation. Neither the pointer nor a deferred callback may close it.
+  useEffect(() => () => cancelDrag.current?.(), [open, dismissible]);
 
   const onGrab = (e: PointerEventLike) => {
     const d = dlg.current;
     const panel = d?.querySelector<HTMLElement>(".os-sheet__panel");
     const handle = e.currentTarget as HTMLElement | null;
-    if (!d || !panel || !handle || !canDismiss.current) return;
+    if (!d || !panel || !handle || !canDismiss.current || cancelDrag.current || d.classList.contains("is-closing")) return;
     e.preventDefault();
     handle.setPointerCapture(e.pointerId);
     d.classList.add("is-dragging");
@@ -172,6 +172,7 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
     const samples: { y: number; t: number }[] = [{ y: e.clientY, t: e.timeStamp }];
     let dy = 0;
     const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId || !canDismiss.current) return;
       const raw = ev.clientY - y0;
       dy = raw >= 0 ? raw : raw / 4; // resists upward
       panel.style.transition = "none";
@@ -179,10 +180,25 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
       samples.push({ y: ev.clientY, t: ev.timeStamp });
       while (samples.length > 2 && ev.timeStamp - (samples[0]?.t ?? 0) > 80) samples.shift();
     };
-    const up = () => {
+    let finish: ReturnType<typeof setTimeout> | undefined;
+    const detach = () => {
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", up);
       handle.removeEventListener("pointercancel", up);
+    };
+    const reset = () => {
+      detach();
+      if (finish !== undefined) clearTimeout(finish);
+      cancelDrag.current = null;
+      d.classList.remove("is-dragging");
+      panel.style.transition = "";
+      panel.style.opacity = "";
+      panel.style.transform = "";
+    };
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      if (!canDismiss.current || ev.type === "pointercancel") { reset(); return; }
+      detach();
       const a = samples[0];
       const b = samples[samples.length - 1];
       const velocity = a && b && b.t > a.t ? (b.y - a.y) / (b.t - a.t) : 0;
@@ -194,16 +210,19 @@ export function Sheet({ open, onClose, dismissible = true, label, testId, ...sur
         panel.style.transition = `transform ${Math.round(duration)}ms var(--motion-ease-out), opacity ${Math.round(duration)}ms linear`;
         panel.style.transform = `translateY(${Math.round(height)}px)`;
         panel.style.opacity = "0";
-        dragClosed.current = true;
-        setTimeout(() => {
-          panel.style.opacity = "";
+        finish = setTimeout(() => {
+          reset();
+          if (!canDismiss.current || !d.open || !d.isConnected) return;
+          dragClosed.current = true;
           close.current();
         }, duration);
       } else {
+        cancelDrag.current = null;
         panel.style.transition = `transform ${ms(d, "--motion-normal", 220)}ms var(--motion-ease-out)`;
         panel.style.transform = "translateY(0px)";
       }
     };
+    cancelDrag.current = reset;
     handle.addEventListener("pointermove", move);
     handle.addEventListener("pointerup", up);
     handle.addEventListener("pointercancel", up);

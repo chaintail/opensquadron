@@ -382,8 +382,19 @@
   color: var(--color-verdict-stop);
 }
 .pl-error b {
-  flex: 1;
+  flex: 1 1 15rem;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pl-error__actions {
+  display: flex;
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+.pl-error__actions .os-btn,
+.pl-why .os-btn {
+  min-height: 44px;
 }
 
 /* ---------- edit mode ---------- */
@@ -517,9 +528,86 @@
   width: var(--layout-icon-small);
   height: var(--layout-icon-small);
 }
+.pl-dock > .pl-toast {
+  position: absolute;
+  bottom: calc(100% + var(--spacing-2));
+}
+
+/* ---------- pending version and rule review ---------- */
+.pl-pending {
+  display: grid;
+  min-width: 0;
+  gap: var(--spacing-3);
+  padding: var(--layout-card-padding);
+}
+.pl-pending__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  justify-content: space-between;
+}
+.pl-pending h2, .pl-pending p, .pl-diff p, .pl-approval, .pl-sign p {
+  margin: 0;
+}
+.pl-pending > p, .pl-approval, .pl-proof .os-t-caption, .pl-diff dt, .pl-diff dd span {
+  color: var(--color-text-secondary);
+}
+.pl-diff dl {
+  display: grid;
+  margin: 0;
+}
+.pl-diff dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  align-items: baseline;
+  column-gap: var(--spacing-3);
+  padding-block: var(--spacing-2);
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.pl-diff dd {
+  margin: 0;
+  text-align: right;
+  white-space: normal;
+}
+.pl-diff dd, .pl-diff dt, .pl-proof, .pl-sign__list, .pl-sign__failed, .pl-price__head > * {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.pl-proof summary, .pl-diff summary {
+  min-height: var(--layout-touch-target);
+  align-content: center;
+  cursor: pointer;
+}
+.pl-proof summary:focus-visible, .pl-diff summary:focus-visible {
+  outline: var(--stroke-strip-edge) solid var(--color-text-primary);
+}
+.pl-proof p + p {
+  margin-top: var(--spacing-1);
+}
+.pl-proof pre {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.pl-refresh {
+  display: flex;
+  justify-content: flex-end;
+}
+.pl-pending > .pl-diff + .pl-proof {
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.pl-pending .pl-proof {
+  padding-bottom: var(--spacing-1);
+}
+@media (min-width: 900px) {
+  .pl-pending .pl-diff dl > div {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
+  }
+}
 
 /* ---------- sign sheet ---------- */
 .pl-sign {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-4);
@@ -561,6 +649,11 @@
 }
 
 /* ---------- skeleton: the real parts with their words hidden ---------- */
+.pl-prices.is-skel .pl-price__head > :first-child { width: 3ch; }
+.pl-prices.is-skel .pl-price__head > :nth-child(2) { width: 7ch; }
+.pl-prices.is-skel .pl-price__head > :last-child { width: 12ch; }
+.pl-prices.is-skel .pl-price__pool { width: 14ch; }
+.pl-prices.is-skel .pl-sk,
 .s23[aria-busy="true"] :is(.pl-sk, .pl-rule__name, .pl-rule__cur, .pl-rule__lim, .pl-summary__text, .pl-summary__at, .pl-version h2, .pl-version__list dd, .pl-price__head > *, .pl-price__pool, .pl-prices .os-src) {
   color: transparent !important;
   background: var(--color-surface-sunken);

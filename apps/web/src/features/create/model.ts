@@ -7,7 +7,10 @@ import type { Address, CreateSquadronArgs, Exact, Finding, SquadronSnapshot } fr
 import { checkApprovedUnexecuted, checkControlled, checkSpendingLimits, checkThreshold, checkTimeLock } from "@opensquadron/squads";
 import { multisigPda, sha256Hex, vaultPda } from "@opensquadron/txcheck";
 import { isAddress } from "../../app/address.ts";
+import { isWalletKey } from "./walletKey.ts";
 import { ADDED, WORDS } from "./words.ts";
+
+export { isWalletKey };
 
 /** Squads stores the time lock in 4 bytes; its program refuses more than three months. */
 export const MAX_LOCK_SEC = 7_776_000;
@@ -56,15 +59,20 @@ export function defaultForm(): Form {
 
 // ---------- members ----------
 
-export type RowRead = { kind: "empty" } | { kind: "bad" } | { kind: "duplicate" } | { kind: "ok"; key: Address };
+export type RowRead = { kind: "empty" | "bad" | "duplicate" | "unusable" } | { kind: "ok"; key: Address };
+
+// Ignore surrounding ASCII whitespace only. Never join fragments of different addresses.
+const clean = (text: string) => text.replace(/^[ \r\n\t]+|[ \r\n\t]+$/g, "");
 
 /** What a row's text is: nothing yet, not an address, a key already in the list, or a member. */
 export function readRow(form: Form, row: MemberRow, you: Address | null): RowRead {
-  const text = row.key.trim();
-  if (text === "") return { kind: "empty" };
+  if (row.key.length > 96) return { kind: "bad" };
+  const text = clean(row.key);
+  if (text === "") return row.key === "" ? { kind: "empty" } : { kind: "bad" };
   if (!isAddress(text)) return { kind: "bad" };
   if (text === you) return { kind: "duplicate" };
-  const first = form.rows.find((r) => r.key.trim() === text);
+  if (!isWalletKey(text)) return { kind: "unusable" };
+  const first = form.rows.find((r) => r.key.length <= 96 && clean(r.key) === text);
   if (first && first.id !== row.id) return { kind: "duplicate" };
   return { kind: "ok", key: text };
 }
@@ -90,10 +98,32 @@ export function membersOf(form: Form, you: Address | null): Member[] {
 
 /** The first row that is not valid, if any: it blocks creating. */
 export function rowsInvalid(form: Form, you: Address | null): boolean {
+  if (form.rows.length >= MAX_MEMBERS) return true;
   return form.rows.some((r) => {
     const k = readRow(form, r, you).kind;
-    return k === "bad" || k === "duplicate";
+    return k === "empty" ? form.rows.length > 1 : k !== "ok";
   });
+}
+
+export type ImportResult = { ok: true; form: Form; count: number } | { ok: false; error: string };
+
+/** Atomic import. Fill existing blanks before creating rows. Preserve manually assigned permissions. */
+export function importMembers(form: Form, you: Address | null, input: string): ImportResult {
+  if (input.length > 1024) return { ok: false, error: "This list is too long. Use up to 15 wallet addresses." };
+  const keys = clean(input).split(/,|\r?\n/).map(clean);
+  const rows = [...form.rows];
+  let nextId = form.nextId;
+  const seen = new Set([you, ...rows.map((row) => clean(row.key)).filter(Boolean)]);
+  for (const [i, key] of keys.entries()) {
+    if (!isWalletKey(key)) return { ok: false, error: `Check address ${i + 1}. Paste one wallet address per line.` };
+    if (seen.has(key)) return { ok: false, error: `Address ${i + 1} is already on the list.` };
+    const blank = rows.findIndex((row) => clean(row.key) === "");
+    if (blank >= 0) rows[blank] = { ...rows[blank]!, key };
+    else if (rows.length < MAX_MEMBERS - 1) rows.push({ ...newRow(nextId++), key });
+    else return { ok: false, error: "A squadron can start with up to 16 members, including you." };
+    seen.add(key);
+  }
+  return { ok: true, form: { ...form, rows, nextId }, count: keys.length };
 }
 
 export function voters(members: readonly Member[]): number {
@@ -103,6 +133,10 @@ export function voters(members: readonly Member[]): number {
 /** A column of chips with nobody in it cannot make a squadron that works. */
 export function everyRoleCovered(members: readonly Member[]): boolean {
   return members.some((m) => m.initiate) && members.some((m) => m.vote) && members.some((m) => m.execute);
+}
+
+export function canParticipate(m: Member): boolean {
+  return m.initiate || m.vote || m.execute;
 }
 
 /** The default is a majority of the voters: 1 of 1, 2 of 2, 2 of 3, 3 of 4. */
@@ -122,9 +156,10 @@ export function thresholdOf(form: Form, members: readonly Member[]): number {
 export type Lock = { ok: true; seconds: number } | { ok: false };
 
 export function lockOf(form: Form): Lock {
-  if (form.lock !== "custom") return { ok: true, seconds: Number(form.lock) };
-  const text = form.customSeconds.trim();
-  if (!/^\d{1,7}$/.test(text)) return { ok: false };
+  if (form.lock !== "custom") return ["60", "3600", "86400"].includes(form.lock)
+    ? { ok: true, seconds: Number(form.lock) } : { ok: false };
+  const text = form.customSeconds;
+  if (!/^(?:0|[1-9][0-9]{0,6})$/.test(text)) return { ok: false };
   const seconds = Number(text);
   return seconds > MAX_LOCK_SEC ? { ok: false } : { ok: true, seconds };
 }
@@ -141,9 +176,12 @@ export function lockText(seconds: number): string {
 // ---------- what the builder gets, and the hash of what was shown ----------
 
 export function createArgs(form: Form, creator: Address): CreateSquadronArgs | null {
+  if (!isWalletKey(creator) || rowsInvalid(form, creator)) return null;
   const members = membersOf(form, creator);
   const lock = lockOf(form);
-  if (!lock.ok || members.length === 0) return null;
+  if (!lock.ok || !everyRoleCovered(members) || !members.every(canParticipate)) return null;
+  if (form.threshold !== null && (!Number.isInteger(form.threshold) || form.threshold !== thresholdOf(form, members))) return null;
+  if (form.rent !== "vault0" && form.rent !== "none") return null;
   return {
     creator,
     members: members.map((m) => ({ key: m.key, initiate: m.initiate, vote: m.vote, execute: m.execute, kind: "human" as const })),
@@ -246,7 +284,8 @@ function thresholdEvidence(f: Finding, t: number, members: readonly Member[]): s
   const executors = members.filter((m) => m.execute).length;
   if (f.verdict === "pass") return WORDS.evidence.h2(t, n);
   if (executors === 0) return ADDED.noExecutor;
-  if (t === 1 && n > 1) return WORDS.thresholdAlone(t, n);
+  if (t === 1 && n > 1) return members.some((m) => m.vote && m.initiate && m.execute)
+    ? WORDS.thresholdAlone(t, n) : "One vote is enough to approve a proposal.";
   if (t === 1 && n === 1) return ADDED.oneApprover;
   if (t < Math.ceil(n / 2)) return ADDED.lessThanMajority(t, n);
   return ADDED.oneExecutor;
@@ -263,10 +302,16 @@ export function healthOf(form: Form, you: Address | null, now: number): HealthRo
   const h3 = checkControlled(snapshot, options);
   const h4 = checkSpendingLimits(snapshot, options);
   const h5 = checkApprovedUnexecuted(snapshot, [], options);
+  const issue = !everyRoleCovered(members) ? ADDED.needEach
+    : members.some((m) => !canParticipate(m)) ? ADDED.needsRole
+    : form.threshold !== null && form.threshold > voters(members) ? ADDED.needVoters
+    : null;
   return [
-    { id: "h1", name: WORDS.checkNames.h1, mark: mark(h1), evidence: h1.verdict === "pass" ? WORDS.evidence.h1(lockText(snapshot.timeLockSec)) : WORDS.noWait },
-    voters(members) === 0
-      ? { id: "h2", name: WORDS.checkNames.h2, mark: "stop", evidence: ADDED.needEach }
+    lockOf(form).ok
+      ? { id: "h1", name: WORDS.checkNames.h1, mark: mark(h1), evidence: h1.verdict === "pass" ? WORDS.evidence.h1(lockText(snapshot.timeLockSec)) : WORDS.noWait }
+      : { id: "h1", name: WORDS.checkNames.h1, mark: "stop", evidence: ADDED.badSeconds },
+    issue
+      ? { id: "h2", name: WORDS.checkNames.h2, mark: "stop", evidence: issue }
       : { id: "h2", name: WORDS.checkNames.h2, mark: mark(h2), evidence: thresholdEvidence(h2, t, members) },
     { id: "h3", name: WORDS.checkNames.h3, mark: mark(h3), evidence: WORDS.evidence.h3 },
     { id: "h4", name: WORDS.checkNames.h4, mark: mark(h4), evidence: WORDS.evidence.h4 },

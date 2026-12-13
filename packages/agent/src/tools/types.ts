@@ -8,6 +8,15 @@ import type {
 } from "@opensquadron/contracts";
 import type { AgentRunOption, NamedReading, PolicyEvaluation } from "@opensquadron/contracts/agentic";
 import type { PolicyInputs } from "@opensquadron/policy";
+import type { IdleVenueEquity } from "@opensquadron/risk";
+
+export interface VenueRead {
+  positions: PerpPosition[];
+  observedAt: UnixMs;
+  sourceAt?: UnixMs;
+  /** Verified quote equity without an open leg. Never a vault balance or a tradable position. */
+  idleEquity?: readonly IdleVenueEquity[];
+}
 
 /** Where the treasury is read from: the squadron, its vault holdings and its venue positions, all from chain. */
 export interface TreasurySource {
@@ -15,6 +24,9 @@ export interface TreasurySource {
   /** Vault holdings with raw amounts. Any price they carry is replaced by the tools' own reading. */
   balances(snapshot: SquadronSnapshot): Promise<ValuedBalance[]>;
   positions(snapshot: SquadronSnapshot): Promise<PerpPosition[]>;
+  /** Preserve source observations across concurrent account reads, including empty balances. */
+  balancesWithEvidence?(snapshot: SquadronSnapshot): Promise<{ balances: ValuedBalance[]; observedAt: UnixMs }>;
+  positionsWithEvidence?(snapshot: SquadronSnapshot): Promise<VenueRead>;
 }
 
 /** One read of the treasury. */
@@ -22,6 +34,7 @@ export interface TreasuryRead {
   snapshot: SquadronSnapshot;
   balances: ValuedBalance[];
   positions: PerpPosition[];
+  idleEquity?: readonly IdleVenueEquity[];
   observedAt: UnixMs;
 }
 
@@ -51,7 +64,7 @@ export interface ToolsConfig {
   hedgeSlippageBps?: number;
   /** Leverage of a new hedge, capped by the market's maximum. Default 2. */
   hedgeLeverage?: Exact;
-  /** Oldest reading or pool row the sizers act on, in ms. Default 120000. */
+  /** Oldest reading or pool row the sizers act on, in ms. Maximum and default 60000. */
   maxAgeMs?: number;
 }
 

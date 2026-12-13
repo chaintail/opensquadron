@@ -14,10 +14,11 @@
  *   is available, write failures (such as quota errors) fail explicitly instead of silently falling
  *   back to memory-only broadcasting.
  */
+import type { Network } from "../../app/settings.ts";
 import type { Address, Sig, SignatureStatus, U64 } from "@opensquadron/contracts";
 import { decodeBase58, isAddress } from "../../app/address.ts";
-import { SHEET_ACTIONS } from "./engine.ts";
-import type { SheetAction, SigningRead } from "./engine.ts";
+import { SHEET_ACTIONS, type SheetAction } from "./actions.ts";
+import type { SigningRead } from "./engine.ts";
 import { errorMessage } from "../../app/readError.ts";
 
 export const PENDING_STORAGE_PREFIX = "opensquadron.sign.pending.v1";
@@ -60,6 +61,8 @@ export interface PersistedPendingRecord {
   signature: Sig;
   lastValidBlockHeight: number;
   createdAt: number;
+  /** Absent only on older receipts. Never infer a network from the active settings. */
+  network?: Network;
 }
 
 /** Explicit record of a decided signature so other tabs can distinguish settlement from deletion. */
@@ -82,9 +85,13 @@ export interface PendingEntry {
   signature: Sig;
   lastValidBlockHeight: number;
   createdAt: number;
+  /** Absent only on older receipts. Never infer a network from the active settings. */
+  network?: Network;
   read?: SigningRead;
   /** Present while the broadcast or dual-endpoint status check is actively running in this tab. */
   active?: Promise<SettlementOutcome>;
+  /** A second sheet joining this exact in-memory decision must not clear a later receipt. */
+  settled?: boolean;
   /** Last status message when undecided. */
   message?: string;
   /** True when this entry was successfully persisted to browser storage. */
@@ -318,8 +325,12 @@ function parseBucketInternal(raw: string | null, scope: BucketScope): ParseBucke
     if (typeof r.createdAt !== "number" || !Number.isSafeInteger(r.createdAt) || r.createdAt < 0) {
       return { status: "corrupt", reason: "Saved pending signing record has an invalid creation timestamp." };
     }
+    if (r.network !== undefined && r.network !== "devnet" && r.network !== "mainnet-beta") {
+      return { status: "corrupt", reason: "Saved pending signing record has an invalid network." };
+    }
     records.push({
       v: 1,
+      ...(r.network ? { network: r.network } : {}),
       multisig: r.multisig,
       index: r.index,
       action: r.action,
@@ -465,6 +476,7 @@ function toPersisted(entry: PendingEntry): PersistedPendingRecord {
     signature: entry.signature,
     lastValidBlockHeight: entry.lastValidBlockHeight,
     createdAt: entry.createdAt,
+    ...(entry.network ? { network: entry.network } : {}),
   };
 }
 
@@ -544,6 +556,11 @@ function sameEntryIdentity(
     a.signer === b.signer &&
     a.signature === b.signature
   );
+}
+
+export function sameSavedReceipt(a: PendingEntry, b: PendingEntry): boolean {
+  return sameEntryIdentity(a, b) && a.network === b.network &&
+    a.lastValidBlockHeight === b.lastValidBlockHeight && a.createdAt === b.createdAt;
 }
 
 /**
@@ -825,15 +842,21 @@ export class PendingStore {
       if (parsed.status === "corrupt") {
         return { status: "corrupt", reason: parsed.reason, storageMode: this.storageMode() };
       }
-      if (!diskHit) {
-        diskHit = parsed.records.find((r) => entryConflicts(r, multisig, index, action, signer));
+      const hit = parsed.records.find((r) => entryConflicts(r, multisig, index, action, signer));
+      if (hit && diskHit && sameEntryIdentity(hit, diskHit) && hit.network !== diskHit.network) {
+        return { status: "corrupt", reason: "The saved copies disagree on the network.", storageMode: this.storageMode() };
       }
+      diskHit ??= hit;
     }
 
     const storageMode = this.storageMode();
 
     if (diskHit) {
       if (memHit && sameEntryIdentity(memHit, diskHit)) {
+        if (memHit.network !== diskHit.network || memHit.lastValidBlockHeight !== diskHit.lastValidBlockHeight ||
+            memHit.createdAt !== diskHit.createdAt) {
+          return { status: "corrupt", reason: "The saved network or receipt details changed.", storageMode };
+        }
         memHit.persisted = true;
         return { status: "found", entry: memHit, storageMode };
       }
@@ -849,6 +872,7 @@ export class PendingStore {
         signature: diskHit.signature,
         lastValidBlockHeight: diskHit.lastValidBlockHeight,
         createdAt: diskHit.createdAt,
+        ...(diskHit.network ? { network: diskHit.network } : {}),
         persisted: true,
       };
       this.#upsertMemory(hydrated);
@@ -926,6 +950,7 @@ export class PendingStore {
         signature: persisted.conflict.signature,
         lastValidBlockHeight: persisted.conflict.lastValidBlockHeight,
         createdAt: persisted.conflict.createdAt,
+        ...(persisted.conflict.network ? { network: persisted.conflict.network } : {}),
         persisted: true,
       };
       this.#upsertMemory(hydrated);
@@ -948,6 +973,61 @@ export class PendingStore {
     }
   }
 
+  /** Confirm the exact receipt again on both sides of a status check. Older tabs
+   * can keep just one copy of a combined vote and execution. Never retire a
+   * replacement, a changed height or a different network under the same key. */
+  matchesReceipt(entry: PendingEntry): boolean {
+    return this.#memory.includes(entry) && this.#storedMatches(entry);
+  }
+
+  #storedMatches(entry: PendingEntry): boolean {
+    const storage = this.#getStorage();
+    if (!storage) return !entry.persisted;
+    try {
+      let found = false;
+      for (const target of targetsForEntry(entry)) {
+        const parsed = parseBucketInternal(storage.getItem(target.pendingKey), target.scope);
+        if (parsed.status === "corrupt") return false;
+        for (const record of parsed.records) {
+          if (!entryConflicts(record, entry.multisig, entry.index, entry.action, entry.signer)) continue;
+          if (!sameSavedReceipt(record, entry)) return false;
+          found = true;
+        }
+      }
+      return found || !entry.persisted;
+    } catch { return false; }
+  }
+
+  /** Discovery must never call lookup(), which can repair storage or hydrate a signing session. */
+  savedItem(key: string): string | null {
+    if (!key.startsWith(PENDING_STORAGE_PREFIX + ":") && !key.startsWith(PENDING_TOMBSTONE_PREFIX + ":")) {
+      throw new Error("Unknown receipt key");
+    }
+    const storage = this.#getStorage();
+    if (!storage) throw new Error("Storage unavailable");
+    return storage.getItem(key);
+  }
+
+  /** An active sheet, unsent transaction or replaced receipt always owns its own decision. */
+  canRecover(record: PersistedPendingRecord): boolean {
+    return this.#memory.every(entry =>
+      !entryConflicts(entry, record.multisig, record.index, record.action, record.signer) ||
+      (!!entry.persisted && !entry.active && !entry.settled && entry.unsentSignedB64 === undefined && sameSavedReceipt(entry, record)));
+  }
+
+  /** Call under the existing action lock after both providers agree on a saved receipt. */
+  retireRecovered(record: PersistedPendingRecord, outcome: "confirmed" | "failed" | "expired"): boolean {
+    const storage = this.#getStorage();
+    if (!storage || !this.canRecover(record) || !this.#storedMatches({ ...record, persisted: true })) return false;
+    this.#clear(record, outcome, this.#now(), record);
+    try {
+      return targetsForEntry(record).every(target => {
+        const remaining = parseBucketInternal(storage.getItem(target.pendingKey), target.scope);
+        return remaining.status === "ok" && !remaining.records.some(r => sameEntryIdentity(r, record));
+      });
+    } catch { return false; }
+  }
+
   /**
    * Clears a decided pending entry after writing an explicit settlement tombstone.
    * Writes the tombstone BEFORE removing the pending key so no window exists where the pending key
@@ -958,7 +1038,15 @@ export class PendingStore {
     outcome: SettlementDecisionKind = "confirmed",
     nowMs?: number,
   ): void {
-    const t = nowMs ?? this.#now();
+    this.#clear(entry, outcome, nowMs ?? this.#now());
+  }
+
+  #clear(
+    entry: Pick<PendingEntry, "multisig" | "index" | "action" | "signer" | "signature">,
+    outcome: SettlementDecisionKind,
+    t: number,
+    recovered?: PersistedPendingRecord,
+  ): void {
     this.#removeFromMemory(entry);
     const s = this.#getStorage();
     if (!s) return;
@@ -999,7 +1087,8 @@ export class PendingStore {
         if (raw === null) return;
         const parsed = parseBucketInternal(raw, target.scope);
         if (parsed.status === "corrupt") return;
-        const remaining = parsed.records.filter((r) => !sameEntryIdentity(r, entry));
+        if (recovered && !parsed.records.some(r => sameSavedReceipt(r, recovered))) return;
+        const remaining = parsed.records.filter((r) => !(recovered ? sameSavedReceipt(r, recovered) : sameEntryIdentity(r, entry)));
         if (remaining.length === 0) s.removeItem(target.pendingKey);
         else s.setItem(target.pendingKey, JSON.stringify(remaining));
       } catch {

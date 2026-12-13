@@ -14,6 +14,8 @@ import { glyph, verdictGlyph } from "./glyphs.ts";
 import { NBSP, absExact, compareExact, decimalParts, isNegative, keepUnits, percent, sumExact, usd, usdParts } from "./exact.ts";
 import { age, clock, countdown, shortKey } from "./time.ts";
 import { describeAction, shortenKeys } from "./words.ts";
+import { isSupportingAction, paymentSummary, paymentUnit } from "../../tools/payments.ts";
+import type { PaymentSummary } from "../../tools/payments.ts";
 import { breachCount, pillText, ruleView } from "./rules.ts";
 import type { RuleView } from "./rules.ts";
 import { checkRow, verdictNumber, worstFirst } from "./checks.ts";
@@ -50,7 +52,6 @@ export const DRAFT_IDLE: DraftUi = { ack: false, phase: "idle", hold: 0 };
 export const LINES_SHOWN = 6;
 const ALLOCATION_SHOWN = 5;
 const FINDINGS_SHOWN = 3;
-const PASSING_RULES_SHOWN = 3;
 const EXPOSURE_SHOWN = 4;
 const PATTERNS = ["solid", "hatch", "cross", "dots", "lines", "open"];
 
@@ -68,6 +69,7 @@ export function safeHref(raw: string | undefined): string | undefined {
   if (!raw) return undefined;
   try {
     const u = new URL(raw);
+    if (u.username || u.password) return undefined;
     if (u.protocol === "https:") return u.href;
     if (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1")) return u.href;
   } catch {
@@ -143,19 +145,70 @@ function section(label: string | null, ...children: Child[]): VNode {
   return h("section", { class: "block" }, label === null ? null : h("h2", { class: "placard type-placard" }, label), ...children);
 }
 
-/** One decoded line per entry, folded after `LINES_SHOWN` with "+N more". */
+/** One line per decoded entry for non-payment proposals and ordinary single sends. */
 export function actionLines(actions: readonly DecodedAction[], wording: WordingTable): string[] {
   const out: string[] = [];
-  for (const a of actions) for (const line of describeAction(a, wording).lines) out.push(shortenKeys(line));
+  for (const a of actions) {
+    const lines = describeAction(a, wording).lines;
+    if (a.kind === "transfer" && a.asset.mint !== "SOL") {
+      out.push(shortenKeys(lines[0]!), "From token account " + shortKey(a.from), "To token account " + shortKey(a.to));
+    } else out.push(...lines.map(shortenKeys));
+  }
   return out;
 }
 
-const SIDE_ACTIONS = new Set(["compute.budget", "memo", "account.create", "token.account.create"]);
+export function actionTitle(actions: readonly DecodedAction[], wording: WordingTable, summary = paymentSummary(actions)): string {
+  if (summary?.heading) return summary.heading;
+  const main = actions.filter(a => !isSupportingAction(a));
+  const first = main[0] ?? actions[0];
+  if (!first) return "";
+  const title = shortenKeys(describeAction(first, wording).title);
+  return main.length > 1 ? title + " and " + (main.length - 1) + (main.length === 2 ? " other action" : " other actions") : title;
+}
 
-/** The title of the action the person came for: the first that is not housekeeping. */
-export function actionTitle(actions: readonly DecodedAction[], wording: WordingTable): string {
-  const main = actions.find((a) => !SIDE_ACTIONS.has(a.kind)) ?? actions[0];
-  return main ? shortenKeys(describeAction(main, wording).title) : "";
+type PaymentRole = "decodedAccounts" | "addresses" | "requested";
+
+/** Keep each transfer visible, with complete account and mint keys one disclosure away. */
+function paymentBlock(actions: readonly DecodedAction[], summary: PaymentSummary, wording: WordingTable, testid: string,
+  role: PaymentRole = "decodedAccounts"): VNode {
+  const { total, transfers, notes } = summary;
+  if (role === "decodedAccounts" && !summary.heading && actions.length === 1 && total && !total.unit.startsWith("mint ")) {
+    return linesBlock(actionLines(actions, wording), testid);
+  }
+  const rows = transfers.map(a => {
+    const token = a.asset.mint !== "SOL";
+    const requested = token && role === "requested";
+    const name = !token || requested ? "" : role === "decodedAccounts" ? "token account " : "address ";
+    const unit = paymentUnit(a.asset);
+    const amount = keepUnits(a.amount + " " + shortenKeys(unit));
+    return h("li", null, h("details", { class: "payment" },
+      h("summary", { class: "type-body" },
+        h("span", { class: "type-label" }, amount),
+        h("span", { class: "payment-to type-caption" }, " to " + name + shortKey(a.to))),
+      h("div", { class: "payment-keys type-mono-small" },
+        h("div", null, (requested ? "From vault " : "From " + name) + a.from),
+        h("div", null, (requested ? "Requested recipient " : "To " + name) + a.to),
+        token ? h("div", null, "Mint " + a.asset.mint) : null,
+        h("div", null, "Decimals " + a.asset.decimals)),
+      requested ? h("div", { class: "type-caption" }, "Use a wallet or vault address. OpenSquadron checks it before signing.") : null));
+  });
+  const supporting = actions.filter(isSupportingAction);
+  const other = actions.filter(a => a.kind !== "transfer" && !isSupportingAction(a));
+  const describeOther = (action: DecodedAction) => {
+    const d = describeAction(action, wording);
+    return h("div", { class: "payment-other type-body" }, h("div", { class: "type-label" }, shortenKeys(d.title)),
+      ...d.lines.map(line => h("div", null, shortenKeys(line))));
+  };
+  return h("div", { class: "payments", "data-testid": testid },
+    total && transfers.length > 1 ? h("div", { class: "payment-total", "data-testid": testid + "-total" },
+      h("span", { class: "type-caption" }, "Transfer total"),
+      h("span", { class: "type-figure" }, keepUnits(total.amount + " " + shortenKeys(total.unit)))) : null,
+    ...notes.map(note => h("div", { class: "type-caption" }, note)),
+    h("ol", { class: "payment-list" }, ...rows),
+    ...other.map(describeOther),
+    supporting.length ? h("details", { class: "payment supporting" },
+      h("summary", { class: "type-caption" }, "Setup and notes (" + supporting.length + ")"),
+      ...supporting.map(describeOther)) : null);
 }
 
 function linesBlock(lines: readonly string[], testid: string): VNode {
@@ -194,13 +247,14 @@ export const FLAG_TITLES: Record<RiskCode, string> = {
 };
 
 
-function flagsBlock(flags: readonly RiskFlag[]): VNode | null {
+function flagsBlock(flags: readonly RiskFlag[], recorded = false): VNode | null {
   if (flags.length === 0) return null;
   return h(
     "ul",
     { class: "flags", "data-testid": "c2-flags" },
     ...flags.map((f) =>
-      h("li", { class: `flag flag-${f.severity === "danger" ? "stop" : "review"}`, "data-testid": `c2-flag-${f.code}` }, verdictGlyph(f.severity === "danger" ? "stop" : "review"), h("span", { class: "type-label" }, FLAG_TITLES[f.code] ?? f.code)),
+      h("li", { class: `flag flag-${f.severity === "danger" ? "stop" : "review"}`, "data-testid": `c2-flag-${f.code}` }, verdictGlyph(f.severity === "danger" ? "stop" : "review"),
+        h("span", { class: "type-label" }, recorded && f.code === "AGENT_CONFIG_PROPOSAL" ? "Proposer role unknown" : FLAG_TITLES[f.code] ?? f.code)),
     ),
   );
 }
@@ -303,7 +357,9 @@ export function treasuryView(d: TreasuryCard, env: CardEnv): VNode {
 export function kindWord(d: Pick<ProposalCard, "proposalKind" | "actions">): string {
   if (d.proposalKind === "config") return "Settings change";
   if (d.proposalKind === "batch") return "Batch";
-  const main = d.actions.find((a) => !SIDE_ACTIONS.has(a.kind)) ?? d.actions[0];
+  const meaningful = d.actions.filter(a => !isSupportingAction(a));
+  if (meaningful.length > 1) return meaningful.every(a => a.kind === "transfer") ? "Payments" : "Multiple actions";
+  const main = meaningful[0] ?? d.actions[0];
   switch (main?.kind) {
     case "transfer":
       return "Send";
@@ -377,13 +433,41 @@ function formationView(d: ProposalCard, env: CardEnv): VNode {
   );
 }
 
+/** Keep all recorded terms in order, including full addresses. An older
+ * before/after projection cannot supply a historical baseline. */
+function settingsRecord(d: ProposalCard, wording: WordingTable): VNode {
+  const terms = d.actions.flatMap((a, i) => {
+    const description = describeAction(a, wording);
+    const lines = a.kind === "config" && a.before === "" ? description.lines : [];
+    return [
+      ...(d.actions.length > 1 ? [`${i + 1}. ${description.title}`] : []),
+      ...(lines.length ? lines : ["Original details unavailable"]),
+    ];
+  });
+  if (!terms.length) terms.push("Original details unavailable");
+  return h("div", { class: "payments", "data-testid": "c2-actions" },
+    ...terms.map(line => h("div", { class: "type-body" }, shortenKeys(line))),
+    h("details", { class: "payment", "data-testid": "c2-original" },
+      h("summary", { class: "type-caption" }, "Proposer and full details"),
+      h("div", { class: "payment-keys type-mono-small" },
+        h("div", null, "Proposer " + d.creator),
+        ...terms.map(line => h("div", null, line)))));
+}
+
 export function proposalView(d: ProposalCard, env: CardEnv): VNode {
   const verdict = d.verdict;
-  const lines = actionLines(d.actions, env.wording);
+  const payments = paymentSummary(d.actions);
   const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
-  const title = actionTitle(d.actions, env.wording);
+  const title = actionTitle(d.actions, env.wording, payments) || kindWord(d);
   const edge = stripEdge(d);
   const finished = d.status === "executed" || d.status === "rejected" || d.status === "cancelled";
+  // Cards have no stale bit. The decoder's empty baseline and the service's
+  // explicit finding both mark a settings record that cannot execute.
+  const recorded = d.proposalKind === "config" && (finished ||
+    d.actions.some(a => a.kind === "config" && a.before === "") ||
+    d.findings.some(f => f.check === "proposal.stale" && f.inputs.obsoleteConfig === "true"));
+  const findings = recorded ? d.findings.map(f => f.check === "agent.configProposal" && f.verdict !== "pass"
+    ? { ...f, inputs: { ...f.inputs, creatorKind: "unknown" } } : f) : d.findings;
   const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
   const flagged = d.flags.filter((f) => f.severity !== "info");
   return h(
@@ -398,25 +482,29 @@ export function proposalView(d: ProposalCard, env: CardEnv): VNode {
         { class: "strip-head" },
         h("span", { class: "idx type-mono", "data-testid": "c2-index" }, `#${d.index}`),
         h("span", { class: "kind type-placard" }, kindWord(d)),
-        d.byAgent ? h("span", { class: "tag tag-machine type-tag" }, glyph("dartO", true), h("span", null, "Agent")) : null,
+        d.byAgent && !recorded ? h("span", { class: "tag tag-machine type-tag" }, glyph("dartO", true), h("span", null, "Agent")) : null,
       ),
       h("h1", { class: "title type-heading", "data-testid": "c2-title" }, keepUnits(title)),
-      h("div", { class: "vrow", "data-testid": "c2-verdict" }, chip(verdict), d.findings.length > 0 ? h("span", { class: `vnum type-figure vnum-${verdict}` }, keepUnits(verdictNumber(d.findings))) : null),
+      h("div", { class: "vrow", "data-testid": "c2-verdict" }, chip(verdict), findings.length > 0 ? h("span", { class: `vnum type-figure vnum-${verdict}` }, keepUnits(verdictNumber(findings))) : null),
       h(
         "div",
         { class: "cols" },
-        h("div", { class: "col col-a" }, section(null, linesBlock(lines, "c2-actions"), flagsBlock(flagged))),
-        h("div", { class: "col col-b" }, section(null, findingsBlock(d.findings, "c2-findings", (f) => `c2-finding-${f.check}`))),
+        h("div", { class: "col col-a" }, section(null,
+          recorded ? settingsRecord(d, env.wording) : payments ? paymentBlock(d.actions, payments, env.wording, "c2-actions")
+            : linesBlock(actionLines(d.actions, env.wording), "c2-actions"), flagsBlock(flagged, recorded))),
+        h("div", { class: "col col-b" }, section(null, findingsBlock(findings, "c2-findings", (f) => `c2-finding-${f.check}`))),
       ),
       h(
         "div",
         { class: "approvals", "data-testid": "c2-approvals" },
-        formationView(d, env),
-        h("span", { class: "appr-count type-mono-small" }, d.approvals.rejected > 0 && d.status === "rejected" ? `${d.approvals.rejected} rejected` : `${d.approvals.approved} of ${d.approvals.threshold}`),
-        h("span", { class: "status type-label", "data-testid": "c2-status" }, statusWord(d, env)),
+        recorded ? null : formationView(d, env),
+        h("span", { class: "appr-count type-mono-small" }, recorded ? `${d.approvals.approved} approved, ${d.approvals.rejected} rejected` :
+          d.approvals.rejected > 0 && d.status === "rejected" ? `${d.approvals.rejected} rejected` : `${d.approvals.approved} of ${d.approvals.threshold}`),
+        h("span", { class: "status type-label", "data-testid": "c2-status" }, recorded && !finished
+          ? d.status === "approved" ? "Approved, now obsolete" : "Obsolete" : statusWord(d, env)),
       ),
     ),
-    foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c2-attribution") : null, link("c2-open", finished ? "Open in OpenSquadron" : "Open in OpenSquadron to sign", d.link)),
+    foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c2-attribution") : null, link("c2-open", finished || recorded ? "Open in OpenSquadron" : "Open in OpenSquadron to sign", d.link)),
   );
 }
 
@@ -517,8 +605,6 @@ export function riskView(d: RiskCard, env: CardEnv): VNode {
   const all = d.evaluations.map((e) => ruleView(e, bandOf));
   const breaches = all.filter((r) => r.breach);
   const passing = all.filter((r) => !r.breach);
-  const shown = [...breaches, ...passing.slice(0, PASSING_RULES_SHOWN)];
-  const hidden = passing.length - Math.min(passing.length, PASSING_RULES_SHOWN);
   const exp = exposureRows(d.exposure);
   const maxBar = exp.reduce((m, e) => (compareExact(absExact(e.spotUsd), m) > 0 ? absExact(e.spotUsd) : compareExact(absExact(e.perpUsd), m) > 0 ? absExact(e.perpUsd) : m), "0");
   const word = riskActionWord(d);
@@ -538,7 +624,11 @@ export function riskView(d: RiskCard, env: CardEnv): VNode {
       h(
         "div",
         { class: "col col-a" },
-        section(null, h("ul", { class: "rules", "data-testid": "c3-rules" }, ...shown.map(ruleRowView), hidden > 0 ? h("li", { class: "rule-more type-caption" }, `+${hidden} rules`) : null)),
+        section(null, h("ul", { class: "rules", "data-testid": "c3-rules" }, ...breaches.map(ruleRowView),
+          passing.length ? h("li", { class: "rule-more", "data-testid": "c3-passing" },
+            h("details", null,
+              h("summary", { class: "type-label" }, passing.length + (passing.length === 1 ? " passing rule" : " passing rules")),
+              h("ul", { class: "rules" }, ...passing.map(ruleRowView)))) : null)),
       ),
       h(
         "div",
@@ -565,10 +655,14 @@ export function riskView(d: RiskCard, env: CardEnv): VNode {
             ),
         d.hedge
           ? h(
-              "div",
+              "details",
               { class: "hedge", "data-testid": "c3-hedge" },
-              h("div", { class: "hhead-row" }, h("span", { class: "placard type-placard" }, "Preview"), h("span", { class: "hmeta type-body" }, h("span", null, "Notional ", h("b", null, usd(d.hedge.notionalUsd, "halfEven"))), h("span", null, "Fee ", h("b", null, usd(d.hedge.feeUsd, "halfEven"))))),
-              h("span", { class: "htitle type-heading" }, hedgeTitle(d.hedge)),
+              h("summary", { class: "type-label" },
+                h("span", { class: "placard type-placard" }, "Preview "),
+                h("span", { class: "htitle" }, hedgeTitle(d.hedge)),
+                h("span", { class: "hmeta type-body" },
+                  h("span", null, "Notional ", h("b", null, usd(d.hedge.notionalUsd, "halfEven"))),
+                  h("span", null, "Fee ", h("b", null, usd(d.hedge.feeUsd, "halfEven"))))),
               h("div", { class: "hpoints" }, h("div", { class: "hhead type-caption", "aria-hidden": "true" }, h("span", null), h("span", null, "Spot"), h("span", null, "Perp"), h("span", null, "Net"), h("span", null)), pointView("Before", d.hedge.before, "c3-hedge-before"), pointView("After", d.hedge.after, "c3-hedge-after")),
               bandView(d.hedge),
             )
@@ -601,8 +695,8 @@ export function draftExpiry(d: Pick<DraftCard, "expiresAt">, env: Pick<CardEnv, 
 /** What the submit block shows, from the draft and the clock. */
 export function submitMode(d: DraftCard, env: Pick<CardEnv, "now">): "hold" | "wallet" | "contradicted" | "expired" {
   if (simulationTag(d).id === "contradicted") return "contradicted";
-  if (d.submitWith === "wallet") return "wallet";
   if (draftExpiry(d, env).over) return "expired";
+  if (d.submitWith === "wallet") return "wallet";
   return "hold";
 }
 
@@ -614,12 +708,16 @@ export function holdLabel(d: DraftCard, ui: DraftUi): string {
   return d.verdict === "stop" ? "Submit proposal anyway" : "Submit proposal";
 }
 
-function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi): VNode {
+function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi, title: string): VNode {
   const mode = submitMode(d, env);
   if (mode === "contradicted") return h("div", { class: "nothing type-label", "data-testid": "c4-nothing" }, verdictGlyph("stop"), h("span", null, "Simulation disagrees. Nothing to submit."));
-  if (mode === "wallet" || ui.walletLink !== undefined) return h("div", { class: "submit" }, link("c4-wallet-link", "Open in OpenSquadron to propose", ui.walletLink ?? d.link));
   if (mode === "expired" && ui.phase !== "done") {
-    return h("div", { class: "submit" }, h("span", { class: "expired type-label", "data-testid": "c4-expiry" }, "Draft expired"), followUp("c4-redraft", "Draft again", `Draft this again: ${actionTitle(d.actions, env.wording)}`));
+    return h("div", { class: "submit" }, h("span", { class: "expired type-label", "data-testid": "c4-expiry" }, "Draft expired"), followUp("c4-redraft", "Draft again", `Draft this again: ${title}`));
+  }
+  if (mode === "wallet" || ui.walletLink !== undefined) {
+    return h("div", { class: "submit" },
+      link("c4-wallet-link", "Open in OpenSquadron to propose", ui.walletLink ?? d.link),
+      h("span", { class: "expiry type-mono-small", "data-testid": "c4-expiry" }, draftExpiry(d, env).text));
   }
   const stop = d.verdict === "stop";
   const locked = stop && !ui.ack && ui.phase === "idle";
@@ -630,7 +728,7 @@ function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi): VNode {
     done
       ? h("div", { class: "result type-label", "data-testid": "c4-result" }, h("span", null, ui.result?.index !== undefined ? `Proposal #${ui.result.index}` : "Proposal created"), link("c4-result-open", "Open in OpenSquadron", ui.result?.link ?? d.link))
       : failed
-        ? h("div", { class: "result result-failed type-label", "data-testid": "c4-result" }, h("span", null, ui.reason ?? "Could not submit."), followUp("c4-redraft", "Draft again", `Draft this again: ${actionTitle(d.actions, env.wording)}`))
+        ? h("div", { class: "result result-failed type-label", "data-testid": "c4-result" }, h("span", null, ui.reason ?? "Could not submit."), followUp("c4-redraft", "Draft again", `Draft this again: ${title}`))
         : null;
   return h(
     "div",
@@ -650,12 +748,70 @@ function submitBlock(d: DraftCard, env: CardEnv, ui: DraftUi): VNode {
   );
 }
 
+function requested(d: DraftCard): string[] {
+  const request = d.request;
+  switch (request.tool) {
+    case "draft_transfer": {
+      const a = request.args;
+      return ["Send " + a.amount + " " + shortKey(a.mint), "Recipient " + shortKey(a.to)];
+    }
+    case "draft_swap": {
+      const a = request.args;
+      return ["Swap " + a.sellAmount + " " + shortKey(a.sellMint), "Receive " + shortKey(a.buyMint), "Get a fresh quote before proposing."];
+    }
+    case "draft_perp_order": {
+      const a = request.args;
+      return [(a.op === "close" ? "Close " : "Open ") + a.symbol + " " + a.side, "Notional $" + a.notionalUsd,
+        ...(a.collateralUsd ? ["Collateral $" + a.collateralUsd] : []), "Confirm the market and price in the app."];
+    }
+  }
+}
+
+/** A hosted handoff describes the intended recipient. No recipient account has been resolved yet. */
+function draftPaymentRole(d: DraftCard): PaymentRole {
+  const first = d.actions[0];
+  if (d.submitWith === "wallet" && !d.simulation && d.request.tool === "draft_transfer" && first?.kind === "transfer") {
+    const a = d.request.args;
+    const memo = d.actions[1];
+    const notesMatch = a.memo === undefined ? d.actions.length === 1 :
+      d.actions.length === 2 && memo?.kind === "memo" && memo.detail === a.memo;
+    if (notesMatch && d.multisig === a.multisig && d.vaultIndex === (a.vaultIndex ?? 0) &&
+        first.to === a.to && first.amount === a.amount && first.asset.mint === a.mint &&
+        d.findings.some(f => f.check === "wallet.review") &&
+        d.findings.some(f => f.check === "transfer.recipient" && f.inputs.to === a.to &&
+          f.inputs.mint === a.mint && f.inputs.amount === a.amount)) return "requested";
+  }
+  // Historical drafts can also contain decoded token accounts. Keep uncertain keys neutral.
+  const sim = d.simulation;
+  if (sim && simulationTag(d).id === "simulated" && d.actions.every(a => a.kind !== "transfer" || a.asset.mint === "SOL" ||
+    [a.from, a.to].every(key => sim.diffs.some(diff => diff.account === key &&
+      diff.asset.mint === a.asset.mint && diff.asset.decimals === a.asset.decimals)))) return "decodedAccounts";
+  return "addresses";
+}
+
+function draftSwapLimit(d: DraftCard): VNode | null {
+  if (d.request.tool !== "draft_swap") return null;
+  const explicit = d.request.args.maxSlippageBps;
+  // Only a matching quote check records which default the producer used.
+  const quotes = d.findings.filter(f => f.check === "swap.quote");
+  const recorded = quotes.length === 1 ? quotes[0]!.inputs.maxSlippageBps : undefined;
+  const bps = explicit ?? (recorded && /^(0|[1-9][0-9]{0,4})$/.test(recorded) ? Number(recorded) : NaN);
+  const label = Number.isSafeInteger(bps) && bps >= 0 && bps <= 10_000
+    ? "Max slippage " + Math.floor(bps / 100) + "." + String(bps % 100).padStart(2, "0") + "%" +
+      (explicit === undefined ? " (default)" : "")
+    : "Slippage not recorded";
+  return h("span", { class: "type-caption", "data-testid": "c4-slippage" }, label);
+}
+
 export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE): VNode {
-  const lines = actionLines(d.actions, env.wording);
+  const role = draftPaymentRole(d);
+  const payments = paymentSummary(d.actions, role === "decodedAccounts" ? role : "addresses");
+  const body = payments ? paymentBlock(d.actions, payments, env.wording, "c4-actions", role)
+    : linesBlock(d.actions.length ? actionLines(d.actions, env.wording) : requested(d).slice(1), "c4-actions");
   const sim = simulationTag(d);
   const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
   const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
-  const title = actionTitle(d.actions, env.wording);
+  const title = actionTitle(d.actions, env.wording, payments) || requested(d)[0]!;
   return h(
     "article",
     { class: "card card-draft", "data-testid": "c4", "data-card": "draft" },
@@ -673,9 +829,12 @@ export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE):
       "div",
       { class: "cols" },
       h("div", { class: "col col-a" }, findingsBlock(d.findings, "c4-findings", (f) => `c4-finding-${f.check}`)),
-      h("div", { class: "col col-b" }, linesBlock(lines, "c4-actions"), h("span", { class: `tag tag-${sim.tone} type-tag`, "data-testid": "c4-sim-tag" }, verdictGlyph(sim.tone), h("span", null, sim.text))),
+      h("div", { class: "col col-b" }, body,
+        h("div", { class: "vrow" },
+          h("span", { class: `tag tag-${sim.tone} type-tag`, "data-testid": "c4-sim-tag" }, verdictGlyph(sim.tone), h("span", null, sim.text)),
+          draftSwapLimit(d))),
     ),
-    submitBlock(d, env, ui),
+    submitBlock(d, env, ui, title),
     foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c4-attribution") : null),
   );
 }

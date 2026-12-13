@@ -17,6 +17,7 @@ val brandRes: Directory = repoRoot.dir("packages/ui-tokens/brand/android")
 val contractFixtures: Directory = repoRoot.dir("packages/contracts/fixtures")
 val panelIdSchema: RegularFile = repoRoot.file("packages/contracts/schema/core/DetailPanelId.json")
 val sourceRoot: Directory = layout.projectDirectory.dir("src/main/kotlin/com/opensquadron/app")
+val deviceCheckDir: Directory = repoRoot.dir("tools/gates/a1/debug")
 
 /**
  * A decision value from docs/decisions/owner.json: the owner's answer once given (whether recorded
@@ -92,8 +93,10 @@ android {
             // PushService's base class: FirebaseMessagingService with Firebase config, a plain Service without.
             kotlin.srcDir(if (pushEnabled) "src/push-firebase/kotlin" else "src/push-off/kotlin")
             res.srcDir(brandRes)
+            assets.srcDir("src/main/kotlin/com/opensquadron/app/feature/dapps/assets")
         }
         getByName("debug") {
+            kotlin.srcDir(deviceCheckDir)
             // The debug manifest sits with the fixture server it registers.
             manifest.srcFile("src/debug/kotlin/com/opensquadron/app/fixture/AndroidManifest.xml")
         }
@@ -152,8 +155,11 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.webkit)
+    implementation(libs.tink.android)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.zxing.core)
     // chaincore (contract model, decoders, transaction builders) through the composite build.
     implementation("opensquadron:chaincore:0.1.0")
     // Mobile Wallet Adapter 2.0.8: its POM lists androidx.test.ext:junit-ktx as a runtime dep,
@@ -292,8 +298,10 @@ fun ApplicationVariant.taskName(prefix: String, suffix: String) =
 
 androidComponents {
     onVariants { variant ->
+        val debugVariant = variant.buildType == "debug"
         val registry = tasks.register<GenerateShellRegistry>(variant.taskName("generate", "ShellRegistry")) {
             featureFiles.from(fileTree(sourceRoot.dir("feature")) { include("*/Feature.kt") })
+            if (debugVariant) featureFiles.from(fileTree(deviceCheckDir.dir("feature")) { include("*/Feature.kt") })
             panelFiles.from(fileTree(sourceRoot.dir("panel")) { include("*/Panel.kt") })
             panelIds.set(panelIdSchema)
         }

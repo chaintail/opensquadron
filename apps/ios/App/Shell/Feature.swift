@@ -43,6 +43,11 @@ public protocol Feature {
     /// `https://<web host>/s/...`.
     var links: [String] { get }
 
+    /// A pushed screen may accept additional, explicitly named context from a
+    /// link while remaining reachable without that context from local navigation.
+    /// Every argument in the route continues to be required on every link.
+    var optionalLinkArguments: Set<String> { get }
+
     /// The tab whose stack a link to this screen opens in (S10 opens in Proposals). Nil keeps the
     /// current tab.
     var homeTab: String? { get }
@@ -57,6 +62,7 @@ public extension Feature {
     var order: Int { 0 }
     var glyph: KitGlyph? { nil }
     var links: [String] { [] }
+    var optionalLinkArguments: Set<String> { [] }
     var homeTab: String? { nil }
 
     func barTitle(_ args: RouteArgs) -> String { title }

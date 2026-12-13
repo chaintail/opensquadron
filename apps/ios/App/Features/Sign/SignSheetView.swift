@@ -13,8 +13,11 @@ public struct SignSheetView: View {
     private let previewHoldProgress: CGFloat?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.proposalHandoffAllowed) private var handoffAllowed
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var copiedSignature = false
+    @State private var priceExpired = false
+    @State private var positionExpired = false
 
     public init(
         controller: SignSessionController,
@@ -35,12 +38,7 @@ public struct SignSheetView: View {
     public var body: some View {
         let phase = controller.phase
         let read = phase.read
-        let isEndpointMismatch: Bool = {
-            if case .blocked(_, .endpoints) = phase { return true }
-            return false
-        }()
-        // Never display an unverified server projection when two endpoints disagree.
-        let actions: [DecodedAction] = isEndpointMismatch ? [] : (read?.actions ?? controller.projection?.actions ?? [])
+        let actions = read?.actions ?? []
         let summary = actions.isEmpty ? nil : SignRules.summary(of: actions)
 
         ScrollView {
@@ -55,7 +53,6 @@ public struct SignSheetView: View {
                         Text(KitNumber.keepUnits(summary))
                             .font(.title2.weight(.semibold).monospacedDigit())
                             .foregroundStyle(.primary)
-                            .lineLimit(3)
                             .fixedSize(horizontal: false, vertical: true)
                             .kitTestId("s11-summary")
                     }
@@ -67,14 +64,33 @@ public struct SignSheetView: View {
         .safeAreaInset(edge: .bottom) {
             actionFooter(phase: phase)
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(TreasuryStyle.paper.ignoresSafeArea())
+        .tint(TreasuryStyle.accent)
         .kitImmediateTouches()
         .interactiveDismissDisabled(phase.isBusy)
+        .onAppear { controller.updateForeground(handoffAllowed) }
+        .onChange(of: handoffAllowed) { controller.updateForeground($0) }
+        .task(id: controller.swapReview?.marketQuote.started) {
+            priceExpired = false
+            guard let quote = controller.swapReview?.marketQuote else { return }
+            while quote.isFresh() {
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+            if !Task.isCancelled { priceExpired = true }
+        }
+        .task(id: controller.jupiterReview?.desk.observedAt) {
+            positionExpired = false
+            guard let review = controller.jupiterReview else { return }
+            while review.isCurrent(now: controller.nowProvider()) {
+                do { try await Task.sleep(nanoseconds: 500_000_000) } catch { return }
+            }
+            if !Task.isCancelled { positionExpired = true }
+        }
         .onOpenURL { url in
             _ = DeeplinkWalletManager.shared.handleRedirect(url)
         }
         .onDisappear {
-            controller.cancelActiveBroadcast()
+            controller.invalidate()
         }
         .kitTestId("s11")
     }
@@ -129,8 +145,6 @@ public struct SignSheetView: View {
 
     private func checkingBody(actions: [DecodedAction]) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            kvCard(actions: actions, vaultIndex: controller.projection?.vaultIndex.map(Int.init))
-                .kitLoading(actions.isEmpty)
             HStack(spacing: 10) {
                 ProgressView()
                 Text("Checking accounts on both endpoints")
@@ -147,8 +161,7 @@ public struct SignSheetView: View {
 
     private func readyBody(read: VerifiedSigningRead, executeChecked: Bool, changed: Bool) -> some View {
         let needsAck = SignRules.needsAcknowledgement(action: controller.action, read: read, projection: controller.projection)
-        let combinedFlags = mergedFlags(read: read)
-        let contradicted = controller.projection?.simulation?.verdict == .contradicted
+        let combinedFlags = read.flags
         let isConfig = read.txKind == .config || read.actions.contains(where: { $0.kind == "config" })
 
         return VStack(alignment: .leading, spacing: 14) {
@@ -156,18 +169,44 @@ public struct SignSheetView: View {
                 statusRow(
                     systemImage: "exclamationmark.triangle.fill",
                     tint: .orange,
-                    text: "This proposal changed. Read it again before you hold."
+                    text: "The proposal changed or the review expired. Read the latest details and hold again."
                 )
                 .kitTestId("s11-changed")
             }
 
             kvCard(actions: read.actions, vaultIndex: read.vaultIndex)
+            PaymentNotes(actions: read.actions, proof: read.paymentReview)
 
-            if !combinedFlags.isEmpty || (needsAck && (contradicted || isConfig)) {
+            if let review = controller.swapReview {
+                VerifiedSwapReview(
+                    swap: review.swap, quote: review.marketQuote, effects: review.effects,
+                    memberFee: review.feeLamports, purpose: review.action == .approve ? .approval : .execution
+                )
+            }
+
+            if let review = controller.jupiterReview {
+                VStack(alignment: .leading, spacing: TreasuryStyle.inset) {
+                    JupiterTermsSummary(desk: review.desk, economics: review.economics,
+                                        maximumPrice: review.maximumPrice, limit: review.limitPrice)
+                    JupiterSourceAge(desk: review.desk)
+                    JupiterFigure("Your network fee", SendAmount.sol(review.feeLamports))
+                    JupiterSimulationDetails(desk: review.desk, rent: review.rent,
+                                             request: review.requestAddress, escrow: review.escrow)
+                    Text(review.desk.target.opening
+                         ? "The vault can lose its USDC collateral if the short is liquidated."
+                         : "The close applies to the full position at the time of the keeper fill.")
+                        .font(.subheadline.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(TreasuryStyle.inset)
+                .background(TreasuryStyle.raised, in: RoundedRectangle(cornerRadius: TreasuryStyle.radius))
+                .kitTestId("s11-jupiter-review")
+            }
+
+            if !combinedFlags.isEmpty || (needsAck && isConfig) {
                 warningsCard(
                     flags: combinedFlags,
-                    showConfigNote: needsAck && isConfig,
-                    showContradictedNote: needsAck && contradicted
+                    showConfigNote: needsAck && isConfig
                 )
             }
 
@@ -176,6 +215,7 @@ public struct SignSheetView: View {
             }
 
             simulationTagsRow(read: read, executeChecked: executeChecked)
+            VerifiedReview(read: read, signer: controller.wallet?.identity)
         }
     }
 
@@ -184,13 +224,13 @@ public struct SignSheetView: View {
     private func blockedBody(read: VerifiedSigningRead?, reason: SignBlockReason) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if let read {
-                let combinedFlags = mergedFlags(read: read)
+                let combinedFlags = read.flags
                 kvCard(actions: read.actions, vaultIndex: read.vaultIndex)
+                PaymentNotes(actions: read.actions, proof: read.paymentReview)
                 if !combinedFlags.isEmpty {
                     warningsCard(
                         flags: combinedFlags,
-                        showConfigNote: false,
-                        showContradictedNote: false
+                        showConfigNote: false
                     )
                 }
                 if !read.actions.isEmpty {
@@ -241,7 +281,7 @@ public struct SignSheetView: View {
             let needsAck = SignRules.needsAcknowledgement(action: controller.action, read: read, projection: controller.projection)
             let walletName = controller.wallet?.identity?.walletName ?? "wallet"
             let doneLabel = "Opening \(walletName)"
-            let longHold = SignRules.usesLongHold(action: controller.action, needsAck: needsAck)
+            let longHold = controller.hasMarketReview || SignRules.usesLongHold(action: controller.action, needsAck: needsAck)
             let isDanger = controller.action == .reject || (needsAck && controller.action.holdVerb == .approve)
 
             footerChrome {
@@ -253,6 +293,16 @@ public struct SignSheetView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                } else if controller.jupiterReview != nil && positionExpired {
+                    Button("Refresh expired position check") { Task { await controller.load() } }
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                        .kitTestId("s11-jupiter-refresh")
+                } else if controller.swapReview != nil && priceExpired {
+                    Button("Refresh expired price") { Task { await controller.load() } }
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                        .kitTestId("s11-swap-refresh")
                 } else {
                     if needsAck {
                         Toggle(isOn: $controller.acknowledged) {
@@ -289,7 +339,7 @@ public struct SignSheetView: View {
                         ) {
                             Task { await controller.confirmHold() }
                         }
-                        .disabled(needsAck && !controller.acknowledged)
+                        .disabled(!controller.canConfirmHold || (controller.hasMarketReview && !handoffAllowed))
                     }
                 }
 
@@ -327,7 +377,7 @@ public struct SignSheetView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .kitTestId("s11-blocked")
 
-                case .tooLarge(let walletName, _, _, let webURL):
+                case .tooLarge(let walletName, _, _, let webURL), .linkTooLarge(let walletName, _, _, let webURL):
                     VStack(alignment: .leading, spacing: 10) {
                         HStack(spacing: 8) {
                             Image(systemName: "exclamationmark.triangle.fill")
@@ -338,11 +388,11 @@ public struct SignSheetView: View {
                                 .foregroundStyle(.primary)
                         }
                         .kitTestId("s11-too-large")
-                        Text("This transaction exceeds \(walletName)'s deeplink size limit. Continue in the web app to sign it.")
+                        Text(SignRules.handoffNotice(reason))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
-                        KitButton("Continue in web app", tone: .primary, wide: true, testId: "s11-open-web") {
+                        KitButton("Review on the web", tone: .primary, wide: true, testId: "s11-open-web") {
                             if let onOpenURL {
                                 onOpenURL(webURL)
                             } else {
@@ -529,7 +579,7 @@ public struct SignSheetView: View {
                     .foregroundStyle(.green)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(controller.action.resultWord)
+                    Text(isKeeperExecute ? "Request submitted" : controller.action.resultWord)
                         .kitText(OSType.title)
                         .foregroundStyle(.primary)
                     if let formationRead {
@@ -569,9 +619,19 @@ public struct SignSheetView: View {
                     executeSig: signature,
                     sentAtMs: completedAtMs
                 )
+                if let jupiter = controller.jupiterReview {
+                    ReviewKey("Jupiter request", jupiter.requestAddress)
+                    Link("View request on Solana Explorer",
+                         destination: ProposalModel.explorerAddressURL(jupiter.requestAddress))
+                        .frame(minHeight: TreasuryStyle.target)
+                    Text("Refresh Positions to check the keeper outcome. Verify a fill or a refund before proposing again.")
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
 
-            if case .failed(let failedSettlement) = controller.settlement, failedSettlement.retryable {
+            if case .failed(let failedSettlement) = controller.settlement, failedSettlement.retryable,
+               !initialRead.requiresJupiterProof {
                 KitButton("Try execute again", tone: .primary, wide: true, testId: "s11-retry") {
                     Task { await controller.retry() }
                 }
@@ -631,12 +691,13 @@ public struct SignSheetView: View {
     @ViewBuilder
     private func kvCard(actions: [DecodedAction], vaultIndex: Int?) -> some View {
         let amount = SignRules.amount(of: actions)
+        let label = VaultPaymentSummary(actions)?.grouped == true ? "Total payments" : "Amount"
         if amount != nil || vaultIndex != nil {
             VStack(alignment: .leading, spacing: 10) {
                 if let amount {
                     if dynamicTypeSize.isAccessibilitySize {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Amount")
+                            Text(label)
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                             Text(amount)
@@ -645,11 +706,11 @@ public struct SignSheetView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     } else {
-                        LabeledContent("Amount") {
+                        LabeledContent(label) {
                             Text(amount)
                                 .font(.body.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(.primary)
-                                .lineLimit(1)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -691,16 +752,21 @@ public struct SignSheetView: View {
                 let desc = SignRules.describeAction(action)
                 VStack(alignment: .leading, spacing: 4) {
                     if actions.count > 1 {
-                        Text(KitNumber.keepUnits(desc.title))
+                        Text(KitNumber.keepUnits(PaymentNotes.actionTitle(action, fallback: desc.title)))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    ForEach(Array(desc.lines.enumerated()), id: \.offset) { _, line in
-                        if !line.trimmingCharacters(in: .whitespaces).isEmpty {
-                            formattedActionLine(line)
+                    if case .config(let change) = action, change.op == .setRentCollector {
+                        RentCollectionReview(change: change)
+                    } else if !PaymentNotes.isSetup(action, actions: actions) {
+                        ForEach(Array(desc.lines.enumerated()), id: \.offset) { _, line in
+                            if !line.trimmingCharacters(in: .whitespaces).isEmpty {
+                                formattedActionLine(line)
+                            }
                         }
                     }
+                    ExactActionReview(action: action)
                     if case .unknown(let unknown) = action {
                         rawUnknownBlock(unknown)
                     }
@@ -756,30 +822,30 @@ public struct SignSheetView: View {
     }
 
     private func simulationTagsRow(read: VerifiedSigningRead, executeChecked: Bool) -> some View {
-        let keeper = SignRules.settlesByKeeper(read.actions)
-        let verdict = controller.projection?.simulation?.verdict
-        return KitFlow(spacing: 8, rowSpacing: 8) {
-            if verdict == .contradicted {
-                KitTag(.contradicted)
-            } else if verdict == .confirmed {
-                if keeper {
-                    KeeperTags()
-                } else {
-                    KitTag(.simulatedAsVault)
+        VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+            KitFlow(spacing: TreasuryStyle.gap, rowSpacing: TreasuryStyle.gap) {
+                if controller.vaultChecked { KitTag(.simulatedAsVault) }
+                if controller.voteChecked { ToneTag("Vote simulated", tone: .pass, showGlyph: true) }
+                if executeChecked && controller.action == .execute {
+                    KitTag(.executeCheckPassed, testId: "s11-exec-check")
                 }
-            } else {
-                KitTag(.notSimulated)
+                if !controller.voteChecked && !executeChecked { KitTag(.notSimulated) }
+                if read.stale { KitTag(.stale) }
             }
-            if executeChecked && (controller.action == .execute || controller.action == .approveAndExecute) {
-                KitTag(.executeCheckPassed, testId: "s11-exec-check")
+            if controller.action == .approve {
+                Text("This signs an approval. Execution is a separate transaction.")
+                    .font(.footnote)
+                    .foregroundStyle(TreasuryStyle.muted)
             }
-            if read.stale {
-                KitTag(.stale)
+            if SignRules.settlesByKeeper(read.actions) {
+                Text("A successful simulation does not guarantee a keeper fill.")
+                    .font(.footnote)
+                    .foregroundStyle(TreasuryStyle.muted)
             }
         }
     }
 
-    private func warningsCard(flags: [RiskFlag], showConfigNote: Bool, showContradictedNote: Bool) -> some View {
+    private func warningsCard(flags: [RiskFlag], showConfigNote: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(flags.enumerated()), id: \.offset) { idx, flag in
                 let isDanger = flag.severity == .danger
@@ -797,7 +863,9 @@ public struct SignSheetView: View {
                                     Text(SignRules.evidenceLabel(key))
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
-                                    Text(SignRules.looksLikeAddress(val) ? KitTime.shortKey(val) : val)
+                                    Text(val)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                        .textSelection(.enabled)
                                         .kitText(SignRules.looksLikeAddress(val) ? OSType.monoSmall : OSType.caption, numeric: true)
                                         .foregroundStyle(.primary)
                                 }
@@ -806,22 +874,7 @@ public struct SignSheetView: View {
                     }
                 }
                 .kitTestId("s11-flag-\(flag.code.rawValue)")
-                if idx + 1 < flags.count || showContradictedNote || showConfigNote {
-                    Divider()
-                }
-            }
-
-            if showContradictedNote {
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                        .accessibilityHidden(true)
-                    Text("Simulation contradicts the proposal")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                }
-                .kitTestId("s11-flag-contradicted")
-                if showConfigNote {
+                if idx + 1 < flags.count || showConfigNote {
                     Divider()
                 }
             }
@@ -918,14 +971,22 @@ public struct SignSheetView: View {
             Divider()
             settlementStepRow(
                 state: keeperStepState,
-                title: "Waiting for keeper",
+                title: settlement == nil ? "Keeper status unverified" : "Waiting for keeper",
                 trailing: pending.map { "expires in\(KitNumber.nbsp)\(KitTime.countdown(ms: max(0, $0.expiresAt - nowMs)))" },
                 detail: requestAddress.map { "request \(KitTime.shortKey($0))" },
                 testId: "s11-step-keeper"
             )
             Divider()
             switch settlement {
-            case nil, .pending:
+            case nil:
+                settlementStepRow(
+                    state: .todo,
+                    title: "Check settlement",
+                    trailing: nil,
+                    detail: "Execution alone cannot confirm a fill or a refund.",
+                    testId: "s11-step-fill"
+                )
+            case .pending:
                 settlementStepRow(
                     state: .todo,
                     title: "Filled",
@@ -1051,7 +1112,9 @@ public struct SignSheetView: View {
                 Text(prefix)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                Text(KitTime.shortKey(last))
+                Text(last)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
                     .kitText(OSType.monoSmall, numeric: true)
                     .foregroundStyle(.primary)
             }
@@ -1103,9 +1166,5 @@ public struct SignSheetView: View {
         }
     }
 
-    private func mergedFlags(read: VerifiedSigningRead) -> [RiskFlag] {
-        let readCodes = Set(read.flags.map(\.code))
-        let extra = (controller.projection?.flags ?? []).filter { !readCodes.contains($0.code) }
-        return read.flags + extra
-    }
+
 }

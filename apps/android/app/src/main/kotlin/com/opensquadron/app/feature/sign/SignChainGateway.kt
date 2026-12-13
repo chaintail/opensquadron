@@ -30,6 +30,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
+import opensquadron.chaincore.accounts.BatchAccount
 import opensquadron.chaincore.accounts.ConfigTransactionAccount
 import opensquadron.chaincore.accounts.MultisigAccount
 import opensquadron.chaincore.accounts.SquadsAccounts
@@ -232,6 +233,12 @@ fun interface PreludeProvider {
 /** Signing-path chain boundary: verified reads, local tx building, execute simulation and confirmation. */
 interface SignChainGateway {
     suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult
+
+    /** A signature can land before account replicas catch up. The caller also checks the returned
+     * snapshot slot so an unavailable or lagging read cannot become a terminal proposal result. */
+    suspend fun readVerifiedProposalAfter(multisig: Address, index: U64, minimumSlot: Long): SignReadResult =
+        readVerifiedProposal(multisig, index)
+
     suspend fun prepareTransaction(
         action: SignFlowAction,
         snapshot: VerifiedProposalSnapshot,
@@ -240,6 +247,9 @@ interface SignChainGateway {
 
     suspend fun sendSignedTransaction(signedTransaction: ByteArray): SendResult =
         SendResult.Failure("Signed transaction submission is not enabled for this gateway.")
+
+    /** Newest slot from two independent finalized height reads, only if both passed the cutoff. */
+    suspend fun expiredDispatchSlot(lastValidBlockHeight: Long): Long? = null
 
     /** Point-in-time check of [signature] against [lastValidBlockHeight] across both endpoints. */
     suspend fun checkSignatureStatus(signature: Sig, lastValidBlockHeight: Long): SignatureCheckResult {
@@ -469,7 +479,27 @@ class LiveSignChainGateway(
         verifiedConfigDecoder = verifiedConfigDecoder,
     )
 
-    override suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult {
+    // Never reuse the result across a review, a wallet trip or a return from the background.
+    private suspend fun mainnet(rpc: SolanaRpc): Boolean = try {
+        runInterruptible(ioDispatcher) { rpc.verifyMainnet() }
+        true
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        false
+    }
+
+    override suspend fun readVerifiedProposal(multisig: Address, index: U64): SignReadResult =
+        readVerifiedProposalAfter(multisig, index, 0L)
+
+    override suspend fun readVerifiedProposalAfter(
+        multisig: Address,
+        index: U64,
+        minimumSlot: Long,
+    ): SignReadResult {
+        if (!mainnet(verifiedRpc)) {
+            return SignReadResult.Failure("NETWORK_UNVERIFIED", "Both RPC providers must verify Solana mainnet. Check your endpoints.")
+        }
         val loaded = runInterruptible(ioDispatcher) {
             verifiedReader.loadProposal(multisig, index)
         }
@@ -490,14 +520,14 @@ class LiveSignChainGateway(
         }
 
         val receiptByAddress = proposalView.read.accounts.associateBy { it.address.value }
-        val minSlot = proposalView.read.accounts.minOfOrNull { it.slot } ?: 0L
-        val maxSlot = proposalView.read.accounts.maxOfOrNull { it.slot } ?: 0L
+        val maxSlot = maxOf(minimumSlot, proposalView.read.accounts.maxOfOrNull { it.slot } ?: 0L)
 
-        // Read raw verified Multisig and Transaction accounts and bind their SHA-256 hashes to the
-        // VerifiedChainReader receipt so execute building and intent hashing use identical bytes.
+        // Bind permissions, votes and the stored transaction to one verified receipt. A multisig
+        // can change between the initial decode and this read even if the transaction is unchanged.
+        val keys = listOf(multisig.value, proposalView.pdas.transaction.value, proposalView.pdas.proposal.value)
         val rawPair = readVerifiedAccounts(
-            addresses = listOf(multisig.value, proposalView.pdas.transaction.value),
-            minContextSlot = minSlot,
+            addresses = keys,
+            minContextSlot = maxSlot,
             expectedEndpoints = proposalView.read.endpoints,
         )
         val rawResult = when (rawPair) {
@@ -518,8 +548,15 @@ class LiveSignChainGateway(
         val multisigBytes = SignCrypto.decodeCanonicalBase64(multisigInfo.dataB64)
             ?: return SignReadResult.Failure("RPC_PROTOCOL", "Noncanonical multisig account base64.")
 
-        val expectedTxHash = receiptByAddress[proposalView.pdas.transaction.value]?.dataHash
-        if (expectedTxHash == null || SignCrypto.sha256Hex(txBytes) != expectedTxHash) {
+        val proposalInfo = rawResult.accounts[2] ?: return SignReadResult.NotFound("proposal")
+        val proposalBytes = SignCrypto.decodeCanonicalBase64(proposalInfo.dataB64)
+            ?: return SignReadResult.Failure("RPC_PROTOCOL", "Noncanonical proposal account base64.")
+        if (minOf(multisigInfo.slot, txInfo.slot, proposalInfo.slot) < minimumSlot ||
+            proposalInfo.owner.value != SquadsAccounts.PROGRAM_ID ||
+            SignCrypto.sha256Hex(multisigBytes) != receiptByAddress[multisig.value]?.dataHash ||
+            SignCrypto.sha256Hex(txBytes) != receiptByAddress[proposalView.pdas.transaction.value]?.dataHash ||
+            SignCrypto.sha256Hex(proposalBytes) != receiptByAddress[proposalView.pdas.proposal.value]?.dataHash
+        ) {
             return SignReadResult.EndpointMismatch(proposalView.read.endpoints, proposalView.read)
         }
 
@@ -535,8 +572,16 @@ class LiveSignChainGateway(
             return SignReadResult.Failure("DECODE_ERROR", error.message ?: "Could not decode transaction.")
         }
 
-        val extracted = try {
-            SignCrypto.extractCanonicalPayload(txBytes)
+        val payload = if (storedTx is BatchAccount) {
+            // The verified header may be inspected. It is never a signable message.
+            if (proposalView.kind != ProposalViewKind.V_batch || proposalView.multisig != multisig ||
+                proposalView.index != index || storedTx.multisig != multisig.value || storedTx.index != index.value ||
+                storedTx.creator != proposalView.creator.value || storedTx.vaultIndex.toLong() != proposalView.vaultIndex ||
+                multisigInfo.executable || txInfo.executable || proposalInfo.executable
+            ) return SignReadResult.Failure("INVALID_ACCOUNT", "Batch proposal changed. Refresh to review it.")
+            ByteArray(0)
+        } else try {
+            SignCrypto.extractCanonicalPayload(txBytes).payload
         } catch (error: Exception) {
             return SignReadResult.Failure("DECODE_ERROR", error.message ?: "Could not extract canonical payload.")
         }
@@ -547,7 +592,13 @@ class LiveSignChainGateway(
                 if (keys.isEmpty()) {
                     emptyList()
                 } else {
-                    when (val tablesOutcome = loadVerifiedLookupTables(keys, minSlot, proposalView.read.endpoints)) {
+                    val tablesOutcome = loadVerifiedLookupTables(
+                        keys,
+                        maxSlot,
+                        proposalView.read.endpoints,
+                        receiptByAddress.mapValues { it.value.dataHash },
+                    )
+                    when (tablesOutcome) {
                         is LookupTablesOutcome.Success -> tablesOutcome.tables
                         is LookupTablesOutcome.Mismatch ->
                             return SignReadResult.EndpointMismatch(tablesOutcome.endpoints, tablesOutcome.read)
@@ -561,7 +612,7 @@ class LiveSignChainGateway(
 
         val configActions = if (storedTx is ConfigTransactionAccount) storedTx.actions else emptyList()
 
-        val clockResult = clock.readVerifiedClock(minContextSlot = minSlot)
+        val clockResult = clock.readVerifiedClock(minContextSlot = maxSlot)
         val verifiedClock = when (clockResult) {
             is ClockReadResult.Success -> {
                 if (clockResult.endpoints != proposalView.read.endpoints) {
@@ -582,13 +633,20 @@ class LiveSignChainGateway(
             .filter { (it.permissions.mask and 4) != 0 }
             .map { Address(it.key) }
 
+        // Bind the displayed account slots to the reread whose bytes matched the original
+        // decode. Unrelated lookup and token metadata keep their own receipt slots.
+        val latest = rawResult.read.accounts.associateBy { it.address }
+        val verified = proposalView.read.copy(accounts = proposalView.read.accounts.map {
+            latest[it.address] ?: it
+        })
         val snapshot = VerifiedProposalSnapshot(
-            proposal = proposalView,
+            proposal = proposalView.copy(read = verified),
             voters = voters,
             executors = executors,
+            members = multisigAccount.members.map { Address(it.key) },
             timeLockSec = multisigAccount.timeLock,
             slot = maxOf(maxSlot, multisigInfo.slot, txInfo.slot),
-            payload = extracted.payload,
+            payload = payload,
             transactionAccountBytes = txBytes,
             lookupTables = lookupTables,
             configActions = configActions,
@@ -604,6 +662,9 @@ class LiveSignChainGateway(
         member: Address,
     ): BuildTransactionResult {
         val view = snapshot.proposal
+        if (view.kind == ProposalViewKind.V_batch) {
+            return BuildTransactionResult.Failure("Batch proposals are read only on Android.")
+        }
         if (!view.read.match) {
             return BuildTransactionResult.EndpointMismatch(view.read.endpoints, view.read)
         }
@@ -637,6 +698,9 @@ class LiveSignChainGateway(
     }
 
     override suspend fun sendSignedTransaction(signedTransaction: ByteArray): SendResult {
+        if (!mainnet(sendPollVerifiedRpc)) {
+            return SendResult.Failure("Couldn’t verify Solana mainnet on both providers. Nothing was sent.", definiteRefusal = true)
+        }
         val txB64 = Base64.getEncoder().encodeToString(signedTransaction)
         val trySecondary = !secondarySendUnsupported.get()
         if (!trySecondary) {
@@ -681,6 +745,12 @@ class LiveSignChainGateway(
             message = chosen.message ?: "Could not submit signed transaction.",
             definiteRefusal = primaryDefinite && secondaryDefinite && isDefiniteSendRefusal(chosen),
         )
+    }
+
+    override suspend fun expiredDispatchSlot(lastValidBlockHeight: Long): Long? = runInterruptible(ioDispatcher) {
+        sendPollVerifiedRpc.verifyMainnet()
+        val decision = sendPollVerifiedRpc.checkBlockhashExpiry(lastValidBlockHeight, commitment = "finalized")
+        if (decision is BlockhashExpiryDecision.Expired) maxOf(decision.slots.first, decision.slots.second) else null
     }
 
     override suspend fun checkSignatureStatus(
@@ -778,6 +848,9 @@ class LiveSignChainGateway(
             return ConfirmResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
         }
 
+        if (!mainnet(sendPollVerifiedRpc)) {
+            return ConfirmResult.Unknown(SignRules.TRANSACTION_UNKNOWN_MESSAGE)
+        }
         val txB64 = signedTransaction?.let { Base64.getEncoder().encodeToString(it) }
         val resendRounds = AtomicInteger(0)
         val resendAccepted = AtomicInteger(0)
@@ -911,6 +984,7 @@ class LiveSignChainGateway(
                             while (isActive && !stopRebroadcast.get()) {
                                 delay(resendIntervalMs)
                                 if (!isActive || stopRebroadcast.get()) break
+                                if (!mainnet(sendPollVerifiedRpc) || !isActive || stopRebroadcast.get()) break
                                 resendRounds.incrementAndGet()
                                 val trySecondary = !secondarySendUnsupported.get()
                                 if (!trySecondary) {
@@ -1340,6 +1414,7 @@ class LiveSignChainGateway(
         tableAddresses: List<String>,
         minContextSlot: Long,
         expectedEndpoints: List<String>,
+        expectedHashes: Map<String, String>? = null,
     ): LookupTablesOutcome {
         return when (val batch = readVerifiedAccounts(tableAddresses, minContextSlot, expectedEndpoints)) {
             is VerifiedBatchOutcome.Mismatch -> LookupTablesOutcome.Mismatch(batch.endpoints, batch.read)
@@ -1352,6 +1427,12 @@ class LiveSignChainGateway(
                                 "MISSING_LOOKUP_TABLE",
                                 "Lookup table ${tableAddresses[idx]} does not exist.",
                             )
+                        if (expectedHashes != null) {
+                            val bytes = SignCrypto.decodeCanonicalBase64(account.dataB64)
+                            if (bytes == null || SignCrypto.sha256Hex(bytes) != expectedHashes[tableAddresses[idx]]) {
+                                return LookupTablesOutcome.Mismatch(expectedEndpoints, batch.result.read)
+                            }
+                        }
                         val infoJson = ContractJson.encodeToElement(account).jsonObject
                         val decodedJson = LookupTables.decode(infoJson)
                         val table = ContractJson.decode<LookupTable>("LookupTable", decodedJson.toString())
@@ -1603,6 +1684,7 @@ class LiveSignChainGateway(
     )
 
     private fun fetchBothSignatureStatuses(signature: Sig): Pair<SignatureStatus?, SignatureStatus?> {
+        sendPollVerifiedRpc.verifyMainnet()
         val (rawFirst, rawSecond) = sendPollVerifiedRpc.readVerifiedSignatureStatus(signature.value, commitment = commitment)
         val first = if (rawFirst is JsonNull) null else ContractJson.decode<SignatureStatus>("SignatureStatus", rawFirst.toString())
         val second = if (rawSecond is JsonNull) null else ContractJson.decode<SignatureStatus>("SignatureStatus", rawSecond.toString())

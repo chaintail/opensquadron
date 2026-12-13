@@ -48,15 +48,19 @@ public struct ProposalsScreen: View {
                 nowMs: nowMs
             )
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .background(TreasuryStyle.paper.ignoresSafeArea())
+        .tint(TreasuryStyle.accent)
         .navigationTitle(ProposalWords.proposals)
         .navigationBarTitleDisplayMode(.inline)
         .kitTestId("s09")
-        .onAppear {
+        .task(id: store.scopeID) {
             syncBadge()
-            if store.loadState == .loading && store.proposals.isEmpty {
-                Task { await store.reload() }
-            }
+            await store.openProposals()
+        }
+        .onChange(of: store.scopeID) { _ in
+            selectedKind = "all"
+            selectedVault = "all"
+            selectedTab = store.viewer.isWatchOnly ? .active : .needs
         }
         .onChange(of: store.proposals) { _ in syncBadge() }
         .onChange(of: store.viewer) { nextViewer in
@@ -159,6 +163,7 @@ public struct ProposalsScreen: View {
         nowMs: Int64
     ) -> some View {
         List {
+            SubmissionStatusSection(store: store, nav: nav)
             if case .error(let message) = store.loadState {
                 Section {
                     VStack(alignment: .leading, spacing: 10) {
@@ -181,22 +186,29 @@ public struct ProposalsScreen: View {
 
             if store.loadState == .loading && store.proposals.isEmpty {
                 Section {
-                    ForEach(0..<3, id: \.self) { idx in
-                        FlightStrip(
-                            state: .waiting,
-                            index: "#\(idx + 1)",
-                            kind: ProposalKindWord.hedge.rawValue,
-                            vault: ProposalWords.vault(0),
-                            age: "4 min",
-                            title: "Open a short position on Jupiter",
-                            amount: "1.0000 SOL"
-                        ) {
-                            Formation(FormationInput(voters: 3, threshold: 2, approved: 1))
-                        }
-                        .kitLoading(true)
-                    }
+                    ProgressView("Verifying recent proposals")
+                        .frame(maxWidth: .infinity, minHeight: TreasuryStyle.target)
+                        .padding(.vertical, TreasuryStyle.section)
+                        .listRowBackground(TreasuryStyle.raised)
                 }
-                .accessibilityHidden(true)
+            } else if store.loadState == .loaded && store.selectedMultisig == nil {
+                Section {
+                    VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+                        Label("Choose a squadron", systemImage: "person.2")
+                            .font(.headline)
+                        Text("Select a treasury to see proposals, votes and transaction status.")
+                            .font(.subheadline)
+                            .foregroundStyle(TreasuryStyle.muted)
+                        if let nav {
+                            Button("Open squadrons") { nav.open("squadrons") }
+                                .buttonStyle(.borderedProminent)
+                                .tint(TreasuryStyle.solid)
+                                .frame(minHeight: TreasuryStyle.target)
+                        }
+                    }
+                    .padding(.vertical, TreasuryStyle.gap)
+                    .listRowBackground(TreasuryStyle.raised)
+                }
             } else if let snapshot, !items.isEmpty {
                 if activeTab == .history {
                     ForEach(dayGroups(items, nowMs: nowMs), id: \.header) { group in
@@ -213,15 +225,15 @@ public struct ProposalsScreen: View {
                         }
                     }
                 }
-            } else if store.loadState != .loading {
+            } else if store.loadState == .loaded {
                 Section {
                     emptyView(tab: activeTab)
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .kitImmediateTouches()
+        .treasuryList()
         .refreshable {
+            await store.resumePending()
             await store.reload()
         }
     }
@@ -233,14 +245,13 @@ public struct ProposalsScreen: View {
     ) -> some View {
         let needs = ProposalModel.needsYou(proposal, snapshot: snapshot, viewer: store.viewer, nowMs: nowMs)
         let creator = ProposalModel.member(in: snapshot, key: proposal.creator.value)
-        let agentName = creator?.kind == .agent ? (creator?.label ?? ProposalWords.agent) : nil
 
         let stripContent = FlightStrip(
             state: ProposalModel.stripState(proposal, needs: needs, nowMs: nowMs),
             index: "#\(proposal.index.value)",
             kind: ProposalModel.kindWord(proposal).rawValue,
             vault: proposal.vaultIndex.map { ProposalWords.vault(Int($0)) },
-            agent: agentName,
+            proposeOnly: ProposalModel.proposeOnly(creator),
             age: ProposalModel.stripAge(atMs: proposal.statusAt, nowMs: nowMs),
             title: ProposalModel.title(proposal),
             amount: ProposalModel.stripAmount(proposal),
@@ -268,6 +279,7 @@ public struct ProposalsScreen: View {
                     ProposalDetailScreen(
                         store: store,
                         proposalIndex: proposal.index.value,
+                        proposalMultisig: proposal.multisig.value,
                         nav: nav,
                         onConnect: onConnect
                     )
@@ -276,6 +288,7 @@ public struct ProposalsScreen: View {
                 }
             }
         }
+        .listRowBackground(TreasuryStyle.raised)
     }
 
     @ViewBuilder
@@ -309,8 +322,10 @@ public struct ProposalsScreen: View {
     private func emptyView(tab: ProposalTab) -> some View {
         VStack(spacing: 10) {
             Image(systemName: tab == .needs ? "checkmark.circle" : (tab == .active ? "tray" : "clock"))
-                .font(.largeTitle)
-                .foregroundStyle(.secondary)
+                .font(.title2)
+                .foregroundStyle(TreasuryStyle.accent)
+                .frame(width: 52, height: 52)
+                .background(TreasuryStyle.wash, in: Circle())
                 .accessibilityHidden(true)
 
             Text(emptyTitle(tab))

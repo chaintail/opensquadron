@@ -191,7 +191,7 @@ export interface AttachedEd25519Wallet {
 export async function attachEd25519Wallet(
   page: Page,
   signer: Keypair,
-  options: { name?: string; autoConnect?: boolean } = {},
+  options: { name?: string; autoConnect?: boolean; beforeSign?: (unsignedB64: string) => void } = {},
 ): Promise<AttachedEd25519Wallet> {
   const address = signer.publicKey.toBase58();
   const name = options.name ?? "Injected Signer";
@@ -201,6 +201,8 @@ export async function attachEd25519Wallet(
 
   await page.exposeFunction("__osqHostSignTransaction", (txB64: string): string => {
     if (reject) throw new Error("User rejected the request.");
+    // A rehearsal may restrict this disposable signer to a reviewed message. Fail before signing.
+    if (options.beforeSign?.(txB64) !== undefined) throw new Error("The wallet check must complete synchronously.");
     const signed = signTransactionBytes(txB64, signer);
     signedSignatures.push(signed.signature);
     return signed.signedB64;

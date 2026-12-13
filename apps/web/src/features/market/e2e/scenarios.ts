@@ -75,6 +75,26 @@ export function bend(name: string): FixtureData {
   data.callLog = calls(at);
 
   switch (name) {
+    case "gap": {
+      const base = cmc("138.20", at);
+      data.prices.SOL = Object.assign({}, base, {
+        readings: [base, { ...base, value: "134.05", source: "coingecko" }, { ...base, value: "135.70", source: "chain", observedAt: at - 2_000 }],
+        disagreement: { bps: 1, marked: false, limitBps: 100, compared: ["coingecko", "cmc", "chain"] },
+      });
+      break;
+    }
+    case "missing":
+      delete data.prices.SOL;
+      for (const b of data.overview.balances) if (b.asset.mint === "SOL") { delete b.price; delete b.valueUsd; }
+      break;
+    case "mixed-clocks":
+      data.prices.SOL = cmc("138.20", at, 100_000);
+      data.prices[FIXTURE_USDC]!.observedAt = at - 56_000;
+      break;
+    case "stalepeg":
+      data.prices[FIXTURE_USDC]!.stale = true;
+      for (const b of data.overview.balances) if (b.asset.mint === FIXTURE_USDC && b.price) b.price.stale = true;
+      break;
     case "old":
       data.prices.SOL = cmc("138.20", at, 6 * MIN);
       for (const b of data.overview.balances) if (b.asset.symbol === "SOL" && b.price) b.price = cmc("138.20", at, 6 * MIN);

@@ -1,5 +1,7 @@
 package com.opensquadron.app.feature.sign
 
+import com.opensquadron.app.ui.kit.KitMotion
+
 import opensquadron.chaincore.decode.core.Description
 import opensquadron.chaincore.decode.core.WordingRenderer
 import opensquadron.chaincore.model.Address
@@ -9,7 +11,6 @@ import opensquadron.chaincore.model.DecodedActionPerpClose
 import opensquadron.chaincore.model.DecodedActionPerpCollateral
 import opensquadron.chaincore.model.DecodedActionPerpOpen
 import opensquadron.chaincore.model.DecodedActionSwap
-import opensquadron.chaincore.model.DecodedActionTransfer
 import opensquadron.chaincore.model.DecodedActionUnknown
 import opensquadron.chaincore.model.PreparedTxPurpose
 import opensquadron.chaincore.model.ProposalStatus
@@ -57,14 +58,14 @@ enum class SignFlowAction(
     ),
     Reject(
         placard = "Reject",
-        resultWord = "Rejected",
+        resultWord = "Rejection vote recorded",
         holdVerb = "reject",
         signAction = SignAction.V_reject,
         purpose = PreparedTxPurpose.V_proposal_vote,
     ),
     Cancel(
-        placard = "Cancel",
-        resultWord = "Cancelled",
+        placard = "Vote to cancel",
+        resultWord = "Cancellation vote recorded",
         holdVerb = "cancel",
         signAction = SignAction.V_cancel,
         purpose = PreparedTxPurpose.V_proposal_vote,
@@ -266,6 +267,7 @@ data class SignerInfo(
 data class RenderedAction(
     val action: DecodedAction,
     val description: Description,
+    val requested: List<RequestedField>? = null,
 )
 
 /**
@@ -349,6 +351,7 @@ sealed interface SignResultOutcome {
         val proposalAfter: DecodedProposalSummary?,
         val unlockRemainingMs: Long?,
         val settlement: SettlementUiState?,
+        val executionCandidate: VerifiedProposalSnapshot? = null,
     ) : SignResultOutcome
 
     data class Failed(
@@ -359,6 +362,7 @@ sealed interface SignResultOutcome {
         val unsettled: Boolean = false,
         val pendingOutcome: PendingSendOutcome? = null,
         val pendingSigner: Address? = null,
+        val receiptState: SubmissionNotice.State? = null,
     ) : SignResultOutcome {
         /** True when this outcome describes another member's pending transaction rather than [connectedSigner]'s own attempt. */
         fun isOtherMember(connectedSigner: Address?): Boolean =
@@ -382,6 +386,12 @@ sealed interface SignPhase {
         fun isOtherMember(connectedSigner: Address?): Boolean =
             pendingSigner != null && connectedSigner != null && pendingSigner != connectedSigner
     }
+    /** A previous or unassigned submission was checked without requesting a new transaction. */
+    data class CheckedSubmission(
+        val detail: String,
+        val signature: Sig? = null,
+        val otherOrUnknownSigner: Boolean = false,
+    ) : SignPhase
     data class Result(val outcome: SignResultOutcome) : SignPhase
     data class Error(val message: String) : SignPhase
 }
@@ -389,7 +399,7 @@ sealed interface SignPhase {
 /**
  * The single immutable UI state exposed by [SignFlowStateHolder].
  *
- * A future Material 3 composable screen renders directly from this state and dispatches user
+ * The Material 3 sign sheet renders directly from this state and dispatches user
  * gestures through the holder's intent functions.
  */
 data class SignUiState(
@@ -405,6 +415,7 @@ data class SignUiState(
     val dismissible: Boolean = true,
     val sessionActive: Boolean = false,
     val walletSessionsCompleted: Int = 0,
+    val feePreview: FeePreview? = null,
 ) {
     /** Convenience view of the active keeper settlement state when confirmed. */
     val settlement: SettlementUiState?
@@ -414,10 +425,10 @@ data class SignUiState(
 /** Pure signing-flow rules shared across state holder, use-cases and tests. */
 object SignRules {
     /** Normal hold duration (`motion.holdToConfirmMs`). */
-    const val HOLD_DURATION_NORMAL_MS: Long = 1_100L
+    val HOLD_DURATION_NORMAL_MS: Long = KitMotion.HOLD_MS.toLong()
 
     /** Long hold duration (`motion.holdToConfirmLongMs`) for reject and after an acknowledgement. */
-    const val HOLD_DURATION_LONG_MS: Long = 2_400L
+    val HOLD_DURATION_LONG_MS: Long = KitMotion.HOLD_LONG_MS.toLong()
 
     /** Prepared transactions older than this are re-read and rebuilt before opening the wallet. */
     const val PREPARED_FRESH_MS: Long = 20_000L
@@ -472,7 +483,7 @@ object SignRules {
         if (view.kind == ProposalViewKind.V_batch) {
             return SignBlock.ActionUnavailable(
                 ActionUnavailableReason.UnsupportedBatch,
-                "Batch proposals are not supported on this device. Nothing to sign.",
+                "Batch proposals are read only on Android. Nothing to sign.",
             )
         }
         if (view.status == ProposalStatus.V_executed) {
@@ -484,7 +495,7 @@ object SignRules {
         if (view.status == ProposalStatus.V_rejected || view.status == ProposalStatus.V_cancelled) {
             return SignBlock.ActionUnavailable(
                 ActionUnavailableReason.AlreadyEnded,
-                "Rejected. Nothing moved.",
+                if (view.status == ProposalStatus.V_cancelled) "Proposal cancelled." else "Proposal rejected.",
             )
         }
 
@@ -649,7 +660,7 @@ object SignRules {
         hasIncompleteDecode(snapshot.proposal)
 
     fun hasIncompleteDecode(proposal: ProposalView): Boolean =
-        proposal.actions.any { it is DecodedActionUnknown } ||
+        proposal.actions.isEmpty() || proposal.actions.any { it is DecodedActionUnknown } ||
             proposal.flags.any { it.code == RiskCode.V_UNKNOWN_PROGRAM }
 
     fun incompleteDecodeBlock(snapshot: VerifiedProposalSnapshot): SignBlock.IncompleteDecode {
@@ -676,6 +687,7 @@ object SignRules {
         projection: ProposalView? = null,
     ): Boolean {
         if (action == SignFlowAction.Reject || action == SignFlowAction.Cancel) return false
+        if (paymentReview(snapshot.proposal.actions)?.needsCare == true) return true
         val combinedFlags = mergedFlags(snapshot.proposal.flags, projection?.flags)
         if (combinedFlags.any { it.severity == Severity.V_danger || it.code == RiskCode.V_AGENT_CONFIG_PROPOSAL }) {
             return true
@@ -702,9 +714,10 @@ object SignRules {
         actions.firstOrNull { it.kind !in SETUP_KINDS } ?: actions.firstOrNull()
 
     fun summaryOf(actions: List<DecodedAction>, renderer: WordingRenderer = WordingRenderer()): String {
+        paymentReview(actions)?.heading?.let { return it }
         val main = mainAction(actions) ?: return "No actions"
         val more = actions.count { it !== main && it.kind !in QUIET_KINDS }
-        val title = renderer.describe(main).title
+        val title = renderer.describe(main.forDisplay()).title
         return if (more == 0) title else "$title, and $more more ${if (more == 1) "action" else "actions"}"
     }
 
@@ -726,9 +739,13 @@ object SignRules {
     }
 
     fun amountOf(actions: List<DecodedAction>): String? {
+        val payments = paymentReview(actions)
+        if (payments != null) {
+            val total = payments.totalExact ?: return null
+            return formatAssetAmount(total, payments.lines.first().asset)
+        }
         val main = mainAction(actions) ?: return null
         return when (main) {
-            is DecodedActionTransfer -> formatAssetAmount(main.amount.value, main.asset)
             is DecodedActionSwap -> formatAssetAmount(main.sellAmount.value, main.sell)
             is DecodedActionPerpOpen -> formatPerpAmount(main.market, main.side, main.sizeBase?.value, main.sizeUsd?.value)
             is DecodedActionPerpClose -> formatPerpAmount(main.market, main.side, main.sizeBase?.value, main.sizeUsd?.value)
@@ -745,7 +762,11 @@ object SignRules {
         renderer: WordingRenderer = WordingRenderer(),
     ): DecodedProposalSummary {
         val view = snapshot.proposal
-        val renderedActions = view.actions.map { action -> RenderedAction(action, renderer.describe(action)) }
+        val recorded = view.isRecordedSettings()
+        val renderedActions = if (recorded) snapshot.recordedSettings(renderer) else view.actions.map { original ->
+            val action = original.forDisplay()
+            RenderedAction(action, renderer.describe(action))
+        }
         val executableAt = view.executableAt
         val executableAtLocalMs = if (view.status == ProposalStatus.V_approved && executableAt != null) {
             snapshot.localTimeFor(executableAt)
@@ -759,16 +780,21 @@ object SignRules {
             status = view.status,
             stale = view.stale,
             vaultIndex = view.vaultIndex,
-            summaryTitle = summaryOf(view.actions, renderer),
-            amountDisplay = amountOf(view.actions),
-            fromDisplay = view.vaultIndex?.let { "Vault $it" },
+            summaryTitle = when {
+                !recorded -> summaryOf(view.actions, renderer)
+                renderedActions.isEmpty() -> "Settings details unavailable"
+                else -> "Original settings request"
+            },
+            amountDisplay = if (recorded) null else amountOf(view.actions),
+            fromDisplay = if (recorded) null else view.vaultIndex?.let { "Vault $it" },
             actions = renderedActions,
             flags = mergedFlags(view.flags, projection?.flags),
             preApprovalSimulation = view.simulation ?: projection?.simulation,
             executeCheck = executeCheck ?: view.executeCheck,
             approvedCount = view.approved.size,
             rejectedCount = view.rejected.size,
-            cancelledCount = view.cancelled.size,
+            cancelledCount = if (view.status == ProposalStatus.V_approved) snapshot.cancellationVotes
+                else view.cancelled.size,
             threshold = view.threshold.toInt(),
             voterCount = snapshot.voters.size,
             timeLockSec = snapshot.timeLockSec,
@@ -779,20 +805,27 @@ object SignRules {
         )
     }
 
-    /** True when two verified reads show the exact same bytes, decode, warnings and status. */
-    fun sameShown(a: VerifiedProposalSnapshot, b: VerifiedProposalSnapshot): Boolean =
-        a.payload.contentEquals(b.payload) &&
+    /** Slots can advance, but no message, vote, role, lookup address or verified account may drift. */
+    fun sameShown(a: VerifiedProposalSnapshot, b: VerifiedProposalSnapshot): Boolean {
+        val original = a.proposal.read
+        val fresh = b.proposal.read
+        if (!original.match || !fresh.match || original.endpoints != fresh.endpoints ||
+            original.endpoints.distinct().size != 2 || fresh.accounts.size != original.accounts.size
+        ) return false
+        val accounts = fresh.accounts.associateBy { it.address }
+        if (accounts.size != fresh.accounts.size || original.accounts.distinctBy { it.address }.size != accounts.size) {
+            return false
+        }
+        return original.accounts.all { first ->
+            val latest = accounts[first.address]
+            latest != null && latest.dataHash == first.dataHash && latest.slot >= first.slot
+        } && a.proposal.copy(read = fresh) == b.proposal &&
+            a.payload.contentEquals(b.payload) &&
             a.transactionAccountBytes.contentEquals(b.transactionAccountBytes) &&
-            a.proposal.multisig == b.proposal.multisig &&
-            a.proposal.index == b.proposal.index &&
-            a.proposal.kind == b.proposal.kind &&
-            a.proposal.vaultIndex == b.proposal.vaultIndex &&
-            a.proposal.status == b.proposal.status &&
-            a.proposal.stale == b.proposal.stale &&
-            a.proposal.threshold == b.proposal.threshold &&
-            a.timeLockSec == b.timeLockSec &&
-            a.proposal.actions == b.proposal.actions &&
-            a.proposal.flags == b.proposal.flags
+            a.voters == b.voters && a.executors == b.executors && a.members == b.members &&
+            a.timeLockSec == b.timeLockSec && a.configActions == b.configActions &&
+            a.lookupTables.map { it.key to it.addresses } == b.lookupTables.map { it.key to it.addresses }
+    }
 
     /** Computes the three S11 keeper settlement step rows from the contract [Settlement]. */
     fun buildSettlementUi(
@@ -932,8 +965,9 @@ object SignRules {
 
     private fun mergedFlags(primary: List<RiskFlag>, extra: List<RiskFlag>?): List<RiskFlag> {
         if (extra.isNullOrEmpty()) return primary
-        val seen = primary.mapTo(mutableSetOf()) { it.code }
-        return primary + extra.filter { it.code !in seen }
+        // A more severe advisory with the same code must still require the full long hold.
+        // Keep each device finding intact, including its evidence and enforcement.
+        return primary + extra.filter { it !in primary }.distinct()
     }
 
     private fun formatAssetAmount(amount: String, asset: AssetRef): String {

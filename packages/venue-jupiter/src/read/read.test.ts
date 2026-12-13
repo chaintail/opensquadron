@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PublicKey } from '@solana/web3.js';
+import { add, compare, subtract } from '@opensquadron/risk';
+import { RATE, cumulativeInterest, exact, fees } from './math.ts';
 import { PerpMarketSchema, PerpPositionSchema, PerpQuoteSchema, VenueStatusSchema } from '@opensquadron/contracts';
 import type { AccountInfo } from '@opensquadron/contracts';
 import { createJupiterReader, JUPITER_POOL, JUPITER_CUSTODIES } from './index.ts';
@@ -84,6 +86,10 @@ test('reader returns contract-valid markets, negative borrow carry, and a short 
 test('historical zero positions are filtered without using unbounded program-account scans', async () => {
   assert.deepEqual(await reader.positions(context(), recording.vault), []);
 });
+test('an empty vault has a read time without an invented oracle observation', async () => {
+  const evidence = await reader.positionsWithEvidence(context(), recording.vault);
+  assert.deepEqual(evidence, { positions: [], observedAt: recording.observedAt });
+});
 test('every market exposes unknown minima and distinct long, USDC short and USDT short terms', async () => {
   for (const m of await reader.markets(context())) {
     const market = decodeCustody(recording.accounts[JUPITER_CUSTODIES[m.symbol]]!);
@@ -132,6 +138,64 @@ test('projects an open vault-owned short in the contract shape', async () => {
   const p = (await reader.positions(context({ ...recording.accounts, [address]: account }), recording.vault))[0]!;
   PerpPositionSchema.parse(p); assert.equal(p.side, 'short'); assert.equal(p.sizeBase, '50'); assert.equal(p.owner, recording.vault);
   assert.equal(p.notionalUsd, '5000'); assert.equal(p.entryPrice, '100'); assert.equal(p.collateralUsd, '1000');
+});
+test('the vault owes accrued interest once and pays the close fee only when it closes', async () => {
+  const address = recording.positionAddresses[1]!;
+  const usdc = decodeCustody(recording.accounts[JUPITER_CUSTODIES.USDC]!);
+  const market = decodeCustody(recording.accounts[JUPITER_CUSTODIES.SOL]!);
+  const at = BigInt(Math.floor(recording.observedAt / 1000));
+  for (const rate of [0n, RATE / 100n]) {
+    const snapshot = usdc.fundingRateState.cumulativeInterestRate - rate;
+    // 5000 USD, in microdollars, is exactly 5 times the funding-rate denominator.
+    const expected = exact(5n * (cumulativeInterest(usdc, at) - snapshot));
+    const account = edit(recording.accounts[address]!, bytes => {
+      // A short opened at $1 is deeply underwater in the recording. Its reported equity stays signed.
+      bytes.writeBigUInt64LE(1_000_000n, 153);
+      bytes.writeBigUInt64LE(5_000_000_000n, 161);
+      bytes.writeBigUInt64LE(1_000_000_000n, 169);
+      bytes.writeBigUInt64LE(snapshot & ((1n << 64n) - 1n), 185);
+      bytes.writeBigUInt64LE(snapshot >> 64n, 193);
+    });
+    const [row] = await reader.positions(context({ ...recording.accounts, [address]: account }), recording.vault);
+    assert.ok(row);
+    PerpPositionSchema.parse(row);
+    assert.equal(row.accruedFeesUsd, expected);
+    assert.equal(row.closeFeeUsd, exact(fees(market, 5_000_000_000n, false, at).feeUsd));
+    assert.ok(compare(row.closeFeeUsd!, '0') > 0);
+    assert.equal(row.equityUsd, subtract(add(row.collateralUsd, row.unrealizedPnlUsd), expected));
+    assert.ok(compare(row.equityUsd!, '0') < 0);
+    assert.equal(row.health, '0');
+  }
+});
+test('one position read exposes the collateral mint and oldest contributing feed without a second RPC pass', async () => {
+  const address = recording.positionAddresses[1]!;
+  const collateral = decodeCustody(recording.accounts[JUPITER_CUSTODIES.USDC]!);
+  const market = decodeCustody(recording.accounts[JUPITER_CUSTODIES.SOL]!);
+  const account = edit(recording.accounts[address]!, b => {
+    b.writeBigUInt64LE(100_000_000n, 153);
+    b.writeBigUInt64LE(5_000_000_000n, 161);
+    b.writeBigUInt64LE(1_000_000_000n, 169);
+    const n = collateral.fundingRateState.cumulativeInterestRate;
+    b.writeBigUInt64LE(n & ((1n << 64n) - 1n), 185);
+    b.writeBigUInt64LE(n >> 64n, 193);
+  });
+  const accounts = { ...recording.accounts, [address]: account };
+  const c = context(accounts);
+  let batches = 0;
+  const original = c.rpc.getAccounts;
+  c.rpc.getAccounts = async (keys, options) => { batches++; return original(keys, options); };
+  const result = await reader.positionsWithEvidence(c, recording.vault);
+  assert.equal(batches, 3);
+  assert.equal(result.observedAt, recording.observedAt);
+  const marks = [market, collateral].map(row => Number(decodePrice(accounts[row.dovesAgOracle]!).timestamp * 1000n));
+  assert.equal(result.sourceAt, Math.min(...marks));
+  assert.equal(result.positions[0]?.collateralMint, collateral.mint);
+  assert.deepEqual(result.positions, (await reader.positions(context(accounts), recording.vault))
+    .map(position => ({ ...position, collateralMint: collateral.mint })));
+  await assert.rejects(reader.positionsWithEvidence({ ...context(accounts), now: Math.max(...marks) - 1 },
+    recording.vault), /stale/);
+  await assert.rejects(reader.positionsWithEvidence({ ...context(accounts), now: c.now + 3_600_000 },
+    recording.vault), /stale/);
 });
 test('stale and future oracle readings disable markets and reject quotes', async () => {
   const c = context(); c.now += 3600_000;

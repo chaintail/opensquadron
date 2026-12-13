@@ -1,0 +1,51 @@
+{
+  "publisherName": null,
+  "profileType": null,
+  "publisherWebsite": null,
+  "appWebsite": null,
+  "supportEmail": null,
+  "contactEmail": null,
+  "termsUrl": null,
+  "privacyUrl": null,
+  "eulaUrl": null,
+  "portal": {
+    "checkedAt": null,
+    "identityApproved": false,
+    "accountCanAddApp": false,
+    "packageAvailable": false,
+    "nameAvailable": false,
+    "dedicatedWalletRetained": false,
+    "storage": null,
+    "fees": {
+      "registration": null,
+      "appMint": null,
+      "release": null,
+      "network": null,
+      "storage": null,
+      "other": null
+    },
+    "totals": null
+  },
+  "release": {
+    "sourceTag": null,
+    "androidTag": null,
+    "commit": null,
+    "apkSha256": null,
+    "pushEnabled": null
+  },
+  "approval": {
+    "configSha256": null,
+    "iconSha256": null,
+    "bannerSha256": null,
+    "listingReviewed": false,
+    "publicLinksAndContactsChecked": false,
+    "inAppPoliciesAndLinksChecked": false,
+    "policyAndAgreementReviewed": false,
+    "feesReviewed": false,
+    "arm64InstallAndFlowsChecked": false,
+    "deviceModel": null,
+    "capturedAt": null,
+    "screenshots": [],
+    "capturesGenuineAndCleared": false
+  }
+}

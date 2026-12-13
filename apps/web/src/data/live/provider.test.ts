@@ -379,7 +379,7 @@ test("findExecutionSignature fails closed on endpoint mismatch and liveVenueBala
   const legA = {
     venue: "percolator" as const, symbol: "BTC" as const, side: "short" as const, account: sharedAccount, owner: LIVE_VAULT,
     sizeBase: "0.001", notionalUsd: "50", entryPrice: "50000", markPrice: "50000",
-    collateralUsd: "25", unrealizedPnlUsd: "0", liquidationPrice: "60000", leverage: "2", health: "5",
+    collateralUsd: "25", unrealizedPnlUsd: "0", equityUsd: "25", liquidationPrice: "60000", leverage: "2", health: "5",
   };
   const legB = { ...legA, symbol: "ETH" as const, notionalUsd: "50" };
   const rows = liveVenueBalances(snap, [legA, legB], 1796385600000, "https://rpc-a.test");
@@ -405,6 +405,41 @@ test("a squadron with an empty vault (just created, nothing funded) reads as an 
   const listed = await provider.read("useSquadrons", {}, context());
   assert.deepEqual(listed.map(s => s.multisig), [LIVE_MULTISIG]);
 });
+
+for (const quote of ["missing", "stale"] as const) {
+  test(`a ${quote} SOL price permits only the provably empty new vault, never even one lamport`, async () => {
+    const source = testSource();
+    const vault = source.store.get(LIVE_VAULT)!;
+    source.store.delete(LIVE_VAULT);
+    const list = source.rpc.getTokenBalances;
+    source.rpc.getTokenBalances = async () => [];
+    const provider = createLiveProvider({
+      ...source.options,
+      treasury: async input => liveTreasuryProjection(input),
+      market: { ...source.options.market!, async prices() {
+        if (quote === "missing") throw new Error("No price service");
+        return { SOL: { value: "12", source: "pyth", observedAt: 1, stale: true, endpoint: "https://price.test" } };
+      } },
+    });
+    const empty = await provider.read("useOverview", liveParams.useOverview, context());
+    assert.equal(empty.navUsd, "0");
+    assert.deepEqual(empty.exposure, []);
+    assert.deepEqual(empty.balances.map(b => [b.asset.mint, b.amount, b.valueUsd, b.sharePct]), [["SOL", "0", undefined, undefined]]);
+    assert.equal((await provider.read("useRisk", liveParams.useRisk, context())).navUsd, "0");
+
+    source.store.set(LIVE_VAULT, { ...vault, lamports: "1" });
+    await assert.rejects(provider.read("useOverview", liveParams.useOverview, context()), /Fresh prices/);
+    await assert.rejects(provider.read("useRisk", liveParams.useRisk, context()), /Fresh prices/);
+    source.store.delete(LIVE_VAULT);
+    source.rpc.getTokenBalances = list;
+    await assert.rejects(provider.read("useOverview", liveParams.useOverview, context()), /Fresh prices/);
+    source.rpc.getTokenBalances = async () => { throw new Error("Token discovery failed"); };
+    await assert.rejects(provider.read("useOverview", liveParams.useOverview, context()), /Token discovery failed/);
+    source.rpc.getTokenBalances = async () => [];
+    source.venue.positions = async () => { throw new Error("Position discovery failed"); };
+    await assert.rejects(provider.read("useOverview", liveParams.useOverview, context()), /Position discovery failed/);
+  });
+}
 
 /** Adds a vault token account of an unlisted mint (the rehearsal squadron's OTK) to a test source. */
 function withUnlistedToken(source: ReturnType<typeof testSource>) {
@@ -474,4 +509,21 @@ test("FIX-S20: one venue's failed market read leaves the other venues' markets",
   const none = createLiveProvider({ ...source.options,
     venues: createVenueRegistry({ venues: [down, broken], readGateFile: async () => null }) });
   await assert.rejects(none.read("useVenueMarkets", {}, context()), /Jupiter read failed/);
+});
+
+test("an imported vault with no spending limit is included by index in every new read", async () => {
+  let additional = [7, 255, 7];
+  const source = testSource({ vaultIndexes: [0], vaultIndexesBySquadron: (multisig: string) => {
+    assert.equal(multisig, LIVE_MULTISIG);
+    return additional;
+  } });
+  const vault = (index: number) => squads.getVaultPda({ multisigPda: new PublicKey(LIVE_MULTISIG), index })[0].toBase58();
+  const read = () => source.provider.read("useSquadron", liveParams.useSquadron, context());
+  assert.deepEqual((await read()).vaults, [0, 7, 255].map(index => ({ address: vault(index), index })));
+  source.store.set(vault(7), { ...source.store.get(LIVE_VAULT)!, address: vault(7), lamports: "9000017" });
+  const rows = await source.provider.read("useBalances", { multisig: LIVE_MULTISIG, vaultIndex: 7 }, context());
+  assert.equal(rows.find(row => row.owner === vault(7) && row.asset.mint === "SOL")?.amount, "9000017");
+  additional = [];
+  assert.deepEqual((await read()).vaults.map(v => v.index), [0]);
+  await assert.rejects(source.provider.read("useBalances", { multisig: LIVE_MULTISIG, vaultIndex: 7 }, context()), { code: "NOT_FOUND" });
 });

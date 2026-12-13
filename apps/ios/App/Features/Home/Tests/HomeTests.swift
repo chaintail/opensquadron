@@ -4,6 +4,25 @@ import SwiftUI
 import XCTest
 
 final class HomeTests: XCTestCase {
+    func testHomeDescribesTheWholeWebPaymentList() throws {
+        for (sample, amount) in [(WebPaymentExample.sol, "2.001000001 SOL"), (.spl, "100.000001 USDC")] {
+            let proposal = try sample.proposal()
+            XCTAssertNil(HomeLogic.mainAction(of: proposal))
+            XCTAssertEqual(HomeLogic.title(of: proposal), "2 payments to 2 accounts")
+            XCTAssertEqual(HomeLogic.amountText(of: proposal), amount)
+            XCTAssertEqual(HomeLogic.kindWord(of: proposal), "Send")
+        }
+        let sol = try WebPaymentExample.sol.actions()
+        let mixed = try WebPaymentExample.spl.proposal(sol + WebPaymentExample.spl.actions())
+        XCTAssertNil(HomeLogic.amountText(of: mixed))
+        XCTAssertEqual(HomeLogic.title(of: mixed), "4 payments to 4 accounts")
+        let first = try XCTUnwrap(VaultPaymentSummary(sol)?.payments.first)
+        let extra = try WebPaymentExample.sol.proposal(sol + [.unknown(.init(programId: first.to, accounts: [], dataHex: "01"))])
+        XCTAssertEqual(HomeLogic.kindWord(of: extra), "Mixed actions")
+        XCTAssertEqual(HomeLogic.title(of: extra), "2 payments and other actions")
+        XCTAssertNil(HomeLogic.amountText(of: extra))
+    }
+
     private let treasurerKey = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL"
     private let controllerKey = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf"
 
@@ -53,7 +72,7 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(metrics.threshold.value, "2 of 3")
         XCTAssertEqual(metrics.threshold.caption, "10\(KitNumber.nbsp)min wait after approval")
 
-        // Unset monthly spend shows "Set spend"
+        // A missing spending projection must not point to an unavailable Risk screen.
         let noSpendOverview = SquadronOverview(
             snapshot: projection.overview.snapshot,
             balances: projection.overview.balances,
@@ -70,9 +89,9 @@ final class HomeTests: XCTestCase {
             snapshot: projection.overview.snapshot,
             solPrice: projection.solPrice
         )
-        XCTAssertEqual(noSpendMetrics.runway.value, "Set spend")
-        XCTAssertEqual(noSpendMetrics.runway.caption, "Add a monthly spend in Risk")
-        XCTAssertTrue(noSpendMetrics.runway.isActionable)
+        XCTAssertEqual(noSpendMetrics.runway.value, "—")
+        XCTAssertEqual(noSpendMetrics.runway.caption, "Monthly spend unavailable")
+        XCTAssertFalse(noSpendMetrics.runway.isActionable)
     }
 
     func testHomeNeedsMemberVsWatchOnlyAndHealthStop() throws {
@@ -122,6 +141,33 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(withHealth.strips.first?.kind, "Health")
         XCTAssertEqual(withHealth.strips.first?.index, "H2")
         XCTAssertEqual(withHealth.strips.first?.state, .flagged)
+        XCTAssertEqual(withHealth.strips.first?.proposeOnly, false)
+    }
+
+    func testHomeShowsCreatorCapabilitiesIndependentlyOfIdentityHints() throws {
+        let projection = try XCTUnwrap(TreasuryDataStore.buildDebugProjection())
+        let proposal = try XCTUnwrap(projection.proposals.first { $0.status == .active })
+        let squad = projection.overview.snapshot
+        func row(for member: Member?) throws -> HomeStripModel {
+            var roster = squad.members.filter { $0.key != proposal.creator }
+            if let member { roster.append(member) }
+            let snapshot = SquadronSnapshot(
+                multisig: squad.multisig, createKey: squad.createKey, configAuthority: squad.configAuthority,
+                threshold: squad.threshold, timeLockSec: squad.timeLockSec, transactionIndex: squad.transactionIndex,
+                staleTransactionIndex: squad.staleTransactionIndex, rentCollector: squad.rentCollector,
+                members: roster, vaults: squad.vaults, spendingLimits: squad.spendingLimits, slot: squad.slot
+            )
+            let needs = HomeLogic.needs(
+                proposals: [proposal], health: [], snapshot: snapshot,
+                viewer: HomeViewer(key: nil, canSign: false), now: projection.nowMs
+            )
+            return try XCTUnwrap(needs.strips.first)
+        }
+        let person = Member(key: proposal.creator, initiate: true, vote: false, execute: false, kind: .human)
+        let voting = Member(key: proposal.creator, initiate: true, vote: true, execute: false, label: "Agent", kind: .agent)
+        XCTAssertTrue(try row(for: person).proposeOnly)
+        XCTAssertFalse(try row(for: voting).proposeOnly)
+        XCTAssertFalse(try row(for: nil).proposeOnly)
     }
 
     // MARK: - S05 Simulator Snapshot Renders

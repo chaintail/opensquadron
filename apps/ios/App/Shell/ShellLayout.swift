@@ -70,7 +70,11 @@ public struct ShellLayout {
             }
             for link in f.links {
                 if !link.hasPrefix("/") { out.append("\(f.route): link \(link) must start with /") }
-                if Set(ShellRoutes.argumentNames(link)) != Set(ShellRoutes.argumentNames(f.route)) {
+                let required = Set(ShellRoutes.argumentNames(f.route))
+                let allowed = f.placement == .pushed ? required.union(f.optionalLinkArguments) : required
+                let names = ShellRoutes.argumentNames(link)
+                let supplied = Set(names)
+                if names.count != supplied.count || !required.isSubset(of: supplied) || !supplied.isSubset(of: allowed) {
                     out.append("\(f.route): link \(link) must name the route's arguments")
                 }
             }

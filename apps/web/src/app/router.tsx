@@ -8,7 +8,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode, RefObject } from "react";
 import type { Route } from "./registry.ts";
-import { matchRoute } from "./match.ts";
+import { previousPage, scrubPrevious } from "./navigationHistory.ts";
+import { isNestedReview, matchRoute } from "./match.ts";
 import type { Match, Params } from "./match.ts";
 
 export interface Location {
@@ -32,25 +33,33 @@ function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   const onPop = () => listener();
   window.addEventListener("popstate", onPop);
+  window.addEventListener("hashchange", onPop);
   return () => {
     listeners.delete(listener);
     window.removeEventListener("popstate", onPop);
+    window.removeEventListener("hashchange", onPop);
   };
 }
 
 export function navigate(to: string, options: { replace?: boolean } = {}): void {
   const url = new URL(to, window.location.href);
+  const current = window.location.pathname + window.location.search + window.location.hash;
+  const prev = previousPage(current);
+  const state = scrubPrevious(window.history.state);
   if (url.origin !== window.location.origin) {
+    if (prev !== current) window.history.replaceState(state, "", prev);
     window.location.assign(url.toString());
     return;
   }
   const next = url.pathname + url.search + url.hash;
-  const current = window.location.pathname + window.location.search + window.location.hash;
   if (next === current) return;
-  // Each entry remembers the in-app page before it, so a back button can step back in history
-  // instead of stacking a second copy of the list.
-  if (options.replace) window.history.replaceState(window.history.state, "", next);
-  else window.history.pushState({ osPrev: current }, "", next);
+  if (options.replace || prev === next) {
+    window.history.replaceState(state, "", next);
+  } else {
+    // Remove a preview from the original history entry before leaving it, too.
+    if (current !== prev || state !== window.history.state) window.history.replaceState(state, "", prev);
+    window.history.pushState({ osPrev: prev }, "", next);
+  }
   for (const l of listeners) l();
 }
 
@@ -72,10 +81,14 @@ export function RouterProvider({ routes, children }: { routes: readonly Route[];
   const location = useSyncExternalStore(subscribe, readLocation, readLocation);
   const match = useMemo(() => matchRoute(routes, location.pathname), [routes, location.pathname]);
   const stickyRef = useRef<Params>({});
-  const sticky = useMemo(() => {
+  const readOnly = isNestedReview(match?.route.path, location.search);
+  const sticky = useMemo<Params>(() => {
+    // The detail still receives its exact parameters. The shell neither opens the target
+    // nor starts its member queue. Return to the previous navigation context on exit.
+    if (readOnly) return {};
     if (match && Object.keys(match.params).length > 0) stickyRef.current = { ...stickyRef.current, ...match.params };
     return stickyRef.current;
-  }, [match]);
+  }, [match, readOnly]);
   const value = useMemo(() => ({ location, match, sticky }), [location, match, sticky]);
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }

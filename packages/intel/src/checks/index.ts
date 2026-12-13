@@ -50,9 +50,11 @@ export function checkAuthorityChange(actions: readonly DecodedAction[], sources:
   const takeover = changes.some((a) => a.kind === "system.takeover");
   const token = changes.some((a) => a.kind === "token.authority");
   const delegateOrClose = changes.some((a) => a.kind === "token.authority" && a.op !== "setAuthority");
+  const recorded = changes.some(a => a.kind === "config" && a.before === "");
   const verdict = takeover || token ? "stop" : changes.length ? "review" : "pass";
   return finding("authority.change", verdict,
-    verdict === "stop" ? "Changes account control or token permissions" : changes.length ? "Changes squadron configuration" : "No authority changes",
+    verdict === "stop" ? "Changes account control or token permissions" : recorded ? "Recorded request to change squadron settings"
+      : changes.length ? "Changes squadron configuration" : "No authority changes",
     { changes: JSON.stringify(changes) }, sources,
     takeover ? "VAULT_TAKEOVER" : token ? (delegateOrClose ? "TOKEN_DELEGATE_OR_CLOSE" : "AUTHORITY_CHANGE") : changes.length ? "AUTHORITY_CHANGE" : undefined);
 }
@@ -134,6 +136,14 @@ export function checkSimulation(simulation: SimulationCheck | undefined, scope: 
 
 export function checkAgentConfigProposal(proposal: ProposalView, snapshot: SquadronSnapshot, sources: Sources = []): Finding {
   const config = proposal.kind === "config" || proposal.actions.some((a) => a.kind === "config");
+  // Squads stores the creator key, but no membership history. A current
+  // human or agent classification cannot establish a former role. Approved
+  // vault and batch transactions can still execute after a settings change.
+  const decided = proposal.status === "executed" || proposal.status === "rejected" || proposal.status === "cancelled";
+  if (config && (decided || (proposal.kind === "config" && proposal.stale))) {
+    return finding("agent.configProposal", "review", "The proposer’s role at the time is unknown",
+      { creator: proposal.creator, creatorKind: "unknown", configuration: "true" }, sources, "AGENT_CONFIG_PROPOSAL");
+  }
   const creator = snapshot.multisig === proposal.multisig ? snapshot.members.find((m) => m.key === proposal.creator) : undefined;
   const verdict = !config || creator?.kind === "human" ? "pass" : creator?.kind === "agent" ? "stop" : "review";
   return finding("agent.configProposal", verdict,

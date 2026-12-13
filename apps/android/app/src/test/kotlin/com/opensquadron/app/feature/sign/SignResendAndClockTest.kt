@@ -916,11 +916,61 @@ class SignResendAndClockTest {
     // Helpers
     // -------------------------------------------------------------------------
 
+    @Test
+    fun changedClusterBlocksSignAndRecoveryBeforeAnySensitiveRequest(): Unit = runBlocking {
+        val (bytes, signature) = signedVoteSample()
+        val calls = mutableListOf<String>()
+        val gateway = LiveSignChainGateway(primaryUrl, secondaryUrl, RpcTransport { endpoint, body ->
+            val req = Json.parseToJsonElement(body).jsonObject
+            calls += methodOf(req)
+            val value = if (endpoint.host == "rpc.alpha.example") {
+                "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+            } else "EtWTRABZaYq6iMfeYKouRu166VU2xqa1"
+            rpcOk(req, JsonPrimitive(value)).toString()
+        })
+        val multisig = Address(Base58.encode(ByteArray(32) { 2 }))
+        val read = assertIs<SignReadResult.Failure>(gateway.readVerifiedProposal(multisig, U64("1")))
+        assertEquals("NETWORK_UNVERIFIED", read.code)
+        val refused = assertIs<SendResult.Failure>(gateway.sendSignedTransaction(bytes))
+        assertEquals(true, refused.definiteRefusal)
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(signature, 700L))
+        assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatusWithoutExpiry(signature))
+        assertIs<ConfirmResult.Unknown>(gateway.confirmSignature(signature, 700L, bytes))
+        assertTrue(runCatching { gateway.expiredDispatchSlot(700L) }.isFailure)
+        assertEquals(List(12) { "getGenesisHash" }, calls)
+    }
+
+    @Test
+    fun missingReceiptExpiryRequiresTwoFinalizedHeightsAndUsesTheLaterSlot(): Unit = runBlocking {
+        var secondHeight = 295_000_020L
+        val calls = mutableListOf<String>()
+        fun height(req: JsonObject, height: Long, slot: Long): JsonObject {
+            calls += methodOf(req)
+            assertEquals("getEpochInfo", methodOf(req))
+            assertEquals("finalized", req.getValue("params").jsonArray.single().jsonObject
+                .getValue("commitment").jsonPrimitive.content)
+            return rpcOk(req, epochInfo(height, slot))
+        }
+        val transport = scriptedTransport(
+            primary = { height(it, 295_000_021L, 318_000_021L) },
+            secondary = { height(it, secondHeight, 318_000_020L) },
+        )
+        val gateway = LiveSignChainGateway(primaryUrl, secondaryUrl, transport)
+        assertNull(gateway.expiredDispatchSlot(295_000_020L))
+        assertEquals(318_000_021L, gateway.expiredDispatchSlot(295_000_019L))
+        secondHeight = 295_000_500L
+        assertNull(gateway.expiredDispatchSlot(295_000_019L))
+        assertEquals(List(6) { "getEpochInfo" }, calls)
+    }
+
     private fun scriptedTransport(
         primary: (JsonObject) -> JsonObject,
         secondary: (JsonObject) -> JsonObject,
     ): RpcTransport = RpcTransport { endpoint: URI, body: String ->
         val req = Json.parseToJsonElement(body).jsonObject
+        if (methodOf(req) == "getGenesisHash") {
+            return@RpcTransport rpcOk(req, JsonPrimitive("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d")).toString()
+        }
         val reply = if (endpoint.host == "rpc.alpha.example") primary(req) else secondary(req)
         reply.toString()
     }

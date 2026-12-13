@@ -13,3 +13,21 @@ The beta map is keyed by verified mint address. For each supported staking mint,
 Supply positions representing filled exposure. Requests to open, reduce or close a position are settlement state, not a second position. For an existing position with a pending request, its notional must remain the currently filled notional until settlement. The calculation does not infer a fill from the request status. Venue equity rows supply collateral exposure; position collateral and PnL are not added again.
 
 Run `npm -w @opensquadron/risk test` for the valuation, NAV, exposure, exact-arithmetic and no-float checks. The rule scans all production areas of the risk package, including hedge and treasury, using the installed TypeScript compiler's type information. It rejects number arithmetic, numeric coercion, noninteger or unsafe numeric literals, dynamic evaluation and external runtime imports. Integer metadata such as token decimals, precision, indexes and timestamps may be compared or carried; financial arithmetic uses decimal strings and BigInt.
+## Account-level treasury valuation
+
+`calculateTreasuryValuation(snapshot, holdings, positions, at, betaMap?, precision?, idleEquity?)`
+accepts an optional array of `IdleVenueEquity` from the verified Phoenix trader read for each
+vault. Pass the trader receipt plus `venue: "phoenix"`. Keep vault holdings and live positions
+separate. Idle USDC is held at the venue. It contributes to NAV and collateral, never to liquid
+vault cash or open exposure. A negative value reduces NAV with zero nonnegative collateral.
+Negative total treasury equity remains unavailable.
+
+The caller verifies each account's owner, PDA and source coverage. Supply no idle row for a
+verified absent or zero trader. A missing or failed venue read cannot establish zero equity.
+Each row must be current, at or above the snapshot slot, exact to six decimals, and unique
+by account and Phoenix vault owner. An active Phoenix position for that vault precludes a
+second margin row.
+
+`calculateTreasuryValuation(snapshot, holdings, positions, at, betaMap?, options?)` accepts raw vault balances carrying price readings and settled venue legs. It checks owners, prices and times, reprices raw units, reconciles margin accounts and sizes each exposure against total net equity. `calculateVenueEquity(positions)` accepts exact accrued fees or reported equity, reconciles both when present and counts collateral once per account. A future close cost is excluded.
+
+`checkedTreasuryTime(reading, now, maxAgeMs?)` checks both publication and observation timestamps. The default window is 60 seconds. Use the completion time of the read and retain the oldest contributing timestamp through any later quote, simulation or summary.

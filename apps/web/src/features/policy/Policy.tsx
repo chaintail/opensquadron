@@ -3,23 +3,32 @@
  * ones the chain enforces.
  *
  * Reads through the data hooks (`useSquadron`, `useRisk`, `useOverview`, `usePrices`, `usePools`) and
- * `usePolicy` (see client.ts). The rows, the summary and the version card render from the same parts
+ * `usePolicyState` (see protocol.ts). The rows, the summary and the version card render from the same parts
  * while loading, with their words hidden, so nothing moves when data arrives. Editing swaps each
  * value for a field in place and ends in a member's message signature (sign.tsx).
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Address, Exact, Reading, SquadronOverview, UnixMs } from "@opensquadron/contracts";
+import type { UnixMs } from "@opensquadron/contracts";
 import type { Policy as PolicyDoc, PolicyEvaluation } from "@opensquadron/contracts/agentic";
-import { DEFAULT_STABLE_ASSETS, evaluate } from "@opensquadron/policy";
-import { Button, KitStyles, clock, shortKey, sumExact } from "@opensquadron/ui-web";
+import { evaluate } from "@opensquadron/policy";
+import { Button, KitStyles, clock } from "@opensquadron/ui-web";
 import { useOverview, usePools, usePrices, useRisk, useSquadron } from "../../data/api/index.ts";
 import { useIdentity, useParams } from "../../app/index.ts";
-import { agentReadsKey, policyKey, useAgentReads, usePolicy, useVerified } from "./usePolicy.ts";
-import { DEFAULT_POLICY, bodyOf, breachCount, deepestPoolUsd, draftFrom, exportName, exportText, isHumanMember, memberLabel, onChainRows, policyRows, tailValue, validateDraft } from "./model.ts";
+import { memberUnavailable, useMemberSession } from "../connect/MemberSessionProvider.tsx";
+import { PolicyProblem, PolicyUnavailable } from "./client.ts";
+import { displayAssets, heldAssets, priceLine } from "./assets.ts";
+import type { Held } from "./assets.ts";
+import { PendingCard, RuleComparison } from "./Agreement.tsx";
+import { canReview, membership, reviewBinding } from "./authorize.ts";
+import type { Grant, PolicyIntent, PolicyResult } from "./authorize.ts";
+import { voter } from "./protocol.ts";
+import { policyKey, usePolicyState, useRunHash, useService } from "./usePolicy.ts";
+import type { Service } from "./usePolicy.ts";
+import { DEFAULT_POLICY, bodyOf, breachCount, draftFrom, exportName, exportText, memberLabel, onChainRows, policyRows, validateDraft } from "./model.ts";
 import type { Draft, RuleRow } from "./model.ts";
-import { Attribution, ErrorRow, Group, PriceRow, RuleRowView, Summary, Toast, VersionCard, WhyNoEdit } from "./parts.tsx";
+import { Attribution, ErrorRow, SetupLink, Group, PriceRow, RuleRowView, Summary, Toast, VersionCard, WhyNoEdit } from "./parts.tsx";
 import type { VersionModel } from "./parts.tsx";
 import { EditRows } from "./EditRows.tsx";
 import { SignSheet } from "./sign.tsx";
@@ -95,54 +104,37 @@ const STAND_IN_VERSION: VersionModel = { version: 3, hash: "9f2c41ab".padEnd(64,
 
 // ---------- prices used ----------
 
-function AssetPrice({ symbol, mint, markUsd, price, now }: { symbol: string; mint: string; markUsd: Exact; price: Reading<Exact> | null; now: UnixMs }) {
-  const pools = usePools({ mint });
-  const list = pools.data ?? [];
-  const stable = DEFAULT_STABLE_ASSETS.includes(symbol);
-  const longTail = !stable && symbol !== "SOL";
-  return <PriceRow now={now} line={{ symbol, mint, price, poolUsd: deepestPoolUsd(list), tail: longTail ? tailValue(markUsd, list, mint) : null }} />;
+function AssetPrice({ held, price, now }: { held: Held; price: unknown; now: UnixMs }) {
+  const pools = usePools({ mint: held.mint });
+  const at = Math.max(now, Date.now());
+  return <PriceRow now={at} line={priceLine(held, price, pools.isError ? [] : pools.data ?? [], at)} />;
 }
 
-interface Held {
-  symbol: string;
-  mint: string;
-  markUsd: Exact;
-  fallback: Reading<Exact> | null;
-}
-
-function heldAssets(ov: SquadronOverview | undefined): Held[] {
-  if (!ov) return [];
-  const by = new Map<string, { symbol: string; values: Exact[]; price: Reading<Exact> | null }>();
-  const nameOf = (a: { mint: string; symbol?: string | undefined }) => a.symbol ?? shortKey(a.mint);
-  for (const b of ov.balances) {
-    if (b.holder !== "vault") continue;
-    const e = by.get(b.asset.mint) ?? { symbol: nameOf(b.asset), values: [], price: null };
-    if (b.valueUsd !== undefined) e.values.push(b.valueUsd);
-    e.price ??= b.price ?? null;
-    by.set(b.asset.mint, e);
-  }
-  return [...by.entries()].map(([mint, e]) => ({ symbol: e.symbol, mint, markUsd: sumExact(e.values), fallback: e.price }));
-}
-
-function PricesUsed({ held, loading, now }: { held: Held[]; loading: boolean; now: UnixMs }) {
+function PricesUsed({ held, loading, pending, failed, now }: {
+  held: Held[]; loading: boolean; pending: boolean; failed: boolean; now: UnixMs;
+}) {
   const prices = usePrices({ mints: held.map((h) => h.mint) }, { enabled: held.length > 0 });
-  const wait = loading || (held.length > 0 && prices.isPending);
+  const paused = held.length > 0 && prices.fetchStatus === "paused";
+  const wait = loading || pending || (held.length > 0 && prices.isPending && !paused);
   return (
-    <div className={wait ? "pl-prices is-skel" : "pl-prices"} data-testid="s23-prices" aria-busy={wait || undefined}>
+    <div className={wait ? "pl-prices is-skel" : "pl-prices"} data-testid="s23-prices">
       <h3 className="os-t-placard pl-prices__head">{W.pricesUsed}</h3>
-      <ul className="pl-prices__list">
+      {wait && !loading ? <span className="os-sr" role="status">{W.loadingPrices}</span> : null}
+      {(failed || paused) && !wait ? <p className="os-t-caption">{W.holdingsUnavailable}</p> : null}
+      <ul className="pl-prices__list" aria-label={W.pricesUsed} aria-busy={(wait && !loading) || undefined}>
         {wait
           ? [0, 1].map((i) => (
-              <li className="pl-price" key={i}>
+              <li className="pl-price" key={i} aria-hidden="true">
                 <span className="pl-price__head">
-                  <span className="os-t-label pl-sk">SOL</span>
-                  <span className="os-t-body pl-sk">$000.00</span>
-                  <span className="os-src pl-sk">Coingecko 12 s</span>
+                  <span className="os-t-label pl-sk">&nbsp;</span>
+                  <span className="os-t-body pl-sk">&nbsp;</span>
+                  <span className="os-src pl-sk">&nbsp;</span>
                 </span>
-                <span className="pl-price__pool os-t-caption pl-sk">Pool $4,210,000</span>
+                <span className="pl-price__pool os-t-caption pl-sk">&nbsp;</span>
               </li>
             ))
-          : held.map((h) => <AssetPrice key={h.mint} symbol={h.symbol} mint={h.mint} markUsd={h.markUsd} price={prices.data?.[h.mint] ?? h.fallback} now={now} />)}
+          : held.map((h) => <AssetPrice key={h.mint} held={h} now={now}
+              price={prices.data && Object.hasOwn(prices.data, h.mint) ? prices.data[h.mint] : h.fallback} />)}
       </ul>
     </div>
   );
@@ -152,52 +144,67 @@ function PricesUsed({ held, loading, now }: { held: Held[]; loading: boolean; no
 
 export function Policy() {
   const { multisig = "" } = useParams();
+  const service = useService();
+  const { identity } = useIdentity();
+  const account = identity.mode === "wallet" ? identity.key : identity.mode;
+  return <PolicyView key={service.scope + ":" + multisig + ":" + account} multisig={multisig} service={service} />;
+}
+
+function PolicyView({ multisig, service }: { multisig: string; service: Service }) {
   const { identity, canSign } = useIdentity();
+  const session = useMemberSession();
   const queryClient = useQueryClient();
   const desktop = useDesktop();
   const lift = useTabbarLift();
-  const now = useNow(1000);
-
-  const policyQ = usePolicy(multisig);
+  const now = Math.max(useNow(1000), Date.now());
   const squadronQ = useSquadron({ multisig });
   const riskQ = useRisk({ multisig });
   const overviewQ = useOverview({ multisig });
-  const agentQ = useAgentReads(multisig);
-
-  const policy = policyQ.data ?? undefined;
   const snapshot = squadronQ.data;
-  const verdict = useVerified(multisig, policy, snapshot);
-
-  const [mode, setMode] = useState<"view" | "edit">("view");
+  const policyQ = usePolicyState(service, multisig, snapshot);
+  const paused = squadronQ.fetchStatus === "paused" || policyQ.fetchStatus === "paused" ||
+    (!!policyQ.data?.active && riskQ.fetchStatus === "paused");
+  const state = policyQ.isSuccess && !squadronQ.isError && !paused ? policyQ.data : undefined;
+  const policy = state?.active ?? undefined;
+  const pending = state?.pending;
+  const key = identity.mode === "wallet" ? identity.key : null;
+  const member = !!key && !!snapshot && voter(snapshot, key, state?.agent?.key);
+  const grant: Grant | undefined = key && session.state === "active" && session.wallet === key &&
+    session.expiresAt && session.expiresAt > now && session.fetcher
+    ? { wallet: key, expiresAt: session.expiresAt, fetcher: session.fetcher } : undefined;
+  const canReadRun = state?.agent?.key !== key && snapshot?.members.some(m => m.key === key && m.kind === "human");
+  const run = useRunHash(service, multisig, state?.agent?.lastRunId, canReadRun ? grant : undefined);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [shown, setShown] = useState<Set<string>>(new Set());
-  const [signing, setSigning] = useState<ReturnType<typeof validateDraft>["body"]>(null);
-  const [signOpen, setSignOpen] = useState(false);
+  const [review, setReview] = useState<{ intent: PolicyIntent; grant: Grant } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  // The clock updates every second. It must not restart the notice timer.
+  const hideToast = useCallback(() => setToast(null), []);
   const root = useRef<HTMLDivElement | null>(null);
+  const versionAtEdit = useRef("");
+  const binding = useMemo(() => state && snapshot ? membership(snapshot) + reviewBinding(state) : "", [state, snapshot]);
 
   const evals = useMemo<PolicyEvaluation[] | null>(() => {
-    if (!policy || !snapshot || !riskQ.data || verdict !== "ok") return null;
+    if (!policy || !snapshot || !riskQ.data || riskQ.isError) return null;
     try {
       return evaluate(policy, { snapshot, risk: riskQ.data });
     } catch {
       return null;
     }
-  }, [policy, snapshot, riskQ.data, verdict]);
+  }, [policy, snapshot, riskQ.data, riskQ.isError]);
 
-  const assets = useMemo(() => {
-    const out: Record<string, { symbol: string; decimals: number }> = {};
-    for (const b of overviewQ.data?.balances ?? []) out[b.asset.mint] = { symbol: b.asset.symbol ?? shortKey(b.asset.mint), decimals: b.asset.decimals };
-    return out;
-  }, [overviewQ.data]);
-
-  const failed = [policyQ, squadronQ, riskQ].some((q) => q.isError) || verdict === "refused";
-  const retry = () => {
-    for (const q of [policyQ, squadronQ, riskQ, overviewQ, agentQ]) if (q.isError) void q.refetch();
-  };
-  const empty = policyQ.isSuccess && policyQ.data === null;
-  const loading = !empty && (!policy || !snapshot || !riskQ.data || verdict !== "ok" || !evals);
+  const labels = useMemo(() => displayAssets(overviewQ.data?.balances ?? []), [overviewQ.data]);
+  const assets = useMemo(() => Object.fromEntries([...labels].filter(([, a]) => a.decimals >= 0)), [labels]);
+  const empty = state?.active === null;
+  const failed = paused || policyQ.isError || squadronQ.isError || (!!policy && !evals && !riskQ.isPending);
+  const loading = !failed && (!state || (!empty && !evals));
   const skeleton = loading;
+  const retry = () => {
+    // Retry replaces its button. Move focus before that change, never after an async read.
+    if (failed) root.current?.querySelector("h1")?.focus();
+    if (snapshot) void policyQ.refetch();
+    for (const q of [squadronQ, riskQ, overviewQ]) if (q.isError) void q.refetch();
+  };
 
   const rows = useMemo<RuleRow[]>(() => {
     if (!policy || !evals || !snapshot) return policyRows(STAND_IN_POLICY, STAND_IN_EVALS);
@@ -216,59 +223,72 @@ export function Policy() {
 
   const breaches = evals ? breachCount(evals) : 0;
   const checkedAt = riskQ.data ? clock(riskQ.data.observedAt, now) : null;
-  const held = useMemo(() => heldAssets(overviewQ.data), [overviewQ.data]);
+  const held = useMemo(() => heldAssets(overviewQ.data?.balances ?? [], now), [overviewQ.data, now]);
 
+  const status = state?.agent?.approval;
+  const suspended = !!policy && !!status && status.state !== "approved";
   const version = useMemo<VersionModel | null>(() => {
     if (!policy) return null;
-    const reads = agentQ.data;
-    const agent = reads
-      ? reads.hash === policy.hash
-        ? { text: W.agentReads(policy.version), old: false }
-        : { text: reads.version !== undefined ? W.agentReads(reads.version) : W.agentReadsOlder, old: true }
-      : null;
-    return { version: policy.version, hash: policy.hash, signer: { label: memberLabel(snapshot, policy.signedBy), full: policy.signedBy }, agent };
-  }, [policy, snapshot, agentQ.data]);
+    const agent = run.isSuccess
+      ? run.data === policy.hash ? { text: W.agentReads(policy.version), old: false } : { text: W.agentReadsOlder, old: true }
+      : run.isError ? { text: "Last agent run unavailable", old: true } : null;
+    const approval = status && "signers" in status
+      ? "Server reports " + status.validSignatures + " of " + status.threshold + " signatures"
+      : "Primary signature verified. Threshold status unavailable.";
+    return { version: policy.version, hash: policy.hash, signer: { label: memberLabel(snapshot, policy.signedBy), full: policy.signedBy }, agent, approval };
+  }, [policy, snapshot, run.data, run.isSuccess, run.isError, status]);
 
-  const key = identity.mode === "wallet" ? identity.key : null;
-  const member = isHumanMember(snapshot, key);
-  const canEdit = canSign && member && (empty || (policy !== undefined && !loading && !failed));
-
-  // ---- edit ----
-  const begin = () => {
-    setDraft(draftFrom(policy ? bodyOf(policy) : DEFAULT_POLICY));
-    setShown(new Set());
-    setMode("edit");
-  };
+  const available = canSign && member && session.wallet === key && session.state !== "off" &&
+    session.state !== "unsupported" && session.state !== "disconnected" && service.pair.ok;
+  const eligible = !!state && !!key && available && !failed && !loading && canReview(state, key, now);
+  const canEdit = eligible && !pending;
+  const editing = !!draft && canEdit && versionAtEdit.current === binding;
   const cancel = () => {
-    setMode("view");
+    setReview(null);
     setDraft(null);
     setShown(new Set());
   };
-  const verdictOf = draft ? validateDraft(draft, policy ? bodyOf(policy) : null) : null;
-  const touch = (id: string) => setShown((s) => (s.has(id) ? s : new Set(s).add(id)));
+  useEffect(() => {
+    if (draft && !editing || review && (!eligible || binding !== versionAtEdit.current)) {
+      cancel();
+      setToast("The policy, membership or connection changed. Review the latest version.");
+    } else if (review && review.grant.fetcher !== grant?.fetcher) {
+      setReview(null);
+      setToast("Your sign-in ended. Sign in again to review this policy.");
+    }
+  }, [draft, editing, review, eligible, binding, grant?.fetcher]);
+  const begin = () => {
+    if (!canEdit) return;
+    versionAtEdit.current = binding;
+    setDraft(draftFrom(policy ? bodyOf(policy) : DEFAULT_POLICY));
+    setShown(new Set());
+  };
+  const verdictOf = editing ? validateDraft(draft, policy ? bodyOf(policy) : null) : null;
+  const touch = (id: string) => setShown(s => s.has(id) ? s : new Set(s).add(id));
   const press = () => {
-    if (!draft || !verdictOf) return;
-    if (!verdictOf.body) {
-      setShown(new Set(Object.keys(verdictOf.errors)));
-      const first = Object.keys(verdictOf.errors)[0];
-      if (first) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-testid="s23-field-${first}"]`)?.focus());
+    if (!state || !snapshot || !eligible) return;
+    const body = pending ? bodyOf(pending.policy) : verdictOf?.body;
+    if (!body) {
+      const fields = Object.keys(verdictOf?.errors ?? {});
+      setShown(new Set(fields));
+      const first = fields[0];
+      if (first) requestAnimationFrame(() => root.current?.querySelector<HTMLElement>('[data-testid="s23-field-' + first + '"]')?.focus());
       return;
     }
-    setSigning(verdictOf.body);
-    setSignOpen(true);
+    if (!grant) {
+      if (session.state === "idle") session.requestSignIn();
+      return;
+    }
+    versionAtEdit.current = binding;
+    setReview({ intent: { kind: pending ? "cosign" : "create", body, state, snapshot }, grant });
   };
-  const signed = useCallback(
-    (stored: PolicyDoc) => {
-      queryClient.setQueryData(policyKey(multisig), stored);
-      void queryClient.invalidateQueries({ queryKey: agentReadsKey(multisig) });
-      setSignOpen(false);
-      setMode("view");
-      setDraft(null);
-      setShown(new Set());
-      setToast(W.signed(stored.version));
-    },
-    [queryClient, multisig],
-  );
+  const signed = (result: PolicyResult) => {
+    cancel();
+    void queryClient.cancelQueries({ queryKey: policyQ.key });
+    queryClient.setQueryData(policyQ.key, result.state);
+    void queryClient.invalidateQueries({ queryKey: policyKey(multisig), refetchType: "none" });
+    setToast("Policy v" + result.version + (result.active ? " is active" : " awaiting signatures"));
+  };
 
   const jump = () => root.current?.querySelector<HTMLElement>('[data-state="breach"]')?.scrollIntoView({ block: "center" });
   const exportPolicy = () => {
@@ -281,72 +301,84 @@ export function Policy() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // ---- the actions: in the head on desktop, in the dock on phones ----
-  const editing = mode === "edit";
-  const actions = editing ? (
-    <>
-      <Button small={desktop} onClick={cancel} testId="s23-cancel">
-        {W.cancel}
-      </Button>
-      <Button small={desktop} tone="primary" onClick={press} testId="s23-sign">
-        {W.sign}
-      </Button>
-    </>
-  ) : empty ? (
-    canEdit ? (
-      <Button small={desktop} tone="primary" onClick={begin} testId="s23-edit">
-        {W.create}
-      </Button>
-    ) : null
-  ) : (
-    <>
-      {canEdit ? (
-        <Button small={desktop} tone="primary" onClick={begin} testId="s23-edit">
-          {W.edit}
-        </Button>
-      ) : null}
-    </>
-  );
-  const exportButton = policy && !editing ? (
-    <Button small onClick={exportPolicy} testId="s23-export" disabled={loading}>
-      {W.export}
-    </Button>
-  ) : null;
-
-  const why =
-    !canEdit && !loading && !editing && snapshot
-      ? !canSign
-        ? { text: W.watchOnly, action: <Button small onClick={openIdentity} testId="s23-connect">{W.connect}</Button> }
-        : !member
-          ? { text: W.membersOnly }
-          : null
-      : null;
-
-  const dockStyle = { "--pl-lift": `${lift}px` } as CSSProperties;
-  const showDock = !desktop && actions !== null && !skeleton;
-
-  return (
-    <div className="s23" data-testid="s23" data-mode={mode} ref={root} aria-busy={skeleton || undefined}>
+  // Keep the status outside the busy region and the heading mounted through retries.
+  const screen = (body: ReactNode, controls?: ReactNode) => <>
+    {skeleton ? <span role="status" className="os-sr">{W.loading}</span> : null}
+    <div className="s23" data-testid="s23" role="region" aria-label={W.title}
+      data-mode={editing ? "edit" : "view"} ref={root} aria-busy={skeleton || undefined}>
       <KitStyles />
       <header className="pl-head">
-        <h1 className="os-t-title pl-title">{W.title}</h1>
-        {policy ? (
+        <h1 className="os-t-title pl-title" tabIndex={-1}>{W.title}</h1>
+        {!failed && policy ? (
           <span className="pl-head__version os-t-mono" data-testid="s23-version">
             {W.versionShort(policy.version)}
           </span>
         ) : skeleton ? (
-          <span className="pl-head__version os-t-mono pl-sk">v0</span>
+          <span className="pl-head__version os-t-mono pl-sk" aria-hidden="true">&nbsp;&nbsp;</span>
         ) : null}
-        <div className="pl-head__actions">
-          {exportButton}
-          {desktop ? actions : null}
-        </div>
+        {controls}
       </header>
+      {body}
+    </div>
+  </>;
 
+  if (failed) {
+    const problem = policyQ.error;
+    const fallback = paused ? W.offline : problem instanceof PolicyUnavailable ? (problem.notOffered ? W.notOffered : W.unavailable)
+      : problem instanceof PolicyProblem ? problem.message : W.readError;
+    const setup = squadronQ.isError && !service.pair.ok ? "rpc"
+      : policyQ.isError && !service.configured ? "server" : undefined;
+    return screen(<>
+      <ErrorRow onRetry={retry} fallback={fallback} setup={setup} />
+      {!state && policyQ.data?.active && riskQ.data && snapshot ? (
+        <Group title={"Last verified rules · v" + policyQ.data.active.version} testId="s23-previous">
+          <ul className="os-card pl-rules">{policyRows(policyQ.data.active, []).map(row =>
+            <RuleRowView key={row.key} row={{ ...row, state: "none" }} />)}</ul>
+        </Group>
+      ) : null}
+      {state && pending ? <PendingCard pending={pending} active={state.active} now={now} wallet={key} suspended={suspended} /> : null}
+      {policy && version ? <><VersionCard model={version} /><RuleComparison body={policy} previous={null} /></> : null}
+    </>);
+  }
+
+  const reviewButton = eligible ? (
+    <Button small={desktop} tone="primary" onClick={press} testId="s23-sign" disabled={session.state !== "idle" && !grant}>
+      {grant ? pending ? "Review v" + pending.policy.version : "Review policy" : "Sign in to review"}
+    </Button>
+  ) : null;
+  const actions = editing ? (
+    <>
+      <Button small={desktop} onClick={cancel} testId="s23-cancel">{W.cancel}</Button>
+      {reviewButton}
+    </>
+  ) : pending ? reviewButton : canEdit ? (
+    <Button small={desktop} tone="primary" onClick={begin} testId="s23-edit">{empty ? W.create : W.edit}</Button>
+  ) : null;
+  const exportButton = policy && !editing ? (
+    <Button small onClick={exportPolicy} testId="s23-export" disabled={loading}>{W.export}</Button>
+  ) : null;
+  const why = loading || editing || !snapshot ? null
+    : !canSign ? { text: W.watchOnly, action: <Button small onClick={openIdentity} testId="s23-connect">{W.connect}</Button> }
+    : !member ? { text: W.membersOnly }
+    : session.state === "off" ? { text: memberUnavailable(session.reason), action: <SetupLink topic="server" /> }
+    : session.state === "unsupported" ? { text: W.noMessageSigning }
+    : !service.pair.ok ? { text: "Choose two independent RPC providers in Settings to sign a policy.", action: <SetupLink topic="rpc" /> }
+    : null;
+
+  const dockStyle = { "--pl-lift": `${lift}px` } as CSSProperties;
+  const showDock = !desktop && actions !== null && !skeleton;
+  const notice = toast ? <Toast text={toast} onGone={hideToast} /> : null;
+
+  return screen(<>
       {why ? <WhyNoEdit text={why.text} action={why.action} /> : null}
-      {failed ? <ErrorRow onRetry={retry} error={[policyQ, squadronQ, riskQ].find((q) => q.isError)?.error} /> : null}
-
-      {empty ? (
+      {suspended ? <ErrorRow onRetry={retry} fallback={status?.state === "waitingForSignatures"
+        ? "This version is suspended. The current threshold requires a new policy."
+        : "The server couldn’t confirm approval for this version. Refresh before signing."} /> : null}
+      {state && pending ? <PendingCard pending={pending} active={state.active} now={now} wallet={key} suspended={suspended} /> : null}
+      {pending ? <div className="pl-refresh">
+        <Button small onClick={retry} testId="s23-refresh" disabled={policyQ.isFetching}>Refresh signatures</Button>
+      </div> : null}
+      {empty && !pending && !editing ? (
         <div className="os-card pl-empty" data-testid="s23-empty">
           <h2 className="os-t-heading">{W.emptyTitle}</h2>
           <p className="os-t-body">{W.emptyBody}</p>
@@ -368,7 +400,7 @@ export function Policy() {
       {!empty ? (
         <>
           <Summary breaches={breaches} checkedAt={skeleton ? null : checkedAt} loading={skeleton} {...(breaches > 0 && !skeleton ? { onJump: jump } : {})} />
-          <div className={skeleton ? "pl-grid is-skel" : "pl-grid"}>
+          <div className={skeleton ? "pl-grid is-skel" : "pl-grid"} aria-hidden={skeleton || undefined} inert={skeleton}>
             <div className="pl-main">
               <Group title={W.groupPolicy} testId="s23-group-policy">
                 <ul className="os-card pl-rules">
@@ -378,7 +410,8 @@ export function Policy() {
                     rows.map((r) => <RuleRowView key={r.key} row={r} changed={changed.has(r.key)} />)
                   )}
                 </ul>
-                <PricesUsed held={held} loading={skeleton} now={now} />
+                <PricesUsed held={held} loading={skeleton} pending={overviewQ.isPending && overviewQ.fetchStatus !== "paused"}
+                  failed={overviewQ.isError || overviewQ.fetchStatus === "paused"} now={now} />
                 <Attribution />
               </Group>
               <Group title={W.groupOnChain} testId="s23-group-onchain">
@@ -401,23 +434,24 @@ export function Policy() {
       {showDock ? (
         <div className="pl-dock" style={dockStyle} data-testid="s23-dock">
           {actions}
+          {notice}
         </div>
-      ) : null}
+      ) : notice}
 
-      {signing && snapshot && key && identity.mode === "wallet" ? (
+      {review && grant && grant.fetcher === review.grant.fetcher && identity.mode === "wallet" &&
+        eligible && versionAtEdit.current === binding ? (
         <SignSheet
-          open={signOpen}
-          onClose={() => setSignOpen(false)}
-          multisig={multisig as Address}
-          body={signing}
-          snapshot={snapshot}
-          previous={policy ?? null}
-          signer={key}
+          intent={review.intent}
+          grant={review.grant}
+          host={service.host}
           walletName={identity.walletName}
+          onClose={() => setReview(null)}
+          onRefresh={() => { cancel(); retry(); }}
           onSigned={signed}
         />
       ) : null}
-      {toast ? <Toast text={toast} onGone={() => setToast(null)} /> : null}
-    </div>
-  );
+  </>, <div className="pl-head__actions">
+    {exportButton}
+    {desktop ? actions : null}
+  </div>);
 }

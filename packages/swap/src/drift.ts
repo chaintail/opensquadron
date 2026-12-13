@@ -287,6 +287,7 @@ export function assertSimulatedOutput(input: SimulatedOutputInput): SimulatedOut
 }
 
 export interface RecheckQuoteDriftInput {
+  readonly taker: Address;
   readonly sellMint: Address | "SOL";
   readonly buyMint: Address | "SOL";
   readonly sellAmountRaw: U64;
@@ -315,7 +316,9 @@ export async function recheckProposalQuoteDrift(
 ): Promise<RecheckQuoteDriftResult> {
   const inputMint = input.sellMint === "SOL" ? WSOL_MINT : input.sellMint;
   const outputMint = input.buyMint === "SOL" ? WSOL_MINT : input.buyMint;
-  const freshQuote = await deps.client.quote({
+  const { quote: freshQuote } = await deps.client.build({
+    taker: input.taker,
+    wrapAndUnwrapSol: input.sellMint === "SOL" || input.buyMint === "SOL",
     inputMint,
     outputMint,
     amount: input.sellAmountRaw,

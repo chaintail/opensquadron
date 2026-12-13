@@ -5,10 +5,15 @@
  * persist, durable pending locks (signer-scoped for votes, proposal-scoped for executes), explicit
  * settlement tombstones, and unconditional pre-wallet two-endpoint proposal re-reads.
  */
+import type { Network } from "../../app/settings.ts";
+import { bindTransactionGuard } from "../../app/transactionGuard.ts";
+import { accessProblem, grantKeys } from "./authority.ts";
+import type { GrantReview } from "./authority.ts";
 import { VersionedTransaction } from "@solana/web3.js";
 import type { Address, PreparedTx, Sig, U64 } from "@opensquadron/contracts";
 import { forgetSharedReads, isTransactionExpiredError } from "@opensquadron/solana";
 import { TX_REFUSAL_MESSAGES } from "@opensquadron/txcheck";
+import { previousAgents } from "../../data/live/agentAuthority.ts";
 import { isDefinitePreflightRefusal } from "../../data/live/broadcast.ts";
 import { BEHIND_RECHECK_DELAYS_MS, isEndpointBehindError } from "../../data/live/index.ts";
 import { PrepareError } from "./engine.ts";
@@ -118,7 +123,7 @@ type BasePhase =
   | { p: "error"; message: string }
   | { p: "blocked"; read?: SigningRead; block: Block }
   /** `changed`: a fresh read before the wallet differed from what was shown; it is shown now instead. */
-  | { p: "ready"; read: SigningRead; changed?: boolean }
+  | { p: "ready"; read: SigningRead; changed?: boolean; priceChanged?: boolean }
   | { p: "wallet"; read: SigningRead }
   | { p: "sending"; read?: SigningRead; signature: Sig; otherSigner?: Address }
   | { p: "unsettled"; read?: SigningRead; signature: Sig; message: string; otherSigner?: Address }
@@ -147,6 +152,8 @@ interface Prepared {
 export type SignTransaction = (tx: VersionedTransaction) => Promise<VersionedTransaction>;
 
 export interface FlowInput {
+  /** Live recovery is bound to settings and both providers. Test engines can run without a network. */
+  recovery?: { network: Network; verify: () => Promise<void> };
   engine: SignEngine | null;
   multisig: Address;
   index: U64;
@@ -154,6 +161,14 @@ export interface FlowInput {
   /** The connected key, or null when watching or not connected. */
   signer: Address | null;
   signTransaction: SignTransaction | undefined;
+  /** Synchronous, local check after the final signing read and immediately before the wallet handoff. */
+  beforeWallet?: (read: SigningRead) => boolean;
+  /** Bound to one open review. A status-only lookup never needs this capability. */
+  reviewCurrent?: () => boolean;
+  /** Only a synchronous, local restriction on a typed configuration grant. */
+  grantReview?: GrantReview;
+  /** Swap-only, async market, active policy and network refresh on both sides of the wallet. */
+  validateSwap?: (read: SigningRead) => Promise<boolean>;
   onSettled?: () => void;
 }
 
@@ -185,7 +200,7 @@ async function decideSignature(
   engine: SignEngine,
   signature: Sig,
   lastValidBlockHeight: number,
-  options?: { signedB64?: string },
+  options?: { signedB64?: string; signal?: AbortSignal },
 ): Promise<SignatureDecision> {
   if (engine.decideSignature) {
     return options ? engine.decideSignature(signature, lastValidBlockHeight, options) : engine.decideSignature(signature, lastValidBlockHeight);
@@ -236,6 +251,8 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   let holdingLock = false;
   let memoryOnlyOptIn = false;
   let alive = true;
+  let awaitingStorage: PendingEntry | null = null;
+  const statusController = new AbortController();
   let recheckTimer: ReturnType<typeof setTimeout> | undefined;
 
   function clearRecheckTimer(): void {
@@ -284,8 +301,21 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   }
 
   async function applyOutcome(entry: PendingEntry, promise: Promise<SettlementOutcome>, gen: number): Promise<void> {
-    const outcome = await promise;
+    let outcome = await promise;
+    if (entry.active === promise) entry.active = undefined;
     if (!alive || gen !== generation) return;
+    // Only an open controller for this receipt may retire it. A second sheet
+    // joining the same in-flight check can still display its verified result.
+    if (outcome.kind !== "undecided" && !entry.settled) {
+      if (!store.matchesReceipt(entry)) {
+        outcome = { kind: "undecided", message: RECEIPT_CHANGED };
+      } else {
+        store.clear(entry, outcome.kind, now());
+        entry.settled = true;
+        if (outcome.kind === "confirmed" || outcome.kind === "failed") onSettled?.();
+      }
+    }
+    if (outcome.kind === "undecided") entry.message = outcome.message;
     const otherSigner = otherSignerFor(entry);
     switch (outcome.kind) {
       case "preflightRefused":
@@ -309,7 +339,12 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             const after = await engine.read(multisig, index);
             if (!alive || gen !== generation) return;
             if (after.kind === "read") {
-              if (confirmedSlot > 0 && after.slot < confirmedSlot) {
+              // A matching slot can still carry a pre-vote account. Never show that
+              // tally alongside a confirmed signature for the missing vote.
+              const missingVote = (entry.action === "approve" && after.status === "active" && !after.approved.includes(entry.signer)) ||
+                (entry.action === "reject" && after.status === "active" && !after.rejected.includes(entry.signer)) ||
+                (entry.action === "cancel" && after.status === "approved" && !after.cancelled.includes(entry.signer));
+              if (missingVote || (confirmedSlot > 0 && after.slot < confirmedSlot)) {
                 retry = true;
               } else {
                 if (otherSigner) {
@@ -386,62 +421,59 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     }
   }
 
-  function startDecide(entry: PendingEntry, eng: SignEngine): Promise<SettlementOutcome> {
-    const promise: Promise<SettlementOutcome> = (async () => {
-      const decision = await decideSignature(eng, entry.signature, entry.lastValidBlockHeight);
-      if (decision.state === "confirmed") {
-        store.clear(entry, "confirmed", now());
-        onSettled?.();
-        return { kind: "confirmed", status: decision.status };
-      }
-      if (decision.state === "failed") {
-        store.clear(entry, "failed", now());
-        onSettled?.();
-        return { kind: "failed", status: decision.status };
-      }
-      if (decision.state === "expired") {
-        store.clear(entry, "expired", now());
-        return { kind: "expired" };
-      }
-      entry.active = undefined;
-      entry.message = decision.message;
-      return { kind: "undecided", message: decision.message };
-    })();
-    entry.active = promise;
-    return promise;
-  }
+  const RECEIPT_CHANGED = "The saved receipt changed or is unavailable. Check site storage and reopen the proposal status.";
+  const NETWORK_PENDING = "Couldn’t verify the network. Check both providers in Settings, then check this signature again.";
+  const STATUS_PENDING = "Couldn’t verify this signature. Check its status again before trying another transaction.";
 
-  function startBroadcastAndDecide(entry: PendingEntry, eng: SignEngine, signedB64: string): Promise<SettlementOutcome> {
+  /** Recovery only reads a signature. Only a newly authorized send may resubmit
+   * its identical verified bytes during the bounded confirmation loop. */
+  function startDecide(entry: PendingEntry, eng: SignEngine, signedB64?: string): Promise<SettlementOutcome> {
     const promise: Promise<SettlementOutcome> = (async () => {
-      try {
-        const returnedSig = await eng.send(signedB64);
-        // Never trust an unrelated signature returned by an RPC; always decide the verified signature.
-        void returnedSig;
-      } catch (e) {
-        if (isDefinitePreflightRefusal(e)) {
-          store.clear(entry, "preflightRefused", now());
-          return { kind: "preflightRefused", message: plain(e) };
+      if (!store.matchesReceipt(entry)) return { kind: "undecided", message: RECEIPT_CHANGED };
+      if (signedB64 !== undefined) {
+        if (options.reviewCurrent && !options.reviewCurrent()) {
+          return { kind: "preflightRefused", message: "Your wallet connection changed. Nothing was sent. Review the proposal again." };
         }
-        // Ambiguous send failure (timeout, network error, HTTP 5xx, AlreadyProcessed): never say "Not sent".
+        // The lock release is asynchronous. A change while it resolves must
+        // still stop this first send. Receipt recovery never takes this path.
+        const problem = entry.read && releaseProblem(entry.read);
+        if (problem) return { kind: "preflightRefused", message: problem };
+        let refused: string | undefined;
+        try {
+          // An RPC response cannot replace the signature the wallet actually signed.
+          await eng.send(signedB64);
+        } catch (e) {
+          if (isDefinitePreflightRefusal(e)) refused = plain(e);
+          // A timeout or ambiguous response still needs a status lookup.
+        }
+        // A provider can change clusters during the initial send.
+        if (options.recovery) {
+          try { await options.recovery.verify(); }
+          catch { return { kind: "undecided", message: NETWORK_PENDING }; }
+        }
+        if (!alive || !store.matchesReceipt(entry)) return { kind: "undecided", message: RECEIPT_CHANGED };
+        if (refused !== undefined) return { kind: "preflightRefused", message: refused };
       }
-      const decision = await decideSignature(eng, entry.signature, entry.lastValidBlockHeight, { signedB64 });
-      if (decision.state === "confirmed") {
-        store.clear(entry, "confirmed", now());
-        onSettled?.();
-        return { kind: "confirmed", status: decision.status };
+      let decision: SignatureDecision;
+      try {
+        decision = await decideSignature(eng, entry.signature, entry.lastValidBlockHeight,
+          { ...(signedB64 !== undefined ? { signedB64 } : {}), signal: statusController.signal });
+      } catch { return { kind: "undecided", message: STATUS_PENDING }; }
+      if (decision.state === "undecided") return { kind: "undecided", message: decision.message };
+      if (decision.state !== "expired") {
+        const status = decision.status;
+        if (status.signature !== entry.signature ||
+            (status.confirmationStatus !== "confirmed" && status.confirmationStatus !== "finalized") ||
+            (decision.state === "confirmed" ? status.err !== null : !status.err)) {
+          return { kind: "undecided", message: STATUS_PENDING };
+        }
       }
-      if (decision.state === "failed") {
-        store.clear(entry, "failed", now());
-        onSettled?.();
-        return { kind: "failed", status: decision.status };
+      // Height, failure and success are meaningful only on the original network.
+      if (options.recovery) {
+        try { await options.recovery.verify(); }
+        catch { return { kind: "undecided", message: NETWORK_PENDING }; }
       }
-      if (decision.state === "expired") {
-        store.clear(entry, "expired", now());
-        return { kind: "expired" };
-      }
-      entry.active = undefined;
-      entry.message = decision.message;
-      return { kind: "undecided", message: decision.message };
+      return decision.state === "expired" ? { kind: "expired" } : { kind: decision.state, status: decision.status };
     })();
     entry.active = promise;
     return promise;
@@ -461,10 +493,66 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     await applyOutcome(entry, promise, gen);
   }
 
+  // Storage keys stay shared with older tabs. A height check is only meaningful on the
+  // original cluster, even if the same key, proposal index and member exist on both.
+  let legacyChoice: Sig | undefined;
+  function recoveryAllowed(entry: PendingEntry): boolean {
+    const scope = options.recovery;
+    const label = (network: Network) => network === "devnet" ? "Devnet" : "Mainnet";
+    ready = null;
+    if (entry.network && entry.network !== scope?.network) {
+      setPhase({ p: "blocked", block: {
+        kind: "pendingNetwork", title: "Check the original network",
+        detail: `This proposal has a pending signature on ${label(entry.network)}. Switch to ${label(entry.network)} in Settings to check it.`,
+      } });
+      return false;
+    }
+    if (entry.unsentSignedB64 !== undefined && (otherSignerFor(entry) || entry.action !== action)) {
+      setPhase({ p: "blocked", block: {
+        kind: "pendingNetwork", title: "Return to the original review",
+        detail: "A different wallet or action has a signature waiting in this tab. Reopen the original review to continue.",
+      } });
+      return false;
+    }
+    if (!entry.network && scope && legacyChoice !== entry.signature) {
+      const name = label(scope.network);
+      setPhase({ p: "blocked", block: {
+        kind: "pendingNetwork", title: "Which network was used?",
+        detail: `This older receipt has no network label. Only check it here if it was signed on ${name}. Otherwise switch networks in Settings. This check sends no transaction.`,
+        choice: { signature: entry.signature, label: `Signed on ${name} · Check status` },
+      } });
+      return false;
+    }
+    return true;
+  }
+
+  async function verifyRecovery(gen: number): Promise<boolean> {
+    if (options.recovery) {
+      try {
+        await options.recovery.verify();
+      } catch {
+        if (alive && gen === generation) {
+          setPhase({ p: "blocked", block: {
+            kind: "pendingNetwork", title: "Couldn’t verify the network",
+            detail: "Check both providers in Settings. Your signature is still pending.",
+          } });
+        }
+        return false;
+      }
+    }
+    return alive && gen === generation;
+  }
+
   async function showPendingEntry(entry: PendingEntry, gen: number): Promise<void> {
+    if (!recoveryAllowed(entry)) return;
     if (entry.unsentSignedB64 !== undefined) {
       showPersistBlocked(entry);
       return;
+    }
+    // Reopening an active send joins its original network check without starting another.
+    if (!entry.active && options.recovery) {
+      setPhase({ p: "checking" });
+      if (!await verifyRecovery(gen)) return;
     }
     await checkPending(entry, gen);
   }
@@ -504,6 +592,11 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
         return null;
       }
       setPhase({ p: "error", message: plain(e) });
+      return null;
+    }
+    const batchProblem = read.txKind === "batch" && releaseProblem(read);
+    if (batchProblem) {
+      setPhase({ p: "blocked", read, block: { kind: "closed", text: batchProblem } });
       return null;
     }
     const block = blockFor(action, read, signer, now());
@@ -583,10 +676,58 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     | { kind: "checkPending"; entry: PendingEntry }
     | { kind: "broadcast"; entry: PendingEntry; signedB64: string; read?: SigningRead };
 
+  // Every signed instruction refers to the particular proposal we showed.
+  // Recheck it before sending, including a retry after storage was unavailable.
+  async function proposalCurrent(read: SigningRead | undefined, stillOwned: () => boolean): Promise<boolean> {
+    if (!read || !engine || !signer) return false;
+    try {
+      const latest = await engine.read(multisig, index);
+      return latest.kind === "read" && !blockFor(action, latest, signer, now()) &&
+        sameShown(action, read, latest) && stillOwned();
+    } catch {
+      return false;
+    }
+  }
+
+  function releaseProblem(read: SigningRead) {
+    if (read.txKind === "batch") {
+      // The registry can only rule a signer out. On-chain voter permissions and
+      // the active wallet are checked independently, including after handoff.
+      const observed = options.recovery ? previousAgents({ network: options.recovery.network, multisig }) : [];
+      try {
+        if (!signer || observed.includes(signer) || options.grantReview?.(read)?.known.includes(signer)) {
+          return "Only a human voting member can reject or cancel a batch. Switch wallets to continue.";
+        }
+      } catch { return "Couldn’t verify the current wallet. Review the batch again."; }
+    }
+    return accessProblem(action, read, current => {
+      const review = options.grantReview?.(current);
+      if (!review || !options.recovery) return review ?? null;
+      // A registration observed elsewhere in this tab can predate the
+      // screen's next render. This check only adds to the local deny list.
+      const observed = previousAgents({ network: options.recovery.network, multisig });
+      return { ...review, known: [...review.known, ...observed] };
+    });
+  }
+
+  function accessChanged(read: SigningRead) {
+    const message = releaseProblem(read);
+    if (!message) return false;
+    ready = null;
+    setPhase({ p: "failed", read, word: "Not sent", message });
+    return true;
+  }
+
+  function reviewChanged(read?: SigningRead) {
+    ready = null;
+    setPhase({ p: "failed", read, word: "Not sent",
+      message: "The proposal or signing details changed, or could not be verified. Review the proposal again." });
+  }
+
   async function retryPersistAndBroadcast(entry: PendingEntry, opts: { allowMemoryOnly: boolean }): Promise<void> {
     if (confirming || !engine || !signer) return;
     const signedB64 = entry.unsentSignedB64;
-    if (!signedB64) return;
+    if (!signedB64 || !recoveryAllowed(entry)) return;
     clearRecheckTimer();
     const gen = ++generation;
     confirming = true;
@@ -598,7 +739,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
         action,
         signer,
         { allowMemoryOnly: opts.allowMemoryOnly, nowMs: now() },
-        async (): Promise<LockedAction> => {
+        async (stillOwned): Promise<LockedAction> => {
           holdingLock = true;
           try {
             if (!alive || gen !== generation) return { kind: "none" };
@@ -611,22 +752,21 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               store.discardUnsent(entry);
               return { kind: "checkPending", entry: lockedLookup.entry };
             }
-            // Re-read chain from both endpoints before broadcasting an unsent tx held in memory.
-            try {
-              const fresh = await engine.read(multisig, index);
-              if (!alive || gen !== generation) return { kind: "none" };
-              if (fresh.kind === "mismatch") {
-                setPhase({ p: "blocked", read: entry.read, block: { kind: "endpoints" } });
-                return { kind: "none" };
-              }
-              const freshBlock = blockFor(action, fresh, signer, now());
-              if (freshBlock) {
-                store.discardUnsent(entry);
-                setPhase({ p: "blocked", read: fresh, block: freshBlock });
-                return { kind: "none" };
-              }
-            } catch {
-              // If RPC read failed transiently while retrying local save, still allow persisting first.
+            // Never revive a previous wallet prompt's consent to grant authority.
+            if (entry.read && (entry.read.txKind === "batch" || grantKeys(action, entry.read)?.length !== 0)) {
+              store.discardUnsent(entry);
+              entry.unsentSignedB64 = undefined;
+              reviewChanged(entry.read);
+              return { kind: "none" };
+            }
+            const stable = await proposalCurrent(entry.read, stillOwned);
+            if (!await verifyRecovery(gen)) return { kind: "none" };
+            if (!alive || gen !== generation) return { kind: "none" };
+            if (!stable || !stillOwned()) {
+              store.discardUnsent(entry);
+              entry.unsentSignedB64 = undefined;
+              reviewChanged(entry.read);
+              return { kind: "none" };
             }
 
             if (opts.allowMemoryOnly) {
@@ -677,7 +817,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
       if (lockResult.value.kind === "broadcast") {
         const { entry: readyEntry, signedB64: rawB64, read } = lockResult.value;
         setPhase({ p: "sending", read, signature: readyEntry.signature });
-        const promise = startBroadcastAndDecide(readyEntry, engine, rawB64);
+        const promise = startDecide(readyEntry, engine, rawB64);
         await applyOutcome(readyEntry, promise, gen);
       }
     } finally {
@@ -715,6 +855,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     }
 
     confirming = true;
+    const trading = !!r.read.swap && action !== "reject" && action !== "cancel";
     const allowMemoryOnly = memoryOnlyOptIn || store.storageMode({ memoryOnlyOptIn }) === "memoryFallback";
 
     try {
@@ -742,7 +883,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             // 2. Before ANY wallet request, unconditionally re-read the proposal from both endpoints
             //    and refuse when the chain already shows this member's approval, execution, mismatch,
             //    unknown instruction, or any change from what was shown.
-            if (now() - r!.at > FRESH_MS) {
+            if (trading || now() - r!.at > FRESH_MS) {
               const shown = r!.read;
               r = await check(gen);
               if (!r || !alive || gen !== generation) return { kind: "none" };
@@ -753,7 +894,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
                 setPhase({ p: "blocked", read: r.read, block: postBlock });
                 return { kind: "none" };
               }
-              if (!sameShown(shown, r.read)) {
+              if (!sameShown(action, shown, r.read)) {
                 setPhase({ p: "ready", read: r.read, changed: true });
                 return { kind: "none" };
               }
@@ -784,7 +925,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
                 setPhase({ p: "blocked", read: fresh, block: freshBlock });
                 return { kind: "none" };
               }
-              if (!sameShown(r!.read, fresh)) {
+              if (!sameShown(action, r!.read, fresh)) {
                 const rebuilt = await check(gen);
                 if (!rebuilt || !alive || gen !== generation) return { kind: "none" };
                 ready = rebuilt;
@@ -795,6 +936,31 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             }
 
             const { read, prepared, bytes } = r;
+
+            // Only the original, locally built, unsigned packet goes to simulation. Never send
+            // a wallet signature to an endpoint until every final check and the durable lock pass.
+            const swapIsCurrent = async (afterWallet: boolean) => {
+              try {
+                if (!engine.checkSwap || !options.validateSwap) return false;
+                const candidate = afterWallet ? await engine.read(multisig, index) : read;
+                if (candidate.kind !== "read" || !candidate.swap || !sameShown(action, read, candidate) ||
+                    blockFor(action, candidate, signer, now()) || !alive || gen !== generation) return false;
+                if (afterWallet) await candidate.swap.simulate(signer);
+                await engine.checkSwap(candidate, prepared);
+                return alive && gen === generation && await options.validateSwap(candidate) &&
+                  alive && gen === generation && stillOwned();
+              } catch { return false; }
+            };
+            const stopSwap = () => {
+              if (!alive || gen !== generation) return;
+              ready = null;
+              setPhase({ p: "failed", read, word: "Not sent",
+                message: "The swap, market, or network could not be verified. Review the proposal again." });
+            };
+            if (trading && !await swapIsCurrent(false)) {
+              stopSwap();
+              return { kind: "none" };
+            }
 
             // 3. Re-verify cross-tab lock ownership (after async RPC read) and verify persistent
             //    storage can accept a pending record BEFORE opening the wallet.
@@ -818,11 +984,27 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               }
             }
 
+            const grantsAccess = grantKeys(action, read)?.length !== 0;
+            const guardAccess = grantsAccess || read.txKind === "batch";
+            if (guardAccess && accessChanged(read)) return { kind: "none" };
+
+            // A changed price warning must be reviewed again. This check never supplies transaction bytes.
+            if (options.beforeWallet && !options.beforeWallet(read)) {
+              ready = r;
+              setPhase({ p: "ready", read, priceChanged: true });
+              return { kind: "none" };
+            }
+
             // 4. Open wallet while holding the exclusive cross-tab lock.
             setPhase({ p: "wallet", read });
             let signed: Uint8Array;
             try {
-              const out = await signTransaction(VersionedTransaction.deserialize(bytes));
+              const transaction = VersionedTransaction.deserialize(bytes);
+              // The wallet boundary verifies both networks asynchronously. A newly
+              // identified agent must also stop that exact packet at handoff.
+              if (guardAccess) bindTransactionGuard(transaction, () => alive && generation === gen &&
+                stillOwned() && !releaseProblem(read) && (options.beforeWallet?.(read) ?? true));
+              const out = await signTransaction(transaction);
               signed = out.serialize();
             } catch (e) {
               if (!alive || gen !== generation) return { kind: "none" };
@@ -838,6 +1020,34 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               return { kind: "none" };
             }
 
+            if (trading && (!await swapIsCurrent(true) || options.beforeWallet && !options.beforeWallet(read))) {
+              stopSwap();
+              return { kind: "none" };
+            }
+
+            if (!trading) {
+              const stable = await proposalCurrent(read, stillOwned);
+              if (!alive || gen !== generation) return { kind: "none" };
+              // Swap review already verifies both providers in validateSwap.
+              if (stable && options.recovery) {
+                try { await options.recovery.verify(); }
+                catch {
+                  if (alive && gen === generation) {
+                    ready = null;
+                    setPhase({ p: "failed", read, word: "Not sent",
+                      message: "Couldn’t verify the network. Check both providers in Settings and review the proposal again." });
+                  }
+                  return { kind: "none" };
+                }
+              }
+              if (!alive || gen !== generation) return { kind: "none" };
+              if (guardAccess && accessChanged(read)) return { kind: "none" };
+              if (!stable || !stillOwned() || options.beforeWallet && !options.beforeWallet(read)) {
+                reviewChanged(read);
+                return { kind: "none" };
+              }
+            }
+
             // 6. Persist verified pending record BEFORE releasing the cross-tab lock and BEFORE broadcast.
             ready = null;
             const signedB64 = b64(signed);
@@ -849,14 +1059,29 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               signature: verified.signature,
               lastValidBlockHeight: prepared.lastValidBlockHeight,
               createdAt: now(),
+              ...(options.recovery ? { network: options.recovery.network } : {}),
               read,
               unsentSignedB64: signedB64,
             };
             const writeRes = store.set(entry, { allowMemoryOnly });
+            if (writeRes.status === "failed" && (trading || guardAccess)) {
+              // A delayed storage retry must not release a signature after its market, policy or grant check.
+              store.discardUnsent(entry);
+              entry.unsentSignedB64 = undefined;
+              setPhase({ p: "blocked", read, block: pendingPersistBlock({
+                hasSignedTx: false, detail: read.txKind === "batch"
+                  ? "Storage could not save your vote. Nothing was sent. Review the batch again."
+                  : grantsAccess
+                  ? "Storage could not save this permission change. Nothing was sent. Review the proposal again."
+                  : "Storage could not save the swap. Nothing was sent. Review it again to retry.",
+              }) });
+              return { kind: "none" };
+            }
             if (writeRes.status === "conflict") {
               return { kind: "checkPending", entry: writeRes.existing };
             }
             if (writeRes.status === "failed") {
+              if (options.reviewCurrent) awaitingStorage = entry;
               showPersistBlocked(
                 entry,
                 writeRes.corrupt
@@ -901,7 +1126,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
       if (lockResult.value.kind === "broadcast") {
         const { entry, signedB64, read } = lockResult.value;
         setPhase({ p: "sending", read, signature: entry.signature });
-        const promise = startBroadcastAndDecide(entry, engine, signedB64);
+        const promise = startDecide(entry, engine, signedB64);
         await applyOutcome(entry, promise, gen);
       }
     } finally {
@@ -911,6 +1136,12 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
 
   async function retry(): Promise<void> {
     if (current.p === "sending") return;
+    // The user's choice applies to this particular older signature and this controller only.
+    if (current.p === "blocked" && current.block.kind === "pendingNetwork" && current.block.choice) {
+      legacyChoice = current.block.choice.signature;
+      await start();
+      return;
+    }
     if (engine && signer) {
       const lookup = store.lookup(multisig, index, action, signer, now());
       if (lookup.status === "found" && lookup.entry.unsentSignedB64 !== undefined) {
@@ -939,7 +1170,8 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     if (
       current.p === "ready" ||
       (current.p === "blocked" &&
-        (current.block.kind === "pendingCorrupt" || current.block.kind === "signingInOtherTab"))
+        (current.block.kind === "pendingCorrupt" || current.block.kind === "pendingNetwork" ||
+          current.block.kind === "signingInOtherTab"))
     ) {
       void start();
     }
@@ -949,7 +1181,14 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   }
 
   function dispose(): void {
+    // A storage retry can reuse an unsent response only in its original review.
+    // An accepted or uncertain submission has no unsent bytes and keeps its receipt.
+    if (awaitingStorage?.unsentSignedB64) {
+      store.discardUnsent(awaitingStorage);
+      awaitingStorage.unsentSignedB64 = undefined;
+    }
     alive = false;
+    statusController.abort();
     generation++;
     clearRecheckTimer();
     if (watched && typeof window !== "undefined" && typeof window.removeEventListener === "function") {

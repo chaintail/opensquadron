@@ -32,6 +32,7 @@ class AppLock(
 
     private var backgroundSince: Long? = null
     private var walletTrips = 0
+    private var inBackground = false
 
     /** The person confirmed. */
     @Synchronized
@@ -48,12 +49,14 @@ class AppLock(
     /** The app left the screen. */
     @Synchronized
     fun onBackground() {
+        inBackground = true
         if (walletTrips == 0 && backgroundSince == null) backgroundSince = clock()
     }
 
     /** The app is back on the screen. */
     @Synchronized
     fun onForeground() {
+        inBackground = false
         val since = backgroundSince ?: return
         backgroundSince = null
         if (current.value != LockState.Locked && clock() - since >= relockAfterMillis) {
@@ -74,7 +77,10 @@ class AppLock(
 
     @Synchronized
     override fun end() {
-        if (walletTrips > 0) walletTrips--
+        if (walletTrips == 0) return
+        walletTrips--
+        // A wallet can time out before the user returns. Android won't send a second onStop.
+        if (walletTrips == 0 && inBackground && backgroundSince == null) backgroundSince = clock()
     }
 
     companion object {

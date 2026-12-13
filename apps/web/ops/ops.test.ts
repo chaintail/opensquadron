@@ -139,6 +139,10 @@ test("Caddyfile matches apps/web/public/_headers and enforces loopback-only prox
   // Health endpoint, unbuffered API proxy, no-cache index/SPA fallback, 404 for missing non-app files.
   assert.match(caddy, /handle\s+\/healthz\s*\{[\s\S]*?respond\s+"ok"\s+200/);
   assert.match(caddy, /@api\s+path\s+\/v1\s+\/v1\/\*/);
+  assert.match(caddy, /@api path \/v1 \/v1\/\* \/mcp \/oauth\/register \/oauth\/authorize \/oauth\/token \/oauth\/revoke \/oauth\/assets\/login\.js$/m);
+  assert.match(caddy, /@metadata path \/\.well-known\/oauth-protected-resource \/\.well-known\/oauth-authorization-server$/m);
+  assert.match(caddy, /@prefixed path \/api\/v1 \/api\/v1\/\*\s+handle @prefixed \{\s+uri strip_prefix \/api\s+import local_api/);
+  assert.match(caddy, /header_up X-Forwarded-Proto https\s+header_up X-Forwarded-Host app\.opensquadron\.com/);
   assert.match(caddy, /reverse_proxy\s+127\.0\.0\.1:27461\s*\{[\s\S]*?flush_interval\s+-1/);
   assert.match(caddy, /@index\s+path\s+\/\s+\/index\.html[\s\S]*?header\s+@index\s+Cache-Control\s+"no-cache"/);
   assert.match(caddy, /rewrite\s+\*\s+\/index\.html[\s\S]*?header\s+Cache-Control\s+"no-cache"/);
@@ -240,6 +244,8 @@ test("deploy.sh --check validates config read-only and scripts obey safety rules
   assert.match(checkOk.stdout, /container_name:\s+opensquadron-web/);
   assert.match(checkOk.stdout, /listen_local:\s+127\.0\.0\.1:27462/);
   assert.match(checkOk.stdout, /upstream_api:\s+127\.0\.0\.1:27461/);
+  assert.match(checkOk.stdout, /mcp_endpoint:\s+https:\/\/app\.opensquadron\.com\/mcp/);
+  assert.match(checkOk.stdout, /oauth_issuer:\s+https:\/\/app\.opensquadron\.com/);
   assert.match(checkOk.stdout, /vite_server:\s+https:\/\/app\.opensquadron\.com/);
   assert.match(checkOk.stdout, /app_host:\s+app\.opensquadron\.com/);
   assert.match(checkOk.stdout, /tunnel_id:\s+00000000-0000-0000-0000-000000000000/);

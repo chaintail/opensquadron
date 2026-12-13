@@ -19,19 +19,24 @@ public struct HomeFeature: Feature {
 private struct HomeFeatureHost: View {
     @ObservedObject var nav: ShellNavigator
     @EnvironmentObject private var badges: ShellBadges
-    @ObservedObject private var data = TreasuryDataStore.shared
     @ObservedObject private var identity = IdentityStore.shared
 
     var body: some View {
-        HomeScreen(
-            data: data,
-            identity: identity,
-            onOpenRoute: { route in
-                nav.open(route)
-            },
-            onUpdateProposalBadge: { count in
-                badges.set("proposals", count)
-            }
-        )
+        TreasurySurface(nav: nav) { data in
+            HomeScreen(
+                data: data,
+                identity: identity,
+                onOpenRoute: { route in
+                    if route == "assets" || route == "proposals" { nav.paths[route] = [] }
+                    nav.open(route)
+                },
+                onTransfer: { index, mint in
+                    nav.open(SendFeature(), ["vault": String(index), "mint": mint])
+                },
+                onUpdateProposalBadge: { count in
+                    badges.set("proposals", count)
+                }
+            )
+        }
     }
 }

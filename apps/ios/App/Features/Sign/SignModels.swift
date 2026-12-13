@@ -73,6 +73,7 @@ public enum SignBlockReason: Equatable, Sendable {
     case executeCheck(detail: String?)
     case locked(releaseAtMs: Int64)
     case tooLarge(walletName: String, byteLength: Int, limit: Int, webURL: URL)
+    case linkTooLarge(walletName: String, byteLength: Int, limit: Int, webURL: URL)
     case pendingSubmissionUnreadable(
         detail: String,
         signature: String?,
@@ -86,6 +87,36 @@ public enum SignBlockReason: Equatable, Sendable {
 
 /// The proposal as this device read and decoded it from two independent RPC endpoints.
 public struct VerifiedSigningRead: Equatable, Sendable {
+    var requiresJupiterProof: Bool {
+        if verifiedState?.resolvedInstructions.contains(where: { $0.programId == JupiterPerpsDecoder.programId }) == true {
+            return true
+        }
+        return actions.contains { action in
+            switch action {
+            case .perpOpen(let open): return open.venue == .jupiter
+            case .perpClose(let close): return close.venue == .jupiter
+            default: return false
+            }
+        }
+    }
+
+    var jupiterRestriction: JupiterPositionError? {
+        guard requiresJupiterProof else { return nil }
+        guard actions.count == 1, let action = actions.first else { return .batch }
+        switch action {
+        case .perpOpen(let open):
+            return open.venue == .jupiter && open.side == .short && open.market == "SOL" ? nil : .direction
+        case .perpClose(let close):
+            return close.venue == .jupiter && close.sizeBase == nil && close.sizeUsd == nil ? nil : .partial
+        default: return .batch
+        }
+    }
+
+    var requiresSwapProof: Bool {
+        actions.contains(where: { $0.kind == "swap" }) ||
+        verifiedState?.resolvedInstructions.contains(where: { $0.programId == JupiterSwap.program }) == true
+    }
+
     public let endpoints: [String]
     public let slot: UInt64
     public let multisig: String
@@ -111,6 +142,16 @@ public struct VerifiedSigningRead: Equatable, Sendable {
     public let chainNowMs: Int64
     public let readAtMs: Int64
     public let verifiedState: VerifiedProposalState?
+    public let paymentReview: StoredPaymentReview?
+
+    var paymentsVerified: Bool {
+        guard let summary = VaultPaymentSummary(actions), summary.payments.count > 1 else { return true }
+        guard let paymentReview, let state = verifiedState else { return false }
+        return paymentReview.summary == summary && paymentReview.vault == vaultAddress &&
+            paymentReview.instructions == state.resolvedInstructions && paymentReview.payloadHash == payloadHashHex &&
+            state.multisigAddress == multisig && state.transactionIndex == index &&
+            state.accountRead.endpoints == endpoints && ByteCodec.sha256Hex(state.vaultTransactionData) == payloadHashHex
+    }
 
     public init(
         endpoints: [String],
@@ -137,7 +178,8 @@ public struct VerifiedSigningRead: Equatable, Sendable {
         payloadHashHex: String,
         chainNowMs: Int64,
         readAtMs: Int64,
-        verifiedState: VerifiedProposalState? = nil
+        verifiedState: VerifiedProposalState? = nil,
+        paymentReview: StoredPaymentReview? = nil
     ) {
         self.endpoints = endpoints
         self.slot = slot
@@ -164,6 +206,7 @@ public struct VerifiedSigningRead: Equatable, Sendable {
         self.chainNowMs = chainNowMs
         self.readAtMs = readAtMs
         self.verifiedState = verifiedState
+        self.paymentReview = paymentReview
     }
 
     public func chainTime(localNowMs: Int64) -> Int64 {
@@ -257,6 +300,7 @@ public enum SignRules {
         "compute.budget",
         "memo",
     ]
+    static let unverifiedPayments = "Every payment, account and token precision must match on both providers before you can approve or execute."
 
     /// True when any instruction could not be decoded locally into a known semantic action.
     /// Unknown instructions cannot be approved or executed, even with an acknowledgement toggle.
@@ -274,6 +318,12 @@ public enum SignRules {
         memberKey: String,
         nowMs: Int64
     ) -> SignBlockReason? {
+        guard read.endpoints.count == 2, Set(read.endpoints).count == 2 else {
+            return .endpoints(endpoints: read.endpoints)
+        }
+        if (action == .approve || action == .execute) && read.actions.isEmpty {
+            return .refused("No instructions were decoded.")
+        }
         let isVoter = read.voters.contains(memberKey)
         let isExecutor = read.executors.contains(memberKey)
 
@@ -307,6 +357,8 @@ public enum SignRules {
             if action == .approve && hasUnknownInstruction(read.actions, flags: read.flags) {
                 return .unknownInstruction
             }
+            if action == .approve && !read.paymentsVerified { return .refused(unverifiedPayments) }
+            if action == .approve, let reason = read.jupiterRestriction { return .refused(reason.localizedDescription) }
             return nil
 
         case .cancel:
@@ -334,6 +386,8 @@ public enum SignRules {
             if hasUnknownInstruction(read.actions, flags: read.flags) {
                 return .unknownInstruction
             }
+            if !read.paymentsVerified { return .refused(unverifiedPayments) }
+            if let reason = read.jupiterRestriction { return .refused(reason.localizedDescription) }
             let releaseChainMs = read.executableAtMs ?? (read.statusAtMs + read.timeLockSec * 1000)
             if read.chainTime(localNowMs: nowMs) < releaseChainMs {
                 return .locked(releaseAtMs: read.localTime(forChainMs: releaseChainMs))
@@ -341,31 +395,10 @@ public enum SignRules {
             return nil
 
         case .approveAndExecute:
-            if !isVoter {
-                return .closed("Your key cannot vote on this squadron. Nothing to sign.")
-            }
-            if !isExecutor {
-                return .closed("Your key cannot execute for this squadron. Nothing to sign.")
-            }
-            if read.timeLockSec != 0 {
-                return .closed("Approve and execute needs a time lock of 0. Nothing to sign.")
-            }
-            if read.stale {
-                return .closed("Stale. A settings change replaced this proposal. Nothing to sign.")
-            }
-            if read.status != .active {
-                return .closed("This proposal is not open for votes. Nothing to sign.")
-            }
-            if read.approved.contains(memberKey) {
-                return .closed(waitingText(read: read))
-            }
-            if read.approved.count + 1 < read.threshold {
-                return .closed("Approve and execute needs your approval to be the last one. Nothing to sign.")
-            }
             if hasUnknownInstruction(read.actions, flags: read.flags) {
                 return .unknownInstruction
             }
-            return nil
+            return .closed("Approve first, then review execution separately.")
         }
     }
 
@@ -383,8 +416,10 @@ public enum SignRules {
         projection: ProposalView? = nil
     ) -> Bool {
         if action == .reject || action == .cancel { return false }
-        let combinedFlags = read.flags + (projection?.flags ?? [])
-        if combinedFlags.contains(where: { flag in
+        if read.requiresJupiterProof { return true }
+        if let payments = VaultPaymentSummary(read.actions), payments.grouped,
+           payments.repeated || payments.total == nil { return true }
+        if read.flags.contains(where: { flag in
             flag.severity == .danger
                 || flag.code == .AGENT_CONFIG_PROPOSAL
                 || flag.code == .NONCE_USE
@@ -392,9 +427,6 @@ public enum SignRules {
                 || flag.code == .VAULT_TAKEOVER
                 || flag.code == .TOKEN_DELEGATE_OR_CLOSE
         }) {
-            return true
-        }
-        if projection?.simulation?.verdict == .contradicted {
             return true
         }
         return read.txKind == .config || read.actions.contains(where: { $0.kind == "config" })
@@ -521,8 +553,9 @@ public enum SignRules {
 
     /// Renders one summary line from ChainCore's shared wording table.
     public static func summary(of actions: [DecodedAction]) -> String {
+        if let payments = VaultPaymentSummary(actions), payments.grouped { return payments.title }
         guard let main = mainAction(actions) else { return "No actions" }
-        let title = keepHyphenatedNames((try? wording.describe(main).title) ?? main.kind)
+        let title = describeAction(main).title
         let extra = actions.filter { $0 != main && !quietKinds.contains($0.kind) }.count
         if extra == 0 { return title }
         return "\(title), and \(extra) more \(extra == 1 ? "action" : "actions")"
@@ -530,6 +563,20 @@ public enum SignRules {
 
     /// Renders title and lines for one action using ChainCore's wording table.
     public static func describeAction(_ action: DecodedAction) -> WordingDescription {
+        if case .transfer(let item) = action {
+            let recipient = KitTime.shortKey(item.to.value).replacingOccurrences(of: "…", with: "...")
+            return WordingDescription(
+                key: action.kind, title: "Send \(VaultPaymentSummary.amount(item)) to \(recipient)", lines: []
+            )
+        }
+        if case .config(let change) = action, change.op == .setRentCollector {
+            let title = (try? wording.describe(action).title) ?? "Change rent collection"
+            let review = RentCollectionChange(change)
+            return WordingDescription(
+                key: action.kind, title: title,
+                lines: ["Current collector · " + review.before, "After execution · " + review.after, review.effect]
+            )
+        }
         if let rendered = try? wording.describe(action) {
             return WordingDescription(
                 key: rendered.key,
@@ -543,7 +590,8 @@ public enum SignRules {
     /// Exact unrounded figure shown on the sign sheet so what is shown is never rounded away.
     public static func exactFigure(_ value: String, minPlaces: Int) -> String {
         let fractionDigits = value.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).dropFirst().first?.count ?? 0
-        let places = min(18, max(minPlaces, fractionDigits))
+        guard fractionDigits <= 18 else { return value }
+        let places = max(minPlaces, fractionDigits)
         guard let parts = try? KitNumber.decimalParts(value, places: places, rounding: .towardZero) else {
             return value
         }
@@ -554,11 +602,12 @@ public enum SignRules {
 
     /// "Amount" row on S11: exact value with its unit on one line, or nil if no amount moves.
     public static func amount(of actions: [DecodedAction]) -> String? {
+        if let payments = VaultPaymentSummary(actions), payments.grouped { return payments.total }
         guard let main = mainAction(actions) else { return nil }
         let nbsp = KitNumber.nbsp
         switch main {
         case .transfer(let payload):
-            return exactToken(payload.amount.value, asset: payload.asset)
+            return VaultPaymentSummary.amount(payload)
         case .swap(let payload):
             return exactToken(payload.sellAmount.value, asset: payload.sell)
         case .perpOpen(let payload):
@@ -593,6 +642,19 @@ public enum SignRules {
 
     public static func sameShown(_ a: VerifiedSigningRead, _ b: VerifiedSigningRead) -> Bool {
         a.payloadHashHex == b.payloadHashHex
+            && a.endpoints == b.endpoints
+            && a.verifiedState?.resolvedInstructions == b.verifiedState?.resolvedInstructions
+            && a.verifiedState?.vaultTransactionData == b.verifiedState?.vaultTransactionData
+            && a.paymentReview == b.paymentReview
+            && a.vaultAddress == b.vaultAddress
+            && a.statusAtMs == b.statusAtMs
+            && a.executableAtMs == b.executableAtMs
+            && a.rejectCutoff == b.rejectCutoff
+            && a.voters == b.voters
+            && a.executors == b.executors
+            && a.approved == b.approved
+            && a.rejected == b.rejected
+            && a.cancelled == b.cancelled
             && a.multisig == b.multisig
             && a.index == b.index
             && a.txKind == b.txKind
@@ -625,10 +687,25 @@ public enum SignRules {
     }
 
     public static func webProposalURL(host: String? = nil, multisig: String, index: String) -> URL {
-        let resolvedHost = host ?? ShellRegistry.webHost
-        let encodedMultisig = multisig.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? multisig
-        let encodedIndex = index.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? index
-        return URL(string: "https://\(resolvedHost)/s/\(encodedMultisig)/p/\(encodedIndex)")!
+        // Only the configured web origin is trusted. The native /p/ shortcut
+        // does not select a proposal in the web router.
+        let trusted = ShellRegistry.webHost
+        let base = URL(string: "https://\(trusted)")!
+        guard host == nil || host?.lowercased() == trusted.lowercased(),
+              (try? Base58.decodePublicKey(multisig)) != nil,
+              let n = UInt64(index), n > 0, String(n) == index else { return base }
+        return base.appendingPathComponent("s").appendingPathComponent(multisig)
+            .appendingPathComponent("proposals").appendingPathComponent(index)
+    }
+
+    static func handoffNotice(_ reason: SignBlockReason) -> String {
+        let refusal: SignWalletError
+        switch reason {
+        case .tooLarge(_, let bytes, let limit, _): refusal = .payloadTooLarge(byteLength: bytes, limit: limit)
+        case .linkTooLarge(_, let bytes, let limit, _): refusal = .linkTooLarge(byteLength: bytes, limit: limit)
+        default: return ""
+        }
+        return refusal.localizedDescription + " Review this same proposal on \(ShellRegistry.webHost) with a browser wallet."
     }
 
     public static func explorerTransactionURL(_ signature: String) -> URL {

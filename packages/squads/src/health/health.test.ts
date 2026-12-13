@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { PublicKey, SystemProgram, Transaction } from '@solana/web3.js';
+import { PublicKey, SYSVAR_RECENT_BLOCKHASHES_PUBKEY, SYSVAR_RENT_PUBKEY, SystemProgram, Transaction } from '@solana/web3.js';
 import { types } from '@sqds/multisig';
 import { FindingSchema } from '@opensquadron/contracts';
 import type { AccountInfo, Finding, ProposalView, Rpc, SquadronSnapshot } from '@opensquadron/contracts';
@@ -117,16 +117,54 @@ test('H5 approved but unexecuted: stale approvals stop, lingering approvals revi
   assert.equal(squads.checkApprovedUnexecuted(s, [proposal('3', { stale: true, kind: 'config', executableAt: undefined })], options).verdict, 'pass');
 });
 
-function innerMessage(ixs: { program: PublicKey; data: number[] }[]): string {
-  const keys = [new PublicKey(key(20)), ...ixs.map(i => i.program)];
+const system = new PublicKey(squads.SYSTEM_PROGRAM_ID);
+const sourceVault = squads.vaultPda(key(50), 0);
+const transferData = [2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+const advanceData = [4, 0, 0, 0];
+const authorizeData = [7, 0, 0, 0, ...new PublicKey(A).toBytes()];
+const initializeData = [6, 0, 0, 0, ...new PublicKey(A).toBytes()];
+function innerMessage(ixs: { program?: PublicKey; data: number[]; accounts?: number[] }[], signer = sourceVault): string {
+  const keys = [new PublicKey(signer), new PublicKey(key(90)), new PublicKey(B),
+    SYSVAR_RECENT_BLOCKHASHES_PUBKEY, SYSVAR_RENT_PUBKEY, ixs[0]?.program ?? system];
+  const accounts: Record<number, number[]> = { 2: [0, 2], 4: [1, 3, 0], 5: [1, 2, 3, 4, 0], 6: [1, 3, 4], 7: [1, 0] };
   return types.transactionMessageBeet.serialize({
-    numSigners: 1, numWritableSigners: 1, numWritableNonSigners: 0, accountKeys: keys,
-    instructions: ixs.map((ix, i) => ({ programIdIndex: i + 1, accountIndexes: [0], data: ix.data })),
+    numSigners: 1, numWritableSigners: 1, numWritableNonSigners: 2, accountKeys: keys,
+    instructions: ixs.map(ix => ({ programIdIndex: 5, accountIndexes: ix.accounts ?? accounts[ix.data[0]!] ?? [], data: ix.data })),
     addressTableLookups: [],
   })[0].toString('base64');
 }
-const system = new PublicKey(squads.SYSTEM_PROGRAM_ID);
-const transferData = [2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0];
+
+const observed = snapshot({ transactionIndex: '1', staleTransactionIndex: '0', vaults: [{ index: 0, address: sourceVault }] });
+const checked = { checkedMembers: [A, B, C], found: [] };
+const row = proposal('1', {
+  vaultIndex: 0, innerMessageB64: innerMessage([{ data: transferData }]),
+  pdas: { proposal: squads.proposalPda(observed.multisig, '1'), transaction: squads.transactionPda(observed.multisig, '1') },
+});
+
+/** Artificial public wire identifiers, without a keypair or actual signatures. */
+function packet(id: number, o: { advance?: boolean; signer?: string; recipient?: string; hash?: string; failed?: boolean } = {}) {
+  const fromPubkey = new PublicKey(o.signer ?? A);
+  const t = new Transaction({ feePayer: fromPubkey, recentBlockhash: o.hash ?? key(92) });
+  if (o.advance) t.add(SystemProgram.nonceAdvance({ noncePubkey: new PublicKey(key(90)), authorizedPubkey: fromPubkey }));
+  t.add(SystemProgram.transfer({ fromPubkey, toPubkey: new PublicKey(o.recipient ?? row.pdas.proposal), lamports: 1 }));
+  const raw = t.serialize({ requireAllSignatures: false, verifySignatures: false });
+  raw[64] = id;
+  const encoded = raw.toString('base64');
+  const tx = { ...squads.parseWireTransaction(encoded), failed: o.failed ?? false };
+  return { entry: { signature: tx.wire!.signature, failed: tx.failed }, tx, encoded };
+}
+function records(...packets: ReturnType<typeof packet>[]): squads.HealthHistory {
+  return {
+    async signaturesFor(target, limit) {
+      assert.equal(target, row.pdas.proposal);
+      return packets.slice(0, limit).map(p => p.entry);
+    },
+    async transaction(id) { return packets.find(p => p.entry.signature === id)?.tx ?? null; },
+  };
+}
+const goodHistory = () => records(packet(1));
+const scanned = (history = goodHistory(), o?: squads.ScanOptions) => squads.scanProposalSignatures(history, [row], o);
+const result = (nonce: squads.NonceEvidence, proposals = [row]) => valid(squads.checkDurableNonce(observed, proposals, nonce, options));
 
 function nonceAccount(authority: string, nonce: string, state = 1): AccountInfo {
   const data = Buffer.alloc(80);
@@ -137,38 +175,89 @@ function nonceAccount(authority: string, nonce: string, state = 1): AccountInfo 
   return { address: key(90), owner: squads.SYSTEM_PROGRAM_ID, lamports: '1447680', executable: false, dataB64: data.toString('base64'), slot: 400_000_000 };
 }
 
-test('H6 durable nonce: signature scan, member nonce accounts and inner messages', () => {
-  const s = snapshot();
-  const complete = { accounts: { found: [] }, signatures: { proposalsScanned: 2, hits: [] } };
-  const p = [proposal('7', { innerMessageB64: innerMessage([{ program: system, data: transferData }]) })];
-  const clean = squads.checkDurableNonce(s, p, complete, options);
-  assert.equal(valid(clean).verdict, 'pass');
-  // Nothing was read: a review that names what did not run, never a pass.
-  const blind = squads.checkDurableNonce(s, undefined, undefined, options);
+test('H6 requires a complete bounded negative sample and names each missing part', async () => {
+  const signatures = await scanned();
+  const full = { accounts: checked, signatures };
+  assert.equal(signatures.proposalsScanned, 1);
+  assert.equal(signatures.coverage?.limit, 25);
+  assert.equal(result(full).verdict, 'pass');
+  assert.equal(result(full).inputs.membersChecked, '3');
+  const blind = squads.checkDurableNonce(observed, undefined, undefined, options);
   assert.equal(blind.verdict, 'review');
   assert.match(blind.inputs.notRun!, /signature scan/);
+  assert.match(blind.inputs.notRun!, /member nonce accounts/);
+  assert.match(blind.inputs.notRun!, /inner messages/);
   assert.equal(blind.code, 'NONCE_USE');
-  // (a) a durable-nonce approval on a proposal account.
-  const hit = squads.checkDurableNonce(s, p, { ...complete, signatures: { proposalsScanned: 1, hits: [{ proposalIndex: '7', signature: 'sig', reason: 'advanceNonceFirst' }] } }, options);
-  assert.equal(valid(hit).verdict, 'stop');
-  assert.match(hit.inputs.signatureHits!, /^7:advanceNonceFirst:sig/);
-  // (b) a nonce account a member can use.
-  const acct = squads.checkDurableNonce(s, p, { ...complete, accounts: { found: [{ address: key(90), authority: A, nonce: key(91) }] } }, options);
-  assert.equal(valid(acct).verdict, 'review');
-  assert.equal(acct.inputs.memberNonceAccounts, '1');
-  // (c) an inner message that creates a nonce account.
-  const init = [proposal('7', { innerMessageB64: innerMessage([{ program: system, data: [6, 0, 0, 0] }, { program: system, data: [7, 0, 0, 0] }]) })];
-  const inner = squads.checkDurableNonce(s, init, complete, options);
-  assert.equal(valid(inner).verdict, 'review');
-  assert.equal(inner.inputs.innerNonceProposals, '7:initialize+authorize');
+  assert.equal(result({}).inputs.memberNonceAccounts, undefined);
+  assert.equal(result({ signatures, accounts: { found: [] } }).verdict, 'review');
+  assert.equal(result({ accounts: checked, signatures: { hits: [], proposalsScanned: 1 } }).verdict, 'review');
+  assert.equal(result(full, []).verdict, 'review');
+  assert.equal(result(full, [row, row]).verdict, 'review');
+  assert.equal(squads.checkDurableNonce(snapshot(), [row], full, options).verdict, 'review');
+  assert.equal(result({ ...full, signatures: { ...signatures, proposalsScanned: 2 } }).verdict, 'review');
+  assert.equal(result({ ...full, accounts: { ...checked, checkedMembers: [A, B, B] } }).verdict, 'review');
 });
 
-test('H6 helpers: inner message ops, nonce account decoding, wire transactions, signature scan', async () => {
-  assert.deepEqual(squads.nonceOpsInMessage(innerMessage([{ program: system, data: [4, 0, 0, 0] }, { program: system, data: [5, 0, 0, 0, 1] }, { program: system, data: transferData }])), ['advance', 'withdraw']);
-  // A program that is not System never counts, whatever its first four data bytes.
-  assert.deepEqual(squads.nonceOpsInMessage(innerMessage([{ program: new PublicKey(key(30)), data: [4, 0, 0, 0] }])), []);
-  const undecodable = squads.innerNonceHits([proposal('7', { innerMessageB64: 'AAAA' })]);
-  assert.deepEqual(undecodable, { hits: [], undecodable: ['7'] });
+test('H6 distinguishes proposal instructions from references and from account authority', async () => {
+  const signatures = await scanned();
+  const init = { ...row, innerMessageB64: innerMessage([{ data: initializeData }, { data: authorizeData }]) };
+  const inner = result({ accounts: checked, signatures }, [init]);
+  assert.equal(inner.verdict, 'review');
+  assert.equal(inner.inputs.innerNonceProposals, '1:initialize+authorize');
+  const authority = { address: key(90), authority: A, nonce: key(91) };
+  const acct = result({ signatures, accounts: { ...checked, found: [authority] } });
+  assert.equal(acct.verdict, 'review');
+  assert.equal(acct.inputs.memberNonceAccounts, '1');
+  assert.equal(acct.inputs.nonceAccounts, key(90) + ':' + A);
+  assert.match(acct.title, /lists a current member as authority/);
+  const foreign = result({ signatures, accounts: { ...checked, found: [{ ...authority, authority: OUT }] } });
+  assert.equal(foreign.verdict, 'review');
+  assert.equal(foreign.inputs.nonceAccounts, undefined);
+  assert.equal(foreign.inputs.memberNonceAccounts, undefined);
+
+  const failed = packet(2, { advance: true, failed: true });
+  const partial = await scanned(records(failed));
+  const hit = result({ signatures: partial, accounts: { found: [authority], checkedMembers: [A] } }, [init]);
+  assert.equal(hit.verdict, 'stop');
+  assert.equal(hit.inputs.signatureHits, '1:advanceNonceFirst:' + failed.entry.signature);
+  assert.equal(hit.inputs.nonceAccounts, key(90) + ':' + A);
+  assert.equal(hit.inputs.innerNonceProposals, '1:initialize+authorize');
+  assert.match(hit.inputs.historyIssues!, /failed/);
+  assert.match(hit.inputs.notRun!, /member nonce accounts/);
+  assert.doesNotMatch(hit.title, /voted|approved|approval|signed|member/i);
+});
+
+test('H6 incomplete and unknown inner instructions cannot become a pass or erase other markers', async () => {
+  const full = { accounts: checked, signatures: await scanned() };
+  for (const patch of [
+    { innerMessageB64: undefined }, { innerMessageB64: 'AAAA' }, { innerMessageB64: row.innerMessageB64 + 'AA==' },
+    { innerMessageB64: innerMessage([{ data: [4, 0, 0, 0, 0] }]) },
+    { innerMessageB64: innerMessage([{ data: [99] }]) },
+    { innerMessageB64: innerMessage([{ data: advanceData, accounts: [1, 3, 2] }]) },
+    { innerMessageB64: innerMessage([{ data: transferData }], OUT) },
+    { innerMessageB64: innerMessage([{ program: new PublicKey(key(30)), data: advanceData }]) },
+    { kind: 'batch' as const }, { vaultIndex: 1 }, { multisig: OUT },
+    { pdas: { ...row.pdas, proposal: OUT } }, { pdas: { ...row.pdas, transaction: OUT } },
+    { read: { ...row.read, match: false } },
+    { actions: [{ kind: 'unknown' as const, programId: OUT, accounts: [], dataHex: 'ff' }] },
+  ]) {
+    const f = result(full, [{ ...row, ...patch }]);
+    assert.equal(f.verdict, 'review');
+    assert.ok(f.inputs.notRun);
+    assert.equal(f.inputs.innerNonceProposals, undefined);
+  }
+  const mixed = result(full, [{ ...row, innerMessageB64: innerMessage([{ data: advanceData }, { data: [255] }]) }]);
+  assert.equal(mixed.inputs.innerNonceProposals, '1:advance');
+  assert.equal(mixed.inputs.undecodableInner, '1');
+  assert.equal(mixed.verdict, 'review');
+});
+
+test('H6 helpers identify direct nonce operations and validate member nonce account fields', async () => {
+  assert.deepEqual(squads.nonceOpsInMessage(innerMessage([{ data: advanceData }, { data: [5, ...transferData.slice(1)] },
+    { data: transferData }])), ['advance', 'withdraw']);
+  assert.deepEqual(squads.nonceOpsInMessage(innerMessage([{ program: new PublicKey(key(30)), data: advanceData }])), []);
+  const undecodable = squads.innerNonceHits([{ ...row, innerMessageB64: 'AAAA' }]);
+  assert.deepEqual(undecodable, { hits: [], undecodable: ['1'] });
 
   const parsed = squads.parseNonceAccount(nonceAccount(A, key(91)));
   assert.deepEqual(parsed, { address: key(90), authority: A, nonce: key(91) });
@@ -187,21 +276,102 @@ test('H6 helpers: inner message ops, nonce account decoding, wire transactions, 
   assert.equal(found.length, 1);
   assert.deepEqual(calls[0], [squads.SYSTEM_PROGRAM_ID, [{ dataSize: 80 }, { memcmp: { offset: 8, bytesB58: A } }]]);
 
-  const advance = new Transaction({ feePayer: new PublicKey(A), recentBlockhash: key(91) }).add(SystemProgram.nonceAdvance({ noncePubkey: new PublicKey(key(90)), authorizedPubkey: new PublicKey(A) }));
-  const plain = new Transaction({ feePayer: new PublicKey(A), recentBlockhash: key(92) }).add(SystemProgram.transfer({ fromPubkey: new PublicKey(A), toPubkey: new PublicKey(B), lamports: 1 }));
-  const wire = (t: Transaction) => parseWire(t);
-  function parseWire(t: Transaction) { return squads.parseWireTransaction(t.serialize({ requireAllSignatures: false, verifySignatures: false }).toString('base64')); }
-  assert.equal(squads.advancesNonceFirst(wire(advance)), true);
-  assert.equal(squads.advancesNonceFirst(wire(plain)), false);
+  assert.equal(squads.parseNonceAccount({ ...nonceAccount(A, key(91)), executable: true }), null);
+  assert.equal(squads.parseNonceAccount({ ...nonceAccount(A, key(91)), dataB64: 'AA==' }), null);
+});
 
-  const txs: Record<string, ReturnType<typeof wire>> = { s1: wire(advance), s2: wire(plain), s3: { recentBlockhash: key(91), instructions: wire(plain).instructions } };
-  const history = {
-    async signaturesFor() { return Object.keys(txs).map(signature => ({ signature, failed: false })); },
-    async transaction(signature: string) { return txs[signature] ?? null; },
-  };
-  const scan = await squads.scanProposalSignatures(history, [proposal('7')], { nonceValues: [key(91)] });
+test('H6 wire marker and stored hash match stay distinct', async () => {
+  const advance = packet(1, { advance: true });
+  const plain = packet(2);
+  const blockhash = packet(3, { hash: key(91) });
+  assert.equal(advance.entry.signature, '1'.repeat(63) + '2');
+  assert.equal(squads.advancesNonceFirst(advance.tx), true);
+  assert.equal(squads.advancesNonceFirst(plain.tx), false);
+  assert.throws(() => squads.parseWireTransaction(advance.encoded + 'AAAA'));
+  const scan = await scanned(records(advance, plain, blockhash), { nonceValues: [key(91)] });
   assert.equal(scan.proposalsScanned, 1);
-  assert.deepEqual(scan.hits.map(h => [h.signature, h.reason]), [['s1', 'advanceNonceFirst'], ['s3', 'nonceBlockhash']]);
+  assert.deepEqual(scan.hits.map(h => [h.signature, h.reason]), [
+    [advance.entry.signature, 'advanceNonceFirst'], [blockhash.entry.signature, 'nonceBlockhash'],
+  ]);
+});
+
+test('H6 missing, refused, failed, unbound and truncated records leave the sample incomplete', async () => {
+  const ref = packet(1);
+  const failed = packet(2, { failed: true });
+  const unexpected = packet(3, { signer: OUT });
+  const mismatch = packet(4, { advance: true, recipient: B });
+  for (const history of [
+    { ...goodHistory(), transaction: async () => null },
+    { ...goodHistory(), transaction: async () => ({ ...ref.tx, recentBlockhash: '' }) },
+    { ...goodHistory(), transaction: async () => ({ ...ref.tx, failed: undefined }) },
+    { ...goodHistory(), transaction: async () => packet(2, { advance: true }).tx },
+    { ...goodHistory(), transaction: async () => { throw new Error('private URL'); } },
+    { ...goodHistory(), signaturesFor: async () => { throw new Error('private URL'); } },
+    records(failed), records(unexpected), records(mismatch), records(ref, ref), records(),
+  ]) {
+    const f = result({ accounts: checked, signatures: await scanned(history) });
+    assert.equal(f.verdict, 'review');
+    assert.match(f.inputs.notRun!, /signature scan/);
+    assert.equal(f.inputs.signatureHits, undefined);
+    assert.doesNotMatch(JSON.stringify(f), /private URL/);
+  }
+  const capped = await scanned(goodHistory(), { perProposal: 1 });
+  assert.deepEqual(capped.coverage?.incomplete, ['truncated']);
+  assert.equal(result({ accounts: checked, signatures: capped }).verdict, 'review');
+  const first = packet(2, { advance: true });
+  const partial = await scanned({ ...records(first, ref), transaction: async id => id === first.entry.signature ? first.tx : null });
+  assert.equal(partial.proposalsScanned, 0);
+  assert.equal(partial.coverage?.references, 2);
+  assert.equal(partial.coverage?.inspected, 1);
+  assert.equal(partial.hits.length, 1);
+  assert.equal(result({ accounts: checked, signatures: partial }).verdict, 'stop');
+});
+
+test('H6 a refused member read keeps earlier observations, and cancellation and disagreement propagate', async () => {
+  const calls: number[] = [];
+  const rpc = { async getProgramAccounts() {
+    calls.push(calls.length);
+    if (calls.length === 1) return [nonceAccount(A, key(91))];
+    throw new Error('refused');
+  } } as unknown as Rpc;
+  const evidence = await squads.readMemberNonceEvidence(rpc, [A, B, C]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(evidence.checkedMembers, [A]);
+  assert.equal(evidence.found.length, 1);
+  const f = result({ accounts: evidence, signatures: await scanned() });
+  assert.equal(f.inputs.membersChecked, '1');
+  assert.equal(f.inputs.memberNonceAccounts, '1');
+  assert.equal(f.verdict, 'review');
+  assert.match(f.inputs.notRun!, /member nonce accounts/);
+  await assert.rejects(squads.findMemberNonceAccounts(rpc, [A]), /refused/);
+  const invalid = { async getProgramAccounts() { return [nonceAccount(OUT, key(91))]; } } as unknown as Rpc;
+  assert.deepEqual(await squads.readMemberNonceEvidence(invalid, [A]), { checkedMembers: [], found: [] });
+  const controller = new AbortController();
+  const cancelled = { async getProgramAccounts() { controller.abort(); return []; } } as unknown as Rpc;
+  await assert.rejects(squads.readMemberNonceEvidence(cancelled, [A], { signal: controller.signal }), { name: 'AbortError' });
+  const disagree = async () => { throw Object.assign(new Error('stop'), { code: 'ENDPOINT_MISMATCH' }); };
+  await assert.rejects(squads.readMemberNonceEvidence({ getProgramAccounts: disagree } as unknown as Rpc, [A]), /stop/);
+  await assert.rejects(scanned({ ...goodHistory(), transaction: disagree }), /stop/);
+});
+
+test('H6 cancellation during a pending read stops the sample before another call', async () => {
+  const controller = new AbortController();
+  let active: AbortSignal | undefined;
+  const read = squads.readMemberNonceEvidence({
+    getProgramAccounts: (_program: string, _filters: unknown[], options: { signal?: AbortSignal }) => {
+      active = options.signal;
+      return new Promise<never>(() => {});
+    },
+  } as unknown as Rpc, [A, B], { signal: controller.signal });
+  controller.abort();
+  await assert.rejects(read, { name: 'AbortError' });
+  assert.equal(active?.aborted, true);
+
+  const tx = new AbortController();
+  const pending = scanned({ ...goodHistory(), transaction: () => new Promise<never>(() => {}) }, { signal: tx.signal });
+  await new Promise(resolve => setImmediate(resolve));
+  tx.abort();
+  await assert.rejects(pending, { name: 'AbortError' });
 });
 
 test('H7 rent collector: none is the lowest-severity flag', () => {

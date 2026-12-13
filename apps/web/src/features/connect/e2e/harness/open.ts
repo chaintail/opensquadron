@@ -1,5 +1,5 @@
 /** Helpers every screen spec shares: open a page on a scenario, wallet and network answers; save a capture. */
-import type { Page } from "@playwright/test";
+import type { Page, Request, Response } from "@playwright/test";
 import { walletScript } from "./wallet.ts";
 import type { Scenario } from "./scenarios.ts";
 
@@ -8,9 +8,10 @@ export const SHOTS = process.env.SHOTS_DIR ?? "";
 export interface OpenOptions {
   scenario?: Partial<Scenario>;
   wallets?: readonly string[];
+  /** A curve-valid public key for screens that validate wallet identities. */
+  walletPublicKey?: readonly number[];
   /** Values to put in localStorage before the page loads. */
   storage?: Record<string, string>;
-  /** Settings the page starts with. */
   /** Answers for the two endpoints the Settings test asks, by host. */
   rpc?: Record<string, { slot: number; data?: string; fail?: boolean; delayMs?: number }>;
   camera?: boolean;
@@ -24,9 +25,10 @@ export function createDevProvider() { return createScenarioProvider(${JSON.strin
 `;
 
 export async function open(page: Page, path: string, options: OpenOptions = {}): Promise<void> {
+  await page.route(/^https?:\/\/(?!localhost[:/]|127\.0\.0\.1[:/])/, (route) => route.abort());
   const scenario: Scenario = { list: "two", ...options.scenario };
   await page.route(/\/src\/app\/devProvider\.ts(\?.*)?$/, (route) => route.fulfill({ contentType: "text/javascript", body: MODULE(scenario) }));
-  await page.addInitScript(walletScript(options.wallets ?? []));
+  await page.addInitScript(walletScript(options.wallets ?? [], options.walletPublicKey));
   if (options.storage) {
     await page.addInitScript((entries) => {
       if (sessionStorage.getItem("__seeded")) return;
@@ -53,7 +55,7 @@ export async function open(page: Page, path: string, options: OpenOptions = {}):
     });
   }
   const rpc = options.rpc ?? {};
-  await page.route(/^https:\/\/[^/]+\/?(\?.*)?$/, async (route) => {
+  await page.route(/^https:\/\//, async (route) => {
     const request = route.request();
     if (request.method() !== "POST") return route.fallback();
     const url = new URL(request.url());
@@ -68,13 +70,36 @@ export async function open(page: Page, path: string, options: OpenOptions = {}):
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, result: { context: { slot: answer.slot }, value: [{ data: [answer.data ?? "AQ==", "base64"], lamports: 1 }] } }),
     });
   });
-  await page.route(/^https:\/\/[^/]+\/?(\?.*)?$/, (route) => (route.request().method() === "OPTIONS" ? route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST" } }) : route.fallback()));
+  await page.route(/^https:\/\//, (route) => (route.request().method() === "OPTIONS" ? route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "POST" } }) : route.fallback()));
   if (options.clock) {
     await page.clock.install({ time: new Date("2026-12-03T14:00:00Z") });
     await page.clock.pauseAt(new Date("2026-12-03T14:00:01Z"));
   }
-  await page.goto(path);
-  await page.locator("main").waitFor();
+  // Report a failed fixture module directly instead of timing out on a missing screen.
+  const problems: string[] = [];
+  const modulePath = (request: Request) => {
+    const url = new URL(request.url());
+    return url.hostname === "localhost" && request.resourceType() === "script" ? url.pathname : null;
+  };
+  const failed = (request: Request) => {
+    const name = modulePath(request);
+    if (name) problems.push(`${name} ${request.failure()?.errorText}`);
+  };
+  const response = (result: Response) => {
+    const name = modulePath(result.request());
+    if (name && result.status() >= 400) problems.push(`${name} HTTP ${result.status()}`);
+  };
+  const pageError = (error: Error) => problems.push(`${error.name} ${error.message.split("?")[0]?.slice(0, 180)}`);
+  page.on("pageerror", pageError).on("requestfailed", failed).on("response", response);
+  try {
+    await page.goto(path);
+    await page.locator("main").waitFor({ timeout: 20_000 });
+  } catch (error) {
+    if (problems.length) throw new Error(`Fixture startup failed. ${problems.slice(0, 4).join(" | ")}`, { cause: error });
+    throw error;
+  } finally {
+    page.off("pageerror", pageError).off("requestfailed", failed).off("response", response);
+  }
   await page.evaluate(async () => {
     await document.fonts.ready;
   });

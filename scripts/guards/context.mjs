@@ -76,7 +76,9 @@ export function context(opts) {
     return manifests;
   };
   const branch = git('branch', '--show-current').trim();
+  // The PR job supplies the task on detached checkouts. Keep every task/
+  // branch (including misspellings) subject to base-commit permissions.
+  const task = opts.task || /^task\/(.+)$/.exec(branch)?.[1];
   return { ...opts, root, base, head, changed: [...changed].sort(), files, git, read, readAt, json, get manifests() { return getManifests(); },
-    wholeTree: opts.wholeTree || (!opts.task && branch === 'main'),
-    task: opts.task ?? /^task\/(.+)$/.exec(branch)?.[1] };
+    wholeTree: opts.wholeTree || !task, task };
 }

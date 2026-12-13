@@ -5,7 +5,7 @@
  */
 import { defineConfig } from "@playwright/test";
 
-const PORT = 5181;
+const PORT = Number(process.env.HEDGE_PORT ?? 5181);
 
 export default defineConfig({
   testDir: ".",
@@ -14,7 +14,8 @@ export default defineConfig({
   workers: 1,
   timeout: 60_000,
   reporter: [["list"]],
-  use: { baseURL: `http://localhost:${PORT}` },
+  outputDir: process.env.S20_OUTPUT_DIR ?? "test-results/s20",
+  use: { baseURL: `http://localhost:${PORT}`, launchOptions: { executablePath: process.env.CHROME_PATH } },
   webServer: {
     command: `npx vite --port ${PORT} --strictPort`,
     cwd: "../../../..",

@@ -4,7 +4,9 @@
 // The wording table's package reads the Buffer API while it loads; the data layer's shim goes first.
 import "../../data/live/runtime.ts";
 import "@opensquadron/ui-tokens/tokens.css";
-import { Health } from "./Health.tsx";
+import { lazy } from "react";
+
+const Health = lazy(() => import("./Health.tsx").then(m => ({ default: m.Health })));
 
 export const path = "/s/:multisig/health";
 export const title = "Health";

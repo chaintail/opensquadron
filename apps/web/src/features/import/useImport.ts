@@ -1,72 +1,66 @@
-/**
- * What the device works out about a pasted transaction after the pure decode: the two-endpoint
- * reads, the simulation as the vault, and whether the proposal fits one transaction. It runs when
- * the paste is a supported transaction and this key may propose, after a short pause so pasting
- * in pieces does not queue one run per piece, and again on request. A result belongs to the exact
- * input it was made for; any change to the input drops it.
- */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { SimulationCheck } from "@opensquadron/contracts";
+import { isEndpointMismatch } from "../send/engine.ts";
 import type { DeviceRpc } from "../send/engine.ts";
-import { EndpointMismatchError, ImportStop, PACKET_DATA_SIZE, planImport, prepareImport, simulateImport, wireSize } from "./plan.ts";
-import type { Analysis, ImportInput, PlannedImport } from "./plan.ts";
+import { ImportStop, planImport, prepareImport, resolveSource, simulateImport, wireSize } from "./plan.ts";
+import type { Analysis, ImportInput, PendingLookup, PlannedImport } from "./plan.ts";
+
+type Source = Analysis | PendingLookup;
+const blocked = (value: Source) => !("requiresLookup" in value) && !!value.restriction;
 
 export type Checked =
   | { state: "idle" }
   | { state: "running" }
-  | {
-      state: "done";
-      check: SimulationCheck;
-      planned: PlannedImport;
-      /** The proposal transaction's size on the wire; null when it needs more than one transaction. */
-      proposalBytes: number | null;
-    }
-  /** The reads contradict the screen, or the two endpoints disagree. Not acknowledgeable. */
+  | { state: "done"; check: SimulationCheck; planned: PlannedImport; proposalBytes: number | null; priorityFee: string; proposalRent: string | null; compressed: boolean }
   | { state: "stopped"; reason: "endpoints" | "reads"; message: string }
-  /** No result could be made; "Simulate again" tries once more. */
   | { state: "unavailable" };
 
-const PAUSE_MS = 350;
-
-export function useImportChecks(rpc: DeviceRpc | null, input: ImportInput | null, analysis: Analysis | null): { checked: Checked; again: () => void } {
-  const [checked, setChecked] = useState<Checked>({ state: "idle" });
-  const [round, setRound] = useState(0);
-  const serial = useRef(0);
-  const key = input === null || analysis === null ? null : `${JSON.stringify(input)}:${analysis.payloadHash}`;
-
-  useEffect(() => {
-    const mine = ++serial.current;
-    if (rpc === null || input === null || analysis === null) {
-      setChecked({ state: "idle" });
-      return undefined;
-    }
-    setChecked({ state: "running" });
-    const timer = setTimeout(() => {
-      void (async () => {
-        try {
-          const planned = await planImport(rpc, input, analysis);
-          const check = await simulateImport(rpc, planned, input.creator);
-          const made = await prepareImport(rpc, input, planned, false);
-          let proposalBytes: number | null = null;
-          if (made.ok) proposalBytes = wireSize(made.value);
-          else if ("stop" in made && made.stop.code === "tooLarge") proposalBytes = null;
-          else if ("refusal" in made) throw new ImportStop("changed", made.refusal.message);
-          if (serial.current === mine) setChecked({ state: "done", check, planned, proposalBytes });
-        } catch (error) {
-          if (serial.current !== mine) return;
-          if (error instanceof EndpointMismatchError) setChecked({ state: "stopped", reason: "endpoints", message: error.message });
-          else if (error instanceof ImportStop && error.code !== "missing") setChecked({ state: "stopped", reason: "reads", message: error.message });
-          else setChecked({ state: "unavailable" });
-        }
-      })();
-    }, round === 0 ? PAUSE_MS : 0);
-    return () => clearTimeout(timer);
-    // `input` and `analysis` are compared through `key`.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rpc, key, round]);
-
-  const again = useCallback(() => setRound((r) => r + 1), []);
-  return { checked, again };
+interface Result {
+  rpc: DeviceRpc;
+  analysis: Source;
+  input: ImportInput;
+  round: number;
+  checked: Checked;
 }
 
-export { PACKET_DATA_SIZE };
+/** The caller memoizes inputs, so a new source or connection hides the last result during render. */
+export function useImportChecks(rpc: DeviceRpc | null, input: ImportInput | null, analysis: Source | null): { checked: Checked; again: () => void } {
+  const [result, setResult] = useState<Result | null>(null);
+  const [round, setRound] = useState(0);
+  const again = useCallback(() => setRound((r) => r + 1), []);
+  useEffect(() => {
+    if (!rpc || !input || !analysis || blocked(analysis)) return;
+    let live = true;
+    const finish = (checked: Checked) => {
+      if (live) setResult({ rpc, input, analysis, round, checked });
+    };
+    const run = async () => {
+      try {
+        const resolved = "requiresLookup" in analysis ? await resolveSource(rpc, input, analysis) : analysis;
+        if (!live) return;
+        const planned = await planImport(rpc, input, resolved);
+        if (!live) return;
+        const check = await simulateImport(rpc, planned, input.creator);
+        if (!live) return;
+        const made = await prepareImport(rpc, input, planned, false);
+        if (made.ok) finish({ state: "done", check, planned, proposalBytes: wireSize(made.value), priorityFee: made.value.checked.computeBudget.priorityFeeLamports, proposalRent: made.value.proposalRent,
+          compressed: made.value.intent.payloadHash === planned.analysis.lookupPayloadHash });
+        else if ("stop" in made && made.stop.code === "tooLarge") finish({ state: "done", check, planned, proposalBytes: null, priorityFee: "0", proposalRent: null, compressed: false });
+        else throw "stop" in made ? made.stop : new ImportStop("changed", made.refusal.message);
+      } catch (error) {
+        if (isEndpointMismatch(error)) finish({ state: "stopped", reason: "endpoints", message: "" });
+        else if (error instanceof ImportStop) finish({ state: "stopped", reason: "reads", message: error.message });
+        else finish({ state: "unavailable" });
+      }
+    };
+    const timer = setTimeout(() => void run(), 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [rpc, input, analysis, round]);
+  if (!rpc || !input || !analysis || blocked(analysis)) return { checked: { state: "idle" }, again };
+  if (result?.rpc !== rpc || result.input !== input || result.analysis !== analysis || result.round !== round)
+    return { checked: { state: "running" }, again };
+  return { checked: result.checked, again };
+}

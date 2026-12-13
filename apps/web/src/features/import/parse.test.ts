@@ -49,3 +49,28 @@ test("a truncated transaction is bad", () => {
   assert.equal(readPasted(toBase58(bytes.slice(0, bytes.length - 3))).kind, "bad");
   assert.equal(readPasted(toBase58(Uint8Array.from([...bytes, 0]))).kind, "bad");
 });
+
+test("bounded decoding rejects overlong, ambiguous padding and malformed vectors", () => {
+  const raw = transferBytes(opts);
+  assert.deepEqual(readPasted("1".repeat(4097)), { kind: "bad", reason: "large" });
+  assert.equal(readPasted(toBase58(Uint8Array.from([0x81, 0, ...raw.slice(1)]))).kind, "bad");
+  assert.equal(readPasted(toBase58(Uint8Array.from([0xff, 0xff, 0xff, ...raw]))).kind, "bad");
+  assert.equal(readPasted(toBase64(raw) + "=").kind, "bad");
+  const text = toBase58(raw);
+  assert.equal(readPasted(text.slice(0, 5) + "\u200B" + text.slice(5)).kind, "bad");
+  const message = transferMessage(opts).serialize();
+  message[2] = message[1]!;
+  assert.equal(readPasted(toBase58(message)).kind, "bad");
+});
+
+test("signed envelopes are identified and bare messages remain distinguishable", async () => {
+  const { readWire, readTransactionFile } = await import("./parse.ts");
+  const raw = transferBytes(opts);
+  raw[1] = 1;
+  assert.equal(readWire(raw)?.signatures, 1);
+  assert.equal(readWire(raw)?.envelope, "transaction");
+  assert.equal(readWire(transferMessage(opts).serialize())?.envelope, "message");
+  assert.equal(await readTransactionFile(new Blob([Uint8Array.from(raw)])), toBase64(raw));
+  assert.equal(await readTransactionFile(new Blob([toBase58(raw)])), toBase58(raw));
+  await assert.rejects(readTransactionFile(new Blob(["x".repeat(4097)])), /too large/);
+});

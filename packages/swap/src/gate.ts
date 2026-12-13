@@ -9,7 +9,7 @@ import { isValidAddress } from "./bytes.ts";
 import {
   DEFAULT_QUOTE_PATH,
   DEFAULT_SWAP_INSTRUCTIONS_PATH,
-  KEYLESS_JUPITER_HOST,
+  GATE_JUPITER_HOST,
   RECOMMENDED_EXECUTE_HEAP_BYTES,
   SwapRefusalError,
 } from "./types.ts";
@@ -91,7 +91,7 @@ export function parseSwapGate(gate: unknown): SwapGatePolicy {
     gateFailure(`gate status is ${String(gate.status ?? "missing")}`);
   }
 
-  let host = KEYLESS_JUPITER_HOST;
+  let host = GATE_JUPITER_HOST;
   let quotePath = DEFAULT_QUOTE_PATH;
   let swapInstructionsPath = DEFAULT_SWAP_INSTRUCTIONS_PATH;
   if (gate.jupiter !== undefined) {
@@ -112,8 +112,11 @@ export function parseSwapGate(gate: unknown): SwapGatePolicy {
       gateFailure("jupiter.swapInstructionsPath must start with /");
     }
     host = gate.jupiter.host.trim();
-    if (host !== KEYLESS_JUPITER_HOST) {
-      gateFailure(`only keyless host ${KEYLESS_JUPITER_HOST} is permitted, got ${host}`);
+    if (host !== GATE_JUPITER_HOST) {
+      gateFailure(`unexpected endpoint in historical G-S1 evidence, expected ${GATE_JUPITER_HOST} is permitted, got ${host}`);
+    }
+    if (gate.jupiter.quotePath !== DEFAULT_QUOTE_PATH || gate.jupiter.swapInstructionsPath !== DEFAULT_SWAP_INSTRUCTIONS_PATH) {
+      gateFailure("G-S1 endpoint evidence changed");
     }
     quotePath = gate.jupiter.quotePath;
     swapInstructionsPath = gate.jupiter.swapInstructionsPath;

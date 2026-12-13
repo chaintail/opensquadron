@@ -37,7 +37,7 @@ export { Button, IconButton } from "./components/button.ts";
 export type { ButtonProps, ButtonTone, IconButtonProps } from "./components/button.ts";
 export { AckGate, HoldFace, HoldToConfirm, NothingToSign } from "./components/hold.ts";
 export type { AckGateProps, HoldFaceProps, HoldPhase, HoldTone, HoldToConfirmProps, NothingReason } from "./components/hold.ts";
-export { CheckChip, Checks, Chip, CountdownChip, KeeperTags, Segmented, SettlementChip, SOURCE_NAMES, SourceChip, Tabs, Tag, TAGS, ToneTag } from "./components/tags.ts";
+export { CheckChip, Checks, Chip, CountdownChip, KeeperTags, readingAge, Segmented, SettlementChip, SOURCE_NAMES, SourceChip, Tabs, Tag, TAGS, ToneTag } from "./components/tags.ts";
 export type { CheckItem, CheckState, CheckTone, SegmentOption, TagId, TagTone, TagVariant } from "./components/tags.ts";
 export { FlightStrip, Formation, Quorum } from "./components/strip.ts";
 export type { FlightStripProps, FormationProps, StripSlotTestIds, StripState } from "./components/strip.ts";

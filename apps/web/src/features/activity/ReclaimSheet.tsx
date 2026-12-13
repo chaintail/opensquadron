@@ -129,6 +129,15 @@ export function ReclaimSheet(props: ReclaimSheetProps) {
         {connect}
       </div>
     );
+  } else if (phase.p === "retired") {
+    body = (
+      <div className="ac-stack">
+        <p className="os-t-body" role="alert" data-testid="s15-retired">
+          This wallet session ended or can’t sign. Close this review, reconnect your wallet and choose Reclaim again.
+        </p>
+        <Button autoFocus wide onClick={onClose} testId="s15-done">Close review</Button>
+      </div>
+    );
   } else if (phase.p === "checking" || phase.p === "ready" || phase.p === "blocked" || phase.p === "error") {
     body = (
       <div className="ac-stack">
@@ -168,10 +177,21 @@ export function ReclaimSheet(props: ReclaimSheetProps) {
   } else if (phase.p === "sending") {
     body = (
       <div className="ac-stack">
-        <Status testId="s15-sending">{W.sheetSending}</Status>
+        <Status testId="s15-sending">{phase.watching ? "Checking the original signature…" : W.sheetSending}</Status>
         <div className="ac-key os-t-mono-small" data-testid="s15-signature">
           {shortKey(phase.signature)}
         </div>
+      </div>
+    );
+  } else if (phase.p === "pending") {
+    body = (
+      <div className="ac-stack" data-testid="s15-pending">
+        <Status glyph="bang">Waiting for confirmation</Status>
+        {phase.message && <p className="os-t-body" role="alert">{phase.message}</p>}
+        <p className="os-t-body">Checking again won’t request another signature or resend the transaction.</p>
+        <SignatureRow signature={phase.signature} explorer={explorer("tx", phase.signature)} />
+        <Button tone="primary" wide onClick={onRetry} testId="s15-check">Check status</Button>
+        <Button tone="secondary" wide onClick={onClose} testId="s15-done">{W.done}</Button>
       </div>
     );
   } else if (phase.p === "done") {

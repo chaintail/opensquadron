@@ -19,11 +19,17 @@ import { address, createAccess, McpAuthError } from "./access.ts";
 import type { AccessOptions } from "./access.ts";
 import { ConfirmCodeStore } from "./confirm.ts";
 import { AuthStore, digest, secret } from "./store.ts";
-import { loginPage } from "./page.ts";
+import { mountClientManagement } from "./clients.ts";
+import { loginPage, styleSource } from "./page.ts";
 
 export { McpAuthError } from "./access.ts";
 export { ConfirmCodeStore } from "./confirm.ts";
 export { AuthStore } from "./store.ts";
+
+interface ConfirmationBinding {
+  confirmationScope: string;
+  assertCurrent(): void;
+}
 
 export interface McpAuthOptions extends AccessOptions {
   /** Public origin only; HTTPS except for loopback development. Never infer this from request headers. */
@@ -116,8 +122,11 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
     res.setHeader("Cache-Control", "no-store"); res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Content-Type-Options", "nosniff"); next();
   });
+  mountClientManagement(router, core, store);
   router.get(OAUTH_PATHS.protectedResource, (_req, res) => {
-    res.json({ resource, authorization_servers: [issuer], scopes_supported: [...MCP_SCOPES], bearer_methods_supported: ["header"], resource_name: "OpenSquadron" } satisfies OAuthProtectedResourceMetadata);
+    // MCP clients can request every advertised resource scope by default. Only a
+    // separate, explicit write request should present the agent permission.
+    res.json({ resource, authorization_servers: [issuer], scopes_supported: ["read"], bearer_methods_supported: ["header"], resource_name: "OpenSquadron" } satisfies OAuthProtectedResourceMetadata);
   });
   router.get(OAUTH_PATHS.authorizationServer, (_req, res) => {
     res.json({
@@ -166,8 +175,9 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
     store.db.prepare(`INSERT INTO mcp_login (uid, csrf_hash, expires_at) VALUES (?, ?, ?)
       ON CONFLICT(uid) DO UPDATE SET csrf_hash=excluded.csrf_hash, expires_at=excluded.expires_at, address=NULL, message=NULL, multisig=NULL`)
       .run(interaction.uid, digest(csrf), now() + 300_000);
-    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-    res.type("html").send(loginPage(interaction.uid, csrf, client?.clientName ?? "Wallet connection", requested));
+    res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'self'; style-src ${styleSource}; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+    const destination = new URL(String(interaction.params.redirect_uri)).origin;
+    res.type("html").send(loginPage(interaction.uid, csrf, client?.clientName ?? "Wallet connection", requested, String(interaction.params.client_id), destination));
   });
   const login = async (req: Request, res: Response) => {
     limit(req, "proof", 20);
@@ -193,12 +203,32 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
       nonce, issuedAt: new Date(now()).toISOString(), expirationTime: new Date(now() + 300_000).toISOString(), requestId: interaction.uid,
     };
     const message = `${input.domain} wants you to sign in with your Solana account:\n${key}\n\n${input.statement}\n\nURI: ${input.uri}\nVersion: 1\nChain ID: ${input.chainId}\nNonce: ${nonce}\nIssued At: ${input.issuedAt}\nExpiration Time: ${input.expirationTime}\nRequest ID: ${input.requestId}`;
-    store.db.prepare("UPDATE mcp_login SET address = ?, message = ?, multisig = ? WHERE uid = ?")
-      .run(key, message, multisig, interaction.uid);
+    const updated = store.db.prepare("UPDATE mcp_login SET address = ?, message = ?, multisig = ? WHERE uid = ? AND csrf_hash = ? AND expires_at > ?")
+      .run(key, message, multisig, interaction.uid, digest(req.body.csrf), now());
+    if (!updated.changes) throw new McpAuthError(403, "access_denied", "This wallet connection has expired.");
     res.json({ input, message });
   });
   router.post("/oauth/interaction/:uid/complete", express.json({ limit: "16kb" }), async (req, res) => {
     const { interaction, record, requested } = await login(req, res);
+    // Accept exactly one outcome for this page. A cancellation can supersede a
+    // pending wallet prompt, including during membership checks.
+    function claim(deny: boolean) {
+      const claimed = store.db.prepare(`DELETE FROM mcp_login WHERE uid = ? AND csrf_hash = ?
+        AND expires_at > ? AND (? OR message = ?) RETURNING uid`)
+        .get(interaction.uid, record.csrf_hash as string, now(), Number(deny), record.message as string | null);
+      if (!claimed) throw new McpAuthError(403, "access_denied", "This wallet connection has already been completed.");
+    }
+    if ("decision" in req.body) {
+      if (req.body.decision !== "deny" || Object.keys(req.body).length !== 2) {
+        throw new McpAuthError(400, "invalid_request", "Choose one connection decision.");
+      }
+      claim(true);
+      const redirect = await provider.interactionResult(req, res, {
+        error: "access_denied", error_description: "Connection declined.",
+      }, { mergeWithLastSubmission: false });
+      res.json({ redirect });
+      return;
+    }
     const proof = SessionRequestSchema.safeParse(req.body.proof);
     if (!proof.success || proof.data.address !== record.address || proof.data.message !== record.message) {
       throw new McpAuthError(401, "access_denied", "The wallet proof does not match this connection.");
@@ -208,14 +238,13 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
     core.store.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(digest(session.token));
     await access.member(session.address, record.multisig as Address);
     if (requested.includes("write")) await access.activeAgent(record.multisig as Address);
-    const claimed = store.db.prepare("DELETE FROM mcp_login WHERE uid = ? AND csrf_hash = ? RETURNING uid")
-      .get(interaction.uid, record.csrf_hash as string);
-    if (!claimed) throw new McpAuthError(403, "access_denied", "This wallet connection has already been completed.");
+    claim(false);
     const grant = new provider.Grant({ accountId: session.address, clientId: String(interaction.params.client_id) });
     grant.addOIDCScope(requested.join(" "));
     grant.addResourceScope(resource, requested.join(" "));
     const grantId = await grant.save();
     store.db.prepare("INSERT INTO mcp_grants VALUES (?, ?)").run(grantId, record.multisig as string);
+    store.db.prepare("INSERT INTO mcp_activity (grant_id, paired_at) VALUES (?, ?)").run(grantId, now());
     // Fetch submits the proof; the browser then navigates to the provider's first-party resume URL.
     const redirect = await provider.interactionResult(req, res, {
       login: { accountId: session.address, amr: ["siws"] }, consent: { grantId },
@@ -256,39 +285,86 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
   };
   router.use(errorHandler);
 
-  async function authenticate(header: string | undefined): Promise<McpPrincipal> {
+  async function connection(header: string | undefined) {
     const match = /^Bearer ([A-Za-z0-9_-]{20,256})$/i.exec(header ?? "");
     const token = match ? await provider.AccessToken.find(match[1]!) : undefined;
     if (!token || token.isExpired || !token.accountId || token.aud !== resource
       || !token.grantId || !await provider.Grant.find(token.grantId)) {
       throw new McpAuthError(401, "invalid_token", "Connect your wallet to continue.");
     }
-    return { key: token.accountId, scopes: scopes(token.scope), mode: "oauth" };
+    const grant = token.grantId;
+    const tokenId = token.jti ?? "";
+    const clientId = token.clientId ?? "";
+    if (!tokenId || !clientId) throw new McpAuthError(401, "invalid_token", "Connect your wallet to continue.");
+    const principal: McpPrincipal = { key: token.accountId, scopes: scopes(token.scope), mode: "oauth" };
+    function active() {
+      const row = store.db.prepare(`SELECT b.multisig, json_extract(g.payload, '$.iat') AS issued
+        FROM mcp_grants b JOIN mcp_oauth g ON g.model = 'Grant' AND g.id = b.id
+        JOIN mcp_oauth t ON t.model = 'AccessToken' AND t.grant_id = g.id
+        WHERE b.id = ? AND t.id = ? AND (g.expires_at IS NULL OR g.expires_at > ?)
+          AND (t.expires_at IS NULL OR t.expires_at > ?) AND json_extract(g.payload, '$.accountId') = ?
+          AND json_extract(g.payload, '$.clientId') = ?`)
+        .get(grant, tokenId, now(), now(), principal.key, clientId);
+      if (!row) throw new McpAuthError(401, "invalid_token", "Connect your wallet to continue.");
+      return row;
+    }
+    const multisig = address(active().multisig);
+    function check() {
+      const row = active();
+      if (row.multisig !== multisig) throw new McpAuthError(403, "access_denied", "Check the connected squadron.");
+      return row;
+    }
+    return { principal, binding: {
+      multisig, confirmationScope: digest(grant),
+      assertCurrent() { check(); },
+      recordCall() {
+        const row = check();
+        store.db.prepare(`INSERT INTO mcp_activity (grant_id, paired_at, last_call) VALUES (?, ?, ?)
+          ON CONFLICT(grant_id) DO UPDATE SET last_call = excluded.last_call`).run(grant, Number(row.issued) * 1000, now());
+      },
+    } };
   }
 
-  async function draftResult(principal: McpPrincipal, card: DraftCard) {
+  async function authenticate(header: string | undefined): Promise<McpPrincipal> {
+    return (await connection(header)).principal;
+  }
+
+  async function draftResult(principal: McpPrincipal, card: DraftCard, binding?: ConfirmationBinding) {
     await access.assertAccess(principal, card.multisig, "read");
-    return confirmations.draftResult(principal, card);
+    binding?.assertCurrent();
+    return confirmations.draftResult(principal, card, binding?.confirmationScope);
   }
 
   async function submitConfirmed(
     principal: McpPrincipal, input: SubmitProposalInput,
     submit: (request: DraftRequest) => Promise<SubmitProposalResult>,
+    binding?: ConfirmationBinding,
   ): Promise<SubmitProposalResult> {
     if (!principal.scopes.includes("write")) throw new McpAuthError(403, "insufficient_scope", "Write permission is required to submit a proposal.");
     await access.member(principal.key, input.multisig);
     // Validate and burn the capability before any submission; concurrent requests cannot both proceed.
-    const request = confirmations.consume(principal, input);
+    binding?.assertCurrent();
+    const { request, expiresAt, useAgent } = confirmations.consumeDetails(principal, input, binding?.confirmationScope);
+    const wallet = (): SubmitProposalResult => ({
+      outcome: "openInApp", multisig: input.multisig,
+      link: core.config.siwsOrigin + draftPath(input.multisig, request) + "&expiresAt=" + expiresAt,
+      reason: "Propose this draft with your wallet.",
+    });
+    // A wallet-only review cannot become an agent submission if the squadron
+    // adds or enables an agent after the card was issued.
+    if (!useAgent) return wallet();
     try { await access.activeAgent(input.multisig); }
     catch (error) {
       if (!(error instanceof McpAuthError) || error.code !== "insufficient_scope") throw error;
-      return { outcome: "openInApp", multisig: input.multisig, link: `${core.config.siwsOrigin}${draftPath(input.multisig, request)}`, reason: "Propose this draft with your wallet." };
+      return wallet();
     }
+    binding?.assertCurrent();
+    if (now() >= expiresAt) throw new McpAuthError(403, "invalid_confirmation", "The draft expired. Review a new draft.");
     return submit(request);
   }
 
-  return { router, provider, authenticate, assertAccess: access.assertAccess, draftResult, submitConfirmed,
+  return { router, provider, authenticate, connection, assertAccess: access.assertAccess, draftResult, submitConfirmed,
     revokeGrant: async (id: string) => { await store.adapter("Grant").revokeByGrantId(id); },
-    challenge: `Bearer resource_metadata="${issuer}${OAUTH_PATHS.protectedResource}"`,
+    challenge: `Bearer resource_metadata="${issuer}${OAUTH_PATHS.protectedResource}", scope="read"`,
   };
 }

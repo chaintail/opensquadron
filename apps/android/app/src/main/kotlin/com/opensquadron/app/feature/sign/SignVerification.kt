@@ -1,6 +1,7 @@
 package com.opensquadron.app.feature.sign
 
 import com.opensquadron.app.wallet.MAX_TRANSACTION_BYTES
+import com.opensquadron.app.wallet.SignOutcome
 import com.opensquadron.app.wallet.TransactionVerifier
 import com.opensquadron.app.wallet.VerifierVerdict
 import java.io.ByteArrayOutputStream
@@ -8,6 +9,8 @@ import java.math.BigInteger
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import opensquadron.chaincore.accounts.ConfigTransactionAccount
 import opensquadron.chaincore.accounts.SquadsAccounts
 import opensquadron.chaincore.accounts.StoredConfigAction
@@ -43,14 +46,20 @@ class VerifiedProposalSnapshot(
     val configActions: List<StoredConfigAction> = emptyList(),
     val chainNowMs: Long,
     val readAtLocalMs: Long,
+    members: List<Address> = voters + executors,
 ) {
+    /** Squads drops departed members’ cancellation votes on the next cancellation ballot.
+     * A continuing member's prior ballot remains even when their Vote permission changed. */
+    val members = members.toSet()
+    val cancellationVotes get() = proposal.cancelled.distinct().count { it in members }
+
     private val payloadBytes: ByteArray = payload.copyOf()
     private val accountBytes: ByteArray = transactionAccountBytes.copyOf()
 
-    /** The canonical bytes decoded and shown to the user; hashed into [SignIntent.payloadHash]. */
+    /** Canonical bytes for [SignIntent.payloadHash]. Empty for a read-only batch. */
     val payload: ByteArray get() = payloadBytes.copyOf()
 
-    /** Raw verified Squads transaction account bytes (VaultTransaction or ConfigTransaction). */
+    /** Raw verified Squads transaction account bytes, including read-only batch headers. */
     val transactionAccountBytes: ByteArray get() = accountBytes.copyOf()
 
     val payloadHashHex: String = SignCrypto.sha256Hex(payloadBytes)
@@ -60,6 +69,15 @@ class VerifiedProposalSnapshot(
 
     /** Converts a chain timestamp in ms onto the device's local clock for countdown display. */
     fun localTimeFor(chainInstantMs: Long): Long = chainInstantMs - chainNowMs + readAtLocalMs
+}
+
+/** The base fee is an estimate. The priority component is fixed by the signed wire bytes. */
+data class FeePreview(
+    val signatures: Int,
+    val priorityLamports: BigInteger,
+    val computeUnits: Long,
+) {
+    val estimatedLamports: BigInteger get() = priorityLamports + BigInteger.valueOf(5_000L * signatures)
 }
 
 /** Builds a contract [SignIntent] exclusively from what this device verified and decoded. */
@@ -86,11 +104,42 @@ fun interface TransactionAccountEvidenceProvider {
 class VerifiedEvidenceStore : TransactionAccountEvidenceProvider {
     private val entries = ConcurrentHashMap<Pair<String, String>, ByteArray>()
 
+    private class WalletRequest(
+        val transaction: PreparedTx,
+        val intent: SignIntent,
+        val refresh: suspend () -> Boolean,
+        val claimed: AtomicBoolean = AtomicBoolean(false),
+    )
+    private val releasing = AtomicReference<WalletRequest?>(null)
+
+    /** Scope the last authorization check to exactly one reviewed transaction and wallet trip.
+     * No authorization survives rejection, timeout, cancellation or an exception. */
+    internal suspend fun duringWallet(
+        context: PreparedSignContext,
+        refresh: suspend () -> Boolean,
+        open: suspend () -> SignOutcome,
+    ): SignOutcome {
+        val request = WalletRequest(context.preparedTx, context.intent, refresh)
+        if (!releasing.compareAndSet(null, request)) return SignOutcome.Busy
+        return try {
+            open()
+        } finally {
+            releasing.compareAndSet(request, null)
+        }
+    }
+
+    internal suspend fun beforeRelease(prepared: PreparedTx, intent: SignIntent): Boolean {
+        val request = releasing.get() ?: return false
+        return request.transaction == prepared && request.intent == intent &&
+            request.claimed.compareAndSet(false, true) && request.refresh() && releasing.get() === request
+    }
+
     fun record(multisig: Address, index: U64, transactionAccountBytes: ByteArray) {
         entries[multisig.value to index.value] = transactionAccountBytes.copyOf()
     }
 
     fun clear() {
+        releasing.set(null)
         entries.clear()
     }
 
@@ -500,11 +549,27 @@ class SignTransactionVerifier(
         return wireBytes
     }
 
+    /** Use the exact budget parser and ceiling used by the verifier for the displayed fee.
+     * Never accept a server-supplied fee or convert an unsigned quantity through floating point. */
+    internal fun feePreview(prepared: PreparedTx): FeePreview {
+        val bytes = requireNotNull(SignCrypto.decodeCanonicalBase64(prepared.txB64))
+        val parsed = parseCanonicalTransaction(bytes)
+        val budget = parsed.instructions.indices.filter {
+            parsed.staticKeys[parsed.instructions[it].programIdIndex] == ComputeBudget.PROGRAM_ID
+        }
+        val priority = checkComputeBudget(prepared, parsed, budget)
+        return FeePreview(
+            signatures = parsed.numRequiredSignatures,
+            priorityLamports = priority,
+            computeUnits = prepared.computeUnitLimit,
+        )
+    }
+
     private fun checkComputeBudget(
         prepared: PreparedTx,
         parsed: ParsedWireTx,
         budgetIndexes: List<Int>,
-    ) {
+    ): BigInteger {
         val declaredLimit = prepared.computeUnitLimit
         if (declaredLimit < 0L || declaredLimit > MAX_COMPUTE_UNITS) {
             refuse("computeBudgetMismatch", "declared computeUnitLimit $declaredLimit out of range")
@@ -578,6 +643,7 @@ class SignTransactionVerifier(
         if (priorityFeeLamports > maxPriorityFeeLamports) {
             refuse("priorityFeeTooHigh", "priority fee $priorityFeeLamports exceeds ceiling $maxPriorityFeeLamports")
         }
+        return priorityFeeLamports
     }
 
     private fun expectedSquadsSequence(action: SignAction, kind: ProposalViewKind): List<String> {

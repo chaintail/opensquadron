@@ -4,6 +4,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { MCP_ENDPOINT_PATH, McpPrincipalSchema } from '@opensquadron/contracts/agentic';
 import type { McpPrincipal } from '@opensquadron/contracts/agentic';
 import { createMcpToolRegistry } from '@opensquadron/mcp/server';
+import type { ToolBinding } from '@opensquadron/mcp';
 import type { McpToolOptions } from '@opensquadron/mcp/server';
 import { McpAuthError } from '../auth/access.ts';
 import type { createMcpAuth } from '../auth/index.ts';
@@ -17,7 +18,7 @@ export type { McpServices } from './handlers.ts';
 
 export interface McpEndpointOptions extends McpToolOptions {
   /** Verified by OAuth or the local token provider on every POST, including initialization. */
-  authenticate(header: string | undefined): Promise<McpPrincipal>;
+  authenticate(header: string | undefined): Promise<McpPrincipal | { principal: McpPrincipal; binding: ToolBinding }>;
   /** Trusted configured origin. Request Host/Forwarded headers never define the allowed origin. */
   origin: string;
   /** Protected-resource challenge supplied by the OAuth host, or a local bearer challenge. */
@@ -26,14 +27,14 @@ export interface McpEndpointOptions extends McpToolOptions {
 
 /** Production composition with MCP-02's capability checks and current membership on every call. */
 export function createAuthenticatedMcpEndpoint(options: {
-  auth: Pick<ReturnType<typeof createMcpAuth>, 'authenticate' | 'challenge' | 'draftResult' | 'submitConfirmed'>;
+  auth: Pick<ReturnType<typeof createMcpAuth>, 'connection' | 'challenge' | 'draftResult' | 'submitConfirmed'>;
   services: McpServices;
   readMember: MemberReader;
   origin: string;
 }) {
   return createMcpEndpoint({
     origin: options.origin, challenge: options.auth.challenge,
-    authenticate: header => options.auth.authenticate(header),
+    authenticate: header => options.auth.connection(header),
     handlers: createConfirmedToolHandlers(options.auth, options.services),
     async assertAccess(principal, multisig, scope) {
       if (!principal.scopes.includes(scope)) throw new McpAuthError(403, 'insufficient_scope', 'Permission is required.');
@@ -48,7 +49,7 @@ export function createAuthenticatedMcpEndpoint(options: {
 export function createMcpEndpoint(options: McpEndpointOptions) {
   const origin = new URL(options.origin);
   if (origin.origin !== options.origin || !['https:', 'http:'].includes(origin.protocol)) throw new Error('Expected an MCP origin');
-  const registry = createMcpToolRegistry(options);
+  const registry = createMcpToolRegistry(options, 'mcp-app');
   const router = express.Router();
   router.use(MCP_ENDPOINT_PATH, (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -60,7 +61,13 @@ export function createMcpEndpoint(options: McpEndpointOptions) {
   });
   router.post(MCP_ENDPOINT_PATH, async (req, res, next) => {
     try {
-      res.locals.mcpPrincipal = McpPrincipalSchema.parse(await options.authenticate(req.get('authorization')));
+      const session = await options.authenticate(req.get('authorization'));
+      if ('principal' in session) {
+        res.locals.mcpBinding = session.binding;
+        res.locals.mcpPrincipal = McpPrincipalSchema.parse(session.principal);
+      } else {
+        res.locals.mcpPrincipal = McpPrincipalSchema.parse(session);
+      }
       next();
     } catch (error) {
       const status = error instanceof McpAuthError ? error.status : 401;
@@ -72,7 +79,7 @@ export function createMcpEndpoint(options: McpEndpointOptions) {
       res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Send one MCP message per request.' } });
       return;
     }
-    const server = registry.createServer(res.locals.mcpPrincipal as McpPrincipal);
+    const server = registry.createServer(res.locals.mcpPrincipal as McpPrincipal, res.locals.mcpBinding as ToolBinding | undefined);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     // Register before handing off: JSON replies and notifications can close immediately.
     let closed = false;

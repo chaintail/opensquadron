@@ -60,6 +60,19 @@ test("a proposal with no market check reads its count, and sections run market, 
   assert.equal(summarize(v).headline, "3 of 3 passed");
 });
 
+test("a known proposer key is distinct from evidence of its role", () => {
+  const role = (verdict: Finding["verdict"], creatorKind: string) => viewsOf([{
+    check: "agent.configProposal", title: "Settings", verdict, inputs: { creator: USDC, creatorKind }, sources: [],
+  }], { actions: [], now: NOW })[0]!;
+  const former = role("review", "unknown");
+  assert.equal(former.verdict, "review");
+  assert.equal(former.title, "Settings change");
+  assert.equal(former.words, "Proposer role unknown");
+  assert.ok(former.inputs.some(row => row.label === "Proposed by" && row.value.startsWith("EPjF")));
+  assert.equal(role("stop", "agent").words, "Agent wants a settings change");
+  assert.equal(role("pass", "human").words, "No");
+});
+
 test("percentages never understate and keep two places at most", () => {
   assert.equal(pct("1.9000"), "1.9%");
   assert.equal(pct("2.0000"), "2%");

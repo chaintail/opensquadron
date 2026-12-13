@@ -21,6 +21,44 @@
   padding-bottom: var(--spacing-5);
 }
 .s15-head { display: contents; }
+.s15-lookup-space { grid-column: 1 / -1; min-height: var(--layout-touch-target); }
+.s15-export-heading, .s15-payment-export {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+.s15-export-heading {
+  display: grid;
+  grid-area: title;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: var(--layout-touch-target-ios);
+}
+.s15-export-heading .s15-title { grid-area: auto; }
+.s15-export-heading .s15-export-labels { justify-self: end; }
+.s15-export-labels {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  align-content: center;
+  column-gap: var(--spacing-2);
+  min-height: var(--layout-touch-target-ios);
+  cursor: pointer;
+}
+.s15-export-labels input {
+  grid-row: 1 / span 2;
+  margin: 0;
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+  accent-color: var(--color-you-base);
+}
+.s15-export-labels input:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); outline-offset: var(--spacing-1); }
+.s15-export-note { color: var(--color-text-secondary); }
+.s15-page:has(> .resume-local) {
+  grid-template-areas: "title" "actions" "resume" "filters" "meta";
+}
+.s15-page > .resume-local { grid-area: resume; }
 .s15-title { grid-area: title; margin: 0; color: var(--color-text-primary); }
 .s15-actions { grid-area: actions; display: grid; grid-template-columns: 1fr 1fr; gap: var(--spacing-3); }
 .s15-actions .os-btn { width: 100%; }
@@ -184,6 +222,9 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
     row-gap: var(--spacing-4);
     padding-top: var(--spacing-2);
   }
+  .s15-page:has(> .resume-local) {
+    grid-template-areas: "title actions" "resume resume" "filters filters" "meta meta";
+  }
   .s15-actions { display: flex; }
   .s15-actions .os-btn { width: auto; height: var(--layout-control-height-small); padding-inline: var(--spacing-5); }
   .s15-filters { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--spacing-6); row-gap: var(--spacing-2); }
@@ -221,3 +262,149 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
 @media (prefers-reduced-motion: reduce) {
   .ac-fade { animation-duration: var(--motion-fast); }
 }
+
+/* Search stays on the device, as do labels and contact names. */
+.s15-find {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--spacing-2);
+  min-height: var(--layout-touch-target-ios);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.s15-find:hover, .s15-find[aria-expanded="true"] { background: var(--color-surface-sunken); color: var(--color-text-primary); }
+.s15-find:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
+.s15-search { flex: 1 1 100%; min-width: 0; }
+.s15-legacy { display: grid; justify-items: start; overflow-wrap: anywhere; gap: var(--spacing-2); padding: var(--spacing-3); background: var(--color-surface-sunken); border-radius: var(--radius-md); }
+.s15-row__amount {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-inline-size: min(18rem, 49cqi);
+}
+.s15-row__basis { text-wrap: balance; }
+.s15-row__basis { display: block; color: var(--color-text-secondary); }
+.s15-row__vault { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.s15-action-details {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.s15-action-details summary {
+  width: fit-content;
+  min-height: var(--layout-touch-target-ios);
+  line-height: var(--layout-touch-target-ios);
+  cursor: pointer;
+  color: var(--color-text-primary);
+}
+.s15-action-details summary:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
+.s15-action-details p { margin-block: 0 var(--spacing-2); color: var(--color-text-secondary); }
+.s15-action-details ol { margin: 0; padding-inline-start: var(--spacing-5); }
+.s15-action-details li { margin-block: var(--spacing-2); }
+.s15-action-details bdi { user-select: text; }
+.s15-row__title:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
+/* Keep history notices above the ledger across both grid layouts. */
+.s15-page > .proposal-history, .s15-ledger { grid-column: 1 / -1; margin-block: 0; }
+.s15-ledger {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.s15-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.s15-work progress {
+  accent-color: var(--color-you-base);
+  max-width: 100%;
+  height: var(--spacing-2);
+}
+.s15-ledger [role="alert"] { color: var(--color-text-primary); }
+.s15-batches {
+  grid-column: 1 / -1;
+  padding: var(--spacing-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-2);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.s15-batches :is(h2, p, ul) { margin: 0; }
+.s15-batches h2 { color: var(--color-text-primary); }
+.s15-batches ul { display: flex; flex-wrap: wrap; column-gap: var(--spacing-4); padding: 0; list-style: none; }
+.s15-batches :is(a, summary) { min-height: 44px; align-content: center; cursor: pointer; }
+.s15-batches a { display: flex; flex-wrap: wrap; align-items: center; color: var(--color-you-base); }
+.s15-batches :focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
+/* The read-only transfer sheet keeps long signatures selectable and amounts exact. */
+.s15-transfers, .s15-transfer-record { min-width: 0; overflow-wrap: anywhere; }
+.s15-transfers :is(h3, h4, p) { margin: 0; }
+.s15-transfers .os-t-caption { color: var(--color-text-secondary); }
+.s15-transfers :is(select, input) { min-width: 0; max-width: 100%; }
+.s15-transfer-key { user-select: all; }
+.s15-transfer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+}
+.s15-transfer-actions .os-btn { min-height: var(--layout-touch-target-ios); flex: 1 1 auto; }
+.s15-transfer-actions .os-btn[aria-pressed="true"] {
+  background: var(--color-surface-sunken);
+  box-shadow: inset 0 0 0 var(--stroke-focus) var(--color-line-strong);
+}
+.s15-transfer-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-2);
+  padding: var(--spacing-3);
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-md);
+}
+.s15-transfer-net {
+  display: grid;
+  gap: var(--spacing-1);
+  grid-template-columns: minmax(0, 1fr);
+  border-bottom: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s15-transfer-net dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--spacing-1) var(--spacing-2);
+  margin: 0 0 var(--spacing-3);
+}
+.s15-transfer-net dd { margin: 0; text-align: right; }
+.s15-transfer-link { display: inline-flex; align-items: center; color: inherit; }
+.s15-transfer-earlier summary, .s15-transfer-net summary, .s15-transfer-link {
+  cursor: pointer;
+  min-height: var(--layout-touch-target-ios);
+  text-decoration: underline;
+}
+.s15-transfer-earlier > * + * { margin-top: var(--spacing-2); }
+.s15-transfers :is(h3, a, summary):focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
+/* Keep all 20 digits of a proposal number readable, including on narrow sheets. */
+.s15-range { min-width: 0; overflow-wrap: anywhere; }
+.s15-range :is(h3, p) { margin: 0; }
+.s15-range .os-t-caption { color: var(--color-text-secondary); }
+.s15-range__bounds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: var(--spacing-3);
+}
+.s15-range :is(label, input) { min-width: 0; font-variant-numeric: tabular-nums; }
+.s15-range :is(input[type=text], .os-btn) { min-height: var(--layout-touch-target-ios); }
+.s15-range input[aria-invalid="true"] { border-color: var(--color-verdict-stop); }
+.s15-range h3:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }

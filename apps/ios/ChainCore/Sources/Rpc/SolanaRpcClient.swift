@@ -1,5 +1,17 @@
 import Foundation
 
+public enum MainnetVerificationError: Error, Equatable, Sendable, LocalizedError {
+    case wrongNetwork
+    case unavailable
+
+    public var errorDescription: String? {
+        switch self {
+        case .wrongNetwork: return "Both RPC providers must connect to Solana mainnet. Check your network settings."
+        case .unavailable: return "Couldn’t verify Solana mainnet with two independent providers. Check your connection and try again."
+        }
+    }
+}
+
 private final class AtomicIdGenerator: @unchecked Sendable {
     private let lock = NSLock()
     private var current: UInt64 = 0
@@ -97,6 +109,35 @@ public final class SolanaRpcClient: Sendable {
         commitment: Commitment? = nil,
         minContextSlot: UInt64? = nil
     ) async throws -> VerifiedReadResult {
+        try await checkedAccounts(
+            addresses, commitment: commitment, minContextSlot: minContextSlot, market: false, programHeaders: false
+        ).result
+    }
+
+    /// Byte equality alone does not mean a newly extended lookup index is
+    /// active at both banks. Retain the older context for activation checks.
+    func websiteAccounts(
+        _ addresses: [String], minimum: UInt64
+    ) async throws -> (result: VerifiedReadResult, oldestSlot: UInt64) {
+        try await checkedAccounts(
+            addresses, commitment: .confirmed, minContextSlot: minimum, market: false, programHeaders: false
+        )
+    }
+
+    /// Query both sources concurrently to reduce the time between live pool observations.
+    /// ProgramData header reads compare the upgrade slot and authority, never executable code.
+    func swapAccounts(
+        _ addresses: [String], minContextSlot: UInt64, programHeaders: Bool = false
+    ) async throws -> VerifiedReadResult {
+        try await checkedAccounts(
+            addresses, commitment: .confirmed, minContextSlot: minContextSlot, market: true, programHeaders: programHeaders
+        ).result
+    }
+
+    private func checkedAccounts(
+        _ addresses: [String], commitment: Commitment?, minContextSlot: UInt64?,
+        market: Bool, programHeaders: Bool
+    ) async throws -> (result: VerifiedReadResult, oldestSlot: UInt64) {
         guard !addresses.isEmpty && addresses.count <= 100 else {
             throw RpcError.invalidArgument("Verification requires 1 to 100 accounts in one snapshot")
         }
@@ -116,19 +157,23 @@ public final class SolanaRpcClient: Sendable {
             throw RpcError.invalidArgument("Signing verification requires confirmed or finalized commitment")
         }
 
-        let config = try requestOptions(commitment: effectiveCommitment, minContextSlot: minContextSlot, base64: true)
-        let (firstSlot, firstBatch) = try await fetchMultipleAccounts(
+        var options = try requestOptionsDict(commitment: effectiveCommitment, minContextSlot: minContextSlot, base64: true)
+        if programHeaders { options["dataSlice"] = .object(["offset": .int(0), "length": .int(45)]) }
+        let config = JSONValue.object(options)
+        async let primary = fetchMultipleAccounts(
             url: primaryURL,
             addresses: addresses,
             config: config,
             minContextSlot: minContextSlot
         )
-        let (secondSlot, secondBatch) = try await fetchMultipleAccounts(
+        if !market { _ = try await primary }
+        async let secondary = fetchMultipleAccounts(
             url: secondaryURL,
             addresses: addresses,
             config: config,
             minContextSlot: minContextSlot
         )
+        let ((firstSlot, firstBatch), (secondSlot, secondBatch)) = try await (primary, secondary)
 
         var allMatch = true
         var digests: [VerifiedAccountDigest] = []
@@ -156,7 +201,7 @@ public final class SolanaRpcClient: Sendable {
         guard gap <= Self.maxVerificationSlotGap else {
             throw RpcError.protocolViolation("Verification slot gap exceeds \(Self.maxVerificationSlotGap)")
         }
-        return VerifiedReadResult(accounts: firstBatch, read: read)
+        return (VerifiedReadResult(accounts: firstBatch, read: read), min(firstSlot, secondSlot))
     }
 
     /// Reads the Clock sysvar from both independent endpoints under the Clock agreement rule
@@ -244,6 +289,66 @@ public final class SolanaRpcClient: Sendable {
         commitment: Commitment? = nil,
         minContextSlot: UInt64? = nil
     ) async throws -> [RpcAccountInfo] {
+        try await fetchProgramAccounts(
+            at: primaryURL, programId: programId, filters: filters, commitment: commitment,
+            minContextSlot: minContextSlot
+        ).accounts
+    }
+
+    /// Some providers disable program scans. Preserve which listings succeeded,
+    /// including their context slots even when both lists are empty.
+    func spendingLimitListings(
+        multisig: String, minContextSlot: UInt64
+    ) async throws -> (ProgramListing?, ProgramListing?) {
+        let other = try independentSecondary()
+        let discriminator = try ByteCodec.hexDecode("0ac91ba0dac3de98")
+        let filters: [ProgramAccountFilter] = [
+            .memcmp(offset: 0, bytesB58: Base58.encode(discriminator)),
+            .memcmp(offset: 8, bytesB58: multisig)
+        ]
+        async let first = try? fetchProgramAccounts(
+            at: primaryURL, programId: SquadsPda.programId, filters: filters,
+            commitment: .confirmed, minContextSlot: minContextSlot
+        )
+        async let second = try? fetchProgramAccounts(
+            at: other, programId: SquadsPda.programId, filters: filters,
+            commitment: .confirmed, minContextSlot: minContextSlot
+        )
+        let result = await (first, second)
+        try Task.checkCancellation()
+        return result
+    }
+
+    typealias ProgramListing = (slot: UInt64, accounts: [RpcAccountInfo])
+
+    /// A missing or one-sided scan cannot prove that no keeper requests or
+    /// competing proposals exist. Compare every result before filtering.
+    func verifiedProgramListing(
+        program: String, filters: [ProgramAccountFilter], minimum: UInt64
+    ) async throws -> ProgramListing {
+        let other = try independentSecondary()
+        async let left = fetchProgramAccounts(
+            at: primaryURL, programId: program, filters: filters, commitment: .confirmed, minContextSlot: minimum
+        )
+        async let right = fetchProgramAccounts(
+            at: other, programId: program, filters: filters, commitment: .confirmed, minContextSlot: minimum
+        )
+        let (a,b) = try await (left, right)
+        try Task.checkCancellation()
+        let one = a.accounts.sorted { $0.address < $1.address }
+        let two = b.accounts.sorted { $0.address < $1.address }
+        let slot = max(a.slot, b.slot)
+        guard slot - min(a.slot, b.slot) <= Self.maxVerificationSlotGap, one.count == two.count,
+              zip(one, two).allSatisfy({ x, y in sameAccount(x, y) }),
+              one.allSatisfy({ !$0.executable && $0.owner == program })
+        else { throw RpcError.protocolViolation("Program listings differ between providers") }
+        return (slot, one)
+    }
+
+    private func fetchProgramAccounts(
+        at url: URL, programId: String, filters: [ProgramAccountFilter],
+        commitment: Commitment?, minContextSlot: UInt64?
+    ) async throws -> ProgramListing {
         try validateAddress(programId)
         var rpcFilters: [JSONValue] = []
         rpcFilters.reserveCapacity(filters.count)
@@ -280,7 +385,7 @@ public final class SolanaRpcClient: Sendable {
         configDict["withContext"] = .bool(true)
         configDict["filters"] = .array(rpcFilters)
 
-        let result = try await call(url: primaryURL, method: "getProgramAccounts", params: [.string(programId), .object(configDict)])
+        let result = try await call(url: url, method: "getProgramAccounts", params: [.string(programId), .object(configDict)])
         let (slot, value) = try parseContext(result, minContextSlot: minContextSlot)
         guard let rows = value.arrayValue else {
             throw RpcError.protocolViolation("Expected array for getProgramAccounts value")
@@ -308,7 +413,18 @@ public final class SolanaRpcClient: Sendable {
             }
             accounts.append(info)
         }
-        return accounts
+        return (slot, accounts)
+    }
+
+    enum HistoryMethod: String {
+        case getSignaturesForAddress, getTransaction
+    }
+
+    func historyPair(_ method: HistoryMethod, params: [JSONValue]) async throws -> (JSONValue, JSONValue) {
+        let other = try independentSecondary()
+        async let first = call(url: primaryURL, method: method.rawValue, params: params)
+        async let second = call(url: other, method: method.rawValue, params: params)
+        return try await (first, second)
     }
 
     public func getLatestBlockhash(
@@ -613,6 +729,115 @@ public final class SolanaRpcClient: Sendable {
         txB64: String,
         options: SimulateOptions
     ) async throws -> RpcSimulationResult {
+        try await simulate(at: primaryURL, txB64: txB64, options: options, minContextSlot: nil)
+    }
+
+    private func independentSecondary() throws -> URL {
+        guard let secondaryURL else { throw RpcError.missingVerificationEndpoint }
+        let domain = try Self.providerDomain(primaryURL)
+        guard try Self.providerDomain(secondaryURL) != domain else {
+            throw RpcError.sameProviderDomain(domain)
+        }
+        return secondaryURL
+    }
+
+    /// Recheck both selected providers on each signing boundary. Two providers
+    /// agreeing with one another is insufficient if both serve the wrong cluster.
+    public func verifyMainnet() async throws {
+        try Task.checkCancellation()
+        let genesis = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+        do {
+            let secondary = try independentSecondary()
+            async let first = call(url: primaryURL, method: "getGenesisHash", params: [])
+            async let second = call(url: secondary, method: "getGenesisHash", params: [])
+            let (a, b) = try await (first, second)
+            try Task.checkCancellation()
+            guard let one = a.stringValue, let two = b.stringValue else {
+                throw MainnetVerificationError.unavailable
+            }
+            guard one == genesis, two == genesis else { throw MainnetVerificationError.wrongNetwork }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as MainnetVerificationError {
+            throw error
+        } catch {
+            try Task.checkCancellation()
+            throw MainnetVerificationError.unavailable
+        }
+    }
+
+    /// A site blockhash never becomes the proposal's blockhash. Requiring both
+    /// providers to still accept it bounds the age of the original request.
+    func verifyWebsiteBlockhash(_ hash: String, slot: UInt64) async throws {
+        do {
+            guard try await bothAcceptBlockhash(hash, slot: slot) else { throw WebsiteRequestError.expired }
+        } catch {
+            try Task.checkCancellation()
+            throw WebsiteRequestError.expired
+        }
+    }
+
+    /// A block can leave the confirmed fork before its advertised height.
+    /// Confirm the exact hash at the end of review, including a wallet return.
+    func bothAcceptBlockhash(_ hash: String, slot: UInt64) async throws -> Bool {
+        try Task.checkCancellation()
+        let secondary = try independentSecondary()
+        async let a = fetchBlockhashValid(url: primaryURL, blockhash: hash, verifiedSlot: slot, commitment: .confirmed)
+        async let b = fetchBlockhashValid(url: secondary, blockhash: hash, verifiedSlot: slot, commitment: .confirmed)
+        let (first, second) = try await (a, b)
+        return first && second
+    }
+
+    /// The caller validates both simulated effects against its reviewed instructions.
+    /// A newly created proposal's timestamp may legitimately differ across slots.
+    func simulatePair(
+        transaction: UnsignedTransaction, accounts: [String], minContextSlot: UInt64
+    ) async throws -> (RpcSimulationResult, RpcSimulationResult) {
+        let secondary = try independentSecondary()
+        let options = SimulateOptions(
+            sigVerify: false, replaceRecentBlockhash: false, accounts: accounts, commitment: .confirmed
+        )
+        async let first = simulate(at: primaryURL, txB64: transaction.wireB64, options: options, minContextSlot: minContextSlot)
+        async let second = simulate(at: secondary, txB64: transaction.wireB64, options: options, minContextSlot: minContextSlot)
+        let (a, b) = try await (first, second)
+        guard a.err == nil, b.err == nil, a.accounts != nil, b.accounts != nil,
+              max(a.slot, b.slot) - min(a.slot, b.slot) <= Self.maxVerificationSlotGap
+        else { throw RpcError.protocolViolation("Both providers must simulate the exact transaction successfully.") }
+        return (a, b)
+    }
+
+    func verifiedFee(for transaction: UnsignedTransaction, minContextSlot: UInt64) async throws -> UInt64 {
+        let secondary = try independentSecondary()
+        let message = try ByteCodec.hexDecode(transaction.messageHex).base64EncodedString()
+        let config = try requestOptions(commitment: .confirmed, minContextSlot: minContextSlot, base64: false)
+        let params: [JSONValue] = [.string(message), config]
+        async let first = call(url: primaryURL, method: "getFeeForMessage", params: params)
+        async let second = call(url: secondary, method: "getFeeForMessage", params: params)
+        let (a, b) = try await (first, second)
+        let (slotA, feeA) = try parseContext(a, minContextSlot: minContextSlot)
+        let (slotB, feeB) = try parseContext(b, minContextSlot: minContextSlot)
+        guard max(slotA, slotB) - min(slotA, slotB) <= Self.maxVerificationSlotGap,
+              let fee = try UInt64(parseU64(feeA)), try String(fee) == parseU64(feeB)
+        else { throw RpcError.protocolViolation("The transaction fee could not be verified.") }
+        return fee
+    }
+
+    func verifiedRent(byteCount: Int) async throws -> UInt64 {
+        let secondary = try independentSecondary()
+        guard byteCount >= 0 else { throw RpcError.invalidArgument("Invalid account length.") }
+        let params: [JSONValue] = [.int(byteCount), .object(["commitment": .string("confirmed")])]
+        async let first = call(url: primaryURL, method: "getMinimumBalanceForRentExemption", params: params)
+        async let second = call(url: secondary, method: "getMinimumBalanceForRentExemption", params: params)
+        let (a, b) = try await (first, second)
+        guard let rent = try UInt64(parseU64(a)), rent > 0, try String(rent) == parseU64(b) else {
+            throw RpcError.protocolViolation("The account reserve could not be verified.")
+        }
+        return rent
+    }
+
+    private func simulate(
+        at url: URL, txB64: String, options: SimulateOptions, minContextSlot: UInt64?
+    ) async throws -> RpcSimulationResult {
         guard !(options.sigVerify && options.replaceRecentBlockhash) else {
             throw RpcError.invalidArgument("Signature verification cannot replace the recent blockhash")
         }
@@ -626,12 +851,11 @@ public final class SolanaRpcClient: Sendable {
             }
         }
 
-        var config: [String: JSONValue] = [
-            "encoding": .string("base64"),
-            "commitment": .string((options.commitment ?? defaultCommitment).rawValue),
-            "sigVerify": .bool(options.sigVerify),
-            "replaceRecentBlockhash": .bool(options.replaceRecentBlockhash),
-        ]
+        var config = try requestOptionsDict(
+            commitment: options.commitment ?? defaultCommitment, minContextSlot: minContextSlot, base64: true
+        )
+        config["sigVerify"] = .bool(options.sigVerify)
+        config["replaceRecentBlockhash"] = .bool(options.replaceRecentBlockhash)
         if let requested = options.accounts {
             config["accounts"] = .object([
                 "encoding": .string("base64"),
@@ -639,8 +863,8 @@ public final class SolanaRpcClient: Sendable {
             ])
         }
 
-        let result = try await call(url: primaryURL, method: "simulateTransaction", params: [.string(txB64), .object(config)])
-        let (slot, value) = try parseContext(result, minContextSlot: nil)
+        let result = try await call(url: url, method: "simulateTransaction", params: [.string(txB64), .object(config)])
+        let (slot, value) = try parseContext(result, minContextSlot: minContextSlot)
         guard let obj = value.objectValue,
               let errVal = obj["err"],
               let logsVal = obj["logs"]
@@ -1069,7 +1293,7 @@ public final class SolanaRpcClient: Sendable {
         )
     }
 
-    private func sameAccount(_ a: RpcAccountInfo?, _ b: RpcAccountInfo?) -> Bool {
+    func sameAccount(_ a: RpcAccountInfo?, _ b: RpcAccountInfo?) -> Bool {
         switch (a, b) {
         case (nil, nil):
             return true

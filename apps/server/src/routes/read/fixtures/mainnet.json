@@ -944,16 +944,21 @@
       {
         "check": "health.H6.durableNonce",
         "verdict": "review",
-        "title": "Durable-nonce scan incomplete: signature scan, member nonce accounts not read",
+        "title": "Some durable nonce checks are incomplete",
         "code": "NONCE_USE",
         "inputs": {
           "multisig": "11dEG3B6LHrhpwzScKtx4HNY3Nmdp9uCRvJJpCMoTdS",
-          "innerNonceProposals": "",
-          "notRun": "signature scan,member nonce accounts"
+          "notRun": "signature scan,member nonce accounts",
+          "nonceEvidenceVersion": "2",
+          "nonceLatestIndex": "0",
+          "nonceMembers": "9W2YFdKA4rKtyR5xPSZB8YKbqrFLENcvDkc9439J3dLW,F9geiLAzz9SfRafCiHT1Z51k4nbnw2Xwe6NDXuKPs5Sk",
+          "nonceProposals": "",
+          "proposalSampleSize": "0",
+          "membersChecked": "1"
         },
         "sources": [
           {
-            "value": "no nonce use found in the parts that ran",
+            "value": "Incomplete checks include signature scan,member nonce accounts.",
             "source": "chain",
             "observedAt": 1796397865989,
             "slot": 477423127,
