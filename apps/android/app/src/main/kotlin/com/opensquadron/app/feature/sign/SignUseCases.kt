@@ -8,10 +8,12 @@ import com.opensquadron.app.wallet.TransactionVerifier
 import com.opensquadron.app.wallet.TransactionWire
 import com.opensquadron.app.wallet.VerifierVerdict
 import com.opensquadron.app.wallet.WalletBridge
+import com.opensquadron.app.wallet.WalletSendGuard
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.PreparedTx
 import opensquadron.chaincore.model.ProposalStatus
@@ -595,9 +597,11 @@ class SubmitSignedActionUseCase(
         // association, immediately before WalletBridge releases the transaction to the wallet.
         val request = active
         var dispatch: WalletDispatch? = null
-        suspend fun openWallet() = walletBridge.sign(request.preparedTx, request.intent, requestedRoute) {
-            val store = pendingSubmissionStore ?: return@sign false
-            if (!scopeStillValid(false) || walletBridge.authorization?.account?.address != signer.value) return@sign false
+        val guard = WalletSendGuard { transaction, intent ->
+            val store = pendingSubmissionStore ?: return@WalletSendGuard false
+            if (transaction !== request.preparedTx || intent !== request.intent || dispatch != null ||
+                !scopeStillValid(false) || walletBridge.authorization?.account?.address != signer.value
+            ) return@WalletSendGuard false
             val marker = WalletDispatch(
                 request.snapshot.proposal.multisig, request.snapshot.proposal.index,
                 request.action, signer, request.preparedTx.lastValidBlockHeight, request.snapshot.slot, nowMsProvider(),
@@ -605,6 +609,9 @@ class SubmitSignedActionUseCase(
             store.reserve(marker)
             dispatch = marker
             true
+        }
+        suspend fun openWallet() = withContext(guard) {
+            walletBridge.sign(request.preparedTx, request.intent, requestedRoute)
         }
         val outcome = evidenceStore?.duringWallet(
             context = request,
