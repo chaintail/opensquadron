@@ -143,6 +143,13 @@
 .s12 .s12-readonly, .s12-setting dd p, .s12-settings > p {
   margin-top: var(--spacing-2);
 }
+.s12-history {
+  margin-top: var(--spacing-3);
+  padding-top: var(--spacing-3);
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s12-history dd { font-variant-numeric: var(--font-numeric); }
+.s12 .s12-history p { margin-top: var(--spacing-1); }
 .s12-limit {
   margin-top: var(--spacing-4);
   padding-top: var(--spacing-3);

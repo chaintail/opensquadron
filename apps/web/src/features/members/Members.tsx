@@ -3,7 +3,7 @@ import { Glyph, KeyText, KitStyles, Tag, ToneTag, clock } from "@opensquadron/ui
 import { useSquadron } from "../../data/api/index.ts";
 import { explorerUrl, Link, readWait, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { ErrorRow, hasLimits, oldRead, Refresh, useNow } from "./shared.tsx";
-import { canPropose, limitRows, memberRows, policy, settings } from "./model.ts";
+import { canPropose, limitRows, memberRows, policy, settings, transactionIndex } from "./model.ts";
 import type { LimitRow, MemberRow, Setting } from "./model.ts";
 import { W } from "./words.ts";
 import "./members.css";
@@ -110,6 +110,7 @@ function Access({ snapshot, fresh }: { snapshot: SquadronSnapshot; fresh: boolea
   const limits = limitRows(snapshot);
   const spenders = new Set(limits.flatMap((l) => l.members.map((m) => m.key)));
   const rules = policy(snapshot);
+  const index = transactionIndex(snapshot);
   const [threshold, lock, ...other] = settings(snapshot);
   const manage = hasLimits();
   return (
@@ -156,6 +157,20 @@ function Access({ snapshot, fresh }: { snapshot: SquadronSnapshot; fresh: boolea
           <dl>{other.map((s) => <SettingRow key={s.id} s={s} />)}</dl>
           {!snapshot.rentCollector ? <p className="s12-warn os-t-caption">Rent stays locked until a collector is set.</p> : null}
           {!propose && fresh && !snapshot.configAuthority ? <p className="os-t-caption s12-readonly">Connect a human member with Propose permission to suggest changes.</p> : null}
+          <div className="s12-history" data-testid="s12-history">
+            <div className="sx-row">
+              <dl>
+                <dt className="os-t-caption">{fresh ? "Transaction index" : "Last known transaction index"}</dt>
+                <dd className="os-t-heading" data-testid="s12-transaction-index">{index ?? "Unavailable"}</dd>
+              </dl>
+              <Link to={`${base}/activity`} className="sx-link os-t-label" data-testid="s12-activity">Activity<Glyph name="right" /></Link>
+            </div>
+            <p className="os-t-caption">
+              {index === null
+                ? "Refresh to check the transaction index."
+                : "Each vault transaction, configuration transaction or batch counts once when created. Closed and unexecuted items still count."}
+            </p>
+          </div>
         </section>
         <section className="os-card s12-limits" data-testid="s12-spending-limits">
           <div className="sx-row s12-head">

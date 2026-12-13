@@ -2,6 +2,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { tokens } from "@opensquadron/ui-tokens";
+import { openFixture } from "./openFixture.ts";
 
 const HARNESS = "/src/features/members/tests/harness.html";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -23,8 +24,7 @@ async function box(l: Locator): Promise<Box> {
 }
 
 async function open(page: Page, state: string): Promise<void> {
-  await page.goto(`${HARNESS}?state=${state}`);
-  await expect(page.getByTestId("s12")).toBeVisible();
+  await openFixture(page, `${HARNESS}?state=${state}`, "s12");
   if (state !== "loading" && state !== "error") await expect(page.locator(".s12-grid")).not.toHaveAttribute("aria-busy", "true");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
@@ -172,6 +172,7 @@ test("loading reserves the columns and exposes no invented keys or permissions",
   await expect(grid.getByRole("button")).toHaveCount(0);
   await expect(grid.getByRole("link")).toHaveCount(0);
   await expect(grid.locator("[data-kind]")).toHaveCount(0);
+  await expect(page.getByTestId("s12-history")).toHaveCount(0);
   await page.evaluate(() => window.__s12.release());
   await expect(page.getByTestId("s12-formation")).toBeVisible();
   const after = await box(grid);
@@ -183,9 +184,11 @@ test("error says what happened next to it and Try again recovers", async ({ page
   const err = page.getByTestId("s12-error");
   await expect(err).toContainText("Could not refresh members and permissions.");
   await expect(page.getByTestId("s12")).not.toContainText("Read from chain at slot");
+  await expect(page.getByTestId("s12-history")).toHaveCount(0);
   await page.evaluate(() => window.__s12.recover());
   await page.getByTestId("s12-error-retry").click();
   await expect(page.getByTestId(`s12-member-${TREASURER}`)).toBeVisible();
+  await expect(page.getByTestId("s12-transaction-index")).toHaveText("8");
   await expect(err).toHaveCount(0);
 });
 
@@ -252,9 +255,54 @@ test("a failed refresh blocks a stale change and recovery restores the action", 
   await expect(page.getByTestId("s12-change")).toHaveCount(0);
   await expect(page.getByTestId("s12-change-wait")).toHaveCount(0);
   await expect(page.getByTestId("s12-cancel-rule")).toContainText("Refresh to check");
+  await expect(page.getByTestId("s12-history").locator("dt")).toHaveText("Last known transaction index");
+  await expect(page.getByTestId("s12-transaction-index")).toHaveText("8");
   await page.evaluate(() => window.__s12.recover());
   await page.getByTestId("s12-error-retry").click();
   await expect(page.getByTestId("s12-change")).toBeVisible();
+  await expect(page.getByTestId("s12-history").locator("dt")).toHaveText("Transaction index");
+});
+
+test("the transaction index is distinct from executed history, with keyboard navigation in watch mode", async ({ page }) => {
+  await open(page, "watch");
+  const history = page.getByTestId("s12-settings").getByTestId("s12-history");
+  await expect(history.locator("dt")).toHaveText("Transaction index");
+  await expect(history.locator("dd")).toHaveText("8");
+  await expect(history).toContainText("Each vault transaction, configuration transaction or batch counts once when created.");
+  await expect(history).toContainText("Closed and unexecuted items still count.");
+  const activity = history.getByRole("link", { name: "Activity" });
+  const target = new URL(page.url()).pathname.replace(/\/members$/, "/activity");
+  await expect(activity).toHaveAttribute("href", target);
+  await activity.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(new URL(target, page.url()).href);
+  await expect(page.getByTestId("s15-export-csv")).toBeVisible();
+});
+
+test("the transaction index distinguishes zero from inconsistent chain data", async ({ page }) => {
+  await open(page, "index-zero");
+  await expect(page.getByTestId("s12-transaction-index")).toHaveText("0");
+  await open(page, "index-invalid");
+  await expect(page.getByTestId("s12-transaction-index")).toHaveText("Unavailable");
+  await expect(page.getByTestId("s12-history")).toContainText("Refresh to check");
+});
+
+for (const theme of ["dark", "light"] as const) test(`the full transaction index fits in ${theme} with a separate Activity target`, async ({ page, isMobile }) => {
+  await page.emulateMedia({ colorScheme: theme });
+  await open(page, "index-max");
+  const index = page.getByTestId("s12-transaction-index");
+  await expect(index).toHaveText("18446744073709551615");
+  const history = page.getByTestId("s12-history");
+  const link = page.getByTestId("s12-activity");
+  for (const width of isMobile ? [390, 320] : [1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect(await oneLine(index)).toBe(true);
+    expect(await noSideScroll(page)).toBe(true);
+    const [card, text, action] = await Promise.all([box(history), box(history.locator("dl")), box(link)]);
+    expect(text.y + text.height <= action.y || text.x + text.width <= action.x).toBe(true);
+    expect(Math.max(action.x + action.width, text.x + text.width)).toBeLessThanOrEqual(card.x + card.width + 1);
+    expect(action.height).toBeGreaterThanOrEqual(tokens.layout.touchTarget);
+  }
 });
 
 test("the wait disclosure explains cancellation and leads to the correct setting by keyboard", async ({ page, isMobile }) => {
