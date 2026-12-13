@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="600" viewBox="0 0 1200 600">
+  <defs>
+    <radialGradient id="sky" cx=".5" cy=".18" r=".77">
+      <stop stop-color="#153331"/>
+      <stop offset=".7" stop-color="#0D141A"/>
+      <stop offset="1" stop-color="#0A0C12"/>
+    </radialGradient>
+    <linearGradient id="rim" x1="0" x2="0" y1="0" y2="1">
+      <stop stop-color="#AAE0C7" stop-opacity=".32"/>
+      <stop offset=".65" stop-color="#AAE0C7" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#AAE0C7" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="600" fill="url(#sky)"/>
+  <g fill="none" stroke="url(#rim)" stroke-width="1.5">
+    <ellipse cx="600" cy="605" rx="640" ry="568"/>
+    <ellipse cx="600" cy="605" rx="711" ry="606"/>
+    <ellipse cx="600" cy="605" rx="782" ry="644"/>
+    <ellipse cx="600" cy="605" rx="853" ry="682"/>
+  </g>
+  <image x="505" y="82" width="190" height="190" xlink:href="brand:mark-night.svg"/>
+  <image x="240" y="302" width="720" height="54" xlink:href="brand:wordmark-night.svg"/>
+</svg>
