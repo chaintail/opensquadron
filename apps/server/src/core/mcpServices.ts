@@ -1,6 +1,7 @@
 import type { Address, Finding, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import { runIdFromMemo, worstVerdict } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord, ProposalCard, ProposalListItem, RiskCard } from "@opensquadron/contracts/agentic";
+import { isConfigRecord } from "@opensquadron/decode";
 import { displayAction, HostToolRefusal, proposalTitle } from "@opensquadron/mcp";
 import type { ToolContext } from "@opensquadron/mcp";
 import { calculateTreasuryValuation } from "@opensquadron/risk";
@@ -24,7 +25,13 @@ export interface HostedTools extends DraftReader {
 }
 
 function isAgent(snapshot: SquadronSnapshot, proposal: ProposalView): boolean {
-  return snapshot.members.some(m => m.kind === "agent" && m.key === proposal.creator);
+  // Membership and a service run ID today cannot establish a former role.
+  return !isConfigRecord(proposal) && snapshot.members.some(m => m.kind === "agent" && m.key === proposal.creator);
+}
+
+function obsoleteSettings(row: ProposalView): boolean {
+  return row.kind === "config" && row.stale &&
+    (row.status === "draft" || row.status === "active" || row.status === "approved");
 }
 
 function runFor(reader: HostedTools, proposal: ProposalView) {
@@ -41,7 +48,8 @@ async function listItem(reader: HostedTools, snapshot: SquadronSnapshot, row: Pr
   const view = row.actions.length ? row : await decodeProposalView(reader.rpc, snapshot, row).catch(() => undefined);
   const title = proposalTitle(view?.actions ?? [], row.kind);
   return {
-    index: row.index, status: row.status, kind: row.kind, title: row.stale ? "Stale · " + title : title,
+    index: row.index, status: row.status, kind: row.kind,
+    title: obsoleteSettings(row) ? "No longer executable · " + title : row.stale && row.kind !== "config" ? "Stale · " + title : title,
     creator: row.creator, byAgent: isAgent(snapshot, row), approvals: row.approved.length,
     threshold: row.threshold, flags: (view ?? row).flags.map(f => f.code), statusAt: row.statusAt,
   };
@@ -73,7 +81,14 @@ async function analyze(reader: HostedTools, multisig: Address, index: string, co
     findings.push({ check, title, verdict, inputs: {}, sources: [] });
   }
   if (!findings.length || !proposal.actions.length) finding("proposal.incomplete", "No complete set of decoded checks is available.");
-  if (proposal.stale || BigInt(index) > BigInt(snapshot.transactionIndex)) finding("proposal.stale", "This proposal needs a fresh status check.");
+  if (obsoleteSettings(proposal)) {
+    findings.push({
+      check: "proposal.stale", title: "These settings can no longer be applied.", verdict: "review",
+      inputs: { obsoleteConfig: "true" }, sources: [],
+    });
+  } else if ((proposal.stale && proposal.kind !== "config") || BigInt(index) > BigInt(snapshot.transactionIndex)) {
+    finding("proposal.stale", "This proposal needs a fresh status check.");
+  }
   // A zero payment share on a non-transfer says nothing about the quality of account data.
   try {
     if (!treasury) throw new Error("Unavailable treasury");
@@ -98,7 +113,7 @@ async function analyze(reader: HostedTools, multisig: Address, index: string, co
     actions: proposal.actions.map(displayAction), flags: proposal.flags, verdict: worstVerdict(findings),
     findings: findings.map(f => ({ ...f, sources: f.sources.map(({ endpoint: _endpoint, ...source }) => source) })),
     approvals: { approved: proposal.approved.length, rejected: proposal.rejected.length, threshold: proposal.threshold },
-    ...(proposal.executableAt !== undefined && { executableAt: proposal.executableAt }),
+    ...(proposal.executableAt !== undefined && !isConfigRecord(proposal) && { executableAt: proposal.executableAt }),
     link: `${reader.appOrigin}/s/${multisig}/proposals/${index}`, observedAt,
   };
 }
