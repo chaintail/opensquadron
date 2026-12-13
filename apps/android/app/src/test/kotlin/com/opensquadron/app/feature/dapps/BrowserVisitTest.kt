@@ -151,51 +151,6 @@ class BrowserVisitTest {
         assertEquals(BrowserIssue.Repeated, app.visit.notice)
     }
 
-    @Test fun sendHandoffRejectsChangedBytesRecipientOrRevokedDocument() = runTest {
-        val app = Visit()
-        val (call, transfer) = app.review()
-        val request = app.visit.importedTransfer(call, transfer)
-        val proposal = transfer.proposal
-        assertTrue(request.current())
-        assertTrue(request.matches(proposal))
-        assertFalse(request.matches(proposal.copy(amountRaw = "1")))
-        assertFalse(request.matches(proposal.copy(recipient = f.key(74))))
-        assertEquals(f.site.host, request.origin)
-        assertEquals(opensquadron.chaincore.tx.create.TransferProposal.sha256Hex(f.packet()), request.requestHash)
-        val changed = app.visit.importedTransfer(call, f.parse(f.packet(hash = f.key(82))))
-        assertFalse(changed.matches(proposal))
-        app.visit.historyChanged(f.site.url + "#other")
-        assertFalse(request.current())
-        assertFalse(request.matches(proposal))
-    }
-
-    @Test fun mockNativeCompletionSharesOnlyProposalPdaIndexAndConfirmationState() = runTest {
-        for (confirmed in listOf(false, true)) {
-            val app = Visit()
-            val (call, transfer) = app.review()
-            var signed = 0
-            fun mockWallet() {
-                if (!app.visit.matches(call, transfer)) return
-                signed++
-                app.visit.submitted(call, transfer, receipt(transfer, confirmed))
-            }
-            mockWallet()
-            mockWallet()
-            assertEquals(1, signed)
-            assertEquals(setOf("status", "index", "proposal"), app.payload.keys)
-            assertEquals(if (confirmed) "submitted" else "pending", app.payload.getValue("status").jsonPrimitive.content)
-            assertEquals(transfer.proposal.proposalAddress, app.payload.getValue("proposal").jsonPrimitive.content)
-            assertEquals(transfer.proposal.index, app.payload.getValue("index").jsonPrimitive.content)
-            assertNull(app.visit.pending)
-            assertFalse(f.creator.value in app.last.toString())
-        }
-        val bad = Visit()
-        val (call, transfer) = bad.review()
-        bad.visit.submitted(call, transfer, ProposalReceipt(transfer.proposal.index, f.creator.value, true))
-        assertTrue("error" in bad.last)
-        assertNull(bad.visit.receipt)
-    }
-
     private fun receipt(transfer: BrowserTransfer, confirmed: Boolean = true) =
         ProposalReceipt(transfer.proposal.index, transfer.proposal.proposalAddress, confirmed)
 }

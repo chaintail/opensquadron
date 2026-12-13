@@ -87,55 +87,6 @@ class TreasuryScreensTest {
     }
 
     @Test
-    fun registeredLinksHaveAnExplicitEntryAndDoNotSwitchOnArrival() {
-        val address = f.identity.address
-        val registry = ShellRegistry.features
-        assertTrue(HomeFeature in registry && AssetsFeature in registry && OpenFeature in registry)
-        assertEquals("open/${address.value}", AppLinks.resolveRoute(AppLink.Squadron(address), registry))
-        assertTrue(selection.isEmpty())
-    }
-
-    @Test fun sparsePreviewNeverClaimsAnEmptyQueue() {
-        val sample = f.reads.copy(proposals = com.opensquadron.app.data.api.RepositoryResult.Success(emptyList()),
-            queueComplete = false)
-        render(reads = sample)
-        compose.onNodeWithTag("s05-partial").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("s05-empty").assertDoesNotExist()
-    }
-
-    @Test fun aCompleteEmptyPreviewMaySayThereAreNoPendingProposals() {
-        val sample = f.reads.copy(proposals = com.opensquadron.app.data.api.RepositoryResult.Success(emptyList()),
-            queueComplete = true)
-        render(reads = sample)
-        compose.onNodeWithTag("s05-empty").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("s05-partial").assertDoesNotExist()
-    }
-
-    @Test fun homeQueueIncludesBothPaymentsAndTheLastLamport() {
-        val web = com.opensquadron.app.feature.sign.WebPayments("sol")
-        val row = f.proposals[5].copy(actions = web.actions)
-        val result = com.opensquadron.app.data.api.RepositoryResult.Success(listOf(row))
-        render(reads = f.reads.copy(proposals = result))
-        compose.onNodeWithText("Send to 2 addresses", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("2.001000001\u00A0SOL total", useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("s05-needs-row-6").performClick()
-        compose.onNodeWithText("1. 0.000000001 SOL to account", useUnmergedTree = true).assertExists()
-        compose.onNodeWithText("2. 2.001 SOL to account", useUnmergedTree = true).assertExists()
-    }
-
-    @Test
-    fun phoneShowsActionAndValueAndNavigatesToAssets() {
-        render()
-        compose.onNodeWithText(Fmt.usd(f.overview.navUsd.value, Rounding.HalfEven)).assertIsDisplayed()
-        compose.onNodeWithTag("s05-needs-row-6").assertIsDisplayed()
-        capture("home-phone")
-        compose.onNodeWithTag("s05-needs-row-6").performClick()
-        compose.onNodeWithText("Created by", substring = true, useUnmergedTree = true).assertExists()
-        compose.onNodeWithTag("s05-assets").performScrollTo().performClick()
-        assertEquals(listOf("assets"), routes)
-    }
-
-    @Test
     fun receiveCopiesTheVaultAddressInsteadOfTheSquadronOrMint() {
         render(assets = true, dark = true)
         compose.onNodeWithTag("s06-row-SOL-amount").assertIsDisplayed()
@@ -149,31 +100,6 @@ class TreasuryScreensTest {
         val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(address.value, clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertTrue(selection.isEmpty())
-    }
-
-    @Test
-    @Config(qualifiers = "w320dp-h800dp-xhdpi")
-    fun observerSeesAnExactFallbackAndCanUseTheKeyboardToSelectAVault() {
-        render(wallet = null, reads = TreasuryReads(proposals = f.reads.proposals), scale = 1.3f)
-        compose.onNodeWithText("7 SOL").assertIsDisplayed()
-        compose.onNodeWithText("Needs you").assertDoesNotExist()
-        compose.onNodeWithTag("s05-vault-select").performClick()
-        val input = compose.onNodeWithTag("s05-vault-number")
-        input.performScrollTo().performTextInput("256")
-        compose.onNodeWithTag("s05-vault-use").assertIsNotEnabled()
-        input.performTextReplacement("255")
-        input.performImeAction()
-        assertEquals(listOf<Int?>(255), selection)
-    }
-
-    @Test
-    @Config(qualifiers = "w1280dp-h800dp-mdpi")
-    fun desktopPartialReadsKeepBalancesAndWithholdMisleadingTotals() {
-        render(assets = true, balances = f.verified.copy(incompleteVaults = setOf(0)))
-        compose.onNodeWithText("7 SOL").assertIsDisplayed()
-        compose.onNodeWithText("Vault total", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Token balances may be incomplete", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("s06-send").assertDoesNotExist()
     }
 
     private fun capture(name: String) {

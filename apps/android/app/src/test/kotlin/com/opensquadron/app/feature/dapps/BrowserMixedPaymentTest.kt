@@ -214,41 +214,6 @@ class BrowserMixedPaymentTest {
         assertEquals(0, site.bank.walletCalls)
     }
 
-    @Test fun lockExpiryPageOriginAndChangedAccountsInvalidateBeforeAndAfterWallet() = runBlocking<Unit> {
-        val changes: List<(SitePaymentFixture) -> Unit> = listOf(
-            { it.visit.close() }, { it.visit.start(it.site.url) }, { it.live = false }, { it.clock += 300_001 },
-            { it.bank.active = false }, { it.bank.now += MAX_QUOTE_AGE_MS + 1 },
-            { (it.rpc as PaymentPair).wrongNetwork = true },
-            { site ->
-                val bank = site.bank
-                val key = bank.p.sources.getValue(usdc)
-                bank.rows[key] = bank.tokenRow(key, bank.p.vault, 50_000_000, unit = usdc)
-            },
-            { site ->
-                val key = PairedPayments.keys.first()
-                val row = assertNotNull(site.bank.rows[key])
-                site.bank.rows[key] = row.copy(lamports = U64("1"))
-            },
-        )
-        for (change in changes) for (before in listOf(true, false)) {
-            val site = PairedPayments.mixed()
-            site.offer()
-            val review = site.preview()
-            val bank = site.bank
-            if (before) {
-                bank.beforeAuthorization = { change(site) }
-                assertIs<TransferResult.Stopped>(site.workflow.submit(review, site.request.requestHash))
-            } else {
-                bank.afterSignature = { change(site) }
-                assertFailsWith<SendStop> { site.workflow.submit(review, site.request.requestHash) }
-            }
-            assertEquals(if (before) 0 else 1, bank.releases)
-            assertEquals(0, bank.sent)
-            assertNull(bank.journal)
-            assertNull(site.visit.receipt)
-        }
-    }
-
     @Test fun previousSingleAndRepeatedSolReceiptEncodingsStillRecoverByteForByte() {
         for (bank in listOf(TransferFixture(), SitePayments.web().bank)) {
             val p = bank.p

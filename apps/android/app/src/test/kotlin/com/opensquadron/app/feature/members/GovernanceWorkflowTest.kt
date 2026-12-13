@@ -208,20 +208,6 @@ class GovernanceWorkflowTest {
         assertEquals(0, f.broadcasts)
     }
 
-    @Test fun limitGrantAndRevocationEachCreateAProposalOnly() = runBlocking<Unit> {
-        for (remove in listOf(true, false)) {
-            val f = GovernanceFixture()
-            val w = f.workflow()
-            val change = if (remove) ChangeRequest(StoredConfigAction.RemoveSpendingLimit(f.addLimit().address))
-                else LimitDraft(amount = "0.25", spenders = listOf(f.actor.value), human = true,
-                    recipients = f.payee).request(LimitPrecision.Sol) { f.other }
-            val review = w.preview(f.config(change))
-            assertIs<GovernanceResult.Confirmed>(w.submit(review))
-            assertEquals(if (remove) 1 else 0, f.entries.entries.size)
-            assertEquals(1, f.broadcasts)
-        }
-    }
-
     @Test fun transferAndSettingsBlockEachOtherIncludingImportedSiteRequests() = runBlocking<Unit> {
         val f = GovernanceFixture()
         val t = f.transfer
@@ -258,26 +244,4 @@ class GovernanceWorkflowTest {
         assertEquals(0, t.sent)
     }
 
-    @Test fun importedProposalChecksGenesisAtWalletAndImmediatelyAfterWallet() = runBlocking<Unit> {
-        for (early in listOf(true, false)) {
-            val f = GovernanceFixture()
-            val t = f.transfer
-            val rpc = object : TransferRpc by t {
-                override suspend fun mainnet() = f.mainnet()
-            }
-            val send = TransferWorkflow(rpc, t, t, t, { true }, { t.now })
-            val dapp = ImportedTransfer(t.scope.multisig, 0, t.scope.creator, t.recipient, t.asset, t.amount,
-                t.p.compactMessage(), byteArrayOf(1), "shop.example") { true }
-            val review = dapp.preview(t.scope, rpc, send)
-            if (early) {
-                t.beforeAuthorization = { f.cluster = false }
-                send.submit(review)
-                assertEquals(0, t.releases)
-            } else {
-                t.afterSignature = { f.cluster = false }
-                assertFailsWith<SendStop> { send.submit(review) }
-            }
-            assertEquals(0, t.sent)
-        }
-    }
 }

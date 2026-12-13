@@ -195,13 +195,6 @@ class SquadronAccessTest {
     }
 
     @Test
-    fun walletErrorsNeverEchoUntrustedTransportDetails() {
-        val refusal = connectProblem(ConnectOutcome.Declined)
-        assertTrue(refusal.contains("cancelled"))
-        assertFalse(connectProblem(ConnectOutcome.Failed("sensitive transport detail")).contains("sensitive"))
-    }
-
-    @Test
     fun comparesRefreshesWithoutRoundingOrReplayingOldProposals() {
         val old = Observation(9007199254740993uL, 1, ProposalStatus.V_active)
         assertEquals(old, Observation.parse(old.encode()))

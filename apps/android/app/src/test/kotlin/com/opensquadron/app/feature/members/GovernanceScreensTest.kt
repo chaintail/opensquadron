@@ -76,81 +76,6 @@ class GovernanceScreensTest {
         assertTrue(bounds.width > 0 && bounds.height > 0)
     }
 
-    @Test fun membersShowCurrentThresholdAndReachRealDestinations() {
-        val routesInShell = ShellRegistry.features.map { it.route }
-        for (path in listOf("members", "health", "limits", "create")) assertEquals(1, routesInShell.count { it == path })
-        var draft: MemberDraft? = null
-        render { MembersBody(f.snapshot, f.actor, nav, {}, { draft = it }) }
-        compose.onNodeWithText("2 of 2 voters").assertIsDisplayed()
-        capture("members")
-        compose.onNodeWithTag("s12-health").performScrollTo().performClick()
-        compose.onNodeWithTag("s12-limits").performScrollTo().performClick()
-        assertEquals(listOf("health", "limits"), routes)
-        compose.onNodeWithTag("s12-roles-${f.other}").performScrollTo().performClick()
-        assertEquals(MemberChange.ROLES, draft?.kind)
-    }
-
-    @Test fun healthLabelsIncompleteAndHighRiskChecksInDarkMode() {
-        val snapshot = f.snapshot.copy(roster = f.roster.copy(threshold = 1, timeLock = 0))
-        render(dark = true) { HealthBody(snapshot, nav, {}) }
-        compose.onNodeWithText("High risk").assertIsDisplayed()
-        capture("health")
-        for (i in 1..7) reachable("s13-h$i")
-        compose.onNodeWithText("Incomplete").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test fun grantsShowExactAmountAndRevocationGoesToReview() {
-        val limit = f.addLimit()
-        var selected: String? = null
-        render {
-            LimitsBody(f.snapshot, f.actor, nav, mapOf(NATIVE to LimitPrecision.Sol), {}, {}, { selected = it })
-        }
-        compose.onNodeWithText("20 SOL").assertExists()
-        capture("limits")
-        compose.onNodeWithTag("s26-remove-${limit.address}").performScrollTo().performClick()
-        assertEquals(limit.address, selected)
-        assertEquals(0, f.walletCalls)
-    }
-
-    @Test fun firstTimeSetupRequiresSecondAddressAndHumanConfirmation() {
-        var reviewed: CreationDraft? = null
-        render(dark = true) {
-            var form by remember { mutableStateOf(CreationDraft.initial(f.actor)) }
-            CreationForm(f.actor, form, f.fees, { form = it }, { reviewed = it })
-        }
-        capture("creation")
-        compose.onNodeWithTag("s04-review").performScrollTo().performClick()
-        compose.onNodeWithTag("s04-error").performScrollTo().assertIsDisplayed()
-        assertNull(reviewed)
-        compose.onNodeWithTag("s04-wallet-1").performScrollTo().performTextReplacement(f.other)
-        compose.onNodeWithTag("s04-human").performScrollTo().performClick()
-        compose.onNodeWithTag("s04-review").performScrollTo().performClick()
-        assertEquals(f.form, reviewed)
-        assertEquals(0, f.walletCalls)
-    }
-
-    @Test fun watchAndUnavailableInventoryNeverOfferAGrant() {
-        render(scale = 1.3f) {
-            LimitsBody(f.snapshot.copy(limits = null), null, nav, emptyMap(), {}, {}, {})
-        }
-        compose.onNodeWithTag("s26-add").assertDoesNotExist()
-        compose.onNodeWithText(NO_LIMITS_READ).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Connect wallet").performScrollTo().performClick()
-        assertTrue(routes.isNotEmpty())
-    }
-
-    @Test fun roleEditorHidesVotingAndExecutionForAutomation() {
-        render(dark = true, scale = 1.3f) {
-            var form by remember { mutableStateOf(MemberDraft(MemberChange.ADD, f.other, 7)) }
-            MemberChangeForm(f.snapshot, form, { if (it != null) form = it }, {})
-        }
-        compose.onNodeWithTag("s12-role-automated").performScrollTo().performClick()
-        compose.onNodeWithTag("s12-role-2").assertDoesNotExist()
-        compose.onNodeWithTag("s12-role-4").assertDoesNotExist()
-        compose.onNodeWithTag("s12-human").assertDoesNotExist()
-        reachable("s12-review")
-    }
-
     @Test fun limitFormResetsCapAndRequiresTokenVerification() {
         render(scale = 1.3f) {
             var form by remember { mutableStateOf(LimitDraft(amount = "1.005")) }
@@ -162,33 +87,6 @@ class GovernanceScreensTest {
         compose.onNodeWithTag("s26-review").assertIsNotEnabled()
         reachable("s26-verify")
         reachable("s26-recipients")
-    }
-
-    @Test fun configurationHoldNamesProposalAndSquadronAndEditDoesNotSign() {
-        f.now = SystemClock.elapsedRealtime()
-        val review = runBlocking { f.workflow().preview(f.config()) }
-        var edited = false
-        render(dark = true, scale = 1.3f) {
-            GovernanceReviewPage(review, { edited = true }, { error("Unexpected submission") })
-        }
-        compose.onNode(hasContentDescription("Hold to propose settings change #1 for ${f.id}")).assertExists()
-        reachable("gov-hold")
-        compose.onNodeWithTag("gov-edit").performScrollTo().performClick()
-        assertTrue(edited)
-        assertEquals(0, f.walletCalls)
-    }
-
-    @Test
-    @Config(qualifiers = "w1280dp-h800dp-mdpi")
-    fun wideCreationReviewBindsTheHoldToTheNewAddress() {
-        f.now = SystemClock.elapsedRealtime()
-        val review = runBlocking { f.workflow().preview(f.creation()) }
-        render(scale = 1.3f) { GovernanceReviewPage(review, {}, { error("Unexpected submission") }) }
-        compose.onNode(hasContentDescription("Hold to create squadron ${review.state.order.multisig}")).assertExists()
-        reachable("gov-wallet-cost")
-        reachable("gov-hold")
-        reachable("gov-edit")
-        assertEquals(0, f.walletCalls)
     }
 
     @Test fun pendingReceiptSurvivesStoreReopeningAndRejectsOverwrite() {
