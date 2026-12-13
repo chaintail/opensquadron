@@ -16,6 +16,7 @@ import { useChain } from "./chain.ts";
 import { CreateSheet } from "./CreateSheet.tsx";
 import type { Review, SignedTransfer } from "./CreateSheet.tsx";
 import { forgetSubmission, readSubmission, recoveryProblem, submissionKey } from "./pending.ts";
+import { SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import { accountRent, broadcastPreparedTransfer, plannedFor } from "./engine.ts";
 import type { TransferInput } from "./engine.ts";
 import { Caret, PasteIcon, ScanIcon } from "./icons.tsx";
@@ -302,8 +303,15 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
   }, [receiptKey]);
   const [resumeMessage, setResumeMessage] = useState("");
   const [checking, setChecking] = useState(false);
+  const { settings } = useSettings();
   const resumeAbort = useRef<AbortController | null>(null);
-  useEffect(() => () => resumeAbort.current?.abort(), []);
+  useLayoutEffect(() => {
+    setChecking(false);
+    return () => {
+      resumeAbort.current?.abort();
+      resumeAbort.current = null;
+    };
+  }, [settings, previous?.signature]);
   const [pending, setPending] = useState<{ review: Review; entry: SignedTransfer } | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const menuItem = useRef<HTMLButtonElement>(null);
@@ -347,12 +355,22 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
   const rpc = chain.status === "ready" ? chain.rpc : null;
   const broadcast = chain.status === "ready" ? chain.broadcast : undefined;
   const checkPrevious = async () => {
-    if (!previous || !rpc || checking) return;
+    if (!previous || !rpc || checking || resumeAbort.current) return;
     const abort = new AbortController();
     resumeAbort.current = abort;
     setChecking(true);
     setResumeMessage("");
     try {
+      // A provider can now point to a different cluster even with the same saved network
+      // label. Never use that chain's height to expire this receipt or send it the signature.
+      await verifySigningNetwork(settings);
+      if (abort.signal.aborted) return;
+      const current = readSubmission(receiptKey);
+      if (current.kind !== "pending" || current.receipt.signature !== previous.signature ||
+          current.receipt.index !== previous.index || current.receipt.lastValidBlockHeight !== previous.lastValidBlockHeight) {
+        setRecovery(current);
+        return;
+      }
       const result = await broadcastPreparedTransfer({
         rpc, broadcast, resumeOnly: true, signedB64: "", signature: previous.signature,
         lastValidBlockHeight: previous.lastValidBlockHeight, signal: abort.signal,
@@ -364,10 +382,14 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
         if (result.state === "confirmed") navigate(`/s/${encodeURIComponent(multisig)}/proposals/${previous.index}`);
         else setResumeMessage("The previous proposal failed or expired. Review the transfer before trying again.");
       } else setResumeMessage("Confirmation is still pending. Check again before creating another proposal.");
-    } catch {
-      if (!abort.signal.aborted) setResumeMessage("Couldn’t verify the previous proposal. Check again when connected.");
+    } catch (error) {
+      if (!abort.signal.aborted) setResumeMessage(error instanceof SigningNetworkError
+        ? error.message : "Couldn’t verify the previous proposal. Check again when connected.");
     } finally {
-      if (!abort.signal.aborted) setChecking(false);
+      if (resumeAbort.current === abort) {
+        resumeAbort.current = null;
+        setChecking(false);
+      }
     }
   };
   const mayPropose = me?.initiate === true && wallet.connected && !!wallet.signTransaction;
