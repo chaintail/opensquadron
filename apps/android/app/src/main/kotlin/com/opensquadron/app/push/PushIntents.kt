@@ -58,7 +58,8 @@ object PushIntents {
     fun normalizeForNavigation(intent: Intent?): Intent? {
         if (intent == null || intent.hasExtra(PUSH) || intent.hasExtra(MEMBER) || intent.hasExtra(GOOGLE_ID)) return null
         val link = AppLinks.parse(intent) ?: return null
-        return Intent(intent).setAction(Intent.ACTION_VIEW).setData(Uri.parse(link.appUri))
+        // Never forward caller-provided navigation IDs, route arguments, grants or clip data.
+        return Intent(Intent.ACTION_VIEW, Uri.parse(link.appUri))
     }
 
     fun openIntent(context: Context, message: PushMessage): Intent = forLink(context, message.link)
