@@ -17,6 +17,8 @@ import { ErrorRow, oldRead, useNow } from "../members/shared.tsx";
 import { W } from "../members/words.ts";
 import { BeforeAfter, RemoveChecks, Skel } from "./Checks.tsx";
 import { CreateSheet } from "./CreateSheet.tsx";
+import { ImpactPanel } from "./ImpactPanel.tsx";
+import { impactOf, ruleOf } from "./impact.ts";
 import { useDevice, useDeviceRead } from "./device.ts";
 import type { Known, PendingConfig } from "./engine.ts";
 import { AddForm, KindPicker, RemoveForm, RentForm, ThresholdForm, TimeLockForm } from "./Forms.tsx";
@@ -37,7 +39,7 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
   const key = identity.mode === "wallet" ? identity.key : null;
   const squadron = useSquadron({ multisig });
   const proposals = useProposals({ multisig });
-  const now = useNow(10_000);
+  const now = Math.max(useNow(5_000), Date.now());
   const hook = squadron.data?.multisig === multisig ? squadron.data : undefined;
 
   const known = useMemo<Known>(
@@ -74,8 +76,10 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
   const readProblem = readWait(squadron);
   const proposalProblem = readWait(proposals);
   const failure = readProblem.failed ? readProblem : proposalProblem;
-  const failed = failure.failed || (squadron.data !== undefined && !hook) || !!proposals.data?.some((p) => p.multisig !== multisig);
-  const old = !!hook && !!proposals.data && oldRead(Math.min(squadron.dataUpdatedAt, proposals.dataUpdatedAt), now);
+  const disagree = !!proposals.data?.some((p) => !p.read.match);
+  const failed = disagree || failure.failed || (squadron.data !== undefined && !hook) || !!proposals.data?.some((p) => p.multisig !== multisig);
+  const old = !!hook && !!proposals.data && [squadron.dataUpdatedAt, proposals.dataUpdatedAt]
+    .some((at) => !Number.isSafeInteger(at) || at > now || oldRead(at, now));
   const complete = !failed && !old && !!hook && !!proposals.data;
   const leaving: Address | null = draft.kind === "remove" ? draft.removeKey : null;
   const flags = key && snapshot && shown.length > 0 ? configProposalFlags(key, snapshot) : [];
@@ -86,12 +90,16 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
     : snapshot && (me?.initiate !== true || me.kind !== "human") ? C.cannotPropose
     : (snapshot?.configAuthority ?? hook?.configAuthority ?? null) !== null ? C.authoritySet
     : deviceState.status === "needsPair" ? C.needPair
-    : chain.state.status === "mismatch" ? C.endpointsDisagree
+    : disagree || chain.state.status === "mismatch" ? C.endpointsDisagree
     : chain.state.status === "error" ? C.loadFailed
     : null;
 
   const ready = complete && built.ok && shown.length > 0 && read && stop === null && device !== null && key !== null;
   const disabled = loading || failed || !snapshot;
+  const rule = ruleOf(shown);
+  // Advisory only. The proposal builder and the independent signing checks never consume these estimates.
+  const evidence = complete && chain.state.status !== "error" && chain.state.status !== "mismatch";
+  const impact = rule && snapshot ? impactOf(rule, snapshot, evidence ? hook : undefined, proposals.data, now) : null;
 
   const retry = () => {
     void squadron.refetch();
@@ -115,7 +123,7 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
       </header>
 
       {failed || old ? (
-        <ErrorRow message={old && !failed ? "Refresh members and proposals to confirm the effects." : "Could not refresh members and proposals."}
+        <ErrorRow message={disagree ? C.endpointsDisagree : old && !failed ? "Refresh members and proposals to confirm the effects." : "Could not refresh members and proposals."}
           error={failure.error} retrying={failure.retrying} onRetry={retry} testId="wc-error" />
       ) : null}
 
@@ -140,6 +148,10 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
 
         <div className="wc-side">
           <BeforeAfter actions={described} nameOf={nameOf} loading={loading} />
+          {snapshot && rule && impact ? (
+            <ImpactPanel rule={rule} snapshot={snapshot} impact={impact} route={multisig}
+              refresh={evidence && !proposals.isFetching && !squadron.isFetching ? retry : undefined} />
+          ) : null}
           {snapshot && leaving && complete && proposals.data ? (
             <RemoveChecks limits={limitsNaming(snapshot, leaving)} approved={approvedStaying(proposals.data, leaving)} proposals={proposals.data} nameOf={nameOf} leaving={leaving} />
           ) : null}
@@ -161,7 +173,7 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
             ) : stop !== null ? (
               <div className="os-block wc-stop" role="status" data-testid="wc-stop">
                 {chain.state.status === "error" ? <ReadErrorText error={chain.state.error} fallback={stop} /> : stop}
-                {chain.state.status === "error" ? (
+                {chain.state.status === "error" || chain.state.status === "mismatch" ? (
                   <Button small onClick={chain.again} testId="wc-read-again">
                     {C.readAgain}
                   </Button>

@@ -151,7 +151,7 @@ export function policy(s: SquadronSnapshot) {
   if (executors === 1) review.push("Only one member can execute approved proposals.");
   if (proposers === 0) review.push("No member can propose a transaction.");
   if (proposers === 1) review.push("Only one member can propose transactions.");
-  if (s.timeLockSec === 0) review.push("Approved proposals can execute immediately.");
+  if (s.timeLockSec === 0) review.push("No wait after approval. A member with Execute can act immediately.");
   return { voters, reject: Math.max(0, spares + 1), spares, review };
 }
 

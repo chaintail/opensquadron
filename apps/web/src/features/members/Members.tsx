@@ -72,6 +72,34 @@ function LimitItem({ l, n }: { l: LimitRow; n: number }) {
   );
 }
 
+function WaitRules({ base, threshold, mayPropose }: { base: string; threshold?: number; mayPropose: boolean }) {
+  return (
+    <details className="s12-wait os-t-body-small" data-testid="s12-wait">
+      <summary className="os-t-label">Can I skip the wait or cancel?</summary>
+      <p>
+        The wait starts when a proposal reaches approval. It applies across all vaults.
+        Changing it affects approved vault proposals too. A member with Execute must still run each one.
+      </p>
+      <p>
+        A single proposal can’t skip the wait. A spending limit authorizes a separate transfer within its terms.
+      </p>
+      <p data-testid="s12-cancel-rule">
+        {threshold === undefined
+          ? "Refresh to check how many votes cancellation needs."
+          : threshold === 1
+            ? "One member with Vote can cancel an approved proposal before execution."
+            : `To cancel an approved proposal, members with Vote need ${threshold} cancellation votes before execution. A partial vote doesn’t pause execution.`}
+      </p>
+      <div className="sx-row">
+        <Link to={`${base}/proposals?tab=active`} className="sx-link os-t-label">Review proposals<Glyph name="right" /></Link>
+        {mayPropose ? (
+          <Link to={`${base}/members/change?edit=timelock`} className="sx-link os-t-label" data-testid="s12-change-wait">Change the wait<Glyph name="right" /></Link>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
 function Access({ snapshot, fresh }: { snapshot: SquadronSnapshot; fresh: boolean }) {
   const { identity, canSign } = useIdentity();
   const { settings: app } = useSettings();
@@ -105,6 +133,7 @@ function Access({ snapshot, fresh }: { snapshot: SquadronSnapshot; fresh: boolea
             {rules.review.map((line) => <li key={line}><Glyph name="bang" />{line}</li>)}
           </ul>
         ) : null}
+        <WaitRules base={base} threshold={fresh ? snapshot.threshold : undefined} mayPropose={propose} />
       </section>
       <section className="os-card s12-members" aria-labelledby="s12-members-title">
         <div className="sx-row s12-head">
