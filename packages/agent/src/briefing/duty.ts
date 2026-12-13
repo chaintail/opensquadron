@@ -23,7 +23,7 @@ import type { AgentAuditStore } from "../runner/index.ts";
 import { USDC, DEFAULT_MAX_AGE_MS } from "../tools/index.ts";
 import type { PolicyExtras, TreasurySource } from "../tools/index.ts";
 import { buildBriefing, captureBaseline } from "./compute.ts";
-import { checkedTreasuryTime } from "@opensquadron/risk";
+import { checkedTreasuryTime, type IdleVenueEquity } from "@opensquadron/risk";
 import type {
   BriefingAuditCheck,
   BriefingMarketInput,
@@ -86,6 +86,7 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
   let snapshot: SquadronSnapshot | null = null;
   let balances: ValuedBalance[] | null = null;
   let positions: PerpPosition[] | null = null;
+  let idleEquity: readonly IdleVenueEquity[] = [];
   let treasuryObservedAt: UnixMs = clock();
 
   if (options.source) {
@@ -113,7 +114,10 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
       }
       if (posRes.status === "fulfilled") {
         try {
-          treasuryObservedAt = Math.min(treasuryObservedAt, checkedTreasuryTime(posRes.value, completed));
+          const rows = "idleEquity" in posRes.value ? posRes.value.idleEquity ?? [] : [];
+          treasuryObservedAt = Math.min(treasuryObservedAt, checkedTreasuryTime(posRes.value, completed),
+            ...rows.map(row => checkedTreasuryTime(row, completed)));
+          idleEquity = rows;
           positions = posRes.value.positions;
         } catch { positions = null; }
       }
@@ -215,6 +219,7 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
     snapshot,
     balances,
     positions,
+    idleEquity,
     treasuryObservedAt,
     ...(marketInput !== undefined ? { market: marketInput } : {}),
     policy,

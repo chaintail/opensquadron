@@ -133,6 +133,7 @@ export interface BriefingInput {
   snapshot?: SquadronSnapshot | null;
   balances?: readonly ValuedBalance[] | null;
   positions?: readonly PerpPosition[] | null;
+  idleEquity?: TreasuryRead["idleEquity"];
   treasuryObservedAt?: UnixMs;
   /**
    * Market prices for held assets.
