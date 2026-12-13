@@ -2,12 +2,15 @@
  * and proposal builders. Only transport responses are local. The wallet refuses every request. */
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { installFixtureWallet, type WalletBridgeState } from "../support/wallet.ts";
-import { PHOENIX_USDC_MINT } from "@opensquadron/venue-phoenix";
+import { PHOENIX_EMBER_STATE, PHOENIX_USDC_MINT } from "@opensquadron/venue-phoenix";
+import { OTHER_DELEGATE } from "@opensquadron/venue-phoenix/testing";
+import { fromRaw } from "@opensquadron/risk";
+import { receiptKey } from "../../src/features/hedge/engine/receipt.ts";
 import { endpoints, venueLedger, type State } from "./venueLedger.ts";
 
 type Ledger = Awaited<ReturnType<typeof venueLedger>>;
 
-async function preview(context: BrowserContext, url: string, state: State, mismatch = false) {
+async function preview(context: BrowserContext, url: string, state: State, mismatch = false, outsider = false) {
   const { origin, hostname } = new URL(url);
   expect(["localhost", "127.0.0.1"]).toContain(hostname);
   const ledger = await venueLedger(state);
@@ -52,7 +55,7 @@ async function preview(context: BrowserContext, url: string, state: State, misma
   }, [...endpoints, origin]);
   const page = await context.newPage();
   page.on("pageerror", error => errors.push(error.message.slice(0, 220)));
-  const wallet = { name: "Read-only proposal preview", address: member };
+  const wallet = { name: "Read-only proposal preview", address: outsider ? OTHER_DELEGATE : member };
   await page.addInitScript({ content: `(${installFixtureWallet.toString()})(${JSON.stringify(wallet)});
     const control = window.__e2eWallet;
     control.attempts = 0;
@@ -203,7 +206,108 @@ test("an idle trader can have debt without open positions", async ({ context, ba
     await expect(margin).toContainText("Phoenix debt");
     await expect(margin).toContainText("-1.000001 USD");
     await expect(margin).toContainText("negative balance");
+    await expect(page.getByTestId("s19-return-0")).toHaveCount(0);
     await expect(page.getByTestId("s19-venue-phoenix")).toHaveCount(0);
+  } finally { await verify(); }
+});
+
+for (const width of [1360, 390]) {
+  test(`a Phoenix margin return from Assets has an exact destination, cost and expiry at ${width}`, async ({ context, baseURL }) => {
+    const { page, ledger, go, verify } = await preview(context, baseURL!, "funded");
+    try {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 880 });
+      await go("assets");
+      await page.getByTestId(/^s06-venue-phoenix(?:-[0-9]+)?$/).click();
+      const button = page.getByTestId("s19-return-0");
+      await expect(button).toBeEnabled();
+      await button.focus();
+      await page.keyboard.press("Enter");
+      const sheet = page.getByTestId("s19-return-sheet");
+      await expect(sheet).toBeVisible();
+      await expect(sheet).toContainText("50 USDC");
+      await expect(sheet).toContainText("59.844 USDC");
+      await expect(page.getByTestId("s19-return-target")).toHaveText(ledger.ata);
+      for (const key of [ledger.vault, ledger.member, ledger.trader, ledger.intermediate, PHOENIX_EMBER_STATE]) {
+        await expect(sheet).toContainText(key);
+      }
+      await expect(sheet).toContainText("exactly 50 Phoenix tokens");
+      await expect(sheet).toContainText("no remaining delegation");
+      await expect(sheet).toContainText("500000 quote lots");
+      await expect(sheet).toContainText("60 s");
+      await expect(sheet).toContainText("No USDC moves now");
+      await expect(sheet).toContainText("may fail if Phoenix queues");
+      expect(ledger.stats.returnProbes).toEqual([1, 1]);
+      const [cost, other] = ledger.stats.outerFees;
+      expect(cost).toEqual(other);
+      expect(BigInt(cost!)).toBeGreaterThan(0n);
+      await expect(sheet).toContainText(`${fromRaw(cost!, 9)} SOL from your wallet`);
+      const hold = page.getByTestId("s19-return-hold");
+      await expect(hold).toBeEnabled();
+      await hold.scrollIntoViewIfNeeded();
+      const fits = await sheet.evaluate(element => Array.from(element.querySelectorAll("dd,li,button")).every(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.left >= -1 && rect.right <= innerWidth + 1 && node.scrollWidth <= node.clientWidth + 1;
+      }));
+      expect(fits).toBe(true);
+      if (width === 390) await page.keyboard.press("Escape");
+      else await page.clock.fastForward(61_000);
+      await expect(sheet).not.toBeVisible();
+      await expect(page.getByTestId("s19-return-hold")).toHaveCount(0);
+    } finally { await verify(); }
+  });
+}
+
+test("a Phoenix margin return waits for cleared orders, an empty queue and two exact deltas", async ({ context, baseURL }) => {
+  const { page, ledger, go, verify } = await preview(context, baseURL!, "funded");
+  try {
+    await go("positions");
+    const check = page.getByTestId("s19-return-0");
+    for (const [flag, words] of [["orders", "pending orders"], ["queue", "queue withdrawals"],
+      ["shortReturn", "full USDC return"]] as const) {
+      ledger.stats[flag] = true;
+      await check.click();
+      const message = page.getByTestId("s19-return-error");
+      await expect(message).toContainText(words);
+      await expect(message.getByRole("link", { name: "Check proposals" })).toHaveAttribute("href", `/s/${ledger.multisig}/proposals?tab=active`);
+      await expect(page.getByTestId("s19-return-hold")).toHaveCount(0);
+      ledger.stats[flag] = false;
+    }
+    await check.click();
+    await expect(page.getByTestId("s19-return-hold")).toBeEnabled();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("s19-return-sheet")).not.toBeVisible();
+  } finally { await verify(); }
+});
+
+test("a pending Phoenix margin return in another tab cancels review and cannot repeat after reload", async ({ context, baseURL }) => {
+  const { page, ledger, go, verify } = await preview(context, baseURL!, "funded");
+  try {
+    await go("positions");
+    await page.getByTestId("s19-return-0").click();
+    await expect(page.getByTestId("s19-return-sheet")).toBeVisible();
+    await page.evaluate(key => {
+      localStorage.setItem(key, JSON.stringify({ step: "return", venue: "phoenix", index: "1",
+        signature: "1".repeat(63) + "2", lastValidBlockHeight: 150 }));
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    }, receiptKey(ledger.multisig));
+    await expect(page.getByTestId("s19-return-hold")).toHaveCount(0);
+    const result = page.getByTestId("perps-result");
+    await expect(result).toContainText("Awaiting confirmation");
+    await page.reload();
+    await expect(result).toContainText("only covers proposal creation");
+    await expect(page.getByTestId("s19-idle-phoenix-0")).toBeVisible();
+    await expect(page.getByTestId("s19-return-0")).toHaveCount(0);
+    expect(ledger.stats.returnProbes).toEqual([1, 1]);
+  } finally { await verify(); }
+});
+
+test("a nonmember cannot review a Phoenix margin return", async ({ context, baseURL }) => {
+  const { page, ledger, go, verify } = await preview(context, baseURL!, "funded", false, true);
+  try {
+    await go("positions");
+    await expect(page.getByTestId("s19-idle-phoenix-0")).toContainText("proposal permission");
+    await expect(page.getByTestId("s19-return-0")).toHaveCount(0);
+    expect(ledger.stats.returnProbes).toEqual([0, 0]);
   } finally { await verify(); }
 });
 
