@@ -1,6 +1,7 @@
 package com.opensquadron.app.feature.activity
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.math.BigInteger
@@ -50,7 +51,8 @@ internal class ActivityFeed(
         private set
     var selected by mutableStateOf<String?>(null)
         private set
-    private var ticket = 0L
+    private var ticket by mutableLongStateOf(0L)
+    val generation: Long get() = ticket
     private var job: Job? = null
 
     fun load(more: Boolean = false) {

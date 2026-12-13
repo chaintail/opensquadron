@@ -62,12 +62,20 @@ internal class ActivityLabels(context: Context, private val squadron: Address, m
 
 internal enum class LedgerFormat(val extension: String) { CSV("csv"), JSON("json") }
 
-internal data class LedgerExport(
+internal class LedgerExport(
     val scope: ActivityScope,
-    val rows: List<DisplayLine>,
+    rows: List<DisplayLine>,
     val format: LedgerFormat,
     val coverage: String,
+    val includeLabels: Boolean = false,
+    private val sameReport: () -> Boolean = { true },
+    private val sameNames: () -> Boolean = { true },
 ) {
+    // Project fields by provenance. A public address or chain term can also be someone's label.
+    val rows = rows.map { if (includeLabels) it else DisplayLine(it.row, null, null, null, null) }
+
+    fun current() = sameReport() && sameNames()
+
     init {
         require(rows.isNotEmpty() && rows.all { it.row.squadron == scope.squadron })
     }
@@ -76,7 +84,7 @@ internal data class LedgerExport(
 
     /** Newest first on the phone. Oldest first in the ledger, without re-sorting missing times. */
     fun write(out: Writer, current: () -> Boolean = { true }) {
-        check(current())
+        check(current() && this.current())
         val columns = rows.first().record(scope).keys
         if (format == LedgerFormat.CSV) {
             out.write(columns.joinToString(",") + "\r\n")
@@ -91,7 +99,7 @@ internal data class LedgerExport(
             out.write(header.toString().dropLast(1) + ",\"rows\":[")
         }
         rows.asReversed().forEachIndexed { index, row ->
-            check(current())
+            check(current() && sameReport())
             val record = row.record(scope)
             if (format == LedgerFormat.CSV) {
                 out.write(record.entries.joinToString(",") { (column, value) ->
@@ -105,6 +113,7 @@ internal data class LedgerExport(
                 }).toString())
             }
         }
+        check(current() && this.current())
         if (format == LedgerFormat.JSON) out.write("]}\n")
     }
 }
