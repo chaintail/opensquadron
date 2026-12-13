@@ -95,3 +95,28 @@ test("an incomplete, mixed-pin or reordered study cannot produce a summary", () 
   writeFileSync(path, JSON.stringify(first));
   assert.throws(() => report(dir, pin, 2), assert.AssertionError);
 }));
+
+test("a large archive cannot hide an extra denial, missed group renewal or unconfirmed retry", () => directory(dir => {
+  const pin = hash(manifest);
+  function save(size: number, phases: Phase[]) {
+    writeFileSync(join(dir, "archive-" + size + ".json"), JSON.stringify({
+      version: 1, pin, scenario: "archive", size, rateLimitMax: 120, rateLimitWindowMs: 60_000, phases,
+    }));
+  }
+  const first = { ...phase, phase: "firstPage", publicLimit: 0, replies: 4 };
+  save(3201, [first, { ...first, phase: "verified" }]);
+  const limited = { ...phase, phase: "limited", primary: 113, replies: 112, methods: { getMultipleAccounts: 113 }, projections: 113 };
+  const renewed = {
+    ...first, phase: "renewed", ms: 65_000, methods: { getMultipleAccounts: 3, getProgramAccounts: 1 },
+    proposals: 3701, transactions: 3701, secondaryProposals: 3701, secondaryTransactions: 3701,
+  };
+  const summarizeArchive = () => report(dir, pin, 2, "archive");
+  save(3701, [first, limited, renewed]);
+  assert.throws(summarizeArchive, { code: "ENOENT" });
+  for (const change of [{ methods: first.methods }, { secondaryTransactions: 3700 }, { ms: 59_999 }]) {
+    save(3701, [first, limited, { ...renewed, ...change }]);
+    assert.throws(summarizeArchive, assert.AssertionError);
+  }
+  save(3701, [first, { ...limited, publicLimit: 2, replies: 111 }, renewed]);
+  assert.throws(summarizeArchive, assert.AssertionError);
+}));
