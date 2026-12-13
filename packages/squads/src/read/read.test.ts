@@ -378,11 +378,12 @@ test('configuration context pins the exact transaction, original hashes, host pa
   assert.ok(f.calls.every(c => c.method === 'readVerified'));
 });
 
+const messageVectors = JSON.parse(readFileSync(new URL(import.meta.resolve('@opensquadron/vectors/out/squads/message.json')), 'utf8')) as {
+  cases: { name: string; input: { lookupTables: { key: string; addresses: string[] }[] }; expected: { compactHex: string } }[];
+};
+
 async function lookupContext(lastExtendedSlot = 99, start = 0) {
-  const messages = JSON.parse(readFileSync(new URL(import.meta.resolve('@opensquadron/vectors/out/squads/message.json')), 'utf8')) as {
-    cases: { name: string; input: { lookupTables: { key: string; addresses: string[] }[] } }[];
-  };
-  const { key, addresses } = messages.cases.find(c => c.name === 'one_lookup_program_loaded')!.input.lookupTables[0]!;
+  const { key, addresses } = messageVectors.cases.find(c => c.name === 'one_lookup_program_loaded')!.input.lookupTables[0]!;
   const data = Buffer.from(info('vault_transaction_one_lookup_program_loaded').dataB64, 'base64');
   data.writeBigUInt64LE(6n, 72);
   const tx = { ...transactionInfo(6), dataB64: data.toString('base64') };
@@ -444,6 +445,115 @@ test('new table entries require a second paired floor beyond the extension, with
     else assert.ok((await pending).read.accounts.every(row => row.slot === 101));
     assert.deepEqual(f.calls.map(c => c.options?.minContextSlot), [100, 101]);
   }
+});
+
+async function batchContext(withTables = true) {
+  const vector = messageVectors.cases.find(c => c.name === (withTables ? 'two_lookups_mixed' : 'transfer_no_lookup'))!;
+  const message = read.decodeSquadsAccount(info('vault_transaction_' + vector.name), 'VaultTransaction').message;
+  const child = info('vault_batch_transaction');
+  const args = read.decodeSquadsAccount(child, 'VaultBatchTransaction');
+  const bytes = accounts.VaultBatchTransaction.fromArgs({ ...args, message }).serialize()[0];
+  const children = [1, 2].map(i => ({ ...child, address: read.batchTransactionPda(multisig, '6', i), dataB64: bytes.toString('base64') }));
+  const base = [multisigInfo(), proposalInfo(6), transactionInfo(6, 'batch'), ...children];
+  const tables = vector.input.lookupTables.map(table => {
+    const header = Buffer.alloc(56);
+    header.writeUInt32LE(1);
+    header.writeBigUInt64LE(0xffffffffffffffffn, 4);
+    const data = Buffer.concat([header, ...table.addresses.map(a => new PublicKey(a).toBuffer())]);
+    return { ...child, address: table.key, owner: 'AddressLookupTab1e1111111111111111111111111', dataB64: data.toString('base64') };
+  });
+  const extra = proposalInfo(5);
+  const f = fixtureRpc([...base, ...tables, extra]);
+  const addresses = base.map(row => row.address);
+  const { read: parent } = await f.rpc.readVerified([...addresses, extra.address]);
+  f.calls.length = 0;
+  const messages = children.map(() => Buffer.from(vector.expected.compactHex, 'hex').toString('base64'));
+  return { ...f, addresses, parent, messages, children, tables };
+}
+
+test('selected batch children share the exact union of named tables and pin each original account hash', async () => {
+  const f = await batchContext();
+  const result = await read.loadVerifiedTables(f.rpc, f.parent, f.addresses, f.messages);
+  const tableKeys = f.tables.map(t => t.address);
+  assert.equal(result.lookupTables.length, 2);
+  assert.deepEqual(result.lookupTables.map(table => table.key.toBase58()), tableKeys);
+  assert.deepEqual(result.read.accounts.map(row => row.address), [...f.addresses, ...tableKeys]);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0]?.options?.minContextSlot, 100);
+  assert.equal(f.calls[0]?.method, 'readVerified');
+  for (const address of f.addresses) {
+    const original = f.store.get(address)!;
+    f.store.set(address, { ...original, dataB64: Buffer.concat([Buffer.from(original.dataB64, 'base64'), Buffer.of(0)]).toString('base64') });
+    await assert.rejects(read.loadVerifiedTables(f.rpc, f.parent, f.addresses, f.messages), /context changed/);
+    f.store.set(address, original);
+  }
+  f.store.delete(tableKeys[1]!);
+  await assert.rejects(read.loadVerifiedTables(f.rpc, f.parent, f.addresses, f.messages));
+  f.mismatch();
+  await assert.rejects(read.loadVerifiedTables(f.rpc, f.parent, f.addresses, f.messages), /Stop/);
+});
+
+test('a batch without tables can reuse its receipt only for checked, present accounts at the required floor', async () => {
+  const f = await batchContext(false);
+  const checked = await read.loadVerifiedTables(f.rpc, f.parent, f.addresses, f.messages, { minContextSlot: 100 });
+  assert.deepEqual(checked, { read: f.parent, lookupTables: [] });
+  const load = (parent: VerifiedRead, addresses = f.addresses) => read.loadVerifiedTables(f.rpc, parent, addresses, f.messages);
+  await assert.rejects(load(f.parent, []), /Invalid/);
+  await assert.rejects(load(f.parent, [...f.addresses, multisig]), /Invalid/);
+  await assert.rejects(load(f.parent, [...f.addresses, read.proposalPda(multisig, '2')]), /Incomplete/);
+  await assert.rejects(load({ ...f.parent, match: false }), /unverified/);
+  await assert.rejects(load({ ...f.parent, endpoints: ['https://a.test', 'https://a.test/other'] }), /independent/);
+  const absent = structuredClone(f.parent);
+  absent.accounts[1]!.dataHash = createHash('sha256').update(Buffer.of(0)).digest('hex');
+  await assert.rejects(load(absent), /Incomplete/);
+  const duplicate = structuredClone(f.parent);
+  duplicate.accounts.push(duplicate.accounts[0]!);
+  await assert.rejects(load(duplicate), /Duplicate/);
+  assert.equal(f.calls.length, 0);
+  await assert.rejects(read.loadVerifiedTables(f.rpc, f.parent, f.addresses, f.messages, { minContextSlot: 101 }), /slot/);
+  for (const [address, row] of f.store) f.store.set(address, { ...row, slot: 101 });
+  const refreshed = await read.loadVerifiedTables(f.rpc, f.parent, f.addresses, f.messages, { minContextSlot: 101 });
+  assert.ok(refreshed.read.accounts.every(row => row.slot === 101));
+  assert.deepEqual(f.calls.map(call => call.options?.minContextSlot), [101, 101]);
+});
+
+test('batch union accepts exactly 100 selected and lookup accounts and repeats all keys for extension warm-up', async () => {
+  const f = await batchContext();
+  const addresses = [...f.addresses];
+  for (let index = 3; addresses.length < 98; index++) {
+    const address = read.batchTransactionPda(multisig, '6', index);
+    f.store.set(address, { ...f.children[0]!, address });
+    addresses.push(address);
+  }
+  const { read: parent } = await f.rpc.readVerified(addresses);
+  const last = f.tables.at(-1)!;
+  const changed = Buffer.from(last.dataB64, 'base64');
+  changed.writeBigUInt64LE(100n, 12);
+  f.store.set(last.address, { ...last, dataB64: changed.toString('base64') });
+  f.calls.length = 0;
+  const rpc: Rpc = { ...f.rpc, async readVerified(keys, options) {
+    if (options?.minContextSlot === 101) {
+      for (const [key, row] of f.store) f.store.set(key, { ...row, slot: 101 });
+    }
+    return f.rpc.readVerified(keys, options);
+  } };
+  const result = await read.loadVerifiedTables(rpc, parent, addresses, f.messages);
+  assert.deepEqual(f.calls.map(c => [c.addresses.length, c.options?.minContextSlot]), [[100, 100], [100, 101]]);
+  assert.deepEqual(f.calls[0]?.addresses, f.calls[1]?.addresses);
+  assert.equal(result.read.accounts.length, 100);
+  assert.ok(result.read.accounts.every(row => row.slot === 101));
+});
+
+test('batch table requests reject malformed messages, overlapping keys and more than 100 accounts before RPC', async () => {
+  const f = await batchContext();
+  for (const encoded of [f.messages[0]! + '!', '', Buffer.of(0, 0, 0, 0, 0, 0).toString('base64')]) {
+    await assert.rejects(read.loadVerifiedTables(f.rpc, f.parent, f.addresses, [encoded]));
+  }
+  await assert.rejects(read.loadVerifiedTables(f.rpc, f.parent, [...f.addresses, f.tables[0]!.address], f.messages), /Invalid/);
+  const add = Array.from({ length: 94 }, (_, i) => read.batchTransactionPda(multisig, '6', i + 3));
+  await assert.rejects(read.loadVerifiedTables(f.rpc, f.parent, [...f.addresses, ...add], f.messages), /Invalid/);
+  await assert.rejects(read.loadVerifiedTables(f.rpc, f.parent, f.addresses, f.messages, { signal: AbortSignal.abort() }), /aborted/);
+  assert.equal(f.calls.length, 0);
 });
 
 function historyBank(count: number, status: (i: number) => string | null) {
