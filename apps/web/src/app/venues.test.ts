@@ -14,7 +14,7 @@ import { phoenixWebDecode, venueAdapters } from "./venueAdapters.ts";
 
 const ROOT = new URL("../../../../", import.meta.url);
 
-/** The registry the app builds at startup, with the gate files read from disk instead of the Vite glob. */
+/** The registry the app builds at startup, reading source gate documents for comparison. */
 function registry() {
   return createVenueRegistry({
     venues: venueAdapters(),
