@@ -238,6 +238,17 @@ test("a hosted key is separate from the held membership review and never auto-ap
   await expect(page.getByTestId("s22-duty-watch")).not.toBeChecked();
   await page.getByTestId("s22-create-key").click();
   await expect(page.getByTestId("s22-card")).toContainText("Reserve watcher");
+  // The server can later be disconnected. Keep the public agent exclusion in this tab only.
+  const seen = await page.evaluate(async squadron => {
+    const source = "/src/data/live/agentAuthority.ts";
+    const { previousAgents } = await import(/* @vite-ignore */ source);
+    return {
+      current: previousAgents({ network: "mainnet-beta", multisig: squadron }),
+      other: previousAgents({ network: "devnet", multisig: squadron }),
+    };
+  }, multisig);
+  expect(seen.current).toContain(key);
+  expect(seen.other).toEqual([]);
   await expect(page.getByTestId("s22-add-member")).toBeEnabled();
   await page.getByTestId("s22-add-member").click();
   await expect(page.getByRole("dialog")).toContainText(key);
