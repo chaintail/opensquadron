@@ -98,6 +98,7 @@ export function injectWatch(key: string): void {
 }
 
 export type Scenario =
+  | "accessibility"
   | "twoOrders" | "lateReading" | "repeatedLeg" | "closedOrder"
   | "nested" | "batch" | "paged" | "records" | "payments" | "paymentRepeat" | "paymentMixed"
   | "default" | "needs4" | "needsEmpty" | "loading" | "error" | "stale" | "mismatch" | "ready" | "execFailed"

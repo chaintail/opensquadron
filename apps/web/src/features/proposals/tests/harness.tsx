@@ -166,6 +166,21 @@ function provider(scenario: HarnessScenario): DataProvider {
   if (scenario === "batch") return batchProvider((window as unknown as { batchFixture: BatchSteering }).batchFixture);
   if (scenario === "paged") return historyProvider((window as unknown as { historyFixture: HistorySteering }).historyFixture);
   const inner = createFixtureProvider(edit(scenario));
+  if (scenario === "accessibility") {
+    const control = (window as unknown as { reads: { name: "useProposal" | "useProposals"; state: "hold" | "fail" | "ready" } }).reads;
+    return { read: async (name, params, ctx) => {
+      if (control.name === name) {
+        if (control.state === "hold") await new Promise<void>((resolve, reject) => {
+          const release = () => { ctx.signal.removeEventListener("abort", cancel); resolve(); };
+          const cancel = () => { window.removeEventListener("resume-proposal", release); reject(ctx.signal.reason); };
+          ctx.signal.addEventListener("abort", cancel, { once: true });
+          window.addEventListener("resume-proposal", release, { once: true });
+        });
+        if (control.state === "fail") throw new Error("The fixture read failed");
+      }
+      return inner.read(name, params, ctx);
+    } };
+  }
   if (scenario === "loading") return { read: () => new Promise(() => undefined) };
   if (scenario === "error") {
     return {
