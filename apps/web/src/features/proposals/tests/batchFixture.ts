@@ -1,6 +1,7 @@
 /** Isolated, read-only data provider. The recorded proposal is used only as
  * a heading. No wallet transaction is built. Raw examples are compact messages. */
 import { PublicKey } from "@solana/web3.js";
+import { proposalPda, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import type { DataHookName, DataHookParams, DataHookResult, ProposalView, VerifiedRead } from "@opensquadron/contracts";
 import { batchVersion } from "../../../data/api/batch.ts";
 import { BATCH_WINDOW } from "../../../data/api/index.ts";
@@ -26,8 +27,11 @@ export interface BatchSteering {
   disagreement?: boolean;
   listDisagreement?: boolean;
   itemMismatch?: number;
+  alteredItem?: number;
+  slot?: number;
   change?: boolean;
   changedDuringRead?: boolean;
+  revisedStatus?: ProposalView["status"];
   error?: boolean;
   cancelled?: number;
   requests?: number[];
@@ -88,13 +92,14 @@ async function waitForRelease(state: BatchSteering, signal: AbortSignal) {
 export function batchProvider(state: BatchSteering): DataProvider {
   const data = createFixtureData();
   const p = data.proposals.find(proposal => proposal.index === "5")!;
-  const account = (address: string, hash = "a") => ({ address, dataHash: hash.repeat(64), slot: 135 });
+  const account = (address: string, hash = "a") => ({ address, dataHash: hash.repeat(64), slot: state.slot ?? 135 });
   const header = (changed = false): VerifiedRead => ({
     endpoints: ["https://one.invalid/private", "https://two.invalid/hidden"], match: !state.disagreement,
     accounts: [account(p.multisig), account(p.pdas.proposal), account(p.pdas.transaction, changed ? "b" : "a")]
       .slice(state.missingProof ? 1 : 0),
   });
   p.kind = "batch";
+  p.pdas = { proposal: proposalPda(p.multisig, 5n), transaction: transactionPda(p.multisig, 5n) };
   p.actions = [];
   p.flags = [];
   p.stale = !!state.stale;
@@ -111,6 +116,7 @@ export function batchProvider(state: BatchSteering): DataProvider {
   p.cancelled = state.cancellations ?? [];
   p.statusAt = OBSERVED_AT;
   p.vaultIndex = data.snapshot.vaults[0]!.index;
+  data.snapshot.vaults[0]!.address = vaultPda(p.multisig, p.vaultIndex);
   p.read = header();
   if (p.status === "approved") p.executableAt = p.statusAt + data.snapshot.timeLockSec * 1000;
   else delete p.executableAt;
@@ -146,9 +152,9 @@ export function batchProvider(state: BatchSteering): DataProvider {
           (_, offset) => item(first + offset, data.snapshot.vaults[0]!.address));
         batch.report({ size, executed: state.executed ?? 7, first, vaultIndex: p.vaultIndex!, items,
           read: { ...read, match: state.itemMismatch !== first,
-            accounts: [...read.accounts, ...items.map(row => account(row.address, "d"))] } });
+            accounts: [...read.accounts, ...items.map(row => account(row.address, state.alteredItem === row.ordinal ? "e" : "d"))] } });
       }
-      return { ...p, read } as DataHookResult<N>;
+      return { ...p, read, status: batch ? state.revisedStatus ?? p.status : p.status } as DataHookResult<N>;
     },
   };
 }
