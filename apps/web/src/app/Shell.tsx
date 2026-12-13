@@ -31,6 +31,7 @@ import { useSettings } from "./SettingsProvider.tsx";
 import { proposalAttention } from "./attention.ts";
 import { shortAddress } from "./address.ts";
 import { iconOf, moreGroups, sideGroups, tabItems } from "./nav.ts";
+import { FindButton, QuickFind } from "./QuickFind.tsx";
 import { applyTheme, resolvePalette, systemPalette, syncThemeColor, watchSystem } from "./theme.ts";
 import type { Theme } from "./settings.ts";
 
@@ -94,6 +95,9 @@ interface Squad {
   slot: number | null;
   /** Votes and unlocked executions available to the connected wallet. */
   needsYou: number;
+  mayPropose: boolean;
+  mayVote: boolean;
+  vaultIndexes: number[];
   /** The last read of the multisig account from both endpoints: done, failed, or not yet. */
   read: "ok" | "failed" | "waiting";
 }
@@ -123,6 +127,8 @@ function useSquad(): Squad | null {
     return () => window.clearTimeout(id);
   }, [multisig, nextUnlock, tick, refreshProposals]);
   if (!multisig) return null;
+  const current = !snap.isError && s?.multisig === multisig ? s : undefined;
+  const member = identity.mode === "wallet" ? current?.members.find(m => m.key === identity.key) : undefined;
   return {
     multisig,
     name: bookName(multisig) ?? shortAddress(multisig),
@@ -131,6 +137,9 @@ function useSquad(): Squad | null {
     wait: s ? waitText(s.timeLockSec) : "",
     slot: s?.slot ?? null,
     needsYou,
+    mayPropose: member?.initiate === true,
+    mayVote: member?.vote === true,
+    vaultIndexes: current?.vaults.map(vault => vault.index) ?? [],
     read: snap.isError ? "failed" : s ? "ok" : "waiting",
   };
 }
@@ -384,6 +393,7 @@ function More({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
         <h1 className="os-t-page-title">More</h1>
         {squad ? <p className="os-ph__sub">{squad.name}</p> : null}
       </div>
+      <FindButton phone />
       {groups.map((g) => (
         <section key={g.title} aria-label={g.title}>
           <SectionHead variant="list" title={g.title} />
@@ -511,6 +521,7 @@ function TopBar({ pushed, squad }: { pushed: PushedScreen | null; squad: Squad |
         <Crumb squad={squad} />
       </div>
       <div className="os-top__end">
+        {desktop ? <FindButton /> : null}
         {desktop && squad && feature !== "overview" ? <Price /> : null}
         {desktop ? <ThemeButton /> : null}
         {pushed && !desktop ? (pushed.trailing ?? null) : <IdentityControl />}
@@ -535,22 +546,24 @@ export function Shell() {
   return (
     <PushedProvider api={api}>
       <IdentitySheets>
-        <div className="os-app" data-pushed={shownPushed ? "" : undefined}>
-          <KitStyles />
-          <SideNav items={items} squad={squad} />
-          <div className="os-col">
-            <TopBar pushed={shownPushed} squad={squad} />
-            <main ref={mainRef} tabIndex={-1} className="os-main">
-              {temporary ? (
-                <p className="os-settings-alert os-t-body-small" role="status" data-testid="settings-temporary">
-                  Settings apply to this tab only. Your browser couldn’t save them. Check the network after reloading.
-                </p>
-              ) : null}
-              <Page items={items} squad={squad} />
-            </main>
-            <TabBar items={items} hidden={shownPushed !== null} squad={squad} />
+        <QuickFind squad={squad} pushed={pushed !== null}>
+          <div className="os-app" data-pushed={shownPushed ? "" : undefined}>
+            <KitStyles />
+            <SideNav items={items} squad={squad} />
+            <div className="os-col">
+              <TopBar pushed={shownPushed} squad={squad} />
+              <main ref={mainRef} tabIndex={-1} className="os-main">
+                {temporary ? (
+                  <p className="os-settings-alert os-t-body-small" role="status" data-testid="settings-temporary">
+                    Settings apply to this tab only. Your browser couldn’t save them. Check the network after reloading.
+                  </p>
+                ) : null}
+                <Page items={items} squad={squad} />
+              </main>
+              <TabBar items={items} hidden={shownPushed !== null} squad={squad} />
+            </div>
           </div>
-        </div>
+        </QuickFind>
       </IdentitySheets>
     </PushedProvider>
   );
