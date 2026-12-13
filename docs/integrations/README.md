@@ -12,7 +12,7 @@ Open **Apps** in a squadron and check the vault number and address. Sharing the 
 | Web without the companion | Visit separately. Use **Import transaction** if the site can export unsigned bytes | SOL and checked token transfers. The site gets no connection or receipt |
 | Android or iPhone | Use the built-in **Apps** tab, then the site’s wallet menu | Supported transfers and Jupiter swaps on builds with site swap review. Older iPhone builds support transfers only |
 
-Jupiter, Kamino and Orca are shortcuts. Our tests use local documents. Live site compatibility is unverified. A fixed wallet list, login signature or instant settlement requirement can block a site. Lending, liquidity provision, arbitrary program calls and batches are unsupported.
+Jupiter, Kamino and Orca are shortcuts. Our tests use local documents. Live site compatibility is unverified. A fixed wallet list, login signature or instant settlement requirement can block a site. Sites cannot request lending, liquidity provision, arbitrary programs or multiple transactions together. Several payments can fit in a single transaction on supported builds.
 
 ### Desktop installation and first connection
 
@@ -28,7 +28,7 @@ Jupiter, Kamino and Orca are shortcuts. Our tests use local documents. Live site
 
 ### Android and iPhone
 
-Use the native **Apps** tab without a browser extension. Select a verified vault and open an HTTPS site. Choose **OpenSquadron** in its wallet list, check the site and address, then tap **Connect vault** on Android or **Connect this vault** on iPhone. Viewers can share the public address. Connect an eligible member in OpenSquadron to propose.
+Use the native **Apps** tab without a browser extension. Select a verified vault and open an HTTPS site. Choose **OpenSquadron** in its wallet list, check the site and address, then tap **Connect vault** on Android or **Connect this vault** under **Connect Vault N?** on iPhone. Viewers can share the public address. Connect an eligible member in OpenSquadron to propose.
 
 Use **Disconnect** in the browser controls or close the website. On iPhone, tap the vault control for permissions. Finish or cancel an active review before reconnecting. Reloading the document ends its grant. Update the native app for new review features. On Android, update the system WebView provider if the browser is unavailable. The app checks [WebView support](https://developer.android.com/reference/androidx/webkit/WebViewFeature) for document-start scripts, web messages and separate profiles.
 
@@ -36,7 +36,24 @@ Revoking access cannot erase information already shared or undo a submitted prop
 
 ## Build a compatible request
 
-- Supply one fully unsigned legacy or v0 mainnet transaction, at most 1,232 bytes, with the selected vault as fee payer and only required signer. Include the zeroed signature slot. For broad transfer compatibility, use one SOL transfer or a checked token transfer between canonical token accounts. Avoid lookup tables for transfers.
+Supply **one fully unsigned legacy or v0 mainnet transaction**, at most 1,232 bytes, with the selected vault as fee payer and only required signer. Include the zeroed signature slot. Reject an oversized request in your client. The resulting proposal and mobile wallet handoff must also fit. Never split a request or retry it automatically.
+
+### Which payments fit?
+
+For the widest compatibility, send a single SOL transfer or a checked transfer between existing associated token accounts. Use static addresses. When several payments share a transaction, preserve the order and show every amount and recipient. A repeated payment counts again. Members vote on the entire proposal.
+
+| Review surface | Payment limits in one request |
+| --- | --- |
+| Desktop companion or web import | SOL and checked token transfers can appear together. The review groups totals by mint and precision and shows each account and owner. Base SPL and Token-2022 layouts only. Matching associated token account creation and plain-text memos are supported. The transaction and proposal size checks determine how many payments fit. |
+| Android Apps | On builds with multi-payment review, one to four SOL payments or one to four checked payments using the same mint and token program. Use canonical associated accounts. For a missing recipient account, place one six-account idempotent creation paid by the vault immediately before its first payment. Omit setup for an existing account. Use one to eight instructions. No memos or mixed assets. |
+| iPhone Apps | Use one supported payment per request on iPhone. Use one to eight instructions and keep program addresses static and read-only. **Verify and review** opens the member’s review. The encrypted wallet link can exceed its size limit even when the original packet fits. |
+
+For Android tokens use base SPL or Token-2022 mints. The only supported token account extension is the zero-length Token-2022 `ImmutableOwner`. A request for several transfers still takes one call with one transaction. A site that makes separate signing calls cannot combine them into one proposal.
+
+**Address lookup tables** can shorten v0 requests on the web, iPhone and Android builds that support payment lookups. Use up to four distinct active tables and at most 64 unique accounts in total. Use each selected address for an instruction, keep program IDs static, and avoid duplicate indices or aliases. The app resolves the tables through two providers. In web review, expand the lookup details and check the table, index, permissions and full address. The proposal may store these addresses inline. A stale or disagreeing read stops review. Allow newly added addresses to become active, then review again. For a closed, deactivated or changed table, request a fresh transaction and check all its addresses.
+
+### Which swaps fit?
+
 - Site swaps require a verified Jupiter ExactIn route. Only selected 1DEX, Byreal and Raydium CLMM layouts qualify. A matching venue name is insufficient. Use at most four address lookup tables and 64 total accounts. The route, accounts, amounts and minimum must pass fresh checks. On desktop, **Check route** sends the vault and quote inputs to Jupiter. Allow up to 90 seconds to sign from the request, with a 30-second price check.
 - An extra compute budget instruction or route mismatch can lead to a separate swap offer. Declining and disconnecting ends the original request. An editable swap needs a new quote and review and gives the original site no receipt. If the site cannot export a supported request, use **Send** or **Swap** in OpenSquadron directly.
 
@@ -77,16 +94,19 @@ Pass a serialized `Uint8Array`. The adapter calls `opensquadron:proposeTransacti
 
 ### Reproduce without a wallet or live website
 
-From the repository root with Node 24, Python 3, OpenSSL, development dependencies (`npm ci`) and Playwright Chromium (`npx playwright install chromium`) available, run the following locally.
+Run from the repository root with Node 24, Python 3, OpenSSL, development dependencies and Playwright Chromium already installed. These commands need no download, wallet connection, RPC account or API key.
 
 ```sh
 work=$(mktemp -d)
 python3 apps/extension/package.py "$work/companion.zip"
 python3 -m zipfile -e "$work/companion.zip" "$work/unpacked"
-node --test --test-concurrency=1 docs/integrations/vault-app.test.mjs
+node --test --test-concurrency=1 docs/integrations/*.test.mjs
+node docs/integrations/build-payment-site.mjs "$work/payments.html"
 OSQ_COMPANION_DIRECTORY="$work/unpacked" node --test --test-concurrency=1 \
-  --test-name-pattern='proposal receipt for the exact two-lookup swap' \
+  --test-name-pattern='standalone Wallet Standard payment client|proposal receipt for the exact two-lookup swap' \
   apps/extension/tests/review.test.mjs
 ```
 
-Mobile JavaScript tests simulate native replies. Chromium tests compare every unpacked file to source and exercise the adapter through toolbar consent and Apps review. Local fixtures replace the website, wallet and network. Tests verify pending and confirmed receipts, exact proposed instructions and no execution.
+The [sample client](payment-site.mjs) builds into a self-contained HTML file for inspection. It activates only at the isolated test origin `https://trade.example.test`. The Chromium tests build their own copy, serve it locally and load the packaged companion in a fresh profile. They compare the unpacked files to source. The page discovers the wallet through the public Wallet Standard registry after toolbar consent.
+
+The sample requests **0.746913586 SOL** across four payments to three recipients, including a repeat. One test declines with no signature or receipt. Another creates one proposal after review, verifies the exact proposed instructions and displays the proposal number. All balances, tables, wallet and network replies are local test data. There is no execution. The separate swap cases check pending and confirmed receipts. Mobile JavaScript tests simulate native replies. These checks do not establish compatibility with a live site or a physical device.
