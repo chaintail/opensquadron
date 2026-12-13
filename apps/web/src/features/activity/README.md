@@ -42,7 +42,7 @@ with the writer.
 
 ## Development builds and checks
 
-Development builds run on the local chain of the sign sheet (`fixture/local.ts`, loaded only through
+Development builds run on the local chain of the sign sheet (`fixture/local.ts`, reached from `devStack.ts` only through
 `import.meta.env.DEV`), wrapped so that a close removes the accounts. `globalThis.__opensquadronActivity`
 steers the data for browser checks: `delayMs`, `down`, `empty`, `noPrices`, `noCollector`.
 
