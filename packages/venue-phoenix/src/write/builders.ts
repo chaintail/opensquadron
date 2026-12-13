@@ -84,7 +84,7 @@ import {
 
 const SYMBOLS: readonly PerpSymbol[] = ['SOL', 'BTC', 'ETH'];
 const CHAIN_MAX_AGE_SLOTS = 300n;
-const DEFAULT_TAKER_FEE_MICRO = 350; // 3.5 bps fallback when an orderbook header is absent on read-only paths
+const QUOTE_TTL_MS = 60_000;
 const EXECUTE_CU_LIMIT = 400_000;
 const MAX_VERIFIED_READ_ATTEMPTS = 4;
 const BPS = 10_000n;
@@ -240,11 +240,32 @@ function assertMarketPins(symbol: PerpSymbol, market: ChainPerpMarketRisk | unde
   return market;
 }
 
+function orderbookFor(symbol: PerpSymbol, account: AccountInfo | null | undefined) {
+  if (!account) throw new PhoenixWriteError('missingOrderbook', `${symbol} orderbook is missing`);
+  const ob = decodeOrderbookHeader(account);
+  const pin = PHOENIX_MARKET_PINS[symbol];
+  if (ob.address !== pin.market || ob.symbol !== symbol || ob.assetId !== pin.assetId ||
+      ob.tickSize !== pin.tickSize || ob.baseLotsDecimals !== pin.baseLotDecimals) {
+    throw new PhoenixWriteError('pinMismatch', `${symbol} orderbook header disagrees with the pinned market`);
+  }
+  return ob;
+}
+
+function tradingMarket(symbol: PerpSymbol, map: ChainPerpAssetMapFull, account: AccountInfo | null | undefined) {
+  const market = assertMarketPins(symbol, map.bySymbol.get(symbol));
+  const book = orderbookFor(symbol, account);
+  if (book.marketStatus !== 1) throw new PhoenixWriteError('marketInactive', `${symbol} market is not active`);
+  const age = BigInt(map.slot) - market.markSlot;
+  if (age < 0n || age > CHAIN_MAX_AGE_SLOTS) throw new PhoenixWriteError('staleMark', `${symbol} chain mark price is stale`);
+  return { market, book };
+}
+
 function verifyTraderAccount(account: AccountInfo | null, vault: Address, requiredCapabilities: number): DecodedTrader {
   if (!account) throw new PhoenixWriteError('notOnboarded', 'Vault Phoenix trader account does not exist on chain');
   const trader = decodeTrader(account);
   const expectedPda = phoenixTraderAddress(vault, 0, 0);
-  if (trader.key !== expectedPda || trader.authority !== vault || trader.positionAuthority !== vault) {
+  if (trader.address !== expectedPda || trader.key !== expectedPda || trader.authority !== vault ||
+      trader.positionAuthority !== vault || trader.traderPdaIndex !== 0 || trader.traderSubaccountIndex !== 0) {
     throw new PhoenixWriteError('traderIdentityMismatch', 'Phoenix trader account does not belong to this vault');
   }
   if ((trader.capabilityFlags & requiredCapabilities) !== requiredCapabilities) {
@@ -398,7 +419,7 @@ function positionRead(c: Ctx, vault: Address, accounts: (AccountInfo | null)[], 
     const obAcc = accounts[2 + i];
     if (!obAcc) continue;
     try {
-      const header = decodeOrderbookHeader(obAcc);
+      const header = orderbookFor(SYMBOLS[i]!, obAcc);
       takerFeeMicroBySymbol.set(SYMBOLS[i]!, header.defaultTakerFeeMicro);
     } catch {
       // Optional close-fee refinement; positions still decode cleanly from PerpAssetMap + Trader alone.
@@ -453,16 +474,16 @@ export async function marketsFromChain(c: Ctx): Promise<PerpMarket[]> {
   if (!mapAcc) throw new PhoenixWriteError('missingAssetMap', 'Phoenix PerpAssetMap account is missing');
   const map = decodePerpAssetMapFull(mapAcc);
 
-  return SYMBOLS.map((symbol, idx): PerpMarket => {
+  return SYMBOLS.flatMap((symbol, idx): PerpMarket[] => {
     const m = assertMarketPins(symbol, map.bySymbol.get(symbol));
-    const obAcc = accounts[1 + idx] ?? null;
-    const ob = obAcc ? decodeOrderbookHeader(obAcc) : null;
-    if (ob && (ob.assetId !== m.assetId || ob.tickSize !== m.tickSize || ob.baseLotsDecimals !== m.baseLotDecimals)) {
-      throw new PhoenixWriteError('pinMismatch', `${symbol} orderbook header disagrees with PerpAssetMap`);
-    }
+    // No reliable fee without a verified header. Keep the other markets and the separate
+    // positions read visible. An inactive but otherwise valid book still has a readable mark.
+    let ob;
+    try { ob = orderbookFor(symbol, accounts[1 + idx]); }
+    catch { return []; }
     const age = BigInt(map.slot) - m.markSlot;
     const stale = age < 0n || age > CHAIN_MAX_AGE_SLOTS;
-    const takerFeeMicro = ob?.defaultTakerFeeMicro ?? DEFAULT_TAKER_FEE_MICRO;
+    const takerFeeMicro = ob.defaultTakerFeeMicro;
     // Fee in whole basis points, rounded up (3.5 bps -> 4 bps).
     const feeBps = Number(divCeil(BigInt(takerFeeMicro), 100n));
     const headroom = m.openInterestCapBaseLots > m.openInterestBaseLots
@@ -472,7 +493,7 @@ export async function marketsFromChain(c: Ctx): Promise<PerpMarket[]> {
     const maxLots = tier0 && tier0.upperBoundSize < headroom ? tier0.upperBoundSize : headroom;
     const maxSizeUsd = multiply(scaled(maxLots, m.baseLotDecimals), m.markPrice);
     const maxLeverage = m.leverageTiers.reduce<bigint>((best, t) => (t.maxLeverage > best ? t.maxLeverage : best), 0n).toString();
-    const marketActive = (ob ? ob.marketStatus === 1 : true) && !stale;
+    const marketActive = ob.marketStatus === 1 && !stale;
     const mark: Reading<Exact> = {
       value: m.markPrice,
       source: 'chain',
@@ -501,7 +522,7 @@ export async function marketsFromChain(c: Ctx): Promise<PerpMarket[]> {
       minCollateral: { state: 'unknown' },
       active: marketActive,
     });
-    return {
+    return [{
       venue: 'phoenix',
       symbol,
       mark,
@@ -513,7 +534,7 @@ export async function marketsFromChain(c: Ctx): Promise<PerpMarket[]> {
       maxLeverage,
       active: marketActive,
       sides: [side('long'), side('short')],
-    };
+    }];
   });
 }
 
@@ -521,16 +542,15 @@ export async function marketsFromChain(c: Ctx): Promise<PerpMarket[]> {
 export async function quote(c: Ctx, request: HedgeRequest): Promise<PerpQuote> {
   const r = HedgeRequestSchema.parse(request);
   if (!Number.isSafeInteger(c.now) || c.now < 0) throw new Error('Invalid observation time');
-  const slip = checkSlippageBps(r.maxSlippageBps);
   const [mapAcc, obAcc] = await c.rpc.getAccounts([PHOENIX_PERP_ASSET_MAP, PHOENIX_MARKETS[r.symbol]]);
   if (!mapAcc) throw new PhoenixWriteError('missingAssetMap', 'Phoenix PerpAssetMap account is missing');
   const map = decodePerpAssetMapFull(mapAcc);
-  const m = assertMarketPins(r.symbol, map.bySymbol.get(r.symbol));
-  const ob = obAcc ? decodeOrderbookHeader(obAcc) : null;
-  if (ob && ob.marketStatus !== 1) throw new PhoenixWriteError('marketInactive', `${r.symbol} market is not active`);
-  const age = BigInt(map.slot) - m.markSlot;
-  if (age < 0n || age > CHAIN_MAX_AGE_SLOTS) throw new PhoenixWriteError('staleMark', `${r.symbol} chain mark price is stale`);
+  const { market, book } = tradingMarket(r.symbol, map, obAcc);
+  return quoteAt(c.now, r, market, book.defaultTakerFeeMicro);
+}
 
+function quoteAt(observedAt: number, r: HedgeRequest, m: ChainPerpMarketRisk, takerFeeMicro: number): PerpQuote {
+  const slip = checkSlippageBps(r.maxSlippageBps);
   const requestedNotionalQuoteLots = usdToQuoteLots(r.notionalUsd, 'towardZero');
   const collateralQuoteLots = usdToQuoteLots(r.collateralUsd, 'towardZero');
   const quoteLotsPerBaseLot = m.markTicks * m.tickSize;
@@ -543,7 +563,6 @@ export async function quote(c: Ctx, request: HedgeRequest): Promise<PerpQuote> {
   if (baseLots > headroom) throw new PhoenixWriteError('exceedsCapacity', 'Requested size exceeds open interest headroom');
 
   const actualNotionalQuoteLots = baseLots * quoteLotsPerBaseLot;
-  const takerFeeMicro = ob?.defaultTakerFeeMicro ?? DEFAULT_TAKER_FEE_MICRO;
   const feeQuoteLots = divCeil(actualNotionalQuoteLots * BigInt(takerFeeMicro), 1_000_000n);
   const initialMargin = positionInitialMarginQuoteLots(baseLots, m.markTicks, m);
   if (collateralQuoteLots <= feeQuoteLots || collateralQuoteLots - feeQuoteLots < initialMargin) {
@@ -593,7 +612,7 @@ export async function quote(c: Ctx, request: HedgeRequest): Promise<PerpQuote> {
     carryAprPct: chainCarryAprPct(m),
     liquidationPrice: liqTicks === null ? '0' : ticksToUsd(liqTicks, m.tickSize, m.baseLotDecimals),
     warnings,
-    observedAt: c.now,
+    observedAt,
   });
 }
 
@@ -646,36 +665,18 @@ export async function status(c: Ctx, vault?: Address): Promise<VenueStatus> {
     const map = decodePerpAssetMapFull(mapAcc);
     for (let i = 0; i < SYMBOLS.length; i++) {
       const symbol = SYMBOLS[i]!;
-      const m = assertMarketPins(symbol, map.bySymbol.get(symbol));
-      const age = BigInt(map.slot) - m.markSlot;
-      if (age < 0n || age > CHAIN_MAX_AGE_SLOTS) {
-        ok = false;
-        closePath = false;
-        reasons.push(`${symbol} chain mark price is stale (${age} slots old)`);
-      }
-      const obAcc = accounts[6 + i] ?? null;
-      if (obAcc) {
-        const ob = decodeOrderbookHeader(obAcc);
-        if (ob.marketStatus !== 1) {
-          ok = false;
-          closePath = false;
-          reasons.push(`${symbol} market status is ${ob.marketStatus}`);
-        }
-      }
+      tradingMarket(symbol, map, accounts[6 + i]);
     }
 
     if (vault && traderPda) {
-      const traderAcc = accounts[9] ?? null;
+      const traderAcc = accounts[9];
+      if (traderAcc === undefined) throw new PhoenixWriteError('incompleteRead', 'Incomplete Phoenix account read');
       if (!traderAcc) {
         onboarded = false;
         reasons.push('Vault Phoenix trader account is not onboarded');
       } else {
-        const trader = decodeTrader(traderAcc);
-        const ready =
-          trader.key === traderPda
-          && trader.authority === vault
-          && trader.positionAuthority === vault
-          && (trader.capabilityFlags & REQUIRED_TRADER_CAPABILITY_MASK) === REQUIRED_TRADER_CAPABILITY_MASK;
+        const trader = verifyTraderAccount(traderAcc, vault, 0);
+        const ready = (trader.capabilityFlags & REQUIRED_TRADER_CAPABILITY_MASK) === REQUIRED_TRADER_CAPABILITY_MASK;
         onboarded = ready;
         if (!ready) reasons.push('Vault Phoenix trader account lacks required trading capabilities');
       }
@@ -759,11 +760,11 @@ export async function buildMarketOrder(
     ? TRADER_CAPABILITY.CAN_PLACE_MARKET
     : (TRADER_CAPABILITY.CAN_PLACE_MARKET | TRADER_CAPABILITY.CAN_RISK_INCREASE);
 
-  const { exchange, extras: [traderAcc, mapAcc] } = await readVerifiedExchangeWith(c, [traderPda, PHOENIX_PERP_ASSET_MAP]);
+  const { exchange, extras: [traderAcc, mapAcc, bookAcc] } = await readVerifiedExchangeWith(c, [traderPda, PHOENIX_PERP_ASSET_MAP, pin.market]);
   verifyTraderAccount(traderAcc ?? null, e.vault, requiredCaps);
   if (!mapAcc) throw new PhoenixWriteError('missingAssetMap', 'Phoenix PerpAssetMap account is missing');
   const map = decodePerpAssetMapFull(mapAcc);
-  const market = assertMarketPins(params.symbol, map.bySymbol.get(params.symbol));
+  const { market } = tradingMarket(params.symbol, map, bookAcc);
 
   const numBaseLots = exactBaseLots(params.sizeBase, market.baseLotDecimals);
   const limitTicks = exactPriceTicks(params.limitPrice, market.tickSize, market.baseLotDecimals);
@@ -813,6 +814,8 @@ export const buildOpen: PerpsVenue['buildOpen'] = async (c, q, e) => {
   PerpQuoteSchema.parse(q);
   checkBuildEnv(e);
   if (q.venue !== 'phoenix') throw new PhoenixWriteError('wrongVenue', 'Quote does not belong to Phoenix');
+  if (!Number.isSafeInteger(c.now) || q.observedAt > c.now || c.now - q.observedAt >= QUOTE_TTL_MS)
+    throw new PhoenixWriteError('staleQuote', 'Refresh the Phoenix quote before continuing');
   const slip = checkSlippageBps(q.request.maxSlippageBps);
   const symbol = q.request.symbol;
   const pin = PHOENIX_MARKET_PINS[symbol];
@@ -820,7 +823,8 @@ export const buildOpen: PerpsVenue['buildOpen'] = async (c, q, e) => {
   const usdcAta = associatedTokenAddress(e.vault, PHOENIX_USDC_MINT);
   const phoenixAta = associatedTokenAddress(e.vault, PHOENIX_CANONICAL_MINT);
 
-  const { exchange, extras: [traderAcc, mapAcc, usdcAtaAcc] } = await readVerifiedExchangeWith(c, [traderPda, PHOENIX_PERP_ASSET_MAP, usdcAta]);
+  const { exchange, extras: [traderAcc, mapAcc, usdcAtaAcc, bookAcc] } =
+    await readVerifiedExchangeWith(c, [traderPda, PHOENIX_PERP_ASSET_MAP, usdcAta, pin.market]);
   const trader = verifyTraderAccount(
     traderAcc ?? null,
     e.vault,
@@ -828,7 +832,14 @@ export const buildOpen: PerpsVenue['buildOpen'] = async (c, q, e) => {
   );
   if (!mapAcc) throw new PhoenixWriteError('missingAssetMap', 'Phoenix PerpAssetMap account is missing');
   const map = decodePerpAssetMapFull(mapAcc);
-  const market = assertMarketPins(symbol, map.bySymbol.get(symbol));
+  const { market, book } = tradingMarket(symbol, map, bookAcc);
+  const fresh = quoteAt(c.now, q.request, market, book.defaultTakerFeeMicro);
+  // A price tick within the user's band is fine only if it preserves the reviewed lot
+  // count and does not raise the fee. Never silently resize the reviewed instruction.
+  if (compare(fresh.sizeBase, q.sizeBase) !== 0 || compare(fresh.feeUsd, q.feeUsd) > 0 ||
+      (q.request.side === 'long' ? compare(fresh.expectedPrice, q.limitPrice) > 0 : compare(fresh.expectedPrice, q.limitPrice) < 0)) {
+    throw new PhoenixWriteError('staleQuote', 'Phoenix size, price or fee changed. Refresh the quote');
+  }
 
   const expectedTicks = exactPriceTicks(q.expectedPrice, market.tickSize, market.baseLotDecimals);
   const limitTicks = exactPriceTicks(q.limitPrice, market.tickSize, market.baseLotDecimals);
@@ -930,11 +941,11 @@ export const buildClose: PerpsVenue['buildClose'] = async (c, p, fraction, maxSl
   const traderPda = phoenixTraderAddress(e.vault, 0, 0);
   if (p.account !== traderPda) throw new PhoenixWriteError('traderIdentityMismatch', 'Position account differs from vault trader PDA');
 
-  const { exchange, extras: [traderAcc, mapAcc] } = await readVerifiedExchangeWith(c, [traderPda, PHOENIX_PERP_ASSET_MAP]);
+  const { exchange, extras: [traderAcc, mapAcc, bookAcc] } = await readVerifiedExchangeWith(c, [traderPda, PHOENIX_PERP_ASSET_MAP, pin.market]);
   const trader = verifyTraderAccount(traderAcc ?? null, e.vault, TRADER_CAPABILITY.CAN_PLACE_MARKET);
   if (!mapAcc) throw new PhoenixWriteError('missingAssetMap', 'Phoenix PerpAssetMap account is missing');
   const map = decodePerpAssetMapFull(mapAcc);
-  const market = assertMarketPins(symbol, map.bySymbol.get(symbol));
+  const { market } = tradingMarket(symbol, map, bookAcc);
 
   const pos = trader.positions.find((entry) => entry.assetId === pin.assetId);
   if (!pos || pos.baseLotPosition === 0n) throw new PhoenixWriteError('noOpenPosition', `No open ${symbol} position to close`);
@@ -942,6 +953,8 @@ export const buildClose: PerpsVenue['buildClose'] = async (c, p, fraction, maxSl
   if (actualSide !== p.side) throw new PhoenixWriteError('sideMismatch', `Position side mismatch on ${symbol}`);
 
   const absLots = pos.baseLotPosition < 0n ? -pos.baseLotPosition : pos.baseLotPosition;
+  if (exactBaseLots(p.sizeBase, market.baseLotDecimals) !== absLots)
+    throw new PhoenixWriteError('sizeMismatch', 'Phoenix position size changed. Refresh positions');
   const closeLots = BigInt(toRaw(multiply(absLots.toString(), fraction), 0, 'floor'));
   if (closeLots <= 0n) throw new PhoenixWriteError('belowMinLot', 'Requested close fraction rounds below one base lot');
 
