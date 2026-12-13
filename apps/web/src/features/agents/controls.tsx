@@ -2,12 +2,12 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AgentDuty } from "@opensquadron/contracts/agentic";
 import { Button } from "@opensquadron/ui-web";
-import { Dialog, Link } from "../../app/index.ts";
+import { Dialog } from "../../app/index.ts";
 import type { Authority } from "./authority.ts";
 import { AgentIssue, reviewed, sameDuties } from "./client.ts";
-import type { Agent } from "./client.ts";
+import type { Agent, RecordedRun } from "./client.ts";
 import { CopyValue, Problem, Section, Stamp } from "./common.tsx";
-import { DUTIES, runPath } from "./model.ts";
+import { DUTIES } from "./model.ts";
 import { useOperation } from "./workspace.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -15,7 +15,7 @@ type Operation = "pause" | "resume" | "duties" | "run";
 const labels = { pause: "Pause agent", resume: "Resume agent", duties: "Save duties", run: "Run now" };
 const progress = { pause: "Pausing…", resume: "Resuming…", duties: "Saving…", run: "Running…" };
 const results = { pause: "The service confirmed the pause.", resume: "The service confirmed the agent is active.",
-  duties: "The service saved your duties.", run: "The service returned a new run." };
+  duties: "The service saved your duties." };
 const dutyIds = Object.keys(DUTIES) as AgentDuty[];
 
 function DutyFields({ value, change, disabled }: {
@@ -131,12 +131,19 @@ export function ServiceIssue({ work, pausedAt, confirmed }: {
 }
 
 interface Review { op: Operation; profile: Agent; duties: AgentDuty[] }
-type Message = { text: string; runId?: string } | null;
+export interface ManualResult {
+  multisig: string;
+  key: string;
+  createdAt: number;
+  receipt: RecordedRun;
+  statusAt: number;
+}
 
-export function useControls(work: Workspace, agent: Agent, auth: Authority) {
+export function useControls(work: Workspace, agent: Agent, auth: Authority, staleReceipt: boolean,
+  setResult: (result: ManualResult | null) => void) {
   const [duties, setDuties] = useState(agent.duties);
   const [review, setReview] = useState<Review | null>(null);
-  const [message, setMessage] = useState<Message>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const run = useOperation(work.scope);
@@ -144,10 +151,11 @@ export function useControls(work: Workspace, agent: Agent, auth: Authority) {
   useEffect(() => { setDuties(agent.duties); }, [agent.duties]);
   const saved = sameDuties(agent.duties, duties);
   const toggling = agent.state === "paused" ? "resume" : "pause";
-  const canRun = agent.state === "active" && !auth.watchStop;
+  const canRun = !staleReceipt && agent.state === "active" && !auth.watchStop;
   function blocked(op: Operation) {
     if (!work.privateAccess || !work.client) return true;
     if (op === "pause") return agent.state === "paused";
+    if (staleReceipt) return true;
     if (op === "run") return !canRun;
     if (op === "resume") return agent.state !== "paused" || !!(agent.duties.includes("watch") ? auth.watchStop : auth.stopped);
     if (saved) return true;
@@ -175,16 +183,27 @@ export function useControls(work: Workspace, agent: Agent, auth: Authority) {
         await auth.verify(signal, chosen.includes("watch") ? "watch" : "control");
       const patch = op === "run" ? { runNow: true } : op === "duties" ? { duties: chosen } : { paused: op === "pause" };
       const response = await client.update(profile, patch, signal);
-      if (op === "run" && (!response.lastRunId || response.lastRunId === profile.lastRunId)) throw new AgentIssue("uncertain");
+      if (op === "run" && !response.runReceipt) throw new AgentIssue("runUncertain");
       if (op === "resume" && response.state !== "active") throw new AgentIssue("uncertain");
       return response;
     }, response => {
       setBusy(false);
       setReview(null);
-      setMessage({ text: results[op], ...(op === "run" && response.lastRunId && { runId: response.lastRunId }) });
+      if (op !== "run") setMessage(results[op]);
+      if (op === "run" && response.runReceipt) {
+        setResult({ multisig: profile.multisig, key: profile.key, createdAt: profile.createdAt,
+          receipt: response.runReceipt, statusAt: work.status.dataUpdatedAt });
+      }
       void work.status.refetch();
       void queries.invalidateQueries({ queryKey: ["agent-activity", work.multisig, work.scope] });
-    }, e => { setError(e); setBusy(false); });
+    }, e => {
+      if (op === "run" && e instanceof AgentIssue && e.issue === "runUncertain") {
+        setResult(null);
+        void queries.invalidateQueries({ queryKey: ["agent-activity", work.multisig, work.scope] });
+      }
+      setError(e);
+      setBusy(false);
+    });
   }
   const cancel = () => {
     if (busy) return;
@@ -234,7 +253,6 @@ export function useControls(work: Workspace, agent: Agent, auth: Authority) {
       {blocked("duties") && <small>{auth.watchStop ?? "Refresh the agent before changing its duties."}</small>}
     </>}
   </Section>;
-  const notice = message && <p role="status" className="ag-ok">{message.text}
-    {message.runId && <> <Link to={runPath(work.base, message.runId)}>Review the run</Link></>}</p>;
+  const notice = message && <p role="status" className="ag-ok">{message}</p>;
   return { dialog, actions, fields, notice, busy };
 }

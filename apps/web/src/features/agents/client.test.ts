@@ -183,3 +183,27 @@ test("amounts and copy preserve exact precision and handle untrusted trigger nam
   assert.equal(sameDuties(["watch", "watch"], ["watch", "audit"]), false);
   assert.equal(sameDuties(["watch", "audit"], ["audit", "watch"]), true);
 });
+
+test("a manual check is attributed by its own receipt, including when later status could not be read", async () => {
+  const receipt = { state: "recorded", runId: "requested-run", at: 1234, statusRead: "after" };
+  const body = { ...raw, lastRunId: receipt.runId, lastRunAt: receipt.at, runReceipt: receipt };
+  let calls = 0;
+  const make = (response: () => Response) => agentClient(base, m, async () => {
+    calls++;
+    return response();
+  }, async () => Response.json(raw));
+  for (const statusRead of ["after", "before"]) {
+    const runReceipt = { ...receipt, statusRead };
+    const c = make(() => Response.json({ ...body, runReceipt, ...(statusRead === "before" && { policyApproval: undefined }) }));
+    const next = await c.update(agent, { runNow: true }, signal);
+    assert.deepEqual(next.runReceipt, runReceipt);
+  }
+  for (const data of [
+    { ...body, runReceipt: undefined }, { ...body, lastRunId: "scheduled-run" }, { ...body, lastRunAt: 1222 },
+    { ...body, runReceipt: { ...receipt, state: "queued" } }, { ...body, runReceipt: { ...receipt, statusRead: "unknown" } },
+    { ...body, key: squad.members[0]!.key },
+  ]) await assert.rejects(make(() => Response.json(data)).update(agent, { runNow: true }, signal), issue("runUncertain"));
+  const c = make(() => Response.json({ error: { code: "AGENT_RUN_UNCERTAIN" } }, { status: 503 }));
+  await assert.rejects(c.update(agent, { runNow: true }, signal), issue("runUncertain"));
+  assert.equal(calls, 9);
+});
