@@ -113,6 +113,28 @@ final class ShellWalkthroughTests: XCTestCase {
     }
 
     @MainActor
+    func testWalkthroughKeepsPartialJupiterCloseReadOnly() async throws {
+        let store = ProposalsStore.debugDefault()
+        XCTAssertEqual(store.proposal(index: "2")?.status, .cancelled)
+        store.resetDebugFixtures(replayTransfer: true)
+        let partial = try XCTUnwrap(store.proposal(index: "6"))
+        let controller = store.makeSignController(for: ActiveSignRequest(proposal: partial, action: .approve))
+        defer { controller.invalidate() }
+        await controller.load()
+        guard case .blocked(_, let reason) = controller.phase else {
+            return XCTFail("A size-limited Jupiter close must be withheld.")
+        }
+        XCTAssertEqual(reason, .refused(JupiterPositionError.partial.localizedDescription))
+        let transfer = try XCTUnwrap(store.proposal(index: "2"))
+        XCTAssertEqual(transfer.status, .active)
+        XCTAssertEqual(transfer.approved.count, 1)
+        XCTAssertTrue(transfer.cancelled.isEmpty)
+        XCTAssertEqual(transfer.actions.first?.kind, "transfer")
+        store.resetDebugFixtures()
+        XCTAssertEqual(store.proposal(index: "2")?.status, .cancelled)
+    }
+
+    @MainActor
     func testRealShellWalkthroughCaptures() async throws {
         let outputDir = ProcessInfo.processInfo.environment["IOS_WALKTHROUGH_DIR"].map {
             URL(fileURLWithPath: $0, isDirectory: true)
@@ -125,10 +147,11 @@ final class ShellWalkthroughTests: XCTestCase {
         let realLayout = ShellLayout(features: ShellRegistry.features, webHost: ShellRegistry.webHost)
         let startLayout = ShellLayout(features: [], webHost: ShellRegistry.webHost)
 
+        defer { ProposalsStore.shared.resetDebugFixtures() }
         for (mode, dark) in [("light", false), ("dark", true)] {
-            ProposalsStore.shared.resetDebugFixtures()
+            ProposalsStore.shared.resetDebugFixtures(replayTransfer: true)
             let multisig = try XCTUnwrap(ProposalsStore.shared.snapshot?.multisig.value)
-            let p6 = try XCTUnwrap(ProposalsStore.shared.proposal(index: "6"))
+            let transfer = try XCTUnwrap(ProposalsStore.shared.proposal(index: "2"))
 
             // 1. Start surface (empty tab build)
             try await withWindow(size: size, dark: dark, root: ShellView(layout: startLayout)) { window in
@@ -187,11 +210,11 @@ final class ShellWalkthroughTests: XCTestCase {
                 nav.back()
                 try await Task.sleep(nanoseconds: 850_000_000)
 
-                // 08. Proposal detail #6 -> open real S11 Sign Sheet at rest
-                nav.open("proposal/\(multisig)/6")
+                // 08. Open the S11 sheet for the invoice at its first vote.
+                nav.open("proposal/\(multisig)/\(transfer.index.value)")
                 try await Task.sleep(nanoseconds: 850_000_000)
                 ProposalsStore.shared.debugHoldProgressOverride = nil
-                ProposalsStore.shared.debugPresentedSignRequest = ActiveSignRequest(proposal: p6, action: .approve)
+                ProposalsStore.shared.debugPresentedSignRequest = ActiveSignRequest(proposal: transfer, action: .approve)
 
                 let controller = try await waitForSignControllerReady()
                 try await Task.sleep(nanoseconds: 650_000_000)
@@ -229,16 +252,19 @@ final class ShellWalkthroughTests: XCTestCase {
             }
         }
 
-        ProposalsStore.shared.resetDebugFixtures()
     }
 
     @MainActor
     private func waitForSignControllerReady() async throws -> SignSessionController {
         for _ in 0..<60 {
-            if let controller = ProposalsStore.shared.debugActiveSignController,
-               case .ready = controller.phase
-            {
-                return controller
+            if let controller = ProposalsStore.shared.debugActiveSignController {
+                switch controller.phase {
+                case .ready: return controller
+                case .blocked(_, let reason):
+                    XCTFail("Invoice approval was withheld. \(reason)")
+                    throw NSError(domain: "OpenSquadron.Walkthrough", code: 2)
+                default: break
+                }
             }
             try await Task.sleep(nanoseconds: 50_000_000)
         }
