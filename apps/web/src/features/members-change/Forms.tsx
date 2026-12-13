@@ -32,8 +32,10 @@ function Field({ label, htmlFor, message, id, children, testId }: { label: strin
 }
 
 /** One choice of a few, always visible. Arrow keys move the choice. */
-function Choice<T extends string>({ value, options, onChange, label, testId, wrap, grid }: { grid?: boolean; value: T; options: readonly { value: T; label: ReactNode; testId?: string; now?: boolean }[]; onChange: (v: T) => void; label: string; testId?: string; wrap?: boolean }) {
+function Choice<T extends string>({ value, options, onChange, label, testId, wrap, grid, disabled }: { disabled?: boolean; grid?: boolean; value: T; options: readonly { value: T; label: ReactNode; testId?: string; now?: boolean }[]; onChange: (v: T) => void; label: string; testId?: string; wrap?: boolean }) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  // A blank or custom number still needs a Tab stop in the preset group.
+  const entry = Math.max(0, options.findIndex((option) => option.value === value));
   const move = (to: number) => {
     const i = (to + options.length) % options.length;
     const next = options[i];
@@ -58,7 +60,8 @@ function Choice<T extends string>({ value, options, onChange, label, testId, wra
           type="button"
           role="radio"
           aria-checked={o.value === value}
-          tabIndex={o.value === value ? 0 : -1}
+          disabled={disabled}
+          tabIndex={i === entry ? 0 : -1}
           className="wc-choice__item os-t-label"
           data-testid={o.testId}
           onClick={() => onChange(o.value)}
@@ -212,14 +215,15 @@ export function TimeLockForm({ draft, patch, snapshot, message, disabled }: { dr
       <Field label={C.newTimeLock} testId="wc-timelock-field">
         <Choice
           wrap
-          value={chosen === undefined ? ("" as never) : (String(chosen) as never)}
+          disabled={disabled}
+          value={chosen === undefined ? "" : String(chosen)}
           label={C.newTimeLock}
           testId="wc-timelock-presets"
           onChange={(v) => patch({ timeLock: v })}
           options={TIME_LOCK_PRESETS.map((s) => ({ value: String(s), label: timeLockText(s), testId: `wc-timelock-${s}`, now: s === snapshot.timeLockSec }))}
         />
       </Field>
-      <Field label={C.seconds} htmlFor={id} message={message}>
+      <Field label={C.seconds} htmlFor={id} id={`${id}-error`} message={message}>
         <div className={message ? "wc-box has-error" : "wc-box"}>
           <input
             id={id}
@@ -231,12 +235,13 @@ export function TimeLockForm({ draft, patch, snapshot, message, disabled }: { dr
             value={draft.timeLock}
             disabled={disabled}
             aria-invalid={message ? true : undefined}
-            onChange={(e) => patch({ timeLock: e.target.value.replace(/[^\d]/g, "").slice(0, 10) })}
+            aria-describedby={message ? `${id}-error` : undefined}
+            onChange={(e) => patch({ timeLock: e.target.value })}
           />
           <span className="os-t-label wc-unit">s</span>
         </div>
       </Field>
-      {draft.timeLock.trim() === "0" ? (
+      {/^0{1,10}$/.test(draft.timeLock.trim()) ? (
         <p className="wc-note os-t-caption" data-testid="wc-timelock-zero">
           <Glyph name="bang" />
           {C.noWait}

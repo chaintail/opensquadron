@@ -18,6 +18,7 @@ import { broadcastPreparedConfig, ChangeStop, EndpointMismatchError, prepareCrea
 import type { CreateInput, Device, Known, PendingConfig, Prepared } from "./engine.ts";
 import { amountText } from "../members/model.ts";
 import { ActionKeys } from "./ActionKeys.tsx";
+import { ruleOf, ruleSummary } from "./impact.ts";
 import { shorten } from "./model.ts";
 import { showToast } from "./toast.ts";
 import { C } from "./words.ts";
@@ -198,6 +199,7 @@ export function CreateSheet(props: {
   const key = wallet.publicKey?.toBase58() ?? input.creator;
   const value = phase.at === "checking" || phase.at === "ready" || phase.at === "wallet" || phase.at === "sending" || phase.at === "failed" ? phase.value : null;
   // What the checked bytes carry, worded by the same table as the screen.
+  const rule = value && ruleOf(value.carried);
   const carried = value ? describeConfigActions(value.carried, value.state) : [];
   const index = value?.intent.transactionIndex ?? null;
   const holdLabel = input.alsoApprove ? C.holdCreateApprove : C.holdCreate;
@@ -233,6 +235,7 @@ export function CreateSheet(props: {
       ) : null}
       {value ? (
         <div className="wc-summary os-t-body-small" data-testid="wc-cost">
+          {rule ? <p data-testid="wc-sign-rule">{ruleSummary(rule, value.state)}</p> : null}
           <p>Two endpoints simulated the proposal.</p>
           <p>Wallet cost including fees and rent <strong>{amountText("SOL", value.debitLamports)}</strong></p>
           <p className="os-t-caption">Includes {value.checked.computeBudget.priorityFeeLamports} lamports in priority fees. Execution costs are separate.</p>

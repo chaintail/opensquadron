@@ -3,7 +3,6 @@
  * two checks the plan asks for (PLAN 3.3): the spending limits that name the key, which are removed in
  * the same proposal, and the approved proposals that stay approved.
  */
-import type { ReactNode } from "react";
 import { describe } from "@opensquadron/decode";
 import type { ConfigDecoded } from "@opensquadron/decode";
 import type { Address, ProposalView, SpendingLimitView } from "@opensquadron/contracts";
@@ -11,6 +10,8 @@ import { Glyph, ToneTag } from "@opensquadron/ui-web";
 import { amountText } from "../members/model.ts";
 import { W } from "../members/words.ts";
 import { proposalTitle } from "../proposals/Strip.tsx";
+import { detailHref } from "../proposals/model.ts";
+import { Link } from "../../app/index.ts";
 import { shorten } from "./model.ts";
 import type { ApprovedRow } from "./model.ts";
 import { C } from "./words.ts";
@@ -60,9 +61,15 @@ function limitWho(l: SpendingLimitView, nameOf: (key: Address) => string): strin
 
 /** Spending limits and approved proposals around a removal. */
 export function RemoveChecks({ limits, approved, proposals, nameOf, leaving }: { limits: readonly SpendingLimitView[]; approved: readonly ApprovedRow[]; proposals: readonly ProposalView[]; nameOf: (key: Address) => string; leaving: Address }) {
-  const title = (index: string): ReactNode => {
-    const p = proposals.find((x) => x.index === index);
-    return p ? proposalTitle(p) : null;
+  const byIndex = new Map(proposals.map((p) => [p.index, p]));
+  const review = (index: string) => {
+    const proposal = byIndex.get(index);
+    return proposal ? (
+      <Link className="wc-review os-t-label wc-row__main" to={detailHref(proposal.multisig, index, "active")}>
+        <span>Review #{index} {proposalTitle(proposal)}</span>
+        <Glyph name="right" />
+      </Link>
+    ) : <span className="wc-row__main">Proposal #{index}</span>;
   };
   return (
     <section className="wc-card os-card" aria-label={C.checksTitle} data-testid="wc-checks">
@@ -111,9 +118,7 @@ export function RemoveChecks({ limits, approved, proposals, nameOf, leaving }: {
           <ul className="wc-rows" data-testid="wc-approved">
             {approved.map((a) => (
               <li key={a.index} className="wc-row" data-testid={`wc-approved-${a.index}`} data-by-key={a.approvedByKey}>
-                <span className="os-t-label wc-row__main">
-                  <span className="os-t-mono-small">#{a.index}</span> {title(a.index)}
-                </span>
+                {review(a.index)}
                 {a.approvedByKey ? (
                   <ToneTag tone="review" glyph={null} testId={`wc-approved-${a.index}-by`}>
                     {C.approvedByKey}

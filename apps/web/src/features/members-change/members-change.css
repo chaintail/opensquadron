@@ -517,3 +517,57 @@
   height: 1em;
   width: 16ch;
 }
+
+/* The projected schedule is separate from the signed before/after values. */
+.wc-impact { overflow-wrap: anywhere; }
+.wc-impact :is(p, dl, dd) { margin: 0; }
+.wc-impact .os-t-caption, .wc-schedule dt { color: var(--color-text-secondary); }
+.wc-impact .wc-partial { color: var(--color-caution-text); }
+.wc-impact .wc-rows > li {
+  padding-bottom: var(--spacing-2);
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.wc-schedule, .wc-schedule > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-1);
+}
+.wc-schedule {
+  margin-top: var(--spacing-1);
+  gap: var(--spacing-2);
+}
+.wc-schedule dd { font-variant-numeric: var(--font-numeric); }
+.wc-review, .wc-impact summary {
+  min-height: var(--layout-touch-target);
+  cursor: pointer;
+  color: var(--color-you-base);
+}
+.wc-review {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  max-width: 100%;
+}
+.wc-review > span { min-width: 0; }
+.wc-review .os-glyph { flex: none; width: var(--layout-icon-small); }
+.wc-review:hover, .wc-impact summary:hover { text-decoration: underline; }
+.wc-review:focus-visible, .wc-impact summary:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--stroke-focus-offset);
+}
+.wc-impact summary {
+  box-sizing: border-box;
+  padding-block: var(--spacing-3);
+}
+.wc-impact-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-1) var(--spacing-3);
+  justify-content: space-between;
+}

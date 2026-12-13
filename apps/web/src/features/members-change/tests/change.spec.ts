@@ -20,6 +20,10 @@ const PAGE = "/src/features/members-change/tests/harness.html";
 const nbsp = (s: string) => s.replace(/ /g, " ");
 const APP_BAR = tokens.layout.appBar;
 
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+});
+
 async function open(page: Page, o: { case?: string; wallet?: string | null } = {}) {
   const wallet = o.wallet === undefined ? CONTROLLER : o.wallet;
   // The screen refuses a wallet answer without the fee payer's signature, as the sign sheet does.
@@ -180,7 +184,7 @@ test.describe("each change shows its before and after", () => {
     await open(page, { case: "rich" });
     await page.getByTestId("wc-kind-timelock").click();
     await page.getByTestId("wc-timelock-60").click();
-    await expect(page.getByTestId("wc-stale")).toContainText("3 are open now. Approved vault and batch transactions can still execute.");
+    await expect(page.getByTestId("wc-stale")).toContainText("3 open proposals in this read would become stale. Earlier active proposals stop taking approvals and earlier settings proposals can’t execute. Approved vault and batch proposals survive.");
   });
 });
 
@@ -207,6 +211,7 @@ test.describe("removing a member", () => {
     await expect(rows.nth(0)).toHaveAttribute("data-testid", "wc-approved-6");
     await expect(rows.nth(1)).toHaveAttribute("data-testid", "wc-approved-5");
     await expect(page.getByTestId("wc-approved-6-by")).toHaveText("Approved by this key");
+    await expect(page.getByTestId("wc-approved-6").getByRole("link")).toHaveAttribute("href", /\/proposals\/6\?tab=active$/);
     await expect(page.getByTestId("wc-approved-5-by")).toHaveCount(0);
     await expect(page.getByTestId("wc-approved-note")).toHaveText("They stay approved. Removing a key cancels nothing.");
 
@@ -217,7 +222,7 @@ test.describe("removing a member", () => {
     await expect(page.getByTestId("wc-action-3")).toHaveCount(0);
     await expect(page.getByTestId("wc-action-0-after")).toContainText("2 spending limits still name this key");
     await expect(page.getByTestId("wc-action-0-before")).toContainText("Treasurer has all permissions");
-    await expect(page.getByTestId("wc-stale")).toContainText("3 are open now.");
+    await expect(page.getByTestId("wc-stale")).toContainText("3 open proposals in this read would become stale.");
   });
 
   test("a key no limit names says so", async ({ page }) => {
@@ -388,6 +393,173 @@ test.describe("stops and states", () => {
     await page.goto(`${PAGE}?case=error`);
     await expect(page.getByTestId("wc-error")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("wc-error-retry")).toHaveText("Try again");
+  });
+});
+
+// Exercise the signed rules and the read-only preview independently.
+test.describe("change effects", () => {
+  const now = 1_796_385_600_000;
+  const oldEnd = new Date(now + 360_000).toISOString();
+
+  async function timing(page: Page, which = "timing", wallet: string | null = null) {
+    await page.clock.setFixedTime(now);
+    await open(page, { case: which + "&edit=timelock", wallet });
+    await expect(page.getByTestId("wc-kind-timelock")).toHaveAttribute("aria-checked", "true");
+  }
+
+  async function layout(page: Page) {
+    const check = await page.getByTestId("wc-impact").evaluate((panel) => {
+      const rect = panel.getBoundingClientRect();
+      const targets = [...panel.querySelectorAll("a, button, summary")]
+        .map(el => el.getBoundingClientRect()).filter(b => b.width > 0);
+      const rows = [...panel.querySelectorAll(".wc-schedule > div")].map(el => el.getBoundingClientRect())
+        .filter(b => b.height > 0);
+      const overlap = rows.some((a, i) => i > 0 && rows[i - 1]!.bottom > a.top) || targets.some((a, i) => targets.slice(i + 1).some(b =>
+        a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top));
+      return {
+        inside: rows.every(b => b.left >= rect.left && b.right <= rect.right) && rect.left >= 0 && rect.right <= window.innerWidth &&
+          targets.every(b => b.left >= rect.left && b.right <= rect.right),
+        reachable: targets.length >= 2 && targets.every(b => b.height >= 48),
+        spill: panel.scrollWidth > panel.clientWidth || document.documentElement.scrollWidth > window.innerWidth,
+        overlap,
+      };
+    });
+    expect(check).toEqual({ inside: true, reachable: true, spill: false, overlap: false });
+  }
+
+  test("zero and shorter waits compare a surviving approval and open its cancellation details by keyboard", async ({ page, isMobile }) => {
+    const palette = isMobile ? "dark" : "light";
+    await page.emulateMedia({ colorScheme: palette });
+    await timing(page);
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(palette);
+    const press = page.getByTestId("wc-timelock-0");
+    await page.getByTestId("wc-kind-timelock").focus();
+    await page.keyboard.press("Tab");
+    await expect(press).toBeFocused();
+    await page.keyboard.press("Space");
+    const panel = page.getByTestId("wc-impact");
+    await expect(panel).toHaveAttribute("data-coverage", "known");
+    await expect(panel).toContainText("2 approvals and the current wait of 10 min");
+    await expect(panel).toContainText("could run immediately");
+    await expect(panel).toContainText("may unlock sooner");
+    await expect(page.getByTestId("wc-timelock-zero")).toBeVisible();
+    const item = page.getByTestId("wc-wait-5");
+    await expect(item).toContainText("Still approved");
+    await expect(item).toContainText("1 of 2 votes to cancel");
+    await expect(item).toContainText("No wait left");
+    await expect(item.locator("time")).toHaveAttribute("datetime", oldEnd);
+    await expect(panel.getByRole("link", { name: "Review open proposals" })).toHaveAttribute("href", /\/proposals\?tab=active$/);
+    await layout(page);
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("wc-timelock-60")).toBeFocused();
+    await expect(page.getByTestId("wc-timelock-input")).toHaveValue("60");
+    await expect(item).toContainText("No wait left");
+    await expect(page.getByTestId("wc-create")).toHaveCount(0);
+    const input = page.getByTestId("wc-timelock-input");
+    await input.focus();
+    await page.keyboard.press("Tab");
+    const review = item.getByRole("link", { name: /Review #5/ });
+    await expect(review).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/proposals\/5\?tab=active$/);
+    await expect(page.getByTestId("s10-timing").locator("time")).toHaveAttribute("datetime", oldEnd);
+    await expect(page.getByTestId("s10-cancel-count")).toHaveText("1 of 2 votes to cancel");
+    expect(await sentCount(page)).toBe(0);
+  });
+
+  test("a longer wait uses the original approval, and lowering the threshold never cancels by itself", async ({ page, isMobile }) => {
+    if (isMobile) await page.setViewportSize({ width: 320, height: 680 });
+    await page.emulateMedia({ colorScheme: isMobile ? "light" : "dark" });
+    await timing(page);
+    await page.getByTestId("wc-timelock-3600").click();
+    const item = page.getByTestId("wc-wait-5");
+    await expect(item.locator("time").first()).toHaveAttribute("datetime", oldEnd);
+    await expect(item.locator("time").last()).toHaveAttribute("datetime", new Date(now + 3_360_000).toISOString());
+    await expect(page.getByTestId("wc-impact")).toContainText("cannot undo an execution");
+    await layout(page);
+    await page.getByTestId("wc-kind-threshold").click();
+    await page.getByTestId("wc-threshold-less").click();
+    await expect(item).toContainText("1 of 2 now, 1 of 1 after the change");
+    await expect(item).toContainText("another eligible vote");
+    await expect(item.locator("time")).toHaveAttribute("datetime", oldEnd);
+    await expect(page.getByTestId("wc-impact")).toContainText("never automatic");
+    await layout(page);
+    await page.getByTestId("wc-threshold-more").click();
+    await expect(page.getByTestId("wc-impact")).toHaveCount(0);
+    await page.getByTestId("wc-threshold-more").click();
+    await expect(item).toContainText("1 of 2 now, 1 of 3 after the change");
+    await expect(item).not.toContainText("another eligible vote");
+  });
+
+  test("a partial history is qualified and only the frozen rule and fees enter the hold review", async ({ page }) => {
+    await timing(page, "timing", CONTROLLER);
+    await page.getByTestId("wc-timelock-0").click();
+    await expect(page.getByTestId("wc-create")).toBeEnabled();
+    const panel = page.getByTestId("wc-impact");
+    await expect(panel).toHaveAttribute("data-coverage", "partial");
+    await expect(panel).toContainText("Other approvals may exist");
+    await expect(page.getByTestId("wc-wait-5")).toContainText("No wait left");
+    await layout(page);
+    await page.getByTestId("wc-create").click();
+    await expect(page.getByTestId("wc-hold")).toHaveAccessibleName("Hold to create");
+    await expect(page.getByTestId("wc-sign-rule")).toContainText("current wait of 10 min");
+    await expect(page.getByTestId("wc-sign-rule")).toContainText("could run immediately");
+    await expect(page.getByTestId("wc-cost")).toContainText("0.002005 SOL");
+    await expect(page.getByTestId("wc-cost")).toContainText(CONTROLLER);
+    await expect(page.getByRole("dialog").getByText(/Review #5/)).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("wc-hold")).toHaveCount(0);
+    expect(await sentCount(page)).toBe(0);
+  });
+
+  test("unsafe input stays visible, an inconsistent delay never appears as an empty history", async ({ page }) => {
+    await timing(page, "timing-inconsistent", CONTROLLER);
+    const input = page.getByTestId("wc-timelock-input");
+    for (const value of ["-1", "1.5", "1e3", "7776001"]) {
+      await input.fill(value);
+      await expect(input).toHaveValue(value);
+      await expect(input).toHaveAttribute("aria-invalid", "true");
+      await expect(input).toHaveAccessibleDescription(/whole seconds/);
+      await expect(page.getByTestId("wc-create")).toBeDisabled();
+      await expect(page.getByTestId("wc-impact")).toHaveCount(0);
+    }
+    await input.fill("0");
+    await expect(page.getByTestId("wc-impact")).toHaveAttribute("data-coverage", "partial");
+    await expect(page.getByTestId("wc-wait-5")).toHaveCount(0);
+    await expect(page.getByTestId("wc-impact")).not.toContainText("No approved");
+    await expect(page.getByTestId("wc-impact").getByRole("button", { name: "Refresh" })).toBeVisible();
+    expect(await sentCount(page)).toBe(0);
+  });
+
+  test("older reads withhold estimates until refreshed and more approvals are keyboard accessible", async ({ page }) => {
+    await timing(page, "timing-more");
+    await page.getByTestId("wc-timelock-60").click();
+    const panel = page.getByTestId("wc-impact");
+    await expect(panel.locator("li:visible")).toHaveCount(3);
+    const more = panel.locator("summary");
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.locator("li:visible")).toHaveCount(4);
+    await layout(page);
+    await page.clock.setFixedTime(now + 120_000);
+    await page.getByTestId("wc-timelock-input").fill("180");
+    await expect(panel).toHaveAttribute("data-coverage", "unknown");
+    await expect(panel.locator("time")).toHaveCount(0);
+    await expect(panel).toContainText("Waits unavailable");
+    await expect(page.getByTestId("wc-stale")).toHaveCount(0);
+    await page.getByTestId("wc-error-retry").click();
+    await expect(panel).toHaveAttribute("data-coverage", "known");
+    await expect(page.getByTestId("wc-wait-5")).toBeVisible();
+  });
+
+  test("missing reads or disagreement never create an assurance about timing", async ({ page }) => {
+    await timing(page, "timing-disagree");
+    await expect(page.getByTestId("wc")).toHaveAttribute("data-state", "error");
+    await expect(page.getByTestId("wc-error")).toBeVisible();
+    await expect(page.getByTestId("wc-timelock-input")).toBeDisabled();
+    await expect(page.getByTestId("wc-timelock-0")).toBeDisabled();
+    await expect(page.getByTestId("wc-impact")).toHaveCount(0);
+    expect(await sentCount(page)).toBe(0);
   });
 });
 

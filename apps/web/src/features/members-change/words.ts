@@ -38,7 +38,7 @@ export const C = {
   newTimeLock: "New time lock",
   seconds: "Seconds",
   sameTimeLock: "That is the time lock now.",
-  noWait: "With no wait, an approved proposal can execute immediately.",
+  noWait: "With zero delay, a member with Execute can act as soon as a vault proposal is approved.",
   badSeconds: "Enter 0 to 7,776,000 whole seconds (90 days).",
 
   // rent collector
@@ -62,9 +62,9 @@ export const C = {
   anyAddress: "Any address",
   approvedTitle: "Approved proposals that stay",
   approvedNote: "They stay approved. Removing a key cancels nothing.",
-  approvedNone: "No approved proposal is waiting.",
+  approvedNone: "No approved vault or batch proposals in this read.",
   approvedByKey: "Approved by this key",
-  stale: (open: number) => `This change makes earlier proposals stale. ${open} ${open === 1 ? "is" : "are"} open now. Approved vault and batch transactions can still execute.`,
+  stale: (open: number) => `${open} open ${open === 1 ? "proposal" : "proposals"} in this read would become stale. Earlier active proposals stop taking approvals and earlier settings proposals can’t execute. Approved vault and batch proposals survive.`,
 
   // create
   create: "Create proposal",
