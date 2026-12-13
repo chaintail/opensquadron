@@ -56,6 +56,18 @@ private fun TransferProposal.amountLabel(raw: String = totalRaw): String {
     return "${row.exact} ${row.name}"
 }
 
+private fun TransferProposal.lineLabel(index: Int) =
+    if (additional?.repeatedRequest == null) "Recipient ${index + 1}" else "Payment ${index + 1}"
+
+private fun TransferProposal.repeatedRecipient(index: Int): String? {
+    val line = payments[index]
+    val previous = payments.take(index)
+    val same = previous.indexOfFirst { it.recipient == line.recipient && it.amountRaw == line.amountRaw }
+    if (same >= 0) return "Same amount and recipient as payment ${same + 1}."
+    val owner = previous.indexOfFirst { it.recipient == line.recipient }
+    return if (owner >= 0) "Same recipient as payment ${owner + 1}." else null
+}
+
 @Composable
 internal fun Review(
     review: TransferReview,
@@ -116,12 +128,7 @@ internal fun Review(
                 Text("${i + 1}. ${p.amountLabel(line.amountRaw)}", Modifier.testTag("s07-line-${i + 1}"),
                     style = MaterialTheme.typography.titleLarge)
             }
-            val previous = p.payments.take(i).indexOfFirst { it.recipient == line.recipient }
-            if (previous >= 0) {
-                val exact = p.payments.take(i).indexOfFirst { it.recipient == line.recipient && it.amountRaw == line.amountRaw }
-                Message(if (exact >= 0) "Same amount and recipient as payment ${exact + 1}."
-                    else "Same recipient as payment ${previous + 1}.")
-            }
+            p.repeatedRecipient(i)?.let { Message(it) }
             if (name != null) Text(name, style = MaterialTheme.typography.titleMedium)
             else ToneTag(TagTone.Review, "Unsaved recipient")
             val suffix = if (i == 0) "" else "-${i + 1}"
@@ -177,7 +184,7 @@ internal fun Review(
                 KeyText(token.program, full = true)
             }
             Text("Raw amount · ${p.totalRaw}")
-            if (multi) p.payments.forEachIndexed { i, line -> Note("Recipient ${i + 1} · ${line.amountRaw} units") }
+            if (multi) p.payments.forEachIndexed { i, line -> Note("${p.lineLabel(i)} · ${line.amountRaw} units") }
             Note("Vault message SHA-256")
             KeyText(p.intent().payloadHash, full = true)
             source?.let {
@@ -256,7 +263,8 @@ private fun Record(attempt: PendingTransfer, confirmedSignature: Boolean) {
         Note("Vault ${p.vaultIndex} · Solana mainnet")
         Text(p.amountLabel(), style = MaterialTheme.typography.titleLarge)
         p.payments.forEachIndexed { i, line ->
-            Note(if (p.payments.size == 1) "Recipient" else "Recipient ${i + 1} · ${p.amountLabel(line.amountRaw)}")
+            Note(if (p.payments.size == 1) "Recipient" else "${p.lineLabel(i)} · ${p.amountLabel(line.amountRaw)}")
+            p.repeatedRecipient(i)?.let { Message(it) }
             KeyText(line.recipient, full = true)
             if (p.asset is TransferAsset.Token) {
                 Note("Destination token account")
