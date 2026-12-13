@@ -319,6 +319,11 @@ export class Transport {
           }
           if ((error instanceof RpcError || error instanceof HttpError) && !error.retryable) throw error;
           failure = error;
+          // A display query can schedule a new read at retryAt. Don't spend the
+          // ordinary 100/200 ms retries on an endpoint that just said to wait.
+          // Continue to independent providers, or surface the wait when pinned.
+          if (this.#projectionReads && error instanceof RateLimitedError && (error.retryAfterMs ?? 0) > 0
+              && method !== 'sendTransaction' && method !== 'simulateTransaction') break;
           if (attempt < this.#retries) await sleepAbortable(this.#delay * 2 ** attempt, signal);
         }
       }

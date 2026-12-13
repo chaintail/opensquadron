@@ -88,7 +88,12 @@ differ. It returns `{ ok: true, domains }` or `{ ok: false, problem }` with
 read would refuse.
 
 Ordinary reads retry network errors, HTTP 408/429/5xx and transient node errors,
-then try the next provider. Malformed JSON or invalid batch IDs move directly to
+then try the next provider. Display readers with `projectionReads: true` skip
+the remaining retries on an endpoint that returns HTTP 429 with a positive
+`Retry-After`. An unpinned read may still try the next provider. A pinned read
+reports `RateLimitedError.retryAt` to its caller. The transport schedules no
+background read. Absent, invalid or elapsed waits retain the ordinary retry budget.
+Malformed JSON or invalid batch IDs move directly to
 the next provider without retrying the malformed provider. Pinned calls reject
 protocol errors immediately. Invalid requests, authorization errors and
 transaction errors do not trigger failover. Simultaneous reads batch in one
