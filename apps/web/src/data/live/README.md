@@ -78,7 +78,11 @@ a fresh device-side read and its own simulation and hold-to-confirm gates.
 
 SQ-01's `innerMessageB64` uses the SDK's compact message encoding. Vault messages decode locally
 with verified lookup tables and token metadata. Config actions decode against a fresh squadron
-snapshot. The batch view retains the chain receipts and an explicit warning. No simulation is inferred.
+snapshot. Batch detail reads up to five ordered transactions at a time. Each page pins the
+multisig, proposal, batch progress and item addresses to the same read, including ephemeral signer
+derivations. A closed item, changed parent or bad receipt withholds that page. Each member has
+its own message, decoded actions and flags. The display cannot vote on or execute a batch.
+No simulation is inferred.
 
 A strict history read includes every discovered proposal. The optional `maxProposalPages` setting
 limits strict archive reads in groups of fifty, including the whole last page. Browsing reads at
