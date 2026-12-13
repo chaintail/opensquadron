@@ -172,6 +172,16 @@ internal fun Welcome(
     }
 }
 
+/** Local alerts observe a bounded sample. It cannot prove the absence of older votes. */
+internal fun recentProposalSummary(proposals: List<opensquadron.chaincore.model.ProposalView>): String {
+    val count = proposals.count { LiveRepositories.isPendingProposal(it) }
+    return when {
+        proposals.isEmpty() -> "No recent results. Check Proposals for earlier votes."
+        count == 0 -> "Checked ${proposals.size} recent proposals. Earlier votes may still need you."
+        else -> "$count pending in the latest ${proposals.size} results. Check Proposals for earlier votes."
+    }
+}
+
 @Composable
 private fun SquadronRow(
     entry: SavedSquadron,
@@ -196,9 +206,7 @@ private fun SquadronRow(
                     return@withPermit
                 }
                 is RepositoryResult.Success -> {
-                    val count = proposals.value.count { LiveRepositories.isPendingProposal(it) }
-                    pending = if (proposals.value.isEmpty()) "No proposals returned"
-                    else "$count pending · ${proposals.value.size} checked"
+                    pending = recentProposalSummary(proposals.value)
                     LocalAlerts(context).refresh(entry.address, proposals.value, result.identity.slot)
                 }
                 else -> pending = "Pending count unavailable"
