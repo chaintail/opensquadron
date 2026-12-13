@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { multisigPda } from "@opensquadron/txcheck";
+import { FOUNDER, SECOND, THIRD } from "../../create/e2e/constants.ts";
 import { expectReadable } from "../../../../e2e/support/readability.ts";
 
 const harness = "/src/features/overview/tests/harness.html";
@@ -180,6 +182,105 @@ test("watching a creator cannot reveal their swap and a device receipt makes no 
   await expect(page.getByTestId("resume-swap")).toHaveCount(0);
   await expect(page.getByTestId("resume-send")).toContainText("Proposal #32");
   await expect(page.getByTestId("resume-local")).not.toContainText(/you|sent|paid|confirmed|failed/i);
+});
+
+const created = multisigPda(SECOND);
+const creationKey = "opensquadron.creation.v1.mainnet-beta." + FOUNDER;
+const creation = {
+  network: "mainnet-beta", creator: FOUNDER, multisig: created, createKey: SECOND, signature,
+  lastValidBlockHeight: 200, slot: 10, label: "Private label",
+};
+
+async function visitCreation(page: Page) {
+  await page.evaluate(next => {
+    history.pushState(null, "", "/s/" + next);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, created);
+  await expect(page).toHaveURL("/s/" + created);
+}
+
+test("watching the exact founder address never reveals a creation receipt", async ({ page }) => {
+  await open(page, { [creationKey]: JSON.stringify(creation), "opensquadron.watch.v1": FOUNDER }, "watch");
+  await expect(page.getByTestId("s05-needs")).toContainText("Watching only");
+  await visitCreation(page);
+  await expect(page.getByTestId("resume-local")).toHaveCount(0);
+  expect(await page.evaluate(key => localStorage.getItem(key), creationKey)).toBe(JSON.stringify(creation));
+});
+
+test("a creation receipt opens the existing review at /create and survives Back when the squadron is unreadable", async ({ page, isMobile }) => {
+  const early: string[] = [];
+  page.on("request", request => {
+    if (request.method() === "POST" || /\/create\/(engine|recovery|send|CreateScreen)\.tsx?/.test(request.url())) early.push(request.method());
+  });
+  const value = JSON.stringify(creation);
+  await open(page, { [creationKey]: value, [settings]: JSON.stringify(pair) }, "unread&wallet=" + FOUNDER);
+  const link = page.getByTestId("resume-create");
+  await expect(link).toHaveCount(0);
+  await visitCreation(page);
+  await expect(page.getByTestId("s05-error")).toBeVisible();
+  await expect(link).toHaveAttribute("href", "/create");
+  await expect(link).toContainText("Squadron creation");
+  await expect(link).toContainText("Saved here. Status unknown.");
+  await expect(link).toContainText("Review setup");
+  for (const text of [signature, FOUNDER, creation.label, SECOND, created]) expect(await link.evaluate(el => el.outerHTML)).not.toContain(text);
+  const group = page.getByTestId("resume-local");
+  for (const width of isMobile ? [390, 320] : [1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    expect((await expectReadable(group)).targets).toBe(1);
+    expect(await group.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+  expect(early).toEqual([]);
+  if (isMobile) await link.tap();
+  else {
+    await link.focus();
+    await page.keyboard.press("Enter");
+  }
+  await expect(page).toHaveURL(/\/create$/);
+  const review = page.getByTestId("s04-pending");
+  await expect(review).toContainText(creation.label, { timeout: 20_000 });
+  await expect(review.getByTestId("s04-result-address")).toContainText(created);
+  await expect(review.getByTestId("s04-check-status")).toBeEnabled();
+  await expect(page.getByTestId("s04-create")).toHaveCount(0);
+  expect(await page.evaluate(key => localStorage.getItem(key), creationKey)).toBe(value);
+  await page.goBack();
+  await expect(link).toBeVisible();
+  await page.evaluate(key => {
+    localStorage.removeItem(key);
+    window.dispatchEvent(new Event("pageshow"));
+  }, creationKey);
+  await expect(group).toHaveCount(0);
+});
+
+test("a creation receipt requires the current wallet, matching network and the actual derived address", async ({ page }) => {
+  const key = creationKey.replace("mainnet-beta", "devnet");
+  const value = JSON.stringify({ ...creation, network: "devnet" });
+  const wrongPda = JSON.stringify({ ...creation, createKey: THIRD });
+  await open(page, { [creationKey]: wrongPda, [key]: value }, "unread&wallet=" + FOUNDER);
+  await visitCreation(page);
+  const link = page.getByTestId("resume-create");
+  await expect(link).toHaveCount(0);
+  const tab = await sibling(page);
+  await tab.evaluate(k => localStorage.setItem(k, JSON.stringify({ network: "devnet" })), settings);
+  await expect(link).toBeVisible();
+  await link.click();
+  const review = page.getByTestId("s04-pending");
+  await expect(review).toContainText("Devnet", { timeout: 20_000 });
+  await expect(review.locator('a[href="/settings"]')).toBeVisible();
+  await expect(review.getByTestId("s04-check-status")).toHaveCount(0);
+  await page.goBack();
+  await expect(link).toBeVisible();
+  await page.evaluate(next => window.__s05.changeAccount!(next), THIRD);
+  await expect(link).toHaveCount(0);
+  await page.evaluate(next => window.__s05.changeAccount!(next), FOUNDER);
+  await expect(link).toBeVisible();
+  await tab.evaluate(k => localStorage.removeItem(k), key);
+  await expect(link).toHaveCount(0);
+  await tab.evaluate(({ key, value }) => localStorage.setItem(key, value), { key, value });
+  await expect(link).toBeVisible();
+  await page.evaluate(next => window.__s05.changeAccount!(next, true), THIRD);
+  await expect(link).toHaveCount(0);
+  expect(await page.evaluate(key => localStorage.getItem(key), creationKey)).toBe(wrongPda);
+  await tab.close();
 });
 
 for (const colorScheme of ["dark", "light"] as const) test(`one readable local group handles two records at every width in ${colorScheme}`, async ({ page, isMobile }) => {
