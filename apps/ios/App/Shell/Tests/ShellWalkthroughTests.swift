@@ -203,7 +203,9 @@ final class ShellWalkthroughTests: XCTestCase {
                 try saveShot(window: window, name: "09-sign-sheet-holding-\(mode)", to: outputDir)
 
                 // 10. Sign sheet done (complete real Ed25519 sign + verify + send -> Approved)
-                ProposalsStore.shared.debugHoldProgressOverride = nil
+                // Keep the preview mounted until the real confirmation replaces
+                // the footer. Clearing it before the await briefly mounts a new
+                // idle DragGesture and discards it in the same update.
                 await controller.confirmHold()
                 guard case .done = controller.phase else {
                     XCTFail("Expected real S11 confirmHold to finish in .done for \(mode), got \(controller.phase)")
@@ -212,9 +214,18 @@ final class ShellWalkthroughTests: XCTestCase {
                 try await Task.sleep(nanoseconds: 500_000_000)
                 try saveShot(window: window, name: "10-sign-sheet-done-\(mode)", to: outputDir)
 
-                // Dismiss sheet cleanly before tearing down window
+                // Complete both transitions in the live window. SwiftUI's
+                // sheet and pushed detail own separate gesture recognizers.
+                ProposalsStore.shared.debugHoldProgressOverride = nil
                 ProposalsStore.shared.debugPresentedSignRequest = nil
-                try await Task.sleep(nanoseconds: 600_000_000)
+                for _ in 0..<60 {
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    if window.rootViewController?.presentedViewController == nil { break }
+                }
+                XCTAssertNil(window.rootViewController?.presentedViewController, mode)
+                nav.back()
+                try await Task.sleep(nanoseconds: 850_000_000)
+                XCTAssertTrue(nav.paths["proposals"]?.isEmpty == true, mode)
             }
         }
 
@@ -255,6 +266,7 @@ final class ShellWalkthroughTests: XCTestCase {
         host.view.backgroundColor = dark ? .black : .systemBackground
 
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let previous = scene?.windows.first(where: \.isKeyWindow)
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: CGRect(origin: .zero, size: size))
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.backgroundColor = dark ? .black : .systemBackground
@@ -263,8 +275,10 @@ final class ShellWalkthroughTests: XCTestCase {
         window.makeKeyAndVisible()
 
         defer {
+            window.endEditing(true)
             window.isHidden = true
             window.rootViewController = nil
+            previous?.makeKey()
         }
 
         try await body(window)
