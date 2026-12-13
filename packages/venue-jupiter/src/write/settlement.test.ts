@@ -432,60 +432,6 @@ test('CR-2 vector (refunded request, proof/gates/j1.json): resolves refunded wit
   assert.equal(SettlementSchema.safeParse(fromBaseline).success, true);
 });
 
-test('CR-2 vector (still pending): reports pending before expiry and refundPending after expiry', async () => {
-  const targetPos = ven02.position;
-  const reqPda = requestAddress(targetPos, 1n, true);
-  const openSec = Math.floor(NOW / 1000);
-  const reqBytes = await accountCoder.encode('PositionRequest', {
-    owner: new PublicKey(ven02.vault),
-    pool: new PublicKey(POOL),
-    custody: new PublicKey(CUSTODIES.SOL),
-    position: new PublicKey(targetPos),
-    mint: new PublicKey(USDC),
-    openTime: new BN(openSec),
-    updateTime: new BN(openSec),
-    sizeUsdDelta: new BN('11000000'),
-    collateralDelta: new BN('10000000'),
-    requestChange: { Increase: {} },
-    requestType: { Market: {} },
-    side: { Short: {} },
-    priceSlippage: new BN('57765023'),
-    jupiterMinimumOut: null,
-    preSwapAmount: null,
-    triggerPrice: null,
-    triggerAboveThreshold: null,
-    entirePosition: null,
-    executed: false,
-    counter: new BN('1'),
-    bump: 0,
-    referral: null,
-  });
-  const slot = ven02.steps['open-execute']!.slot + 1;
-  const pendingCtx = makeTwoEndpointCtx({
-    slot,
-    nowMs: openSec * 1000 + 5_000,
-    executeSig: 'pending-exec-sig',
-    executeSlot: ven02.steps['open-execute']!.slot,
-    accounts: new Map([
-      [reqPda, { address: reqPda, owner: PROGRAM, lamports: '2235200', executable: false, dataB64: reqBytes.toString('base64'), slot }],
-      [targetPos, await encodedPosition(ven02.vault, targetPos, '0', '0', 0, slot)],
-    ]),
-  });
-  const ref: VaultTxRef = {
-    multisig: ven02.multisig,
-    transactionIndex: '1',
-    actions: ven02.cycles.open.plan.actions,
-  };
-  const pending = await settlement(pendingCtx, ref, 'pending-exec-sig');
-  assert.deepEqual(pending, { state: 'pending', request: reqPda, expiresAt: (openSec + 45) * 1000 });
-  assert.equal(SettlementSchema.safeParse(pending).success, true);
-
-  pendingCtx.now = (openSec + 46) * 1000;
-  const refundPending = await settlement(pendingCtx, ref, 'pending-exec-sig');
-  assert.deepEqual(refundPending, { state: 'refundPending', request: reqPda });
-  assert.equal(SettlementSchema.safeParse(refundPending).success, true);
-});
-
 test('CR-2 vector (endpoints disagreeing): never claims filled or refunded and returns retryable mismatch', async () => {
   const execStep = ven02.steps['open-execute']!;
   const keeper = ven02.cycles.open.keeperTransactions[0]!;

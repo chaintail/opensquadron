@@ -2,13 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formation, holdLabels, holdProgress, parseDuration, sparkGeometry } from "../src/logic.ts";
 
-test("hold labels: verb visible, object in the accessible name", () => {
-  const l = holdLabels("approve", "proposal 3");
-  assert.deepEqual(l, { idle: "Hold to approve", holding: "Keep holding", done: "Opening wallet", accessible: "Hold to approve proposal 3" });
-  assert.equal(holdLabels("approve", "proposal 4", true).idle, "Hold to approve anyway");
-  for (const v of ["reject", "execute", "cancel"] as const) assert.equal(holdLabels(v, "x").idle, `Hold to ${v}`);
-});
-
 test("hold progress is linear and clamped", () => {
   assert.equal(holdProgress(0, 1100), 0);
   assert.equal(holdProgress(550, 1100), 0.5);

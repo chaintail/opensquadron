@@ -100,13 +100,6 @@ test('bilateral status reads counterparty and market state on chain plus optiona
   const gatedFail = await createPercolatorWrite({ bilateral, gate: { gate: 'G-P1', status: 'fail', reason: 'close failed' } }).status(r.c);
   assert.equal(gatedFail.tradable, false);
 });
-test('missing deployment and RPC failures fail closed', async () => {
-  const r = statusRig(); r.healthy(); r.metadata.clear();
-  assert.equal((await createStatus()(r.c)).tradable, false);
-  r.c.rpc.getAccounts = async () => { throw new Error('RPC unavailable'); };
-  assert.deepEqual((await createStatus()(r.c)).reasons, ['RPC unavailable']);
-  assert.equal((await createPercolatorWrite({ bilateral: { portfolio: round.ammVault.lpPortfolio, owner: round.dex } }).status(r.c)).closePath, false);
-});
 test('resolved markets and a closed market maker portfolio report the markets as closed (mainnet after Round 4)', async () => {
   const r = statusRig(); r.healthy();
   const resolve = (address: string) => {

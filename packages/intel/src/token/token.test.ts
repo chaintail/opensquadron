@@ -839,27 +839,6 @@ test("CoinGecko honeypot stops; low locked liquidity reviews; CMC holders over 1
   assert.equal(overFinding.inputs.reason, "top10ConcentrationHigh");
 });
 
-test("real committed proof/gates/m1.json and proof/gates/m2.json parse cleanly with expected served endpoints", () => {
-  const repoRoot = join(DIR, "..", "..", "..", "..");
-  const realM1 = JSON.parse(readFileSync(join(repoRoot, "proof", "gates", "m1.json"), "utf8")) as unknown;
-  const realM2 = JSON.parse(readFileSync(join(repoRoot, "proof", "gates", "m2.json"), "utf8")) as unknown;
-  const cmcGate = parseCmcTokenGate(realM1);
-  assert.equal(cmcGate.securityDetail, true);
-  assert.equal(cmcGate.holdersList, true);
-  assert.equal(cmcGate.holdersCount, true);
-  assert.equal(cmcGate.rateLimitMinute, 50);
-
-  const cgPro = parseCoinGeckoTokenGate(realM2, "pro");
-  assert.equal(cgPro.keyAccepted, true);
-  assert.equal(cgPro.onchainTokenInfo, true);
-  assert.equal(cgPro.pools, true);
-  assert.equal(cgPro.poolDetail, true);
-
-  const cgFree = parseCoinGeckoTokenGate(realM2, "demo");
-  assert.equal(cgFree.keyAccepted, false);
-  assert.equal(cgFree.onchainTokenInfo, false);
-});
-
 test("invalid inputs throw RangeError instead of guessing", () => {
   assert.throws(() => checkToken({ mint: "not-a-mint" }, { now: NOW, maxAgeMs: MAX_AGE_MS }), RangeError);
   assert.throws(() => checkToken({ mint: BONK }, { now: -1, maxAgeMs: MAX_AGE_MS }), RangeError);

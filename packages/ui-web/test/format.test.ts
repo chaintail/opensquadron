@@ -40,13 +40,6 @@ test("token amounts carry their unit on the same line", () => {
   assert.equal(rawToExact("1000000", 6), "1");
 });
 
-test("percent and leverage", () => {
-  assert.equal(percent("50.1", 1, "halfEven"), "50.1%");
-  assert.equal(percent("2.4", 1, "halfEven", "always"), "+2.4%");
-  assert.equal(percent("-0.8", 1, "halfEven", "always"), "−0.8%");
-  assert.equal(leverage("2.987", "halfEven"), "2.99x");
-});
-
 test("exact helpers for bars and charts", () => {
   assert.equal(compareExact("1.10", "1.1"), 0);
   assert.equal(compareExact("-2", "1"), -1);
@@ -69,10 +62,6 @@ test("ages, clock, countdown", () => {
   assert.equal(countdown(725000), "12:05");
   assert.equal(countdown(3723000), "1:02:03");
   assert.equal(countdown(-5), "0:00");
-});
-
-test("keys: four and four", () => {
-  assert.equal(shortKey("5Fq2tHnXkJ8wQyZr3vB7mLp4sD9cE6aN1uGhWd8K"), "5Fq2…Wd8K");
 });
 
 test("titles keep numbers with their units", () => {

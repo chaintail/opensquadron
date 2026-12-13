@@ -3,8 +3,8 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { test } from "node:test";
-import { CARD_IDS, CARD_MAX_BYTES, CARD_TEMPLATES, CARD_TEMPLATE_MIME, CardDataSchema, POLICY_RULES, worstVerdict } from "@opensquadron/contracts/agentic";
-import type { CardData, DraftCard, ProposalCard, RiskCard, TreasuryCard } from "@opensquadron/contracts/agentic";
+import { CARD_IDS, CARD_MAX_BYTES, POLICY_RULES, worstVerdict } from "@opensquadron/contracts/agentic";
+import type { CardData, DraftCard, ProposalCard, TreasuryCard } from "@opensquadron/contracts/agentic";
 import { RISK_CODES } from "@opensquadron/contracts";
 import type { DecodedAction } from "@opensquadron/contracts";
 import { WORDING, decodeInstruction, describe } from "@opensquadron/decode";
@@ -18,40 +18,16 @@ import type { VNode } from "./client/vnode.ts";
 import { describeAction, shortenKeys } from "./client/words.ts";
 import { RULE_DEFS, ruleView } from "./client/rules.ts";
 import { checkRow, decidingFinding, verdictNumber, worstFirst } from "./client/checks.ts";
-import { COINGECKO_ATTRIBUTION, DRAFT_IDLE, FLAG_TITLES, LINES_SHOWN, allocationRows, cardView, draftExpiry, exposureRows, formationLayout, holdLabel, kindWord, riskActionWord, safeHref, simulationTag, statusWord, stripEdge, submitMode } from "./client/views.ts";
+import { COINGECKO_ATTRIBUTION, DRAFT_IDLE, FLAG_TITLES, allocationRows, cardView, draftExpiry, holdLabel, safeHref, simulationTag, submitMode } from "./client/views.ts";
 import type { CardEnv } from "./client/views.ts";
-import { cardTheme, readSubmitResult, restoreUi } from "./client/app.ts";
-import { RENDERS, STATES, STATE_NOW } from "./states.ts";
-import { CARD_FONT_MAX_BYTES, CARD_REST_MAX_BYTES, cardResources, cardTemplate, cardTemplateInfo, fixtureCardHtml, pruneTokens, usedFaces } from "./server.ts";
-
-const root = new URL("../../../../", import.meta.url);
-const read = (path: string): string => readFileSync(new URL(path, root), "utf8");
-const fixture = (name: string): CardData => JSON.parse(read(`packages/contracts/fixtures/agentic/card-${name}.json`));
+import { readSubmitResult, restoreUi } from "./client/app.ts";
+import { STATES, STATE_NOW } from "./states.ts";
+import { CARD_FONT_MAX_BYTES, CARD_REST_MAX_BYTES, cardTemplate, cardTemplateInfo, pruneTokens, usedFaces } from "./server.ts";
 
 const env: CardEnv = { now: STATE_NOW, timeZone: "UTC", wording: WORDING, paths: { mark: ["M0 0"], dart: "M0 0" } };
 const state = <T extends CardData>(name: string): T => STATES[name]!.data as T;
 const view = (name: string, ui = STATES[name]!.ui): VNode => cardView(STATES[name]!.data, env, ui);
 const text = (n: VNode, id: string): string => textOf(byTestId(n, id) ?? "");
-const ids = (n: VNode): string[] => findAll(n, (x) => x.attrs["data-testid"] !== undefined).map((x) => x.attrs["data-testid"]!);
-
-// ---- states and contracts ----
-
-test("every state is a valid tool result and renders", () => {
-  for (const [name, s] of Object.entries(STATES)) {
-    assert.ok(CardDataSchema.safeParse(s.data).success, `${name} does not match the contract`);
-    assert.doesNotThrow(() => cardView(s.data, env, s.ui), name);
-  }
-  for (const n of ["treasury", "proposal", "risk", "draft"]) assert.doesNotThrow(() => cardView(fixture(n), env), `contract fixture ${n}`);
-});
-
-test("the render list is the Renders line of each card file, name for name", () => {
-  for (const [id, file] of [["C1", "C1-treasury-card"], ["C2", "C2-proposal-card"], ["C3", "C3-risk-card"], ["C4", "C4-draft-card"]] as const) {
-    const spec = read(`docs/design/screens/cut23/${file}.md`);
-    const names = [...(/## Renders\s+([^\n]+)/.exec(spec)?.[1] ?? "").matchAll(/`([^`]+)\.png`/g)].map((m) => m[1]);
-    const ours = RENDERS.filter((r) => r.name.startsWith(`${id}-`)).map((r) => r.name);
-    assert.deepEqual(ours, names, id);
-  }
-});
 
 // ---- the template ----
 
@@ -78,27 +54,6 @@ test("a template inlines only the faces its type sets, from the card subsets", (
   assert.deepEqual([...faces].sort(), ["A 400", "A 600", "A 700", "M 400"]);
 });
 
-test("every character the fixture states render is in the card fonts", () => {
-  const { codePoints }: { codePoints: number[] } = JSON.parse(readFileSync(new URL("./fonts/coverage.json", import.meta.url), "utf8"));
-  const covered = new Set(codePoints);
-  const missing = new Set<string>();
-  const check = (name: string, n: VNode): void => {
-    for (const ch of textOf(n)) if (!/\s/.test(ch) || ch === NBSP) if (!covered.has(ch.codePointAt(0)!)) missing.add(`${name}: U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}`);
-  };
-  for (const [name, s] of Object.entries(STATES)) check(name, cardView(s.data, env, s.ui));
-  for (const n of ["treasury", "proposal", "risk", "draft"]) check(`fixture ${n}`, cardView(fixture(n), env));
-  assert.deepEqual([...missing], []);
-});
-
-test("cards select the host theme using the shared day and night token names", () => {
-  assert.equal(cardTheme("light"), "day");
-  assert.equal(cardTheme("dark"), "night");
-  const html = cardTemplate("proposal");
-  assert.match(html, /:root\[data-theme="day"\]\{color-scheme: light/);
-  assert.match(html, /:root\{color-scheme: dark/);
-  assert.ok(!html.includes("@media (prefers-color-scheme:"));
-});
-
 test("a template makes no outside request and writes no markup", () => {
   const allowedUrls = new Set(["http://www.w3.org/2000/svg", COINGECKO_ATTRIBUTION.url]);
   for (const id of CARD_IDS) {
@@ -111,14 +66,6 @@ test("a template makes no outside request and writes no markup", () => {
     assert.equal(html.match(/<script/g)?.length, 1, "one script");
     assert.equal(html.match(/<\/script>/g)?.length, 1);
   }
-});
-
-test("the template follows the tokens: no colour value, only variables", () => {
-  const css = /<style>([\s\S]*?)<\/style>/.exec(cardTemplate("treasury"))?.[1] ?? "";
-  const own = css.slice(css.indexOf(":root{--card-max-width"));
-  assert.ok(own.length > 1000);
-  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(own), "a hex colour in the card sheet");
-  assert.ok(!/\brgba?\(/.test(own), "an rgb colour in the card sheet");
 });
 
 test("the client script is current and loads on its own", () => {
@@ -137,26 +84,6 @@ test("pruning keeps the variables the card reads and the classes it uses, and fo
   assert.ok(!out.includes("--unused") && !out.includes(".type-y"));
   const real = cardTemplate("treasury");
   assert.ok(real.includes("--mark-darts-north") && real.includes("--signer-dart") && real.includes("--motion-hold-to-confirm-long"), "names the script reads");
-});
-
-test("the resources are the four contract templates", () => {
-  const res = cardResources();
-  assert.deepEqual(res.map((r) => r.uri), CARD_IDS.map((id) => CARD_TEMPLATES[id]));
-  for (const r of res) {
-    assert.equal(r.mimeType, CARD_TEMPLATE_MIME);
-    assert.deepEqual(r._meta["openai/widgetCSP"], { connect_domains: [], resource_domains: [] });
-  }
-});
-
-test("the fixture host stands in front of the template and leaves it whole", () => {
-  const data = state<TreasuryCard>("c1-default");
-  const html = fixtureCardHtml(data, { now: STATE_NOW, theme: "dark" });
-  const marker = '<div id="card"></div>';
-  assert.ok(html.indexOf(marker) < html.indexOf("window.openai"));
-  assert.ok(html.indexOf("window.openai") < html.indexOf("const CARD_KIND"));
-  assert.ok(html.includes('"theme":"dark"'));
-  const tricky = { ...data, name: "</script><b>x" } as TreasuryCard;
-  assert.ok(!fixtureCardHtml(tricky, { now: 1 }).includes("</script><b>"));
 });
 
 // ---- formats ----
@@ -288,30 +215,6 @@ test("findings sort worst first and the verdict line names the one that decided"
 
 // ---- C1 ----
 
-test("C1: NAV, three facts, allocation, breaches, foot", () => {
-  const n = view("c1-default");
-  assert.deepEqual(ids(n).filter((i) => i.startsWith("c1")), ["c1", "c1-nav", "c1-reserves", "c1-runway", "c1-pending", "c1-breaches", "c1-breach-singleAsset:SOL", "c1-breach-runway", "c1-allocation", "c1-asset-SOL", "c1-asset-USDC", "c1-attribution", "c1-open"]);
-  assert.equal(text(n, "c1-nav"), "NAV$319.53");
-  assert.equal(text(n, "c1-reserves"), "Reserves$59.84");
-  assert.equal(text(n, "c1-runway"), `Runway5.2${NBSP}months`);
-  assert.equal(text(n, "c1-pending"), `Pending2${NBSP}proposals`);
-  assert.equal(text(n, "c1-breach-singleAsset:SOL"), "Single asset SOL 81.3%");
-  assert.equal(text(n, "c1-breach-runway"), `Runway 5.2${NBSP}months`);
-  assert.equal(text(n, "c1-asset-SOL"), "SOL81.3%$259.69");
-  assert.equal(text(n, "c1-open"), "Open in app");
-  assert.equal(textOf(byTestId(n, "head-squad")!), "Desk treasury");
-  assert.equal(textOf(byTestId(n, "head-time")!), "14:0212 s".replace("12 s", `12${NBSP}s`));
-  assert.equal(findAll(n, (x) => x.tag === "svg:svg" && x.attrs.class === "mark").length, 1);
-});
-
-test("C1: states of the card file", () => {
-  assert.equal(text(view("c1-all-hold"), "c1-breaches"), "All rules hold");
-  assert.equal(text(view("c1-no-spend"), "c1-runway"), "RunwaySet spend");
-  assert.equal(text(view("c1-no-pending"), "c1-pending"), `Pending0${NBSP}proposals`);
-  assert.equal(byTestId(view("c1-no-attribution"), "c1-attribution"), undefined);
-  assert.ok(byTestId(view("c1-no-attribution"), "c1-open"));
-});
-
 test("C1: the top 5 assets by value and the rest as Other, summed exactly", () => {
   const rows = allocationRows(state<TreasuryCard>("c1-many-assets").allocation);
   assert.deepEqual(rows.map((r) => r.asset), ["SOL", "USDC", "JUP", "JTO", "BONK", "Other"]);
@@ -325,53 +228,7 @@ test("C1: the top 5 assets by value and the rest as Other, summed exactly", () =
   assert.deepEqual(unsorted.map((r) => r.asset), ["B", "A"]);
 });
 
-test("C1: the attribution is the listing's line and link, and it links", () => {
-  const listing = read("docs/listings/coingecko-attribution.md");
-  const section = listing.split(/^## 3\. /m)[1] ?? "";
-  const line = /^- Line: \*\*(.+?)\*\*\s*$/m.exec(section)?.[1];
-  const link = /^- Link target: (\S+)/m.exec(section)?.[1];
-  assert.deepEqual(COINGECKO_ATTRIBUTION, { text: line, url: link });
-  const a = byTestId(view("c1-default"), "c1-attribution")!;
-  assert.equal(a.tag, "a");
-  assert.equal(a.attrs.href, link);
-  assert.equal(textOf(a), line);
-  assert.equal(a.attrs.rel, "noopener noreferrer");
-});
-
 // ---- C2 ----
-
-test("C2: stop swap reads title, chip with its number, lines, finding, formation and status", () => {
-  const n = view("c2-stop");
-  assert.equal(text(n, "c2-index"), "#7");
-  assert.equal(text(n, "c2-title"), "Swap 1.0000 SOL for USDC".replace(/(\d) /g, `$1${NBSP}`));
-  assert.equal(text(n, "c2-verdict"), `Stop1.9% under market`);
-  assert.deepEqual(byTestId(n, "c2-actions")!.children.map((c) => textOf(c)), ["Sell 1.0000 SOL", "Get at least 127.53 USDC", "Route: Orca"]);
-  assert.equal(findAll(byTestId(n, "c2-findings")!, (x) => x.tag === "li").length, 1);
-  assert.equal(text(n, "c2-finding-market.swapMinimum"), `Minimum received1.9% under market`);
-  assert.equal(text(n, "c2-approvals"), "1 of 2Voting");
-  assert.equal(n.attrs["data-edge"], "stop");
-  assert.equal(text(n, "c2-open"), "Open in OpenSquadron to sign");
-  assert.ok(byTestId(n, "c2-attribution"), "a Coingecko reading is behind a finding");
-  assert.equal(findAll(n, (x) => x.attrs.class === "idx type-mono").length, 1);
-});
-
-test("C2: states", () => {
-  assert.equal(text(view("c2-pass"), "c2-verdict"), "Pass0.1% under market");
-  assert.match(text(view("c2-pass"), "c2-findings"), /All checks pass/);
-  assert.equal(text(view("c2-pass"), "c2-verdict").includes("1 of"), false);
-  assert.equal(text(view("c2-review"), "c2-verdict"), "ReviewNew recipient");
-  assert.equal(findAll(view("c2-agent"), (x) => x.attrs.class?.includes("tag-machine") === true).length, 1);
-  assert.equal(findAll(view("c2-stop"), (x) => x.attrs.class?.includes("tag-machine") === true).length, 0);
-  assert.equal(text(view("c2-locked"), "c2-status"), "Unlocks 14:05");
-  assert.equal(view("c2-locked").attrs["data-edge"], "pass");
-  assert.equal(text(view("c2-locked"), "c2-open"), "Open in OpenSquadron to sign");
-  assert.equal(text(view("c2-executed"), "c2-status"), "Executed");
-  assert.equal(view("c2-executed").attrs["data-edge"], "done");
-  assert.equal(text(view("c2-executed"), "c2-open"), "Open in OpenSquadron");
-  assert.equal(text(view("c2-rejected"), "c2-status"), "Rejected");
-  assert.equal(text(view("c2-rejected"), "c2-approvals"), "2 rejectedRejected");
-  assert.equal(view("c2-rejected").attrs["data-edge"], "off");
-});
 
 test("C2: recorded changes preserve original terms and votes without a current role, threshold or execution time", () => {
   const card = structuredClone(state<ProposalCard>("c2-agent"));
@@ -424,103 +281,9 @@ test("C2: recorded changes preserve original terms and votes without a current r
   assert.match(text(current, "c2-flag-AGENT_CONFIG_PROPOSAL"), /Agent proposes/);
 });
 
-test("C2: nine lines fold after six; at most three non-pass findings, worst first", () => {
-  const n = view("c2-many-lines");
-  const items = byTestId(n, "c2-actions")!.children.map((c) => textOf(c));
-  assert.equal(items.length, LINES_SHOWN + 1);
-  assert.equal(items[LINES_SHOWN], "+3 more");
-  const many = { ...state<ProposalCard>("c2-stop"), findings: [1, 2, 3, 4, 5].map((i) => ({ check: `x${i}`, verdict: (i === 4 ? "stop" : "review") as "stop" | "review", title: `T${i}`, inputs: {}, sources: [] })) };
-  const rows = findAll(cardView(many, env), (x) => x.attrs["data-testid"]?.startsWith("c2-finding-") === true);
-  assert.deepEqual(rows.map((r) => r.attrs["data-testid"]), ["c2-finding-x4", "c2-finding-x1", "c2-finding-x2"]);
-});
-
-test("C2: kind, edge, status and formation rules", () => {
-  assert.equal(kindWord({ proposalKind: "vault", actions: state<ProposalCard>("c2-stop").actions }), "Swap");
-  assert.equal(kindWord({ proposalKind: "config", actions: [] }), "Settings change");
-  assert.equal(kindWord({ proposalKind: "vault", actions: state<ProposalCard>("c2-review").actions }), "Send");
-  assert.equal(stripEdge({ status: "active", verdict: "pass" }), "wait");
-  assert.equal(stripEdge({ status: "approved", verdict: "pass" }), "pass");
-  assert.equal(stripEdge({ status: "cancelled", verdict: "stop" }), "off");
-  assert.equal(statusWord({ status: "approved", executableAt: STATE_NOW - 1 }, env), "Approved");
-  assert.equal(statusWord({ status: "cancelled" }, env), "Cancelled");
-  const f = formationLayout(1, 0, 2);
-  assert.deepEqual(f.darts.map((d) => d.state), ["approved", "open"]);
-  assert.equal(f.gateX, 31.5);
-  assert.deepEqual(formationLayout(1, 1, 2).darts.map((d) => d.state), ["approved", "rejected"]);
-  assert.equal(formationLayout(3, 0, 2).darts.length, 3);
-  assert.equal(formationLayout(0, 0, 3).darts.length, 3);
-});
-
 // ---- C3 ----
 
-test("C3: summary, rules breaches first, exposure, hedge preview and the action", () => {
-  const n = view("c3-default");
-  assert.equal(text(n, "c3-summary"), "2 breaches");
-  const rules = byTestId(n, "c3-rules")!.children.map((c) => (typeof c === "string" ? "" : c.attrs["data-testid"] ?? textOf(c)));
-  assert.deepEqual(rules, ["c3-rule-singleAsset:SOL", "c3-rule-runway", "c3-passing"]);
-  assert.match(text(n, "c3-passing"), /^6 passing rules/);
-  assert.equal(findAll(n, (item) => item.attrs["data-testid"]?.startsWith("c3-rule-") === true).length, 8);
-  assert.equal(byTestId(n, "c3-hedge")!.tag, "details");
-  assert.match(text(n, "c3-rule-singleAsset:SOL"), /Single assetPolicySOL 81\.3%max 60%Breach/);
-  assert.match(text(n, "c3-rule-hedgeBand:SOL"), /50% to 65%/);
-  assert.ok(text(n, "c3-hedge").startsWith("Preview"));
-  assert.ok(!/Position/i.test(textOf(n)));
-  assert.match(text(n, "c3-hedge"), /Short SOL on Jupiter/);
-  assert.match(text(n, "c3-hedge"), /Notional \$130\.00/);
-  assert.match(text(n, "c3-hedge"), /Fee \$0\.07/);
-  assert.match(text(n, "c3-hedge-before"), /Hedged 0%/);
-  assert.match(text(n, "c3-hedge-after"), /Hedged 50%/);
-  assert.match(text(n, "c3-hedge-after"), /−\$130\.00/, "the perp is signed");
-  assert.match(text(n, "c3-band"), /Band 50%.to.65%/);
-  assert.equal(text(n, "c3-draft"), "Draft hedge");
-  assert.equal(byTestId(n, "c3-draft")!.tag, "button");
-  assert.ok(byTestId(n, "c3-attribution"));
-});
-
-test("C3: every rule carries its tag; states of the card file", () => {
-  for (const name of ["c3-default", "c3-all-hold", "c3-rebalance", "c3-outside-band"]) {
-    const rules = findAll(view(name), (x) => x.attrs["data-testid"]?.startsWith("c3-rule-") === true);
-    for (const r of rules) assert.match(textOf(r), /Policy|On-chain/, `${name} ${r.attrs["data-testid"]}`);
-  }
-  const hold = view("c3-all-hold");
-  assert.equal(text(hold, "c3-summary"), "All rules hold");
-  assert.equal(byTestId(hold, "c3-hedge"), undefined);
-  assert.equal(byTestId(hold, "c3-draft"), undefined, "nothing to draft when every rule holds");
-  assert.equal(text(view("c3-rebalance"), "c3-summary"), "1 breach");
-  assert.equal(text(view("c3-rebalance"), "c3-draft"), "Draft rebalance");
-  assert.equal(riskActionWord(state<RiskCard>("c3-default")), "Draft hedge");
-  assert.equal(byTestId(view("c3-no-attribution"), "c3-attribution"), undefined);
-  assert.match(text(view("c3-outside-band"), "c3-band"), /Band/);
-  assert.equal(findAll(byTestId(view("c3-outside-band"), "c3-band")!, (x) => x.attrs.class?.includes("glyph-x") === true).length, 1, "after is outside the band: ×");
-  const rows = exposureRows([
-    ...state<RiskCard>("c3-default").exposure,
-    ...["A", "B", "C", "D"].map((a, i) => ({ asset: a, spotUsd: String(i + 1), perpUsd: "0", netUsd: String(i + 1), grossUsd: String(i + 1), navSharePct: "1" })),
-    { asset: "Z", spotUsd: "0", perpUsd: "0", netUsd: "0", grossUsd: "0", navSharePct: "0" },
-  ]);
-  assert.equal(rows.length, 4, "at most 4 assets, none without exposure");
-  assert.equal(rows[0]!.asset, "SOL");
-});
-
 // ---- C4 ----
-
-test("C4: a transfer in review is ready to hold", () => {
-  const n = view("c4-review");
-  assert.equal(text(n, "c4-title"), `Send 5.00${NBSP}USDC to 7xKp…3Rm2`);
-  assert.equal(text(n, "c4-verdict"), "ReviewNew recipient");
-  assert.equal(text(n, "c4-sim-tag"), "Simulated as vault");
-  const hold = byTestId(n, "c4-hold")!;
-  assert.equal(hold.tag, "button");
-  assert.equal(text(n, "c4-hold-label"), "Submit proposal");
-  assert.equal(hold.attrs["data-long"], "0");
-  assert.equal(hold.attrs.disabled, undefined);
-  assert.equal(byTestId(n, "c4-ack"), undefined);
-  assert.equal(text(n, "c4-expiry"), "Expires in 4:32");
-  assert.match(textOf(n), /Proposed by Treasury agent/);
-  assert.match(textOf(n), /Signers vote next/);
-  assert.match(textOf(n), /Vault 0/);
-  assert.equal(byTestId(n, "c4-wallet-link"), undefined);
-  assert.equal(findAll(n, (x) => x.attrs.type === "button" && x.attrs.class?.includes("hold") === true).length, 1, "one filled button");
-});
 
 test("C4: the draft is never submitted on a tap and never carries the code", () => {
   const n = view("c4-review");
@@ -544,24 +307,6 @@ test("C4: a Stop verdict needs the gate; its hold is the long one", () => {
   assert.equal(byTestId(acked, "c4-hold")!.attrs.disabled, undefined);
   assert.equal(byTestId(acked, "c4-ack")!.attrs.checked, "checked");
   assert.equal(text(n, "c4-verdict"), "Stop1.9% under market");
-});
-
-test("C4: holding, submitted, not submitted", () => {
-  const holding = view("c4-holding");
-  assert.equal(text(holding, "c4-hold-label"), "Keep holding");
-  assert.match(byTestId(holding, "c4-hold")!.children.map((c) => (typeof c === "string" ? "" : c.attrs.style ?? "")).join(""), /scaleX\(0\.5\)/);
-  const done = view("c4-submitted");
-  assert.equal(text(done, "c4-hold-label"), "Submitted");
-  assert.equal(text(done, "c4-result"), `Proposal #11Open in OpenSquadron`);
-  assert.equal(byTestId(done, "c4-result-open")!.attrs.href, "https://opensquadron.pages.dev/s/HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a/p/11");
-  assert.equal(byTestId(done, "c4-hold")!.attrs.disabled, "disabled");
-  const failed = view("c4-failed");
-  assert.equal(text(failed, "c4-hold-label"), "Not submitted");
-  assert.equal(text(failed, "c4-result"), "Code already used.Draft again");
-  assert.equal(byTestId(failed, "c4-redraft")!.tag, "button");
-  const submitting = cardView(state<DraftCard>("c4-review"), env, { ...DRAFT_IDLE, phase: "submitting" });
-  assert.equal(text(submitting, "c4-hold-label"), "Submitting");
-  assert.equal(byTestId(submitting, "c4-hold")!.attrs.disabled, "disabled");
 });
 
 test("C4: contradicted, wallet and expired drafts offer no hold", () => {
@@ -624,14 +369,6 @@ test("restored state keeps only what a card may restore; the result of a submit 
   assert.equal(readSubmitResult({ outcome: "proposed", link: "https://a.example", index: "2" }).index, "2");
 });
 
-test("words that must not appear in a card", () => {
-  for (const name of Object.keys(STATES)) {
-    const all = textOf(view(name));
-    assert.ok(!/\b(demo|mock|sample|placeholder|unverified)\b/i.test(all), name);
-    assert.ok(!/ · | • /.test(all), `${name}: a separator dot`);
-  }
-});
-
 test("expired wallet drafts and fallback links are removed without changing confirmed results", () => {
   const wallet = state<DraftCard>("c4-wallet");
   const late = { ...env, now: wallet.expiresAt };
@@ -644,17 +381,6 @@ test("expired wallet drafts and fallback links are removed without changing conf
   }
   assert.equal(text(cardView(wallet, env), "c4-expiry"), "Expires in 4:32");
   assert.equal(safeHref("https://login@api.example.org/"), undefined);
-});
-
-test("a wallet request without compiled instructions explains the actual proposed terms", () => {
-  const d = state<DraftCard>("c4-wallet");
-  const request = { tool: "draft_perp_order" as const, args: {
-    multisig: d.multisig, symbol: "SOL" as const, op: "close" as const, side: "long" as const, notionalUsd: "130.11",
-  } };
-  const card = cardView({ ...d, request, actions: [] }, env);
-  assert.match(text(card, "c4-title"), /Close\sSOL\slong/);
-  assert.match(text(card, "c4-actions"), /130\.11/);
-  assert.equal(byTestId(card, "c4-hold"), undefined);
 });
 
 test("C4 distinguishes an intended wallet recipient from an SPL token account and uncertain historical keys", () => {

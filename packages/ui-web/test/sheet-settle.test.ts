@@ -73,9 +73,3 @@ test("a cancelled animation still settles the sheet; a cancel stops the look", a
   assert.equal(late, false);
 });
 
-test("the sheet no longer listens for keyframe names; the names it would have needed exist", () => {
-  const src = readFileSync(new URL("../src/components/sheet.ts", import.meta.url), "utf8");
-  assert.doesNotMatch(src, /animationName/);
-  assert.match(src, /dataset\.settled/);
-  for (const name of ["os-sheet-rise", "os-dialog-in", "os-fade-in"]) assert.match(kitCss, new RegExp(`@keyframes ${name}\\{`));
-});

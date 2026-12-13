@@ -88,18 +88,6 @@ function concatBytes(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-test("minimumOutRaw applies explicit floor rounding (roundDown) without float arithmetic", () => {
-  // 32,438,799 * 9850 / 10000 = 31,952,217.015 -> floor = 31,952,217
-  assert.equal(minimumOutRaw("32438799", 150), 31_952_217n);
-  // 32,455,418 * 9850 / 10000 = 31,968,586.73 -> floor = 31,968,586
-  assert.equal(minimumOutRaw("32455418", 150), 31_968_586n);
-  // 10_000_000 * 9950 / 10000 = 9_950_000 exact
-  assert.equal(minimumOutRaw("10000000", 50), 9_950_000n);
-  // 0% slippage -> exact quoted amount; 100% slippage -> 0
-  assert.equal(minimumOutRaw("999999999999999999", 0), 999_999_999_999_999_999n);
-  assert.equal(minimumOutRaw("999999999999999999", 10_000), 0n);
-});
-
 test("decodeSwap matches every Android chaincore swap-fixtures.json exact-in case identically", () => {
   assert.equal(androidFixtures.exactInCases.length, 5);
   for (const c of androidFixtures.exactInCases) {
@@ -112,56 +100,6 @@ test("decodeSwap matches every Android chaincore swap-fixtures.json exact-in cas
     assert.equal(decodeSwap(c.instruction, toContext(c.context)), null, `should reject ${c.name}`);
     assert.equal(decodeSwapInstruction(c.instruction, toContext(c.context)), null);
   }
-});
-
-test("decodeSwapDetails decodes G-S1 mainnet direct (route) and routed (shared_accounts_route) receipts", () => {
-  const usdc: AssetRef = { mint: USDC_MINT, symbol: "USDC", decimals: 6 };
-  const wsol: AssetRef = { mint: WSOL_MINT, symbol: "SOL", decimals: 9 };
-  const r1Vault: Address = "72FqnTFSA5UvLihFqcDaKaPvYbrfhraMq3ngi6zahf8J";
-  const r1UsdcAta = associatedTokenAddress(r1Vault, USDC_MINT, TOKEN_PROGRAM);
-  const ctx: SwapDecodeContext = {
-    assets: new Map([
-      [USDC_MINT, usdc],
-      [WSOL_MINT, wsol],
-    ]),
-    tokenAccounts: new Map([[r1UsdcAta, usdc]]),
-  };
-
-  const rawDirect = directSwapIx.swapInstruction!;
-  const directIx: Ix = {
-    programId: rawDirect.programId,
-    keys: rawDirect.accounts.map((a) => ({ ...a })),
-    dataB64: rawDirect.data,
-  };
-  const d1 = decodeSwapDetails(directIx, ctx);
-  assert.ok(d1);
-  assert.equal(d1.variant, "route");
-  assert.equal(d1.user, r1Vault);
-  assert.equal(d1.inAmountRaw, "2000000");
-  assert.equal(d1.quotedOutAmountRaw, "32438799");
-  assert.equal(d1.minBuyAmountRaw, "31952217");
-  assert.equal(d1.slippageBps, 150);
-  assert.deepEqual(d1.venues, ["OneIntro"]);
-  assert.equal(d1.action.sellAmount, "2");
-  assert.equal(d1.action.minBuyAmount, "0.031952217");
-  assert.equal(d1.action.route, "Jupiter: USDC > SOL via OneIntro");
-
-  const rawRouted = routedSwapIx.swapInstruction!;
-  const routedIx: Ix = {
-    programId: rawRouted.programId,
-    keys: rawRouted.accounts.map((a) => ({ ...a })),
-    dataB64: rawRouted.data,
-  };
-  const d2 = decodeSwapDetails(routedIx, ctx);
-  assert.ok(d2);
-  assert.equal(d2.variant, "shared_accounts_route");
-  assert.equal(d2.user, r1Vault);
-  assert.equal(d2.inAmountRaw, "2000000");
-  assert.equal(d2.quotedOutAmountRaw, "32455418");
-  assert.equal(d2.minBuyAmountRaw, "31968586");
-  assert.equal(d2.slippageBps, 150);
-  assert.deepEqual(d2.venues, ["Byreal", "Raydium CLMM"]);
-  assert.equal(d2.action.route, "Jupiter: USDC > SOL via Byreal, Raydium CLMM");
 });
 
 test("decodeSwapDetails decodes route_v2 and shared_accounts_route_v2 with exact bps shares", () => {

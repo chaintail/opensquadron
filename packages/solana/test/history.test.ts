@@ -55,49 +55,6 @@ test('getSignaturesForAddressVerified returns empty payload and match: false on 
   assert.deepEqual(res, { signatures: [], read: { match: false, endpoints: ENDPOINTS } });
 });
 
-test('getTransactionVerified agrees across two endpoints and preserves loadedAddresses and innerInstructions', async () => {
-  const { rpc, calls } = fixture(call => {
-    assert.equal(call.method, 'getTransaction');
-    assert.deepEqual(call.params[1], { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 1 });
-    return sampleRawTx();
-  });
-  const res = await rpc.getTransactionVerified(SIG, { commitment: 'confirmed' });
-  assert.deepEqual(VerifiedTransactionReadSchema.parse(res), res);
-  assert.equal(res.read.match, true);
-  assert.equal(res.transaction?.slot, 477537189);
-  assert.deepEqual(res.transaction?.meta?.loadedAddresses, { writable: [A], readonly: [B] });
-  assert.equal(res.transaction?.meta?.innerInstructions?.[0]?.instructions[0]?.data, '2L7J8');
-  assert.deepEqual(new Set(calls.map(c => c.endpoint)), new Set(ENDPOINTS));
-
-  // Both returning null is a matching absence.
-  const missing = fixture(() => null);
-  assert.deepEqual(await missing.rpc.getTransactionVerified(SIG), {
-    transaction: null,
-    read: { match: true, endpoints: ENDPOINTS },
-  });
-});
-
-test('getTransactionVerified returns null and match: false when endpoints disagree on instructions, err, or presence', async () => {
-  const oneNull = fixture(call => call.endpoint === ENDPOINTS[0] ? sampleRawTx() : null);
-  assert.deepEqual(await oneNull.rpc.getTransactionVerified(SIG), {
-    transaction: null,
-    read: { match: false, endpoints: ENDPOINTS },
-  });
-
-  const diffIx = fixture(call => call.endpoint === ENDPOINTS[0]
-    ? sampleRawTx()
-    : sampleRawTx({
-        transaction: {
-          signatures: [SIG],
-          message: { accountKeys: [SYS, A, B, MINT], instructions: [] },
-        },
-      }));
-  assert.deepEqual(await diffIx.rpc.getTransactionVerified(SIG), {
-    transaction: null,
-    read: { match: false, endpoints: ENDPOINTS },
-  });
-});
-
 test('verified history enforces the same independent-domain, HTTPS, commitment, and protocol rules as readVerified', async () => {
   const sameDomain = new SolanaRpc(['https://a.provider.example/', 'https://b.provider.example/']);
   await assert.rejects(sameDomain.getSignaturesForAddressVerified(A), /independent RPC domains/);

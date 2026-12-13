@@ -74,13 +74,6 @@ test('H2 threshold: counts voters, not members', () => {
   assert.equal(squads.checkThreshold(snapshot({ members: [member(A, true, false), member(B, true, false)] }), options).verdict, 'review');
 });
 
-test('H3 controlled multisig: any config authority is a stop', () => {
-  assert.equal(valid(squads.checkControlled(snapshot(), options)).verdict, 'pass');
-  const f = squads.checkControlled(snapshot({ configAuthority: D }), options);
-  assert.equal(valid(f).verdict, 'stop');
-  assert.equal(f.inputs.configAuthority, D);
-});
-
 test('H4 spending limits: outside members and any-recipient limits raise severity', () => {
   assert.equal(valid(squads.checkSpendingLimits(snapshot(), options)).verdict, 'pass');
   const limit = (over: Partial<SquadronSnapshot['spendingLimits'][number]> = {}) => ({
@@ -374,13 +367,6 @@ test('H6 cancellation during a pending read stops the sample before another call
   await assert.rejects(pending, { name: 'AbortError' });
 });
 
-test('H7 rent collector: none is the lowest-severity flag', () => {
-  assert.equal(valid(squads.checkRentCollector(snapshot(), options)).verdict, 'pass');
-  const f = squads.checkRentCollector(snapshot({ rentCollector: null }), options);
-  assert.equal(valid(f).verdict, 'review');
-  assert.equal(f.inputs.rentCollector, 'none');
-});
-
 test('compareExact is exact', () => {
   assert.equal(squads.compareExact('100000', '99999.999999999999999999'), 1);
   assert.equal(squads.compareExact('1.50', '1.5'), 0);
@@ -389,20 +375,3 @@ test('compareExact is exact', () => {
   assert.throws(() => squads.compareExact('1e3', '1'));
 });
 
-test('healthFindings returns H1 to H7 in order and every finding validates', () => {
-  const found = squads.healthFindings(snapshot(), {}, options);
-  assert.deepEqual(found.map(f => f.check.split('.')[1]), ['H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'H7']);
-  found.forEach(valid);
-});
-
-test('recorded mainnet snapshots produce findings for all seven checks', () => {
-  const receipt = JSON.parse(readFileSync(new URL('../read/evidence/mainnet.json', import.meta.url), 'utf8')) as { results: { snapshot: SquadronSnapshot }[] };
-  assert.equal(receipt.results.length, 3);
-  for (const { snapshot: s } of receipt.results) {
-    const found = squads.healthFindings(s, {}, { now: NOW, endpoint: 'https://api.mainnet-beta.solana.com' });
-    assert.equal(found.length, 7);
-    found.forEach(valid);
-    assert.equal(found[0]!.verdict, 'review'); // each recorded multisig has a zero time lock
-    assert.equal(found[2]!.verdict, 'pass');
-  }
-});

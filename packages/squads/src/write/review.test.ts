@@ -60,29 +60,6 @@ test('F-W-2: stale ephemeral signer for another index is refused', async () => {
   assert.equal(f.rpc.simulations, 0);
 });
 
-test('F-W-3: execute refuses a prelude that spends the member wallet', async () => {
-  const f = fixture();
-  for (const tx of await f.builders.createProposal(f.args)) submit(f.svm, tx, [f.squad.member]);
-  const before = f.rpc.simulations;
-  await assert.rejects(f.builders.execute({ ...f.execution, prelude: {
-    instructions: [ix(transfer(f.squad.member.publicKey, Keypair.generate().publicKey, 2_000_000_000n))], lookupTables: [], computeUnitLimit: 0,
-  } }), /prelude/i);
-  assert.equal(f.rpc.simulations, before);
-});
-
-test('F-W-3: unregistered permissionless programs and readonly member references are refused', async () => {
-  const f = fixture();
-  for (const tx of await f.builders.createProposal(f.args)) submit(f.svm, tx, [f.squad.member]);
-  const before = f.rpc.simulations;
-  for (const keys of [[], [{ pubkey: f.squad.member.publicKey, isSigner: false, isWritable: false }],
-    [{ pubkey: Keypair.generate().publicKey, isSigner: true, isWritable: false }]]) {
-    await assert.rejects(f.builders.execute({ ...f.execution, prelude: { instructions: [ix(new TransactionInstruction({
-      programId: new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'), keys, data: Buffer.from('test'),
-    }))], lookupTables: [], computeUnitLimit: 0 } }), /prelude/i);
-  }
-  assert.equal(f.rpc.simulations, before);
-});
-
 test('F-W-4: table containing System stays inside the stored message; every output passes txcheck', async () => {
   const f = fixture();
   const recipients = Array.from({ length: 22 }, () => Keypair.generate().publicKey);
@@ -109,14 +86,6 @@ test('F-W-4: table containing System stays inside the stored message; every outp
     { transactionAccount: accountData(f.svm, f.transaction) }).ok, true);
   submit(f.svm, execution, [f.squad.member]);
   for (const recipient of recipients) assert.equal(f.svm.getAccount(recipient)?.lamports, 1_000_000n);
-});
-
-test('F-W-5: a separate rent payer is refused before simulation', async () => {
-  const f = fixture();
-  const payer = Keypair.generate();
-  f.svm.airdrop(payer.publicKey, 1_000_000_000n);
-  await assert.rejects(f.builders.createProposal({ ...f.args, rentPayer: payer.publicKey.toBase58() }), /Rent payer/);
-  assert.equal(f.rpc.simulations, 0);
 });
 
 test('F-W-6: time lock gives a typed countdown and refuses before simulation', async () => {

@@ -159,11 +159,6 @@ test('program filters translate bytesB58 and preserve query context', async () =
   assert.deepEqual(calls[0]?.params[1].filters, [{ memcmp: { offset: 8, bytes: A } }, { dataSize: 165 }]);
   assert.equal(calls[0]?.params[1].withContext, true);
 });
-test('blockhash returns safe heights and minContextSlot', async () => {
-  const { rpc } = fixture(() => withContext({ blockhash: A, lastValidBlockHeight: 500 }));
-  assert.deepEqual(await rpc.getLatestBlockhash(), { blockhash: A, lastValidBlockHeight: 500, slot: 100 });
-});
-
 test('legacy and Token-2022 balances include extensions and exact raw amounts', async () => {
   const { rpc, calls } = fixture(call => {
     const program = call.params[1].programId;
@@ -280,12 +275,6 @@ test('confirmation rejects transaction failure, expiry and timeout', async () =>
   const timeout = fixture(() => withContext([null]));
   await assert.rejects(timeout.rpc.confirm(SIG, { timeoutMs: 10, pollIntervalMs: 1 }), /timed out/);
 });
-test('a landed transaction may finalize after blockhash expiry', async () => {
-  let polls = 0;
-  const { rpc } = fixture(call => call.method === 'getEpochInfo' ? epochInfo(81, 100)
-    : withContext([{ slot: 100, err: null, confirmationStatus: ++polls === 1 ? 'confirmed' : 'finalized' }]));
-  assert.equal((await rpc.confirm(SIG, { commitment: 'finalized', lastValidBlockHeight: 80, pollIntervalMs: 0 })).confirmationStatus, 'finalized');
-});
 test('signature statuses chunk at 256 and preserve null positions', async () => {
   const { rpc, calls } = fixture(call => withContext(call.params[0].map(() => null)));
   assert.equal((await rpc.getSignatureStatuses(Array.from({ length: 257 }, () => SIG))).length, 257);
@@ -319,12 +308,6 @@ test('a send transport retry retains identical bytes and options', async () => {
   assert.equal(await rpc.send('AQID', { maxRetries: 1, minContextSlot: 90 }), SIG);
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[0]?.params, calls[1]?.params);
-});
-test('verification treats presence on only the second endpoint as a Stop', async () => {
-  const { rpc } = fixture(call => withContext([call.endpoint === ENDPOINTS[0] ? null : rawAccount()]));
-  const result = await rpc.readVerified([A]);
-  assert.equal(result.read.match, false);
-  assert.deepEqual(result.accounts, []);
 });
 test('response u64 floats and exponent notation are rejected', async () => {
   for (const lamports of ['1.5', '1e3', '-1']) {

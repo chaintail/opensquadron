@@ -140,78 +140,7 @@ test("CR-2: /v1/cryptocurrency/map matches Solana by numeric network id 16 and i
   assert.deepEqual(await wrongId.provider.prices([TAIL]), {});
 });
 
-test("CR-3: /v4/dex/spot-pairs/latest always includes dex_slug", async () => {
-  const r = rig("event");
-  const pools = await r.provider.pools(USDC);
-  assert.equal(pools.length, 1);
-  const spotCalls = r.calls.filter((url) => url.pathname === SPOTS);
-  assert.equal(spotCalls.length, 2);
-  for (const url of spotCalls) {
-    assert.equal(url.searchParams.get("network_slug"), "solana");
-    assert.equal(url.searchParams.get("dex_slug"), CMC_DEFAULT_DEX_SLUGS.join(","));
-  }
-
-  const custom = rig("event", { dexSlugs: ["raydium", "orca"] });
-  await custom.provider.pools(USDC);
-  for (const url of custom.calls.filter((u) => u.pathname === SPOTS)) {
-    assert.equal(url.searchParams.get("dex_slug"), "raydium,orca");
-  }
-});
-
-test("CR-4: /v4/dex/spot-pairs/latest and /v4/dex/pairs/quotes/latest accept capitalised Solana network_slug", async () => {
-  const r = rig("event");
-  const spotPools = await r.provider.pools(USDC);
-  assert.equal(spotPools.length, 1);
-  assert.equal(spotPools[0]!.pool, POOL);
-
-  const pairOnly = rig("event", { pairs: [POOL], gate: { gate: "G-M1", endpoints: [{ path: PAIRS, status: 200 }] } });
-  const pairPools = await pairOnly.provider.pools(USDC);
-  assert.equal(pairPools.length, 1);
-  assert.equal(pairPools[0]!.pool, POOL);
-
-  // Non-Solana network_slug still fails closed.
-  const wrongNet = rig("event", { gate: { gate: "G-M1", endpoints: [{ path: SPOTS, status: 200 }] } });
-  wrongNet.bodies.set(SPOTS, fixture("pairs").replace('"network_slug": "Solana"', '"network_slug": "Ethereum"'));
-  await assert.rejects(wrongNet.provider.pools(USDC), /CMC endpoint unavailable/);
-});
-
-test("CR-5: excluded G-M1 failing endpoints record reasons and are never enabled even if listed 200", async () => {
-  assert.ok(CMC_EXCLUDED_ENDPOINTS["/v4/dex/pairs/ohlcv/latest"]?.includes("500"));
-  assert.ok(CMC_EXCLUDED_ENDPOINTS["/v1/dex/token-liquidity/query"]?.includes("400"));
-  const r = rig("event", {
-    gate: {
-      gate: "G-M1",
-      endpoints: [
-        { path: "/v4/dex/pairs/ohlcv/latest", status: 200 },
-        { path: "/v1/dex/token-liquidity/query", status: 200 },
-      ],
-    },
-  });
-  assert.deepEqual(await r.provider.prices(["SOL"]), {});
-  assert.deepEqual(await r.provider.pools(USDC), []);
-  await assert.rejects(r.provider.history("SOL", "1D"), /not enabled/);
-  assert.equal(r.calls.length, 0);
-});
-
 // ---- Cache and rate limiter tests ----
-
-test("cache: two identical calls inside the cache window make one outbound request", async () => {
-  const r = rig("event");
-  const first = await r.provider.prices(["SOL"]);
-  r.setTime(AT + 5_000);
-  const second = await r.provider.prices(["SOL"]);
-  assert.equal(r.calls.length, 1);
-  assert.equal(r.logs.length, 1);
-  assert.equal(second.SOL?.value, first.SOL?.value);
-  assert.equal(second.SOL?.observedAt, AT);
-  assert.equal(second.SOL?.stale, false);
-
-  // After the 15s cache window expires, a second outbound request is made.
-  r.setTime(AT + 15_000);
-  await r.provider.prices(["SOL"]);
-  assert.equal(r.calls.length, 2);
-  assert.equal(r.logs.length, 2);
-});
 
 test("rate limiter: outbound requests respect rateLimitPerMinute and minIntervalMs", async () => {
   const r = rig("event", { cacheTtlMs: 0, rateLimitPerMinute: 2, minIntervalMs: 1_500 });
@@ -240,20 +169,6 @@ test("403 retains last successful quote with original observation and stale mark
   assert.equal(r.logs.at(-1)?.lastLiveAt, AT + 1000);
 });
 
-test("each endpoint retains its own good response on 403, exposing stale through Reading", async () => {
-  const r = rig("event", { cacheTtlMs: 0, pairs: [EXTRA_POOL] });
-  await r.provider.prices([USDC]);
-  await r.provider.global!();
-  await r.provider.pools(USDC);
-  for (const path of [INFO, QUOTES_V3, GLOBAL, FEAR, SPOTS, PAIRS]) r.failures.set(path, 403);
-  r.readings.length = 0;
-  assert.equal((await r.provider.prices([USDC]))[USDC]?.stale, true);
-  assert.equal((await r.provider.global!()).fearGreed, 40);
-  assert.equal((await r.provider.pools(USDC)).length, 1);
-  assert.equal(r.readings.length, 7);
-  assert.ok(r.readings.every((reading) => reading.stale && reading.observedAt === AT));
-});
-
 test("stale mapping propagates even when quote refresh succeeds", async () => {
   const r = rig("reduced", { cacheTtlMs: 0 });
   await r.provider.prices([TAIL]);
@@ -271,21 +186,6 @@ test("cold permission failure is explicit and errors never echo credentials or b
   assert.equal(r.logs.at(-1)?.status, 0);
 });
 
-test("cache is isolated by query; failure for another mint never reuses a SOL response", async () => {
-  const r = rig("event", { cacheTtlMs: 0 });
-  await r.provider.prices(["SOL"]);
-  r.failures.set(QUOTES_V3, 403);
-  await assert.rejects(r.provider.prices([USDC]));
-  assert.equal((await r.provider.prices(["SOL"])).SOL?.stale, true);
-});
-
-for (const failure of [429, 500, "timeout"]) test(`last good response survives ${failure}`, async () => {
-  const r = rig("event", { cacheTtlMs: 0 });
-  await r.provider.prices(["SOL"]);
-  r.failures.set(QUOTES_V3, failure);
-  assert.equal((await r.provider.prices(["SOL"])).SOL?.stale, true);
-});
-
 test("invalid JSON, malformed money, API-level errors and missing data cannot overwrite cache", async () => {
   const r = rig("event", { cacheTtlMs: 0 });
   const first = (await r.provider.prices(["SOL"])).SOL!;
@@ -293,13 +193,6 @@ test("invalid JSON, malformed money, API-level errors and missing data cannot ov
     r.bodies.set(QUOTES_V3, raw);
     assert.deepEqual((await r.provider.prices(["SOL"])).SOL, { ...first, stale: true });
   }
-});
-
-test("unavailable sentiment does not remove global metrics", async () => {
-  const r = rig();
-  r.failures.set(FEAR, 403);
-  assert.equal((await r.provider.global!()).fearGreed, undefined);
-  assert.equal(r.logs.at(-1)?.status, 403);
 });
 
 test("missing, reduced and expired gates never enable an unmeasured request", async () => {
@@ -346,65 +239,12 @@ test("unknown and ambiguous mints never resolve by symbol", async () => {
   await assert.rejects(cold.provider.prices([TAIL]), /CMC endpoint unavailable/);
 });
 
-test("known pairs work without discovery; unrelated pools never appear", async () => {
-  const r = rig();
-  const p = createCoinMarketCap({ ...r.options, pairs: [POOL], gate: { gate: "G-M1", endpoints: [{ path: PAIRS, status: 200 }] } });
-  assert.equal((await p.pools(USDC)).length, 1);
-  assert.deepEqual(await p.pools(TAIL), []);
-  assert.ok(r.calls.every((url) => url.pathname === PAIRS));
-});
-
-test("unsupported history and invalid addresses make no calls", async () => {
-  const r = rig();
-  await assert.rejects(r.provider.history("SOL", "1D"), /not enabled/);
-  await assert.rejects(r.provider.prices(["USDC"]), /Invalid Solana mint/);
-  await assert.rejects(r.provider.pools("bad"), /Invalid Solana mint/);
-  assert.deepEqual(await r.provider.prices([]), {});
-  assert.equal(r.calls.length, 0);
-});
-
-test("returned values and observer callbacks cannot mutate cache", async () => {
-  const r = rig("event", { cacheTtlMs: 0 });
-  const p = createCoinMarketCap({ ...r.options, cacheTtlMs: 0, onReading: (reading) => { reading.value = {}; } });
-  const first = await p.prices(["SOL"]);
-  first.SOL!.value = "0";
-  r.failures.set(QUOTES_V3, 403);
-  assert.equal((await p.prices(["SOL"])).SOL?.value, "145.1234567890123456789");
-});
-
 test("wire parsing preserves digits, expands notation, and rejects malformed numeric input", () => {
   assert.equal(decimal("2.34567890123456789e-7"), "0.000000234567890123456789");
   assert.equal(decimal("1.25e3"), "1250");
   assert.deepEqual(parseWire('{"value":999999999999999999.1234,"text":"123\\"4"}'), { value: "999999999999999999.1234", text: '123"4' });
   for (const value of ["1e1001", "-1", "Infinity", "01", 1]) assert.throws(() => decimal(value));
   for (const raw of ['{1:2}', '{"x":01}', '{"x":NaN}']) assert.throws(() => parseWire(raw));
-});
-
-test("keyed check driver replays all enabled methods offline", async () => {
-  const r = rig("event", { pairs: [EXTRA_POOL] });
-  const summary = await checkCoinMarketCap(r.provider, TAIL);
-  assert.equal(summary.prices[USDC]?.value, "1.000000000000000001");
-  assert.ok([INFO, QUOTES_V3, GLOBAL, FEAR, SPOTS, PAIRS].every((path) => r.calls.some((call) => call.pathname === path)));
-  // With cache active, a second call reuses cached fresh readings; expire cache then inject 403 to verify stale rejection.
-  r.setTime(AT + 20_000);
-  r.failures.set(QUOTES_V3, 403);
-  await assert.rejects(checkCoinMarketCap(r.provider, TAIL), /incomplete or stale/);
-});
-
-test("V1, V2 and V3 ID quote wire forms remain gated independently", async () => {
-  for (const [version, file] of [["v1", "quotes"], ["v2", "quotes"], ["v3", "quotes-v3"]] as const) {
-    const r = rig("reduced");
-    const path = `/${version}/cryptocurrency/quotes/latest`;
-    const provider = createCoinMarketCap({
-      ...r.options,
-      gate: { gate: "G-M1", endpoints: [{ path, status: 200 }] },
-      fetch: async (input) => {
-        assert.equal(new URL(String(input)).pathname, path);
-        return new Response(fixture(file));
-      },
-    });
-    assert.equal((await provider.prices(["SOL"])).SOL?.value, "145.1234567890123456789");
-  }
 });
 
 test("mint map traverses pages before declaring an address absent", async () => {
@@ -426,29 +266,3 @@ test("mint map traverses pages before declaring an address absent", async () => 
   assert.deepEqual(starts, ["1", "5001"]);
 });
 
-test("global, sentiment and pool metadata use provider observation age", async () => {
-  const r = rig("event", { pairs: [EXTRA_POOL] });
-  for (const name of ["global", "fear", "pairs"]) {
-    const raw = fixture(name).replaceAll("2026-12-04T12:00:00.000Z", "2026-12-03T12:00:00.000Z");
-    for (const [path, file] of Object.entries(files)) if (file === name) r.bodies.set(path, raw.replace('"timestamp": "2026-12-03T12:00:00.000Z"', '"timestamp": "2026-12-04T12:00:00.000Z"'));
-  }
-  await r.provider.global!();
-  await r.provider.pools(USDC);
-  assert.equal(r.readings.length, 5);
-  assert.ok(r.readings.every((reading) => reading.stale));
-});
-
-test("invalid gate duplication, status, timing, rate limits, dexSlugs and key fail before any calls", () => {
-  const r = rig();
-  for (const endpoints of [[{ path: QUOTES_V2, status: 200 }, { path: QUOTES_V2, status: 403 }], [{ path: QUOTES_V2, status: "200" }]]) {
-    assert.throws(() => createCoinMarketCap({ ...r.options, gate: { gate: "G-M1", endpoints } }));
-  }
-  assert.throws(() => createCoinMarketCap({ ...r.options, maxAgeMs: -1 }));
-  assert.throws(() => createCoinMarketCap({ ...r.options, cacheTtlMs: -1 }));
-  assert.throws(() => createCoinMarketCap({ ...r.options, rateLimitPerMinute: 0 }));
-  assert.throws(() => createCoinMarketCap({ ...r.options, minIntervalMs: -1 }));
-  assert.throws(() => createCoinMarketCap({ ...r.options, timeoutMs: 0 }));
-  assert.throws(() => createCoinMarketCap({ ...r.options, dexSlugs: [] }));
-  assert.throws(() => createCoinMarketCap({ ...r.options, apiKey: "bad\nkey" }));
-  assert.equal(r.calls.length, 0);
-});

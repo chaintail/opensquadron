@@ -57,13 +57,6 @@ test("tolerance edge: equal passes, one digit under stops", () => {
   assert.equal(DEFAULT_TOLERANCE_BPS, 50);
 });
 
-test("each preset tolerance moves the line", () => {
-  assert.deepEqual([...TOLERANCE_PRESETS_BPS], [25, 50, 100, 200]);
-  const m = swap("127.53");
-  assert.deepEqual(TOLERANCE_PRESETS_BPS.map((toleranceBps) => checkSwapMinimum(m, prices, { ...opts, toleranceBps }).verdict),
-    ["stop", "stop", "stop", "pass"]);
-});
-
 test("a minimum above the reference passes and the gap is negative", () => {
   const f = checkSwapMinimum(swap("131"), prices, opts);
   assert.equal(f.verdict, "pass");

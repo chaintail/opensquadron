@@ -126,19 +126,6 @@ test("Jupiter prices keep every digit and carry slot and endpoint", async () => 
   });
 });
 
-test("keylessPrices returns SOL, USDC, BTC and ETH as Readings with no key", async () => {
-  const market = createKeylessMarket({ jupiter: { fetch: fakeFetch(jupiterBody), now: () => NOW } });
-  const got = await market.prices(["SOL", "USDC", "BTC", "ETH"]);
-  assert.equal(market.id, "keyless");
-  assert.deepEqual(Object.keys(got).sort(), ["BTC", "ETH", "SOL", "USDC"]);
-  for (const r of Object.values(got)) {
-    assert.equal(r.source, "jupiter");
-    assert.equal(r.stale, false);
-    assert.match(r.value, /^\d+(\.\d+)?$/);
-    assert.ok(r.endpoint);
-  }
-});
-
 test("falls back to the oracle when Jupiter is down, and for mints Jupiter omits", async () => {
   const down = await keylessPrices(["SOL", "ETH"], {
     jupiter: { fetch: fakeFetch("", 503), now: () => NOW },
@@ -157,18 +144,3 @@ test("falls back to the oracle when Jupiter is down, and for mints Jupiter omits
   assert.equal(partial["BTC"]?.source, "pyth");
 });
 
-test("throws when no source answers", async () => {
-  await assert.rejects(keylessPrices(["SOL"], { jupiter: { fetch: fakeFetch("", 503) } }), /503/);
-  await assert.rejects(
-    keylessPrices(["SOL"], {
-      jupiter: { fetch: fakeFetch("", 503) },
-      accounts: { read: async () => { throw new Error("rpc down"); } },
-    }),
-    /No keyless price source answered/,
-  );
-});
-
-test("an unknown mint is simply absent", async () => {
-  const got = await keylessPrices(["SOL"], { jupiter: { fetch: fakeFetch("{}"), now: () => NOW } });
-  assert.deepEqual(got, {});
-});

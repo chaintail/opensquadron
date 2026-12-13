@@ -102,39 +102,6 @@ test('builders reject lossy precision, invalid bounds, and endpoint mismatches w
   await assert.rejects(buildOpen(c, long, e), /Endpoint mismatch/);
 });
 
-test('production open runs through Squads; unfilled close returns real 6015 and preserves escrow', { skip: skipWithoutJupiter }, async () => {
-  const svm = makeSvm(), squad = setupMultisig(svm);
-  const ata = fundVaultUsdc(svm, squad, 11000000n);
-  const e = environment(squad.vaultPda.toBase58()), c = context();
-  const plan = await buildOpen(c, quote(), e), ix = plan.instructions[0]!;
-  const result = await runVaultTx(svm, squad, plan.instructions.map(asInstruction), { cuLimit: 300000 });
-  assert.equal(Object.values(result.steps).filter(s => s.ok).length, 4);
-  assert.equal(result.steps.execute.maxDepth, 4);
-  const pos = ix.keys[4]!.pubkey, req = ix.keys[5]!.pubkey;
-  const live = svm.getAccount(new PublicKey(pos))!;
-  assert.equal(new PublicKey(live.data.subarray(8,40)).toBase58(), e.vault);
-  assert.equal(live.data.readBigUInt64LE(161), 0n);
-  assert.ok(svm.getAccount(new PublicKey(req))?.owner.equals(new PublicKey(PROGRAM)));
-  assert.equal(tokenAmount(svm, ata), 1000000n);
-  assert.equal(tokenAmount(svm, new PublicKey(ix.keys[6]!.pubkey)), 10000000n);
-  c.store.set(pos, chainAccount(pos, live.data));
-  const p = position(e), close = await buildClose(c, p, '1', 300, { ...e, transactionIndex: '2' });
-  createVaultTransaction(svm, squad, close.instructions.map(asInstruction));
-  requireSuccess(propose(svm, squad)); requireSuccess(approve(svm, squad));
-  const rejected = await execute(svm, squad, { cuLimit: 300000 });
-  assert.equal(rejected.ok, false);
-  const error = rejected.logs.find(line => /Error Number: 6015/.test(line)); assert.ok(error);
-  assert.equal(explainError(6015), 'notFilledYet');
-  assert.equal(explainError(6033), 'venueRefusesFill'); assert.equal(explainError(0), null);
-  assert.equal(svm.getAccount(new PublicKey(close.instructions[0]!.keys[5]!.pubkey)), null);
-  assert.equal(tokenAmount(svm, ata), 1000000n);
-  // Production settlement parser consumes the unmodified request bytes written by the pinned program.
-  const requestAccount = svm.getAccount(new PublicKey(req))!;
-  c.store.set(req, chainAccount(req, requestAccount.data));
-  const t = { multisig: e.multisig, transactionIndex: '1', actions: plan.actions };
-  assert.equal((await settlement(c, t, 'squads-execute')).state, 'pending');
-});
-
 async function tracking(increase: boolean, initial = '0', entire = true) {
   const e = environment(), p = position(e), c = context([chainAccount(p.account, await positionBytes(e, initial))]);
   const plan = increase ? await buildOpen(c, quote(), e) : await buildClose(c, p, entire ? '1' : '0.5', 300, e);

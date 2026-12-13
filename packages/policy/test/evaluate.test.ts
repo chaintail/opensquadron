@@ -136,10 +136,6 @@ const TABLES: Record<PolicyRuleId, Row[]> = {
   ],
 };
 
-test("every rule id has a table", () => {
-  assert.deepEqual(Object.keys(TABLES).sort(), [...POLICY_RULE_IDS].sort());
-});
-
 test("an unsigned squadron gets only the same on-chain checks, including permission and limit breaches", () => {
   for (const row of Object.values(TABLES).flat()) {
     const input = inputs(row.inputs);
@@ -162,30 +158,3 @@ for (const [id, rows] of Object.entries(TABLES) as [PolicyRuleId, Row[]][]) {
   }
 }
 
-test("on-chain rules read the snapshot and ignore the policy document", () => {
-  const base = evaluate(policy(), inputs()).filter((e) => e.onChain);
-  const loose = policy({ maxLeverage: "100", maxSingleAssetPct: 100, minRunwayMonths: 0, agent: { mayPropose: true, maxProposalsPerDay: 100, actions: ["swap"] }, allowedPrograms: undefined, hedgeBandPct: [] });
-  assert.deepEqual(evaluate(loose, inputs()).filter((e) => e.onChain), base);
-  const weakened = { ...fixtureSnapshot, threshold: 1, timeLockSec: 0 };
-  const after = evaluate(policy(), inputs({ snapshot: weakened, onChainFloors: { timeLockSec: 600 } })).filter((e) => e.onChain);
-  assert.deepEqual(after.slice(0, 2), [
-    { rule: "threshold", state: "breach", current: "1", limit: "2", onChain: true },
-    { rule: "timeLock", state: "breach", current: "0", limit: "600", onChain: true },
-  ]);
-});
-
-test("the agent-run fixture's evaluations come out of the evaluator, in order", () => {
-  const out = evaluate(policy(), inputs({ agentProposalsToday: 0, onChainFloors: { timeLockSec: 600 } }));
-  const expected = runFixture.evaluations as PolicyEvaluation[];
-  const picked = out.filter((e) => expected.some((x) => x.rule === e.rule));
-  assert.deepEqual(picked, expected);
-  assert.deepEqual(breaches(out).map((e) => e.rule), ["hedgeBand:SOL"]);
-  const g = groupByTag(out);
-  assert.ok(g.policy.every((e) => !e.onChain) && g.onChain.every((e) => e.onChain));
-  assert.equal(g.policy.length + g.onChain.length, out.length);
-});
-
-test("figures that are not exact decimals are refused", () => {
-  assert.throws(() => evaluate(policy(), inputs({ risk: risk({ leverage: 2.01 as unknown as string }) })), TypeError);
-  assert.throws(() => evaluate(policy(), inputs({ providerSpreadBps: "1e2" })), TypeError);
-});

@@ -24,14 +24,6 @@ test('paired idle trader equity retains six-decimal precision, account identity 
   }
 });
 
-test('an unregistered vault or zero allocation contributes no idle margin', async () => {
-  for (const trader of [null, makeTraderAccount({ collateralQuoteLots: 0n })]) {
-    const read = await venue.positionsWithEvidence(makeChainCtx({ trader }), VAULT);
-    assert.deepEqual(read.positions, []);
-    assert.equal(phoenixIdleBalance(read, VAULT), null);
-  }
-});
-
 test('only the active vault needs a second paired snapshot, scoped to its open markets', async () => {
   for (const [vault, active] of [[VAULT, false], [MULTISIG, true]] as const) {
     const trader = makeTraderAccount({

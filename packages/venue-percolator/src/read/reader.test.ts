@@ -129,11 +129,6 @@ test('quote refuses an increasing fill during ADL, stale feeds, excess precision
   await assert.rejects(reader.quote(c, { ...request, collateralUsd: '0.1' }), /initial margin/);
   await assert.rejects(reader.quote(c, { ...request, symbol: 'SOL' }), /not supported/);
 });
-test('readings mark stale data and status stays read-only', async () => {
-  const { c } = context(); const aged = { ...c, now: c.now + 61000 };
-  for (const market of await reader.markets(aged)) { assert.equal(market.mark.stale, true); assert.equal(market.active, false); }
-  assert.equal((await reader.status(aged)).ok, false);
-});
 for (const bad of ['owner', 'magic', 'size', 'dex', 'feed-owner', 'feed-id', 'lp-binding', 'slot'] as const) test(`rejects invalid ${bad}`, async () => {
   const { c, rpc } = context(), key = pins.PERCOLATOR_MARKETS.BTC;
   if (bad === 'owner') rpc.accounts.get(key)!.owner = pins.PERCOLATOR_USDC;

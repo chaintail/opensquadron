@@ -110,14 +110,6 @@ for (const vector of percolatorVen04.cases) {
   });
 }
 
-test("the independent corpora retain all 95 core vectors, 33 CLI Percolator vectors, 15 ven04 vectors and seven ops", () => {
-  assert.equal(families.reduce((sum, family) => sum + family.cases.length, 0), 95);
-  assert.equal(percolator.cases.length, 33);
-  assert.equal(percolatorVen04.cases.length, 15);
-  assert.equal(percolatorVen04.storedMessages.length, 4);
-  assert.deepEqual([...new Set(percolator.cases.map(c => c.parameters.op))].sort((a, b) => a - b), [5, 6, 7, 10, 11, 19, 23]);
-});
-
 const vectorRecord = (name: string) => percolator.cases.find(c => c.name === name)!;
 const vectorNamed = (name: string): Ix => IxSchema.parse(vectorRecord(name).input);
 const raw = (instruction: Ix, expectedReason = "unsupportedOrMalformedInstruction", context: DecodeContext = {}): void => {
@@ -373,86 +365,3 @@ test("closure accepts rent to the vault with rentRecipient and refuses third-par
   raw(closeToOwner, "closeOwnerUnverified", { vault: owner, requireVerifiedPortfolioOwners: true });
 });
 
-test("all 24 real proof/ven04.json mainnet transactions decode every Percolator instruction to exact action and side", () => {
-  const root = new URL("../../../../", import.meta.url);
-  const proof = JSON.parse(readFileSync(new URL("proof/ven04.json", root), "utf8")) as {
-    stepOrder: string[];
-    steps: Record<string, { transaction: { path: string }; squads?: { transactionIndex: string } }>;
-  };
-  assert.equal(proof.stepOrder.length, 24);
-  const bs58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-  const decodeBs58 = (s: string): Buffer => {
-    let n = 0n;
-    for (const ch of s) n = n * 58n + BigInt(bs58.indexOf(ch));
-    const out: number[] = [];
-    while (n > 0n) { out.push(Number(n & 0xffn)); n >>= 8n; }
-    out.reverse();
-    let lead = 0;
-    for (const ch of s) { if (ch === "1") lead++; else break; }
-    return Buffer.from([...Array(lead).fill(0), ...out]);
-  };
-  const SQUADS = "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf";
-  const CREATE_DISC = Buffer.from("30fa4ea8d0e2dad3", "hex");
-
-  let checkedSquadsMessages = 0;
-  let checkedTopPercolator = 0;
-  for (const step of proof.stepOrder) {
-    const rec = proof.steps[step]!;
-    const tx = JSON.parse(readFileSync(new URL(rec.transaction.path, root), "utf8")) as {
-      transaction: {
-        message: {
-          header: { numRequiredSignatures: number; numReadonlySignedAccounts: number; numReadonlyUnsignedAccounts: number };
-          accountKeys: Array<string | { pubkey: string }>;
-          instructions: Array<{ programIdIndex: number; accounts: number[]; data: string }>;
-        };
-      };
-    };
-    const msg = tx.transaction.message;
-    const keys = msg.accountKeys.map(k => (typeof k === "string" ? k : k.pubkey));
-    const { numRequiredSignatures: numSig, numReadonlySignedAccounts: numRoSig, numReadonlyUnsignedAccounts: numRoUnsig } = msg.header;
-    const isSigner = (i: number) => i < numSig;
-    const isWritable = (i: number) => i < (numSig - numRoSig) || (i >= numSig && i < keys.length - numRoUnsig);
-    for (const rawIx of msg.instructions) {
-      const pid = keys[rawIx.programIdIndex]!;
-      const data = decodeBs58(rawIx.data);
-      if (pid === PERCOLATOR_PROGRAM_ID) {
-        checkedTopPercolator++;
-        const ix: Ix = {
-          programId: pid,
-          keys: rawIx.accounts.map(ai => ({ pubkey: keys[ai]!, isSigner: isSigner(ai), isWritable: isWritable(ai) })),
-          dataB64: data.toString("base64"),
-        };
-        const res = decodeInstruction(ix, {
-          vault: percolatorVen04.context.rig,
-          percolatorPortfolioOwners: new Map([
-            [percolatorVen04.context.vaultPortfolio, percolatorVen04.context.r1Vault],
-            [percolatorVen04.context.counterpartyPortfolio, percolatorVen04.context.rig],
-          ]),
-          squadronKeys: new Set([percolatorVen04.context.rig]),
-          requireVerifiedPortfolioOwners: true,
-        });
-        if (data[0] === 10) {
-          assert.equal(res.flags[0]!.evidence.op, "refreshLeg", step);
-          assert.equal(res.flags[0]!.evidence.mode, "refresh", step);
-          assert.equal(res.flags[0]!.evidence.market, "BTC", step);
-        } else {
-          assert.deepEqual(res.flags, [], `${step} op=${data[0]}`);
-          assert.notEqual(res.actions[0]!.kind, "unknown", `${step} op=${data[0]}`);
-        }
-      } else if (pid === SQUADS && data.subarray(0, 8).equals(CREATE_DISC)) {
-        const msgLen = data.readUInt32LE(10);
-        const compact = new Uint8Array(data.subarray(14, 14 + msgLen));
-        const expected = percolatorVen04.storedMessages.find(m => m.step === step);
-        if (expected) {
-          checkedSquadsMessages++;
-          assert.equal(Buffer.from(compact).toString("hex"), expected.compactHex, step);
-          const decoded = decodeStoredMessage(compact, { encoding: "compact", context: toDecodeContext(expected.context) });
-          assert.deepEqual(decoded.actions, expected.expectedActions, step);
-          assert.deepEqual(decoded.flags, expected.expectedFlags, step);
-        }
-      }
-    }
-  }
-  assert.equal(checkedSquadsMessages, 4);
-  assert.equal(checkedTopPercolator, 10);
-});

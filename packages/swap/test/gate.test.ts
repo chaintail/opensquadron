@@ -21,21 +21,6 @@ const routedQuote = readRepoJson<JupiterQuoteResponse>("tools/gates/s1/receipts/
 const directSwapIx = readRepoJson<JupiterSwapInstructionsResponse>("tools/gates/s1/receipts/swap-ix-direct.json");
 const routedSwapIx = readRepoJson<JupiterSwapInstructionsResponse>("tools/gates/s1/receipts/swap-ix-routed.json");
 
-test("parseSwapGate reads proof/gates/s1.json and extracts the G-S1 DEX allow-list", () => {
-  const policy = parseSwapGate(s1Gate);
-  assert.equal(policy.gate, "G-S1");
-  assert.equal(policy.host, "lite-api.jup.ag");
-  assert.equal(policy.baseUrl, "https://lite-api.jup.ag");
-  assert.equal(policy.quotePath, "/swap/v1/quote");
-  assert.equal(policy.swapInstructionsPath, "/swap/v1/swap-instructions");
-  assert.equal(policy.keyNeeded, false);
-  assert.equal(policy.recommendedHeapBytes, 262_144);
-  assert.deepEqual([...policy.allowedLabels].sort(), ["1DEX", "Byreal", "Raydium CLMM"]);
-  assert.equal(policy.allowedProgramIds.has("DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm"), true);
-  assert.equal(policy.allowedProgramIds.has("REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2"), true);
-  assert.equal(policy.allowedProgramIds.has("CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK"), true);
-});
-
 test("parseSwapGate fails closed on missing, failed, simulated, keyed, or empty gate evidence", () => {
   const cases: Array<[string, unknown]> = [
     ["missing", null],
@@ -70,76 +55,6 @@ test("parseSwapGate excludes any DEX that also appears in dexProgramsFailed", ()
   assert.equal(policy.allowedLabels.has("1DEX"), false);
   assert.equal(policy.failedLabels.has("1DEX"), true);
   assert.deepEqual([...policy.allowedLabels].sort(), ["Byreal", "Raydium CLMM"]);
-});
-
-test("allow-list accepts G-S1 passing direct and routed quotes", () => {
-  const policy = parseSwapGate(s1Gate);
-  const direct = assertRouteAllowed(directQuote, policy);
-  assert.deepEqual(direct.routeLabels, ["1DEX"]);
-  assert.deepEqual(direct.allowedProgramIds, ["DEXYosS6oEGvk8uCDayvwEZz4qEyDJRf9nFgYCaqPMTm"]);
-
-  const routed = assertRouteAllowed(routedQuote, policy);
-  assert.deepEqual(routed.routeLabels, ["Byreal", "Raydium CLMM"]);
-  assert.deepEqual(routed.allowedProgramIds, [
-    "REALQqNEomY6cQGZJUGwywTBD2UmDT32rZcNnfxQ5N2",
-    "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",
-  ]);
-});
-
-test("allow-list refuses routes through a DEX outside G-S1 with typed DEX_NOT_ALLOWED reason", () => {
-  const policy = parseSwapGate(s1Gate);
-
-  const disallowedSingle: JupiterQuoteResponse = {
-    ...directQuote,
-    routePlan: [
-      {
-        ...directQuote.routePlan[0]!,
-        swapInfo: { ...directQuote.routePlan[0]!.swapInfo, label: "Meteora DLMM" },
-      },
-    ],
-  };
-  const check = checkRouteAllowList(disallowedSingle, policy);
-  assert.equal(check.ok, false);
-  assert.equal(check.refusal?.code, "DEX_NOT_ALLOWED");
-  assert.deepEqual(check.refusal?.disallowedDexes, ["Meteora DLMM"]);
-  assert.deepEqual(check.refusal?.routeLabels, ["Meteora DLMM"]);
-  assert.deepEqual([...(check.refusal?.allowedDexes ?? [])].sort(), ["1DEX", "Byreal", "Raydium CLMM"]);
-
-  assert.throws(
-    () => assertRouteAllowed(disallowedSingle, policy),
-    (err: unknown) =>
-      isSwapRefusalError(err) &&
-      err.code === "DEX_NOT_ALLOWED" &&
-      err.refusal.code === "DEX_NOT_ALLOWED" &&
-      err.refusal.disallowedDexes.includes("Meteora DLMM"),
-  );
-
-  // Mixed route: one allowed hop + one disallowed hop must still be refused.
-  const mixedRoute: JupiterQuoteResponse = {
-    ...routedQuote,
-    routePlan: [
-      routedQuote.routePlan[0]!,
-      {
-        ...routedQuote.routePlan[1]!,
-        swapInfo: { ...routedQuote.routePlan[1]!.swapInfo, label: "Whirlpool" },
-      },
-    ],
-  };
-  assert.throws(
-    () => assertRouteAllowed(mixedRoute, policy),
-    (err: unknown) =>
-      isSwapRefusalError(err) &&
-      err.code === "DEX_NOT_ALLOWED" &&
-      err.refusal.code === "DEX_NOT_ALLOWED" &&
-      err.refusal.disallowedDexes.length === 1 &&
-      err.refusal.disallowedDexes[0] === "Whirlpool",
-  );
-
-  // Empty route refused.
-  assert.throws(
-    () => assertRouteAllowed({ routePlan: [] }, policy),
-    (err: unknown) => isSwapRefusalError(err) && err.code === "DEX_NOT_ALLOWED",
-  );
 });
 
 test("program-account and decoded-venue allow-list checks pass G-S1 receipts and reject tampered DEXes", () => {

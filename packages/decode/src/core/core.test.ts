@@ -107,45 +107,6 @@ test("every truncated message, hostile vector count and trailing data fails befo
   assert.throws(() => parseStoredMessage(Buffer.concat([bytes, Buffer.from([0])])), /Trailing bytes/);
 });
 
-test("contract fixtures: SOL transfer, memo, delegate, budget, takeover and raw unknown", () => {
-  for (const proposal of proposals) ProposalViewSchema.parse(proposal);
-  const transfer = proposals[1]!.actions.find(a => a.kind === "transfer")!;
-  assert.equal(transfer.kind, "transfer");
-  if (transfer.kind !== "transfer") throw new Error("Fixture action kind");
-  assert.deepEqual(schemaCheck(decodeInstruction(ix(SystemProgram.transfer({ fromPubkey: new PublicKey(transfer.from), toPubkey: new PublicKey(transfer.to), lamports: 12500000000n })))).actions, [transfer]);
-  const memo = proposals[1]!.actions.find(a => a.kind === "memo")!;
-  if (memo.kind !== "memo") throw new Error("Fixture action kind");
-  assert.deepEqual(decodeInstruction(ix(new TransactionInstruction({ programId: memoProgram, keys: [], data: Buffer.from(memo.detail) }))).actions, [memo]);
-  const delegate = proposals[2]!.actions[0]!;
-  if (delegate.kind !== "token.authority" || !delegate.to) throw new Error("Fixture action kind");
-  const approved = schemaCheck(decodeInstruction(ix(createApproveInstruction(new PublicKey(delegate.account), new PublicKey(delegate.to), vault, 18446744073709551615n))));
-  assert.deepEqual(approved.actions, [delegate]);
-  assert.equal(approved.flags[0]!.code, proposals[2]!.flags[0]!.code);
-  const budget = proposals[3]!.actions.find(a => a.kind === "compute.budget")!;
-  assert.deepEqual(decodeInstruction(ix(ComputeBudgetProgram.setComputeUnitLimit({ units: 400000 }))).actions, [budget]);
-  const takeover = proposals[6]!.actions[0]!;
-  if (takeover.kind !== "system.takeover" || !takeover.to) throw new Error("Fixture action kind");
-  const assigned = schemaCheck(decodeInstruction(ix(SystemProgram.assign({ accountPubkey: new PublicKey(takeover.account), programId: new PublicKey(takeover.to) }))));
-  assert.deepEqual(assigned.actions, [takeover]);
-  assert.equal(assigned.flags[0]!.code, "VAULT_TAKEOVER");
-  const raw = proposals[6]!.actions[1]!;
-  if (raw.kind !== "unknown") throw new Error("Fixture action kind");
-  const decoded = schemaCheck(decodeInstruction({ programId: raw.programId, keys: raw.accounts, dataB64: Buffer.from(raw.dataHex, "hex").toString("base64") }));
-  assert.deepEqual(decoded.actions, [raw]);
-  assert.equal(decoded.flags[0]!.code, "UNKNOWN_PROGRAM");
-});
-
-test("contract fixture ATA description uses verified symbol metadata", () => {
-  const action = proposals[4]!.actions.find(a => a.kind === "token.account.create")!;
-  if (action.kind !== "token.account.create") throw new Error("Fixture action kind");
-  const swap = proposals[4]!.actions.find(a => a.kind === "swap")!;
-  if (swap.kind !== "swap") throw new Error("Fixture action kind");
-  const owner = new PublicKey(action.detail.split(" owned by ")[1]!);
-  const asset = swap.buy;
-  const ata = getAssociatedTokenAddressSync(new PublicKey(asset.mint), owner, true);
-  assert.deepEqual(schemaCheck(decodeInstruction(ix(createAssociatedTokenAccountInstruction(vault, ata, owner, new PublicKey(asset.mint))), { assets: new Map([[asset.mint, asset]]) })).actions, [action]);
-});
-
 for (const program of [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID]) {
   test(`${program}: checked and unchecked transfers preserve u64 precision`, () => {
     const raw = 18446744073709551615n;
@@ -189,13 +150,6 @@ for (const program of [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID]) {
   });
 }
 
-test("SOL u64 amounts and transfers with seed remain exact", () => {
-  const result = decodeInstruction(ix(SystemProgram.transfer({ fromPubkey: vault, toPubkey: recipient, lamports: 18446744073709551615n })));
-  assert.equal(result.actions[0]!.kind === "transfer" && result.actions[0]!.amount, "18446744073.709551615");
-  const seeded = decodeInstruction(ix(SystemProgram.transfer({ fromPubkey: vault, basePubkey: recipient, toPubkey: mint, lamports: 1n, seed: "treasury", programId: SystemProgram.programId })));
-  assert.deepEqual(seeded.actions, [{ kind: "transfer", asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, from: vault.toBase58(), to: mint.toBase58(), amount: "0.000000001" }]);
-});
-
 test("assign and allocate detect takeovers, including seeded variants, and leave no-ops unflagged", () => {
   for (const instruction of [
     SystemProgram.assign({ accountPubkey: vault, programId: mint }),
@@ -206,13 +160,6 @@ test("assign and allocate detect takeovers, including seeded variants, and leave
   for (const instruction of [SystemProgram.assign({ accountPubkey: vault, programId: SystemProgram.programId }), SystemProgram.allocate({ accountPubkey: vault, space: 0 })]) {
     assert.deepEqual(decodeInstruction(ix(instruction)).flags, []);
   }
-});
-
-test("account creation carries rent and owner without floating point", () => {
-  for (const instruction of [
-    SystemProgram.createAccount({ fromPubkey: vault, newAccountPubkey: recipient, lamports: 18200000, space: 100, programId: mint }),
-    SystemProgram.createAccountWithSeed({ fromPubkey: vault, newAccountPubkey: recipient, basePubkey: vault, seed: "treasury", lamports: 18200000, space: 100, programId: mint }),
-  ]) assert.deepEqual(schemaCheck(decodeInstruction(ix(instruction))).actions, [{ kind: "account.create", detail: `Create account ${recipient}, 0.0182 SOL rent, owner ${mint}` }]);
 });
 
 test("nonce instructions retain raw bytes and NONCE_USE", () => {

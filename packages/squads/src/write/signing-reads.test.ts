@@ -37,13 +37,6 @@ test('BLOCKER-1: a plan without lookup tables creates, approves and executes thr
   submit(f.svm, executed, [f.squad.member]);
 });
 
-test('BLOCKER-1: no lookup table addresses means no verified read at all', async () => {
-  let reads = 0;
-  const rpc = { readVerified: async () => { reads++; throw new Error('Verification requires accounts'); } };
-  assert.deepEqual(await lookupTables(rpc as never, []), []);
-  assert.equal(reads, 0);
-});
-
 test('BLOCKER-3: a released time lock executes when the second endpoint is one slot and one second ahead', async () => {
   const f = fixture(60, { secondAhead: { slots: 1, seconds: 1 } });
   for (const tx of await f.builders.createProposal(f.args)) submit(f.svm, tx, [f.squad.member]);

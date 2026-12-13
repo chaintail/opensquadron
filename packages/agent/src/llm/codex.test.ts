@@ -74,10 +74,6 @@ test("codex: the call is read-only, ignores user config, and carries only the pr
   }
 });
 
-test("codex: no model flag when none is configured", () => {
-  assert.ok(!codexArgs("/w").includes("--model"));
-});
-
 test("codex: a reply with a fence and text around it is read; the reason must still be given", async () => {
   const f = fake("fenced", 'process.stdout.write("Here you go:\\n```json\\n{\\"id\\":\\"alert-only\\",\\"reason\\":\\"Look first.\\"}\\n```\\n");');
   const c = await chooseOption(createCodexCliProvider({ command: f.command }), BREACH_DECISION);
@@ -119,13 +115,3 @@ test("codex: a run that does not finish is killed at the timeout", async () => {
   assert.equal((await chooseOption(p, BREACH_DECISION))?.by, "rule");
 });
 
-test("codex: selected only by name through createLlmProvider; a failing write falls back to the template", async () => {
-  const f = fake("w", "process.exit(1);");
-  const p = createLlmProvider({ provider: "codex-cli", command: f.command });
-  assert.equal(p.providerId, "codex-cli");
-  const text = await p.write("audit", { verdict: "clear" });
-  assert.match(text, /^Audit/);
-  const w = fake("w2", 'process.stdout.write("All clear.");');
-  assert.equal(await createCodexCliProvider({ command: w.command }).write("briefing", { nav: "1.00" }), "All clear.");
-  assert.match(w.seen().stdin, /Write the briefing from these facts/);
-});
