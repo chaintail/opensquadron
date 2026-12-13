@@ -70,9 +70,9 @@ const signCss = String.raw`
 .sg-acts__list{list-style:none;margin:0;padding:0;overflow:hidden}
 .sg-act{display:flex;flex-direction:column;gap:var(--spacing-2);padding:var(--spacing-3) var(--spacing-4);min-width:0}
 .sg-acts__list>.sg-act+.sg-act{box-shadow:inset 0 var(--stroke-hairline) 0 var(--color-line-subtle)}
-.sg-act[data-kind=transfer] .os-key--full{display:flex;width:100%;min-width:0;justify-content:space-between}
-.sg-act[data-kind=transfer] .os-copy{width:44px;height:44px;margin:0}
-.sg-act[data-kind=transfer] .os-copy::after{inset:0}
+.sg-act:is([data-kind=transfer],[data-kind=grant]) .os-key--full{display:flex;width:100%;min-width:0;justify-content:space-between}
+.sg-act:is([data-kind=transfer],[data-kind=grant]) .os-copy{width:44px;height:44px;margin:0}
+.sg-act:is([data-kind=transfer],[data-kind=grant]) .os-copy::after{inset:0}
 .sg-act__title{color:var(--color-text-primary);overflow-wrap:anywhere}
 .sg-act__lines{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--spacing-1);color:var(--color-text-secondary);overflow-wrap:anywhere}
 .sg-raw{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--spacing-2) var(--spacing-3);margin:0;padding:var(--spacing-3);border-radius:var(--radius-inner);background:var(--color-surface-inset);min-width:0}

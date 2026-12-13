@@ -19,6 +19,7 @@ import { FLAG_TITLES, W } from "../proposals/words.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
 import { amountOf, BLOCKED_WORDING, HOLD_VERB, longHold, needsAck, cancelOutcome, cancellationReceipt, rejectionReceipt, resultWord, settlesByKeeper, sheetPlacard, summaryOf } from "./model.ts";
 import { KvRows, Skeleton } from "./parts.tsx";
+import type { AuthorityReview } from "./useAuthorityReview.tsx";
 import type { Phase } from "./useSignFlow.ts";
 
 export interface SignSheetProps {
@@ -34,6 +35,7 @@ export interface SignSheetProps {
   settlement?: Settlement | null;
   explorer: (kind: "tx" | "address", value: string) => string;
   price: SigningGate;
+  authority?: AuthorityReview | null;
   onRecheckPrice?: () => void;
   checkingPrice: boolean;
   priceIssue: "changed" | "expired" | null;
@@ -197,6 +199,25 @@ function ActionList({ actions, blocked, tokenPayments }: {
           {mints.map(mint => <KeyText key={mint} value={mint} full />)}
         </details>
       ) : null}
+    </section>
+  );
+}
+
+function AuthorityList({ review }: { review: AuthorityReview }) {
+  if (!review.rows.length) return null;
+  return (
+    <section className="sg-acts" aria-label="Who gets access" data-testid="s11-access">
+      <h3 className="os-t-placard sg-acts__head">Who gets access</h3>
+      <ul className="os-card sg-acts__list">
+        {review.rows.map(row => (
+          <li key={row.key} className="sg-act" data-kind="grant">
+            <span className="os-t-label sg-act__title">{row.permissions}</span>
+            {row.agent ? <span className="os-t-body-small sg-warn sg-warn--warn">Agent · proposal access only</span> : null}
+            <KeyText value={row.key} full />
+          </li>
+        ))}
+      </ul>
+      {review.controls ? <div className="sg-error" data-testid="s11-access-check">{review.controls}</div> : null}
     </section>
   );
 }
@@ -415,7 +436,7 @@ function SettlementSteps({ settlement, signature, at }: { settlement: Settlement
 }
 
 export function SignSheet(props: SignSheetProps) {
-  const { open, action, index, phase, projection, signer, settlement, explorer, onConfirm, onRetry, onContinueMemoryOnly, onClose, connect } = props;
+  const { open, action, index, phase, projection, signer, authority, settlement, explorer, onConfirm, onRetry, onContinueMemoryOnly, onClose, connect } = props;
   const { price, checkingPrice, priceIssue } = props;
   const [acceptedKey, setAcceptedKey] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -445,7 +466,7 @@ export function SignSheet(props: SignSheetProps) {
     holdKey = known ?? nextHold();
     if (known === undefined) holdIds.current.set(read, holdKey);
   }
-  const ackKey = JSON.stringify([holdKey, action, signer?.key, needs, price.key, projection?.flags, projection?.simulation?.verdict]);
+  const ackKey = JSON.stringify([holdKey, action, signer?.key, needs, price.key, authority?.stamp, projection?.flags, projection?.simulation?.verdict]);
   // The finished hold is one-shot. A delayed or changed check needs a fresh button.
   const holdAttempt = JSON.stringify([ackKey, checkingPrice, priceIssue]);
   const acknowledged = acceptedKey === ackKey;
@@ -493,7 +514,7 @@ export function SignSheet(props: SignSheetProps) {
       </div>
     );
   } else if (phase.p === "checking" || phase.p === "ready" || phase.p === "blocked" || phase.p === "error") {
-    const warning = changed || needs || priceIssue || !!price.blocked || flags.length > 0 || !!payments?.notes.length;
+    const warning = changed || !!authority?.problem || needs || priceIssue || !!price.blocked || flags.length > 0 || !!payments?.notes.length;
     const count = actions.length === 1 ? "1 action" : actions.length + " actions";
     body = (
       <div className={phase.p === "ready" ? "sg-stack sg-review" : "sg-stack"} data-expanded={expanded}>
@@ -504,7 +525,7 @@ export function SignSheet(props: SignSheetProps) {
           >
             <span>{expanded ? "Compact review" : "Expand review"}</span>
             <span className={warning ? "sg-expand__warning os-t-caption" : "os-t-caption"}>
-              {changed ? "Proposal changed" : payments?.repeated ? "Repeated destination" :
+              {authority?.problem ? "Check access" : changed ? "Proposal changed" : payments?.repeated ? "Repeated destination" :
                 warning ? needs && acknowledged ? "Warning reviewed" : "Check warnings" : count}
             </span>
           </button>
@@ -520,6 +541,7 @@ export function SignSheet(props: SignSheetProps) {
           ) : null}
           {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
           {read ? <ActionList actions={read.actions} tokenPayments={read.tokenPayments} blocked={unknownBlock !== undefined} /> : null}
+          {phase.p === "ready" && authority ? <AuthorityList review={authority} /> : null}
           <SimulationTags projection={projection} earlier={earlier} action={action} executeChecked={phase.p === "ready"} />
           {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
           {phase.p === "ready" && phase.storageNotice ? (
@@ -538,11 +560,13 @@ export function SignSheet(props: SignSheetProps) {
               {checkingPrice ? "Checking prices again…" : price.message}
             </StatusBlock>
           )}
-          {phase.p === "ready" && needs && !waitingPrice ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
+          {phase.p === "ready" && needs && !waitingPrice && !authority?.problem ? <AckRow checked={acknowledged} onChange={setAcknowledged} /> : null}
         </div>
         <div className="sg-foot">
           {phase.p === "blocked" ? (
             <BlockView phase={phase} onRetry={onRetry} onContinueMemoryOnly={onContinueMemoryOnly} />
+          ) : phase.p === "ready" && authority?.problem ? (
+            <StatusBlock glyph="bang" wrap testId="s11-access-block">{authority.problem}</StatusBlock>
           ) : phase.p === "ready" && price.blocked ? (
             <Button tone="secondary" wide onClick={props.onRecheckPrice} testId="s11-recheck">Check again</Button>
           ) : phase.p === "error" ? (
