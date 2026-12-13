@@ -5,6 +5,8 @@
  * refusal (AND-01), sign-and-send-only wallet and bogus-signature refusal (AND-02), and known
  * danger-flag acknowledgement. Set SHOTS to opt into captures.
  */
+import { packedPayment, token2022 } from "../../import/check/packed.ts";
+import { multisigPda, vaultPda } from "@opensquadron/txcheck";
 import { Keypair } from "@solana/web3.js";
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
@@ -487,6 +489,52 @@ test("direct cancellation during the lock reports a partial vote and prevents an
   await page.getByTestId("sign-recheck-execution").click();
   await expect(page.getByTestId("s11")).toBeVisible();
   expect(await signed(page)).toBe(1);
+});
+
+for (const mode of ["existing", "create", "changed", "fee"] as const) test("stored Token-2022 approval " + mode, async ({ page, isMobile }) => {
+  await boot(page, {}, "wallet", undefined, mode === "changed" ? 1500 : 200);
+  if (isMobile && mode === "create") await page.setViewportSize({ width: 320, height: 720 });
+  await page.emulateMedia({ colorScheme: mode === "create" ? "light" : "dark", reducedMotion: "reduce" });
+  await page.addInitScript(value => { Object.assign(window, { storedToken: value }); }, mode);
+  await page.route("**/features/sign/devStack.ts*", route => route.fulfill({
+    contentType: "application/javascript",
+    body: 'export { createLocalStack } from "/src/features/sign/e2e/swapStack.ts";',
+  }));
+  await visit(page, `/s/${RECORDED}/proposals/1/sign/approve`);
+  const sheet = page.getByTestId("s11");
+  if (mode === "fee") {
+    await expect(sheet).toContainText("only ImmutableOwner", { timeout: 20_000 });
+    await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+    await expect(page.getByTestId("s11-raw")).toBeVisible();
+    expect(await signed(page)).toBe(0);
+    return;
+  }
+  const payment = packedPayment(vaultPda(multisigPda(RECIPIENT), 0), { create: mode === "create",
+    arbitraryRecipient: mode === "changed", baseRecipient: mode === "changed" });
+  const list = page.getByTestId("s11-actions");
+  const detail = page.getByTestId("s11-token-payment");
+  await expect(detail).toContainText("Token-2022 · 6 decimals", { timeout: 20_000 });
+  for (const key of [payment.source, payment.target, payment.owner, payment.vault, payment.mint, token2022])
+    await expect(list).toContainText(key);
+  await expect(detail).toContainText(mode === "changed" ? "owner can change" : "fixed");
+  expect((await sheet.innerText()).replace(/[,\s]/g, "")).toContain("9007199254.740993");
+  expect(await list.evaluate(el => [el, ...el.querySelectorAll("li")].filter(item =>
+    item.scrollWidth > item.clientWidth + 1).map(item => [item.className, item.clientWidth, item.scrollWidth]))).toEqual([]);
+  expect(await detail.evaluate(el => [...el.querySelectorAll("button")].map(item => {
+    const r = item.getBoundingClientRect();
+    return r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= innerWidth;
+  }))).toEqual([true, true, true]);
+  expect(await signed(page)).toBe(0);
+  if (await page.getByTestId("s11-ack").isVisible()) await page.getByTestId("s11-ack").check();
+  await hold(page);
+  if (mode === "changed") {
+    await expect(page.getByTestId("s11-wallet")).toBeVisible();
+    await page.evaluate(() => (window as unknown as { changeTokenOwner(): void }).changeTokenOwner());
+  }
+  await expect(page.getByTestId("s11-result")).toContainText(mode === "changed" ? "Not sent" : "Voted to approve", { timeout: 15_000 });
+  expect(await signed(page)).toBe(1);
+  expect(await page.evaluate(() =>
+    (window as unknown as { storedCheck: { sent: string[] } }).storedCheck.sent.length)).toBe(mode === "changed" ? 0 : 1);
 });
 
 for (const mode of ["pair", "repeat", "changed"] as const) test("stored two-payment review " + mode, async ({ page }) => {

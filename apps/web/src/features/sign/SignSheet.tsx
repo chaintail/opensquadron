@@ -140,8 +140,24 @@ function RawAction({ a }: { a: Extract<DecodedAction, { kind: "unknown" }> }) {
   );
 }
 
+function CheckedPayment({ payment }: { payment: NonNullable<SigningRead["tokenPayments"]>["lines"][number] | undefined }) {
+  if (!payment) return null;
+  return (
+    <ul className="sg-act__lines os-t-body-small" data-testid="s11-token-payment">
+      <li>Token-2022 · {payment.decimals} decimals</li>
+      <li>{payment.createsAccount ? "New recipient account owner" : "Recipient account owner"} <KeyText value={payment.owner} full /></li>
+      <li>{payment.createsAccount ? "The new account will have a fixed owner." : payment.destinationImmutable
+        ? "The recipient owner is fixed while the account exists." : "The recipient owner can change. Check again before execution."}</li>
+      <li>Transfer authority <KeyText value={payment.authority} full /></li>
+      <li>Token program <KeyText value={payment.program} full /></li>
+    </ul>
+  );
+}
+
 /** Every action the payload decodes to, in order, each with every line of its wording. */
-function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; blocked?: boolean }) {
+function ActionList({ actions, blocked, tokenPayments }: {
+  actions: readonly DecodedAction[]; blocked?: boolean; tokenPayments: SigningRead["tokenPayments"];
+}) {
   if (actions.length === 0) return null;
   const words = actions.map(a => blocked && a.kind === "unknown" ? describe(a, BLOCKED_WORDING) : proposalDescription(a));
   const many = actions.length > 1;
@@ -167,6 +183,7 @@ function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; b
                 ))}
               </ul>
             ) : null}
+            <CheckedPayment payment={tokenPayments?.lines.find(line => line.action === i)} />
             {unverifiedMints(actions[i]!).map((mint, j) => (
               <p className="os-t-body-small" key={j}>Unverified asset <KeyText value={mint} full /></p>
             ))}
@@ -502,7 +519,7 @@ export function SignSheet(props: SignSheetProps) {
             </StatusBlock>
           ) : null}
           {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
-          {read ? <ActionList actions={read.actions} blocked={unknownBlock !== undefined} /> : null}
+          {read ? <ActionList actions={read.actions} tokenPayments={read.tokenPayments} blocked={unknownBlock !== undefined} /> : null}
           <SimulationTags projection={projection} earlier={earlier} action={action} executeChecked={phase.p === "ready"} />
           {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
           {phase.p === "ready" && phase.storageNotice ? (

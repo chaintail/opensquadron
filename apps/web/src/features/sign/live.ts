@@ -10,6 +10,7 @@ import { buildOuterPrelude as percolatorPrelude, decode as decodePercolator } fr
 import { buildOuterPrelude as phoenixPrelude } from "@opensquadron/venue-phoenix";
 import { phoenixWebDecode } from "../../app/venueAdapters.ts";
 import { decodeStoredSwap, isJupiterSwap, swapPrelude } from "./swap.ts";
+import { blockedPayments, readTokenPayments } from "./tokenPayments.ts";
 import { createBroadcastPair } from "../../data/live/broadcast.ts";
 import { tokenMetadata } from "../../data/live/metadata.ts";
 import { verifiedRpc } from "../../data/live/verified.ts";
@@ -113,15 +114,21 @@ export const livePayloadDecoder: PayloadDecoder = async (tx, tables, context) =>
   const instructions = decompileStoredMessage(tx.payload, { encoding: "compact", lookupTables: tables });
   if (instructions.some(isJupiterSwap)) return decodeStoredSwap(tx, tables, context, instructions);
   const reads = verifiedRpc(context.rpc, new AbortController().signal);
-  const tokens = await tokenMetadata(reads, instructions, context.minContextSlot);
-  const actions: DecodedAction[] = [];
-  const flags: RiskFlag[] = [];
-  for (const ix of instructions) {
-    const r = decodeWithVenues(ix, VENUE_DECODERS, tokens);
-    actions.push(...r.actions);
-    flags.push(...r.flags);
+  try {
+    const payments = await readTokenPayments(tx, instructions, context, reads);
+    const tokens = await tokenMetadata(payments?.metadata ?? reads, instructions, context.minContextSlot);
+    const actions: DecodedAction[] = [];
+    const flags: RiskFlag[] = [];
+    for (const ix of instructions) {
+      const r = decodeWithVenues(ix, VENUE_DECODERS, tokens);
+      payments?.bind(ix, r.actions, actions.length);
+      actions.push(...r.actions);
+      flags.push(...r.flags);
+    }
+    return { actions, flags, ...(payments && { tokenPayments: payments.review }) };
+  } catch (error) {
+    return blockedPayments(error, instructions);
   }
-  return { actions, flags };
 };
 
 /** The instruction an `unknown` action keeps raw, so a venue can say whether the program is its own. */
