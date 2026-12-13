@@ -18,6 +18,7 @@ import { DataProviderRoot } from "../../../data/api/index.ts";
 import type { DataProvider, DataReadContext } from "../../../data/api/index.ts";
 import { SettingsProvider } from "../../../app/SettingsProvider.tsx";
 import { IdentityProvider, WATCH_STORAGE_KEY } from "../../../app/identity.tsx";
+import { trackedVaults, watchVaults } from "../../../data/live/vaults.ts";
 import { LiveDataError } from "../../../data/live/errors.ts";
 import { RouterProvider } from "../../../app/router.tsx";
 import { routes } from "../../../app/discover.ts";
@@ -296,6 +297,30 @@ function registerWallet(address: string): void {
 }
 
 const data = dataFor(state);
+let reader = createFixtureProvider(data);
+if (state === "sparse-tracked") {
+  // Keep zero funded so any silent fallback would actually expose a Send link.
+  const scope = { network: "mainnet-beta" as const, multisig: data.snapshot.multisig };
+  const zero = data.overview.balances.find(b => b.vaultIndex === 0)!;
+  Object.assign(zero, { amount: "1000000000", valueUsd: "138.20" });
+  const reload = () => {
+    const next = structuredClone(data);
+    const include = trackedVaults(scope).indexes.includes(7);
+    if (!include) {
+      next.snapshot.vaults = next.snapshot.vaults.filter(v => v.index !== 7);
+      next.overview.snapshot = next.snapshot;
+      next.overview.balances = next.overview.balances.filter(v => v.vaultIndex !== 7);
+    }
+    next.overview.navUsd = include ? "310.95" : "138.20";
+    reader = createFixtureProvider(next);
+  };
+  reload();
+  watchVaults(scope.network, key => {
+    if (key && key !== scope.multisig) return;
+    reload();
+    void client.resetQueries();
+  });
+}
 if (state === "watch-key" || state === "former-config-watch") localStorage.setItem(WATCH_STORAGE_KEY, CONTROLLER);
 if (wallet) {
   localStorage.setItem(WALLET_STORAGE_KEY, JSON.stringify(WALLET_NAME));
@@ -315,7 +340,7 @@ createRoot(root).render(
       <StrictMode>
         <MemberSessionProvider>
           <QueryClientProvider client={client}>
-            <DataProviderRoot provider={controlled(createFixtureProvider(data))}>
+            <DataProviderRoot provider={controlled({ read: (name, params, context) => reader.read(name, params, context) })}>
               <RouterProvider routes={routes}>
                 <Shell />
               </RouterProvider>

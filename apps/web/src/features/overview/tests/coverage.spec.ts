@@ -94,13 +94,12 @@ test("a wallet switch clears the old address sheet, local selection and member-o
   await expect(page.getByTestId("s06-receive-address")).toBeVisible();
   const before = await page.evaluate(() => window.__s05.reads.useOverview);
   await page.evaluate(key => window.__s05.changeAccount?.(key), MULTISIG);
-  // Sheet keeps a closed native dialog mounted for focus management.
   await expect(page.getByRole("dialog", { name: "Receive" })).toHaveCount(0);
   await expect(page.getByTestId("s06-receive-address")).toBeHidden();
-  await expect.poll(async () => (await page.getByTestId("s06-receive-address").textContent())?.replace(/\s/g, ""))
-    .not.toBe(vaultPda(MULTISIG, 7));
+  await expect(page.getByTestId("s06-receive-address")).toHaveCount(0);
   await expect(page.getByTestId("s05-send")).toHaveCount(0);
-  await expect(selector).toHaveText("Vaults 0, 7, 255");
+  await expect(selector).toHaveText("Choose vault");
+  await expect(page.getByTestId("s05-selection-error")).toBeVisible();
   await expect(page.getByTestId("s05-needs")).not.toContainText("Review to execute");
   expect(await page.evaluate(() => window.__s05.reads.useOverview)).toBe(before);
 });
@@ -208,4 +207,66 @@ test("coverage and actions fit in both themes with readable text and full hit ta
     expect(results.spills).toBe(false);
     expect(results.inspected.filter(r => !r.fits || r.ratio < 4.5 || !r.touch)).toEqual([]);
   }
+});
+
+test("Back restores an explicit source or all vaults without an extra history step", async ({ page }) => {
+  await open(page, "default");
+  const id = (key: string) => page.getByTestId("s05-" + key);
+  const selector = id("vault-select");
+  const length = await page.evaluate(() => history.length);
+  await selector.press("Enter");
+  await page.getByRole("option", { name: /Vault 1/ }).press("Enter");
+  await expect(selector).toBeFocused();
+  const entry = new URL(page.url());
+  expect(entry.searchParams.getAll("vault")).toEqual(["1"]);
+  expect(entry.searchParams.get("state")).toBe("default");
+  expect(await page.evaluate(() => history.length)).toBe(length);
+  await id("assets").click();
+  await expect(page.getByTestId("s06-vault-select-1")).toHaveAttribute("aria-checked", "true");
+  expect(await page.evaluate(() => history.state.osPrev)).toBe(entry.pathname + entry.search);
+  await page.goBack();
+  await expect(selector).toContainText("Reserve");
+  await expect(id("send")).toHaveAttribute("href", `${ROOT}/send?vault=1`);
+  await expect(id("assets")).toHaveAttribute("href", `${ROOT}/assets?vault=1`);
+  await selector.click();
+  await page.getByRole("option", { name: /Tracked vaults/ }).click();
+  expect(new URL(page.url()).searchParams.getAll("vault")).toEqual(["all"]);
+  await id("assets").click();
+  await expect(page.getByTestId("s06-vault-select-all")).toHaveAttribute("aria-checked", "true");
+  await page.goBack();
+  await expect(selector).toHaveText("Vaults 0, 1");
+  await expect(id("assets")).toHaveAttribute("href", `${ROOT}/assets?vault=all`);
+  expect(await page.evaluate(() => window.__s05.walletRequests)).toBe(0);
+});
+
+test("Back into a vault forgotten from a second tab blocks the funded default until chosen", async ({ page, context }) => {
+  await page.addInitScript(multisig => {
+    localStorage.setItem("opensquadron.vaults.v1.mainnet-beta." + multisig,
+      JSON.stringify({ version: 1, network: "mainnet-beta", multisig, indexes: [7] }));
+  }, MULTISIG);
+  await open(page, "sparse-tracked");
+  const id = (key: string) => page.getByTestId("s05-" + key);
+  await id("vault-select").click();
+  await page.getByRole("option", { name: /Vault 7/ }).click();
+  await expect(id("send")).toHaveAttribute("href", `${ROOT}/send?vault=7`);
+  await id("assets").click();
+  await expect(page.getByTestId("s06-vault-select-7")).toHaveAttribute("aria-checked", "true");
+  const other = await context.newPage();
+  await other.route(/^https?:\/\/(?!localhost:)/, route => route.abort());
+  await open(other, "sparse-tracked");
+  await other.getByTestId("s05-find").click();
+  await other.getByTestId("find-vault-index").fill("7");
+  await other.getByTestId("find-vault-forget").click();
+  await expect(page.getByTestId("s06-unavailable")).toBeVisible();
+  await other.close();
+  await page.goBack();
+  await expect(id("selection-error")).toBeVisible();
+  await expect(id("vault-select")).toHaveText("Choose vault");
+  for (const name of ["receive", "send", "swap", "nav"]) await expect(id(name)).toHaveCount(0);
+  await id("vault-select").press("Enter");
+  await expect(page.getByRole("option", { selected: true })).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /Vault 7/ })).toHaveCount(0);
+  await page.getByRole("option", { name: /Vault 0/ }).press("Enter");
+  await expect(id("send")).toHaveAttribute("href", `${ROOT}/send?vault=0`);
+  expect(await page.evaluate(() => window.__s05.walletRequests)).toBe(0);
 });
