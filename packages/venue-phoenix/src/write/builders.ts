@@ -386,11 +386,7 @@ function positionKeys(vault: Address): Address[] {
   return [phoenixTraderAddress(vault, 0, 0), PHOENIX_PERP_ASSET_MAP, ...SYMBOLS.map(s => PHOENIX_MARKETS[s])];
 }
 
-function positionRead(c: Ctx, vault: Address, accounts: (AccountInfo | null)[], verified: boolean): PhoenixPositionRead {
-  if (!Number.isSafeInteger(c.now) || c.now < 0) throw new Error('Invalid observation time');
-  const read: PhoenixPositionRead = { positions: [], observedAt: c.now };
-  const traderAcc = accounts[0];
-  if (traderAcc === null) return read;
+function positionTrader(vault: Address, traderAcc: AccountInfo | undefined) {
   if (!traderAcc || traderAcc.executable || !Number.isSafeInteger(traderAcc.slot) || traderAcc.slot < 0) {
     throw new PhoenixWriteError('incompleteRead', 'Invalid Phoenix trader account evidence');
   }
@@ -400,10 +396,18 @@ function positionRead(c: Ctx, vault: Address, accounts: (AccountInfo | null)[], 
       trader.traderPdaIndex !== 0 || trader.traderSubaccountIndex !== 0) {
     throw new PhoenixWriteError('traderIdentityMismatch', 'Phoenix trader account authority does not match vault');
   }
+  return trader;
+}
+
+function positionRead(c: Ctx, vault: Address, accounts: (AccountInfo | null)[], verified: boolean): PhoenixPositionRead {
+  if (!Number.isSafeInteger(c.now) || c.now < 0) throw new Error('Invalid observation time');
+  const read: PhoenixPositionRead = { positions: [], observedAt: c.now };
+  if (accounts[0] === null) return read;
+  const trader = positionTrader(vault, accounts[0]);
   if (trader.positions.every(p => p.baseLotPosition === 0n)) {
     if (verified && trader.quoteLotCollateral !== 0n) {
       idleByRead.set(read, Object.freeze({
-        account: expected, owner: vault, observedAt: c.now, slot: trader.slot,
+        account: trader.address, owner: vault, observedAt: c.now, slot: trader.slot,
         amount: trader.quoteLotCollateral > 0n ? trader.quoteLotCollateral.toString() : '0',
         valueUsd: scaled(trader.quoteLotCollateral, 6),
       }));
@@ -416,11 +420,21 @@ function positionRead(c: Ctx, vault: Address, accounts: (AccountInfo | null)[], 
 
   const takerFeeMicroBySymbol = new Map<string, number>();
   for (let i = 0; i < SYMBOLS.length; i++) {
+    const symbol = SYMBOLS[i]!;
     const obAcc = accounts[2 + i];
+    if (verified) {
+      if (!trader.positions.some(p => p.assetId === PHOENIX_ASSET_IDS[symbol] && p.baseLotPosition !== 0n)) continue;
+      const { market, book } = tradingMarket(symbol, assetMap, obAcc);
+      if (assetMap.byAssetId.get(market.assetId) !== market) {
+        throw new PhoenixWriteError('pinMismatch', 'Phoenix position and asset map disagree');
+      }
+      takerFeeMicroBySymbol.set(symbol, book.defaultTakerFeeMicro);
+      continue;
+    }
     if (!obAcc) continue;
     try {
-      const header = orderbookFor(SYMBOLS[i]!, obAcc);
-      takerFeeMicroBySymbol.set(SYMBOLS[i]!, header.defaultTakerFeeMicro);
+      const header = orderbookFor(symbol, obAcc);
+      takerFeeMicroBySymbol.set(symbol, header.defaultTakerFeeMicro);
     } catch {
       // Optional close-fee refinement; positions still decode cleanly from PerpAssetMap + Trader alone.
     }
@@ -435,28 +449,59 @@ export async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]>
   return positionRead(c, vault, await c.rpc.getAccounts(positionKeys(vault)), false).positions;
 }
 
-export async function positionsWithEvidence(c: Ctx, vault: Address): Promise<PhoenixPositionRead> {
-  const keys = positionKeys(vault);
-  const { accounts, read } = await c.rpc.readVerified(keys);
+async function positionSnapshot(c: Ctx, keys: Address[], minContextSlot = 0) {
+  const { accounts, read } = await c.rpc.readVerified(keys, { minContextSlot });
   if (!read.match || new URL(read.endpoints[0]).hostname === new URL(read.endpoints[1]).hostname) {
     throw new PhoenixWriteError('endpointMismatch', 'Independent RPC endpoints disagreed on Phoenix chain accounts');
   }
-  if (accounts.length !== keys.length || keys.some((key, i) => accounts[i] !== null && accounts[i]?.address !== key)) {
+  if (accounts.length !== keys.length || read.accounts.length !== keys.length ||
+      keys.some((key, i) => accounts[i] !== null && accounts[i]?.address !== key)) {
     throw new PhoenixWriteError('incompleteRead', 'Incomplete verified Phoenix position read');
   }
-  // Confirm the trader's existence tag and raw data against the paired receipt, including
-  // absence. A bad account proof cannot become a zero balance or an unregistered vault.
-  const trader = accounts[0];
-  const data = trader ? decodeBase64Strict(trader.dataB64) : new Uint8Array();
-  if (!data) throw new PhoenixWriteError('incompleteRead', 'Invalid Phoenix trader account bytes');
-  const tagged = new Uint8Array(data.length + 1);
-  tagged[0] = trader ? 1 : 0;
-  tagged.set(data, 1);
-  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', tagged)), x => x.toString(16).padStart(2, '0')).join('');
-  if (!read.accounts.some(a => a.address === keys[0] && a.dataHash === hash && (!trader || a.slot === trader.slot))) {
-    throw new PhoenixWriteError('incompleteRead', 'Phoenix trader differs from the verified receipt');
+  const slot = read.accounts[0]!.slot;
+  if (!Number.isSafeInteger(slot) || slot < minContextSlot) {
+    throw new PhoenixWriteError('incompleteRead', 'Phoenix position snapshot is behind the trader read');
   }
-  return positionRead(c, vault, accounts, true);
+  // Verify absence as well as presence. All contributing accounts must come from one bank.
+  await Promise.all(keys.map(async (key, i) => {
+    const account = accounts[i];
+    const data = account ? decodeBase64Strict(account.dataB64) : new Uint8Array();
+    if (!data) throw new PhoenixWriteError('incompleteRead', 'Invalid Phoenix position account bytes');
+    const tagged = new Uint8Array(data.length + 1);
+    tagged[0] = account ? 1 : 0;
+    tagged.set(data, 1);
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', tagged)), x => x.toString(16).padStart(2, '0')).join('');
+    const evidence = read.accounts[i]!;
+    if (evidence.address !== key || evidence.slot !== slot || evidence.dataHash !== hash || (account && account.slot !== slot)) {
+      throw new PhoenixWriteError('incompleteRead', 'Phoenix account differs from the verified receipt');
+    }
+  }));
+  return { accounts, endpoints: read.endpoints, slot };
+}
+
+/** Idle accounts never depend on the exchange's fast-changing books. If there are open legs,
+ * use only the final, atomic read of the same trader plus its contributing markets. */
+export async function positionsWithEvidence(c: Ctx, vault: Address): Promise<PhoenixPositionRead> {
+  const key = phoenixTraderAddress(vault, 0, 0);
+  const first = await positionSnapshot(c, [key]);
+  const initial = first.accounts[0];
+  if (initial === null) return positionRead(c, vault, first.accounts, true);
+  const trader = positionTrader(vault, initial);
+  const legs = trader.positions.filter(p => p.baseLotPosition !== 0n);
+  if (!legs.length) return positionRead(c, vault, first.accounts, true);
+  const symbols = SYMBOLS.filter(symbol => legs.some(p => p.assetId === PHOENIX_ASSET_IDS[symbol]));
+  if (symbols.length !== legs.length) {
+    throw new PhoenixWriteError('unsupportedMarket', 'Unsupported or duplicate Phoenix position market');
+  }
+  const keys = [key, PHOENIX_PERP_ASSET_MAP, ...symbols.map(symbol => PHOENIX_MARKETS[symbol])];
+  const final = await positionSnapshot(c, keys, first.slot);
+  const current = final.accounts[0];
+  if (!current || current.owner !== initial!.owner || current.dataB64 !== initial!.dataB64 ||
+      final.endpoints.some((endpoint, i) => endpoint !== first.endpoints[i])) {
+    throw new PhoenixWriteError('traderChanged', 'Phoenix trader or verification endpoints changed. Refresh positions');
+  }
+  const books = SYMBOLS.map(symbol => final.accounts[keys.indexOf(PHOENIX_MARKETS[symbol])] ?? null);
+  return positionRead(c, vault, [current, final.accounts[1] ?? null, ...books], true);
 }
 
 function chainCarryAprPct(market: ChainPerpMarketRisk): Exact {
