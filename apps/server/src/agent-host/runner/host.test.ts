@@ -15,7 +15,7 @@ import type {
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema, agentMemo } from "@opensquadron/contracts/agentic";
 import runFixture from "@opensquadron/contracts/fixtures/agentic/agent-run.json" with { type: "json" };
-import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
+import type { AgentPatch, Policy, PolicyBody } from "@opensquadron/contracts/agentic";
 import {
   DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
   DEFAULT_LOOKUP_RUN_RPC_BUDGET,
@@ -3451,4 +3451,161 @@ test("readiness maps a proposal to one exact local run and refuses conflicts", t
     (error: unknown) => error instanceof HttpError && error.code === AGENT_NOT_OFFERED_CODE);
   host.store.appendRun({ kind: "run", resolution: "proposed", record: { ...record, runId: "another-run" } });
   assert.equal(host.getRunForProposal(address, index), null);
+});
+
+/** A file-backed key plus SQLite profile, isolated from all external services. */
+function lifecycleFixture(role: "propose" | "elevated" | "absent" = "propose") {
+  const root = tempDir("agent-lifecycle-");
+  const db = join(root, "host.sqlite");
+  const secret = ServerSecret.fromBytes(randomBytes(32));
+  const openKeys = () => new AgentKeyService({ dir: join(root, "keys"), secret, now: () => NOW });
+  const keys = openKeys();
+  const svm = makeSvm();
+  const member = makeWallet();
+  const createKey = Keypair.generate();
+  const address = multisig.getMultisigPda({ createKey: createKey.publicKey })[0].toBase58();
+  const agent = keys.create(address).key;
+  setupMultisig(svm, {
+    member: member.keypair, createKey,
+    members: [
+      { key: member.keypair.publicKey, permissions: multisig.types.Permissions.all() },
+      ...(role === "absent" ? [] : [{
+        key: new PublicKey(agent.address),
+        permissions: role === "elevated" ? multisig.types.Permissions.all()
+          : multisig.types.Permissions.fromPermissions([multisig.types.Permission.Initiate]),
+      }]),
+    ],
+  });
+  const { rpc } = makeLocalRpc(svm);
+  const open = () => {
+    const { core, close } = makeCore(db);
+    const host = createAgentHost(core, { keys, rpc, allowedSquadrons: [address], now: () => NOW });
+    return { host, async close() { await host.close(); close(); } };
+  };
+  return { open, openKeys, keys, rpc, member, address };
+}
+
+const refusal = (code: string) => (e: unknown) => e instanceof HttpError && e.code === code;
+
+test("lifecycle verifies before writing a profile or resuming. Pure pause remains local and durable", async t => {
+  const { open, openKeys, rpc, keys, address } = lifecycleFixture();
+  const first = open();
+  const { host } = first;
+  const original = host.store.saveProfile(address, { label: "Desk", duties: ["audit"], updatedAt: NOW - 1 });
+  let checks = 0;
+  const balance = rpc.getAccount;
+  rpc.getAccount = async () => { checks++; throw new Error("Offline"); };
+  await assert.rejects(host.patchAgent(address, { paused: true, duties: [] }), refusal("SQUADRON_UNAVAILABLE"));
+  assert.equal(keys.get(address)?.paused, false);
+  const beforePause = checks;
+  assert.equal((await host.patchAgent(address, { paused: true })).state, "paused");
+  assert.equal(checks, beforePause);
+  for (const patch of [{ paused: false }, { duties: ["briefing"] }, { paused: false, duties: [] }] satisfies AgentPatch[]) {
+    await assert.rejects(host.patchAgent(address, patch), refusal("SQUADRON_UNAVAILABLE"));
+    assert.equal(keys.get(address)?.paused, true);
+    assert.deepEqual(host.store.getProfile(address), original);
+  }
+  rpc.getAccount = balance;
+  // Empty requests and same-duty requests verify readiness without changing timestamps.
+  for (const patch of [{}, { runNow: false }, { duties: ["audit", "audit"] }] satisfies AgentPatch[]) {
+    const current = await host.patchAgent(address, patch);
+    assert.equal(current.state, "paused");
+    assert.deepEqual(current.duties, ["audit"]);
+    assert.deepEqual(host.store.getProfile(address), original);
+  }
+  await first.close();
+  assert.ok(openKeys().get(address)?.paused);
+  const second = open();
+  t.after(second.close);
+  assert.deepEqual(second.host.store.getProfile(address), original);
+  const updated = await second.host.patchAgent(address, { paused: false, duties: ["briefing"] });
+  assert.equal(updated.state, "active");
+  assert.equal(updated.label, "Desk");
+  assert.deepEqual(updated.duties, ["briefing"]);
+  assert.equal(openKeys().get(address)?.paused, false);
+  assert.deepEqual(second.host.store.getProfile(address)?.duties, ["briefing"]);
+});
+
+test("lifecycle repeated pause supersedes a resume already checking the balance", async t => {
+  const { open, keys, rpc, address } = lifecycleFixture();
+  const { host, close } = open();
+  t.after(close);
+  keys.pause(address);
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const balance = rpc.getAccount;
+  rpc.getAccount = async (...args) => { started.resolve(); await release.promise; return balance(...args); };
+  const resume = host.patchAgent(address, { paused: false, duties: ["audit"] });
+  await Promise.race([started.promise, resume]);
+  await assert.rejects(host.patchAgent(address, { paused: false }), refusal("AGENT_BUSY"));
+  const stopped = await host.patchAgent(address, { paused: true });
+  assert.equal(stopped.state, "paused");
+  release.resolve();
+  await assert.rejects(resume, refusal("AGENT_CHANGED"));
+  assert.equal(keys.get(address)?.paused, true);
+  assert.equal(host.store.getProfile(address), null);
+});
+
+for (const role of ["elevated", "absent"] as const) {
+  test(`lifecycle ${role} key can lose duties, never resume or add duties`, async t => {
+    const { open, keys, address } = lifecycleFixture(role);
+    const { host, close } = open();
+    t.after(close);
+    const original = await host.patchAgent(address, { duties: ["briefing"] });
+    assert.equal(original.state, "notMember");
+    const code = role === "elevated" ? "AGENT_OVERPRIVILEGED" : "AGENT_NOT_MEMBER";
+    await assert.rejects(host.patchAgent(address, { duties: ["briefing", "audit"] }), refusal(code));
+    await assert.rejects(host.patchAgent(address, { runNow: true }), refusal(code));
+    await host.patchAgent(address, { paused: true });
+    await assert.rejects(host.patchAgent(address, { paused: false, duties: [] }), refusal(code));
+    assert.equal(keys.get(address)?.paused, true);
+    assert.deepEqual(host.store.getProfile(address)?.duties, ["briefing"]);
+  });
+}
+
+test("lifecycle requires current membership and an approved policy before automatic watch", async t => {
+  const { open, keys, member, address } = lifecycleFixture();
+  const { host, close } = open();
+  t.after(close);
+  const requester = { principal: member.address };
+  await assert.rejects(host.patchAgent(address, { duties: [] }, { principal: makeWallet().address }), refusal("NOT_A_MEMBER"));
+  const stopped = await host.patchAgent(address, { paused: true, duties: ["briefing"] }, requester);
+  assert.equal(stopped.state, "paused");
+  await assert.rejects(host.patchAgent(address, { paused: false, duties: ["watch"] }, requester), refusal("POLICY_REQUIRED"));
+  await assert.rejects(host.patchAgent(address, { paused: false, runNow: true }, requester), refusal("POLICY_REQUIRED"));
+  assert.equal(keys.get(address)?.paused, true);
+  assert.deepEqual(host.store.getProfile(address)?.duties, ["briefing"]);
+  await host.putPolicy(address, await signPolicy(address, member), requester);
+  const current = await host.patchAgent(address, { paused: false, duties: ["watch"] }, requester);
+  assert.equal(current.state, "active");
+  assert.equal(current.policyApproval?.state, "approved");
+  assert.deepEqual(current.duties, ["watch"]);
+});
+
+test("lifecycle restores implicit or saved duties when a local write fails", async t => {
+  const { open, keys, address } = lifecycleFixture();
+  const { host, close } = open();
+  t.after(close);
+  keys.pause(address);
+  const apply = keys.setPaused.bind(keys);
+  keys.setPaused = () => { throw new Error("Key unavailable"); };
+  const change = () => host.patchAgent(address, { paused: false, duties: ["briefing"] });
+  await assert.rejects(change(), /Key unavailable/);
+  assert.equal(host.store.getProfile(address), null);
+  const existing = host.store.saveProfile(address, { label: "Original", duties: ["audit"], updatedAt: NOW - 1 });
+  await assert.rejects(change(), /Key unavailable/);
+  assert.deepEqual(host.store.getProfile(address), existing);
+  keys.setPaused = (address, paused) => {
+    const key = apply(address, paused);
+    if (!paused) throw new Error("Directory sync failed");
+    return key;
+  };
+  await assert.rejects(change(), /Directory sync failed/);
+  assert.equal(keys.get(address)?.paused, true);
+  assert.deepEqual(host.store.getProfile(address), existing);
+  keys.setPaused = apply;
+  host.store.saveProfile = () => { throw new Error("Profile unavailable"); };
+  await assert.rejects(change(), /Profile unavailable/);
+  assert.equal(keys.get(address)?.paused, true);
+  assert.deepEqual(host.store.getProfile(address), existing);
 });

@@ -1146,6 +1146,12 @@ export class AgentHostStore implements AgentAuditStore {
     return { multisig: target, label, duties, updatedAt: input.updatedAt };
   }
 
+  /** Undo a provisional duties write without turning implicit defaults into a stored profile. */
+  restoreProfile(multisig: Address, previous: AgentProfile | null): void {
+    if (previous) this.saveProfile(multisig, previous);
+    else this.db.prepare("DELETE FROM agent_profiles WHERE multisig = ?").run(assertMultisig(multisig));
+  }
+
   listProfileMultisigs(): Address[] {
     return this.db.prepare("SELECT multisig FROM agent_profiles ORDER BY multisig ASC")
       .all()
