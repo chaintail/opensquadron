@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { freshLedger, validLedger } from "./ledger.ts";
+import { freshLedger, validLedger, ledgerScope } from "./ledger.ts";
 
 const { proposals, snapshot } = createFixtureData();
 const first = proposals[0]!;
@@ -27,4 +27,21 @@ test("both observations must be recent and neither can be missing or in the futu
     assert.ok(!freshLedger(now, t, now));
     assert.ok(!freshLedger(now, now, t));
   }
+});
+
+test("a later slot alone can reuse a display, a different group, status, vote or account cannot", () => {
+  const original = ledgerScope(snapshot, [first]);
+  const later = { ...first, read: { ...first.read, accounts: first.read.accounts.map(a => ({ ...a, slot: a.slot + 100 })) } };
+  assert.equal(ledgerScope({ ...snapshot, slot: snapshot.slot + 100 }, [later]), original);
+  assert.notEqual(ledgerScope({ ...snapshot, threshold: snapshot.threshold + 1 }, [first]), original);
+  assert.notEqual(ledgerScope({ ...snapshot, transactionIndex: "999999" }, [first]), original);
+  assert.notEqual(ledgerScope({ ...snapshot, staleTransactionIndex: "999999" }, [first]), original);
+  assert.notEqual(ledgerScope(snapshot, []), original);
+  for (const row of [
+    { ...first, status: first.status === "executed" ? "approved" as const : "executed" as const },
+    { ...first, approved: [...first.approved, snapshot.multisig] },
+    { ...first, read: { ...first.read, match: false } },
+    { ...first, read: { ...first.read, accounts: [...first.read.accounts,
+      { address: snapshot.multisig, dataHash: "a".repeat(64), slot: 2 }] } },
+  ]) assert.notEqual(ledgerScope(snapshot, [row]), original);
 });
