@@ -267,6 +267,12 @@ export const AgentStateViewSchema = AgentViewSchema.extend({
   policyApproval: AgentPolicyApprovalSchema.optional(),
   pendingPolicyApproval: PendingPolicyApprovalSchema.nullable().optional(),
   policySummary: AgentPolicySummarySchema.optional(),
+  runReceipt: z.strictObject({
+    state: z.literal("recorded"),
+    runId: AgentRunRecordSchema.shape.runId,
+    at: UnixMsSchema,
+    statusRead: z.enum(["before", "after"]),
+  }).optional(),
 });
 export type AgentStateView = z.infer<typeof AgentStateViewSchema>;
 
@@ -411,6 +417,10 @@ function viewProvider(llm: NamedLlmProvider): { mode: "rule" | "model"; provider
   if (llm.providerId === "none") return { mode: "rule", provider: "none" };
   const provider: LlmProviderId = llm.providerId === "anthropic" ? "anthropic" : "openai-compatible";
   return { mode: "model", provider, ...(llm.model ? { model: llm.model } : {}) };
+}
+
+function runUncertain(): HttpError {
+  return new HttpError(503, "AGENT_RUN_UNCERTAIN", "The run could not be confirmed. Check the run history before trying again.");
 }
 
 function keyErrorToHttp(error: unknown): never {
@@ -836,6 +846,9 @@ export class AgentHost {
   readonly #auditors = new Map<Address, { auditor: ProposalAuditor; agentKey: Address | undefined }>();
   readonly #briefingQueues = new Map<Address, Promise<unknown>>();
   readonly #policyLocks = new Map<Address, Promise<unknown>>();
+  readonly #agentRevisions = new Map<Address, number>();
+  readonly #editingAgents = new Set<Address>();
+  readonly #provisionalSettings = new Set<Address>();
   readonly #lastBriefingAttempt = new Map<Address, UnixMs>();
   readonly #watchContext = new AsyncLocalStorage<HostExecContext>();
   readonly #auditContext = new AsyncLocalStorage<HostExecContext>();
@@ -1603,41 +1616,156 @@ export class AgentHost {
     return AgentCreatedSchema.parse({ agent, addMember: issued.addMember });
   }
 
-  async patchAgent(multisig: Address, patch: AgentPatch): Promise<AgentStateView> {
+  /** Captured before route membership checks, even for an already-paused key. */
+  agentRevision(multisig: Address): number {
+    return this.#agentRevisions.get(multisig) ?? 0;
+  }
+
+  async patchAgent(
+    multisig: Address,
+    patch: AgentPatch,
+    options: { principal?: Address; revision?: number; assertSession?: () => void } = {},
+  ): Promise<AgentStateView> {
     this.#requireOffered(multisig);
-    if (!this.#keys) {
-      throw new HttpError(503, "AGENT_UNAVAILABLE", "The agent key service is not configured.");
-    }
-    let key = this.#safeGetKey(multisig);
+    if (!this.#keys) throw new HttpError(503, "AGENT_UNAVAILABLE", "The agent key service is not configured.");
+    const key = this.#safeGetKey(multisig);
     if (!key) throw new HttpError(404, "AGENT_NOT_FOUND", "This squadron has no agent key.");
-    const isPurePause = patch.paused === true && patch.duties === undefined && patch.runNow === undefined;
-    if (isPurePause) {
-      // AG-21 & AG-24 point 4: pure pause NEVER touches agent run slots, agent RPC budgets, or
-      // outbound chain reads — it persists the paused state immediately and returns locally.
-      if (!key.paused) {
-        try {
-          key = this.#keys.setPaused(multisig, true);
-        } catch (error) {
-          keyErrorToHttp(error);
-        }
-      }
-      return this.#buildView(multisig, key, { skipChainReads: true });
+    if (patch.paused === true && patch.runNow === true) {
+      throw new HttpError(400, "INVALID_REQUEST", "Cannot pause and run the agent in the same request.");
     }
-    if (patch.paused !== undefined) {
+    if (patch.paused === true && patch.duties === undefined && patch.runNow === undefined) {
+      // The route has verified the member. Never queue an emergency pause behind a status read or run.
+      // A repeated pause also supersedes earlier requests still checking membership or readiness.
+      this.#agentRevisions.set(multisig, this.agentRevision(multisig) + 1);
       try {
-        key = this.#keys.setPaused(multisig, patch.paused);
+        const stopped = key.paused ? key : this.#keys.setPaused(multisig, true);
+        return this.#buildView(multisig, stopped, { skipChainReads: true });
       } catch (error) {
         keyErrorToHttp(error);
       }
     }
-    if (patch.duties !== undefined) {
-      this.store.saveProfile(multisig, { duties: patch.duties, updatedAt: this.#now() });
+
+    const revision = options.revision ?? this.agentRevision(multisig);
+    const checkCurrent = () => {
+      if (revision !== this.agentRevision(multisig)) {
+        throw new HttpError(409, "AGENT_CHANGED", "Agent settings changed. Review the current settings first.");
+      }
+    };
+    checkCurrent();
+    const priorProfile = this.store.getProfile(multisig);
+    const previous = priorProfile?.duties ?? DEFAULT_AGENT_DUTIES;
+    const duties = [...new Set(patch.duties ?? previous)];
+    const added = duties.some(d => !previous.includes(d));
+    const changeDuties = added || duties.length !== previous.length;
+    const paused = patch.paused ?? key.paused;
+    const resume = key.paused && !paused;
+    const run = patch.runNow === true;
+    if (run && paused) throw new HttpError(409, "AGENT_PAUSED", "Resume the agent before starting a run.");
+    if (this.#editingAgents.has(multisig)) throw new HttpError(409, "AGENT_BUSY", "Another member request is in progress.");
+    this.#editingAgents.add(multisig);
+    try {
+      // This is also the full acknowledgement for a settings-only write. No
+      // fallible network work follows that write, even on a repeated request.
+      const before = await this.#buildView(multisig, key, {
+        ...(options.principal ? { principal: options.principal } : {}),
+        requireProposer: resume || added || run,
+      });
+      checkCurrent();
+      options.assertSession?.();
+      const current = this.#safeGetKey(multisig);
+      if (!current || current.address !== key.address || current.paused !== key.paused ||
+          current.updatedAt !== key.updatedAt || JSON.stringify(this.store.getProfile(multisig)) !== JSON.stringify(priorProfile)) {
+        throw new HttpError(409, "AGENT_CHANGED", "Agent settings changed. Review the current settings first.");
+      }
+      if ((resume || added) && duties.includes("watch") && (before.policyApproval?.state !== "approved" ||
+          before.policyApproval.policyHash !== this.store.getActivePolicy(multisig)?.hash)) {
+        throw new HttpError(409, "POLICY_REQUIRED", "Verify an approved policy before enabling automatic watch runs.");
+      }
+      // A manual run with a pending policy can produce advice only. The runner
+      // verifies the policy again and enforces the signed proposal limits.
+      if (run && !this.store.getActivePolicy(multisig) && !this.getPendingPolicy(multisig)) {
+        throw new HttpError(409, "POLICY_REQUIRED", "A member-signed policy is required before running the agent.");
+      }
+      if (run && this.#watchCoalescer.isBusy(multisig)) {
+        throw new HttpError(409, "AGENT_BUSY", "A run is already in progress. Check the run history.");
+      }
+      const next = AgentStateViewSchema.parse({
+        ...before, duties: changeDuties ? duties : before.duties,
+        state: paused ? "paused" : resume ? "active" : before.state,
+      });
+      if (!run && !changeDuties && paused === key.paused) return next;
+      this.#agentRevisions.set(multisig, revision + 1);
+      if (run && (resume || changeDuties)) this.#provisionalSettings.add(multisig);
+      // The key and profile have separate stores. Write the profile first so
+      // a failed profile save cannot accidentally resume a paused key.
+      if (changeDuties) this.store.saveProfile(multisig, { duties, updatedAt: this.#now() });
+      const restoreSettings = () => {
+        // A key write can fail while syncing the directory after replacement.
+        // Never resume here. A pause that arrived during the run always wins.
+        try {
+          if (resume) {
+            const latest = this.#safeGetKey(multisig);
+            if (latest?.address === key.address && !latest.paused) this.#keys!.setPaused(multisig, true);
+          }
+        } finally {
+          if (changeDuties) this.store.restoreProfile(multisig, priorProfile);
+        }
+      };
+      if (key.paused !== paused) {
+        try {
+          this.#keys.setPaused(multisig, paused);
+        } catch (error) {
+          restoreSettings();
+          keyErrorToHttp(error);
+        }
+      }
+      if (!run) return next;
+
+      try {
+        const record = await this.runNow(multisig);
+        return await this.#acknowledgeRun(key, next, record);
+      } catch (error) {
+        try {
+          restoreSettings();
+        } catch {
+          throw runUncertain();
+        }
+        if (error instanceof HttpError && error.status < 500) throw error;
+        throw runUncertain();
+      }
+    } finally {
+      this.#provisionalSettings.delete(multisig);
+      this.#editingAgents.delete(multisig);
     }
-    const record = patch.runNow === true ? await this.runNow(multisig) : null;
-    const freshKey = this.#safeGetKey(multisig) ?? key;
-    const view = await this.#buildView(multisig, freshKey);
-    // An audit can finish during the run or share its timestamp. Acknowledge this request's record.
-    return record ? { ...view, lastRunId: record.runId, lastRunAt: record.at } : view;
+  }
+
+  async #acknowledgeRun(key: AgentKeyInfo, before: AgentStateView, record: AgentRunRecord): Promise<AgentStateView> {
+    const { multisig } = key;
+    // A concurrent audit can share this run's timestamp or finish more recently.
+    // Never infer the requested run from the most recent row.
+    const { runId, at } = record;
+    let stored: AgentRunRecord | null;
+    try { stored = this.store.getRun(multisig, runId); } catch { throw runUncertain(); }
+    if (!stored || stored.trigger !== "runNow" || stored.at !== at || record.multisig !== multisig ||
+        stored.multisig !== multisig || stored.runId !== runId || record.trigger !== stored.trigger) throw runUncertain();
+    const receipt = { state: "recorded" as const, runId, at };
+    try {
+      const after = await this.#buildView(multisig, key);
+      return { ...after, lastRunId: runId, lastRunAt: at, runReceipt: { ...receipt, statusRead: "after" } };
+    } catch {
+      // The run is durable. A later balance or policy outage must not suggest
+      // that it failed. Keep the preflight snapshot explicitly marked as such
+      // and omit policy evidence, which cannot authorize a later action.
+      const { policyApproval, pendingPolicyApproval, policySummary, ...snapshot } = before;
+      try {
+        if (this.#safeGetKey(multisig)?.paused) snapshot.state = "paused";
+        snapshot.proposalsCreated = this.store.stats(multisig).proposalsCreated;
+      } catch { /* The expressly marked preflight snapshot is still available. */ }
+      return {
+        ...snapshot,
+        lastRunId: runId, lastRunAt: at, runReceipt: { ...receipt, statusRead: "before" },
+      };
+    }
   }
 
   // ---- Run & briefing reads ----
@@ -2125,6 +2253,8 @@ export class AgentHost {
   }
 
   #dutiesFor(multisig: Address, options: { allowImplicitAudit?: boolean } = {}): readonly AgentDuty[] {
+    // A combined resume/settings + run must not start scheduled work until the run succeeds.
+    if (this.#provisionalSettings.has(multisig)) return [];
     const profile = this.store.getProfile(multisig);
     if (profile) return profile.duties;
     if (this.#safeGetKey(multisig) || this.store.getActivePolicy(multisig) || this.getPendingPolicy(multisig)) return DEFAULT_AGENT_DUTIES;
@@ -2470,7 +2600,7 @@ export class AgentHost {
   async #buildView(
     multisig: Address,
     key: AgentKeyInfo,
-    options: { assumeNotMember?: boolean; skipChainReads?: boolean } = {},
+    options: { assumeNotMember?: boolean; skipChainReads?: boolean; principal?: Address; requireProposer?: boolean } = {},
   ): Promise<AgentStateView> {
     const providerInfo = viewProvider(this.#llm);
 
@@ -2492,6 +2622,17 @@ export class AgentHost {
       } catch {
         throw new HttpError(503, "SQUADRON_UNAVAILABLE", "Agent membership and balance could not be verified.");
       }
+    }
+
+    if (options.principal !== undefined && !verifiedSnapshot?.members.some(m =>
+      m.key === options.principal && m.kind === "human")) {
+      throw new HttpError(403, "NOT_A_MEMBER", "A current squadron member is required.");
+    }
+    if (options.requireProposer && !isInitiateOnlyMember) {
+      const member = verifiedSnapshot?.members.find(m => m.key === key.address);
+      const elevated = member && (member.vote || member.execute);
+      throw new HttpError(409, elevated ? "AGENT_OVERPRIVILEGED" : "AGENT_NOT_MEMBER",
+        "The agent needs Propose permission only. Check the current squadron membership.");
     }
 
     let policyApproval: AgentPolicyApproval | undefined;

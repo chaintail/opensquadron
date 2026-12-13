@@ -358,6 +358,8 @@ export function createAgentRouter(
   // ONLY for pure pause `{"paused":true}`, always failing closed for unverified callers and
   // immediately evicting any member rejected with 403.
   const requirePauseOrSquadronMember: RequestHandler = async (req, res, next) => {
+    // A pause can finish while an earlier resume is checking membership.
+    res.locals.agentRevision = host?.agentRevision?.(parseMultisig(req.params.multisig));
     if (!isPurePauseBody(req.body) || typeof core.auth.authenticate !== "function") {
       await requireSquadronMember(req, res, next);
       return;
@@ -519,9 +521,18 @@ export function createAgentRouter(
       chargeLimit(res, `agent:run-now:squadron:${multisig}`, runNowSquadronRateMax);
     }
     try {
-      const view = await requireHost(host).patchAgent(multisig, parsed.data);
+      const view = await requireHost(host).patchAgent(multisig, parsed.data, {
+        principal: principal.address, revision: res.locals.agentRevision,
+        assertSession: () => {
+          // The paired status check can outlast a session or a sign-out.
+          if (core.auth.authenticate(req.get("authorization")).address !== principal.address) {
+            throw new HttpError(401, "UNAUTHORIZED", "Sign in to continue.");
+          }
+        },
+      });
       res.json(AgentStateViewSchema.parse(view));
     } catch (error) {
+      if (error instanceof HttpError && error.status === 403) evictVerifiedMembership(multisig, principal.address);
       if (error instanceof HttpError) throw error;
       throw new HttpError(503, "AGENT_RUN_FAILED", "The agent action could not be completed. Try again shortly.");
     }
