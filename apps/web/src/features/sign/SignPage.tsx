@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { isConfigRecord } from "@opensquadron/decode";
+import { useReadRetry } from "../proposals/hooks.ts";
 import { forgetSharedReads } from "@opensquadron/solana";
 import type { Address, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import {
@@ -24,7 +26,7 @@ import { useSigningPrice } from "./useSigningPrice.ts";
 import { sameSigningRisk } from "./swapMarket.ts";
 import type { SigningGate } from "./swapMarket.ts";
 import { unlockTime } from "../proposals/timing.ts";
-import { hasUnknownInstruction, ACTION_SLUG, sameShown, needsAck, actionFromSlug, amountOf, approveRunsNow, classifySignPageReads, settlesByKeeper, summaryOf } from "./model.ts";
+import { hasUnknownInstruction, ACTION_SLUG, sameShown, needsAck, actionFromSlug, approveRunsNow, classifySignPageReads, reviewTerms, settlesByKeeper, severalOrders } from "./model.ts";
 import type { SheetAction, SigningRead } from "./engine.ts";
 import { SignStyles, Skeleton, StatusBlock } from "./parts.tsx";
 import { SignSheet } from "./SignSheet.tsx";
@@ -76,7 +78,7 @@ export function SignScreen() {
   let content: React.ReactNode;
   if (error) {
     content = (
-      <div className="sg-page" data-testid="sign-page">
+      <div className="sg-page" data-testid="sign-page" role="region" aria-label="Signing review">
         <div className="sg-error">
           <StatusBlock glyph="bang" wrap>
             {error}
@@ -102,14 +104,21 @@ export function SignScreen() {
   );
 }
 
-function PageSkeleton() {
+function PageSkeleton({ paused = false }: { paused?: boolean }) {
   return (
-    <div className="sg-page" data-testid="sign-page" aria-busy="true">
-      <Skeleton kind="strip" />
-      <div className="sg-dock">
-        <Skeleton kind="block" />
+    <>
+      {!paused && <span className="os-sr" role="status">Loading signing review…</span>}
+      <div className="sg-page" data-testid="sign-page" role="region" aria-label="Signing review" aria-busy={!paused || undefined}>
+        {paused ? <StatusBlock wrap>Offline. Reconnect to load the signing review.</StatusBlock> : (
+          <>
+            <Skeleton kind="strip" />
+            <div className="sg-dock">
+              <Skeleton kind="block" />
+            </div>
+          </>
+        )}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -124,15 +133,15 @@ function kindWord(p: ProposalView): string {
   return "Proposal";
 }
 
-function Strip({ p, squadron, keyAddr, now, settlement }: { p: ProposalView; squadron?: SquadronSnapshot; keyAddr: Address | null; now: number; settlement?: ReturnType<typeof useSettlement>["data"] }) {
+export function SigningStrip({ p, squadron, keyAddr, now, settlement }: { p: ProposalView; squadron?: SquadronSnapshot; keyAddr: Address | null; now: number; settlement?: ReturnType<typeof useSettlement>["data"] }) {
   const voters = squadron ? squadron.members.filter((m) => m.vote).length : p.threshold + p.rejectCutoff - 1;
-  const agent = squadron?.members.find((m) => m.key === p.creator && m.kind === "agent");
-  const amount = amountOf(p.actions);
+  const agent = !isConfigRecord(p) && squadron?.members.find((m) => m.key === p.creator && m.kind === "agent");
+  const terms = p.kind === "batch" ? null : reviewTerms(p.actions);
   const at = squadron ? unlockTime(p, squadron) : undefined;
   const personal = !!squadron && needsYou(p, squadron, { key: keyAddr, canSign: !!keyAddr }, now);
   const block = p.status === "approved" && squadron ? executionBlock(p, squadron) : undefined;
   let end: React.ReactNode;
-  if (p.status === "executed") end = settlement ? <SettlementChip settlement={settlement} /> : <ToneTag tone="pass">Executed</ToneTag>;
+  if (p.status === "executed") end = settlement && !severalOrders(p.actions) ? <SettlementChip settlement={settlement} /> : <ToneTag tone="pass">Executed</ToneTag>;
   else if (p.status === "rejected") end = <ToneTag tone="muted" glyph={null}>Rejected</ToneTag>;
   else if (p.status === "cancelled") end = <ToneTag tone="muted" glyph={null}>Cancelled</ToneTag>;
   else if (p.status === "draft") end = <ToneTag tone="muted" glyph={null}>Draft</ToneTag>;
@@ -144,12 +153,14 @@ function Strip({ p, squadron, keyAddr, now, settlement }: { p: ProposalView; squ
     <FlightStrip
       state={stripState(p, personal, now, squadron)}
       index={`#${p.index}`}
-      kind={kindWord(p)}
+      kind={terms?.multiple ? "Multiple" : kindWord(p)}
       vault={p.vaultIndex !== undefined ? `Vault ${p.vaultIndex}` : undefined}
       agent={agent ? (agent.label ?? "Agent") : undefined}
       age={age(Math.max(0, now - p.statusAt))}
-      title={p.kind === "batch" ? "Review batch items" : summaryOf(p.actions)}
-      amount={amount ?? undefined}
+      title={terms?.title ?? "Review batch items"}
+      amount={terms?.rows.length ? terms.rows.map(([label, value]) => (
+        <span key={label} className="sg-term"><span className="os-t-caption">{label}</span> {value}</span>
+      )) : undefined}
       checks={p.stale ? [<Tag key="stale" id="stale" />] : undefined}
       end={end}
       testId="sign-strip"
@@ -306,16 +317,17 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
   const open = useCallback((a: SheetAction) => navigate(`${base}/${ACTION_SLUG[a]}`), [base]);
   const close = useCallback(() => navigate(base, { replace: true }), [base]);
 
-  if (proposal.isPending || squadron.isPending || readState.kind === "loading") return <PageSkeleton />;
+  const paused = proposal.isPaused || squadron.isPaused;
+  const retryFocus = useReadRetry(proposal.isFetching || squadron.isFetching || readState.kind === "loading");
   if (readState.kind === "notFound" || readState.kind === "error") {
     const err = (proposal.isError && !readState.proposalBehind ? proposal.error : squadron.error) as Error & { code?: string };
     if (readState.kind === "notFound") {
       return (
-        <div className="sg-page" data-testid="sign-page">
+        <div className="sg-page" data-testid="sign-page" role="region" aria-label="Signing review" tabIndex={-1} ref={retryFocus.root}>
           <div className="sg-error" data-testid="sign-empty">
-            <p className="sg-note os-t-body">{`No proposal #${index} in this squadron.`}</p>
+            <p className="sg-note os-t-body" role="status">{`No proposal #${index} in this squadron.`}</p>
             <p className="sg-note os-t-caption">Proposals appear here once a member proposes one.</p>
-            <Button tone="secondary" wide onClick={() => void proposal.refetch()}>
+            <Button tone="secondary" wide onClick={() => { retryFocus.remember(); void proposal.refetch(); }}>
               Try again
             </Button>
           </div>
@@ -323,29 +335,31 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
       );
     }
     return (
-      <div className="sg-page" data-testid="sign-page">
+      <div className="sg-page" data-testid="sign-page" role="region" aria-label="Signing review" tabIndex={-1} ref={retryFocus.root}>
         <div className="sg-error" data-testid="sign-error">
           <StatusBlock glyph="bang" wrap>
             {err.message}
           </StatusBlock>
-          <Button tone="secondary" wide onClick={() => void Promise.all([proposal.refetch(), squadron.refetch()])}>
+          <Button tone="secondary" wide onClick={() => { retryFocus.remember(); void Promise.all([proposal.refetch(), squadron.refetch()]); }}>
             Try again
           </Button>
         </div>
       </div>
     );
   }
+  if (proposal.isPending || squadron.isPending || readState.kind === "loading") return <PageSkeleton paused={paused} />;
   const view = p!;
   const behind = readState.kind === "stale";
-  const old = behind || now - proposal.dataUpdatedAt > FRESH_MS;
+  const old = behind || paused || now - proposal.dataUpdatedAt > FRESH_MS;
   return (
-    <div className="sg-page" data-testid="sign-page">
+    <div className="sg-page" data-testid="sign-page" role="region" aria-label="Signing review" tabIndex={-1} ref={retryFocus.root}>
+      {paused && <StatusBlock wrap>Offline. Showing the last signing review.</StatusBlock>}
       {old ? (
         <div className="sg-dock__meta">
           <SourceChip reading={{ source: "chain", observedAt: proposal.dataUpdatedAt, stale: behind }} now={now} freshMs={FRESH_MS} testId="sign-age" />
         </div>
       ) : null}
-      <Strip p={view} squadron={squadron.data} keyAddr={keyAddr} now={now} settlement={s} />
+      <SigningStrip p={view} squadron={squadron.data} keyAddr={keyAddr} now={now} settlement={s} />
       <Dock p={view} squadron={squadron.data} keyAddr={keyAddr} open={open} now={now} />
       <SheetHost stack={stack} multisig={multisig} index={index} action={action} projection={view} snapshot={squadron.data} earlier={old || proposal.isStale} settlement={s} onClose={close} />
     </div>

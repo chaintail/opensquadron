@@ -9,6 +9,7 @@ import { assetName } from "../../data/market/prices.ts";
 import { cancellationVotes } from "../proposals/timing.ts";
 import { proposalDescription } from "../proposals/model.ts";
 import { paymentReview } from "../proposals/payments.ts";
+import { isOrder, venueTerms, type Movement, type Order } from "../proposals/venueTerms.ts";
 import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
 import type { HoldVerb } from "@opensquadron/ui-web";
 import type { SheetAction, SigningRead } from "./engine.ts";
@@ -311,19 +312,6 @@ export function mainAction(actions: readonly DecodedAction[]): DecodedAction | u
   return actions.find((a) => !SETUP_KINDS.has(a.kind)) ?? actions[0];
 }
 
-/** The summary line: the main action's title from the wording table, and how many more actions follow. */
-export function summaryOf(actions: readonly DecodedAction[]): string {
-  const a = mainAction(actions);
-  if (!a) return "No actions";
-  if (a.kind === "transfer") {
-    const heading = paymentReview(actions)?.heading;
-    if (heading) return heading;
-  }
-  const more = actions.filter((x) => x !== a && !QUIET_KINDS.has(x.kind)).length;
-  const title = proposalDescription(a).title;
-  return more === 0 ? title : `${title}, and ${more} more ${more === 1 ? "action" : "actions"}`;
-}
-
 /**
  * A decimal with every digit it has, and at least the places the unit is shown with: what is
  * shown is exactly what is signed, never rounded. "1.00009 SOL", "100.009999 USDC".
@@ -340,27 +328,102 @@ function exactToken(value: string, asset: { mint: string; symbol?: string | unde
   return `${exactFigure(value, tokenPlaces(unit, asset.decimals ?? 6))}${NBSP}${unit}`;
 }
 
-/** "Amount": the exact figure with its unit on one line, or null when the action moves no amount. */
-export function amountOf(actions: readonly DecodedAction[]): string | null {
-  const payment = paymentReview(actions);
-  if (payment) return payment.total?.display ?? null;
-  const a = mainAction(actions);
-  if (!a) return null;
-  switch (a.kind) {
-    case "swap":
-      return exactToken(a.sellAmount, a.sell);
-    case "perp.open":
-    case "perp.close": {
-      const base = a.market.replace(/-PERP$/, "");
-      if (a.sizeBase !== undefined) return `${exactFigure(a.sizeBase, tokenPlaces(base, 9))}${NBSP}${base}${NBSP}${a.side}`;
-      if (a.sizeUsd !== undefined) return `$${exactFigure(a.sizeUsd, 2)}${NBSP}${a.side}`;
-      return null;
-    }
-    case "perp.collateral":
-      return exactToken(a.amount, a.asset);
-    default:
-      return null;
+type ReviewRow = [label: string, value: string];
+interface ReviewTerms {
+  title: string;
+  rows: ReviewRow[];
+  multiple?: boolean;
+  /** Only one comparable principal or order size. The UI always names its scope. */
+  amount?: string;
+}
+
+function describeAll(actions: readonly DecodedAction[], lead = mainAction(actions)): string {
+  if (!lead) return "No actions";
+  const named = actions.filter(a => !QUIET_KINDS.has(a.kind));
+  const more = Math.max(0, named.length - 1);
+  const title = proposalDescription(lead).title;
+  return more === 0 ? title : `${title}, and ${more} more ${more === 1 ? "action" : "actions"}`;
+}
+
+function sizeRows(a: Order): ReviewRow[] {
+  const rows: ReviewRow[] = [];
+  const base = a.market.replace(/-PERP$/, "");
+  if (a.sizeBase !== undefined) {
+    rows.push(["Position size", `${exactFigure(a.sizeBase, tokenPlaces(base, 9))}${NBSP}${base}${NBSP}${a.side}`]);
   }
+  if (a.sizeUsd !== undefined) {
+    rows.push(["Position notional", `$${exactFigure(a.sizeUsd, 2)}${NBSP}${a.side}`]);
+  }
+  return rows;
+}
+
+/** The wording table describes one size and shows collateral on opens only.
+ * Preserve any other encoded terms on the actual action, including in mixed proposals. */
+export function additionalTerms(a: DecodedAction): string[] {
+  if (!isOrder(a)) return [];
+  const extra: string[] = [];
+  if (a.sizeBase !== undefined && a.sizeUsd !== undefined) extra.push("Position size " + sizeRows(a)[0]![1]);
+  if (a.kind === "perp.close" && a.collateral) extra.push("Order collateral " + exactToken(a.collateral.amount, a.collateral.asset));
+  return extra;
+}
+
+/** Label the economic terms of the whole message. Only compare like transfers.
+ * A collateral instruction can move the same funds as the next instruction. */
+export function reviewTerms(actions: readonly DecodedAction[]): ReviewTerms {
+  const { orders, movements, mixed } = venueTerms(actions);
+  const grouped = (title: string): ReviewTerms => ({ title, rows: [], multiple: true });
+  const order = orders[0], movement = movements[0];
+  if (order || movement) {
+    const first = order ?? movement!;
+    const other = mixed || actions.some(a => a.kind === "perp.account" &&
+      (a.op !== "create" || a.venue !== first.venue || a.account !== first.account));
+    if (other || orders.length > 1 || !order && movements.length > 1) {
+      const count = order ? orders.length : movements.length;
+      const item = order ? "position order" : "collateral instruction";
+      return grouped(`${count} ${item}${count === 1 ? "" : "s"}${other ? " and other actions" : ""}`);
+    }
+    if (order) {
+      const rows = sizeRows(order);
+      const amount = rows[0]?.[1];
+      if (order.collateral) rows.push(["Order collateral", exactToken(order.collateral.amount, order.collateral.asset)]);
+      // A separate movement funds a venue account and can also back other positions.
+      if (movements.length === 1 && !order.collateral) rows.push(movementRow(movement!));
+      return {
+        title: describeAll(actions, order), rows, ...(amount && !movement ? { amount } : {}),
+      };
+    }
+    const row = movementRow(movement!);
+    return { title: describeAll(actions), rows: [row], amount: row[1] };
+  }
+
+  const payments = paymentReview(actions);
+  const swaps = actions.filter(a => a.kind === "swap");
+  const swap = swaps[0];
+  if (swap) {
+    const other = actions.some(a => a.kind !== "swap" && a.kind !== "token.account.create" && !QUIET_KINDS.has(a.kind));
+    if (other || swaps.length > 1) return grouped(`${swaps.length} swap${swaps.length === 1 ? "" : "s"}${other ? " and other actions" : ""}`);
+    const sell = exactToken(swap.sellAmount, swap.sell);
+    return { title: describeAll(actions), rows: [["Sell", sell], ["Minimum received", exactToken(swap.minBuyAmount, swap.buy)]], amount: sell };
+  }
+  if (payments) {
+    const title = mainAction(actions)?.kind === "transfer" && payments.heading ? payments.heading : describeAll(actions);
+    if (!payments.total) return grouped(title);
+    const amount = payments.total.display;
+    return { title, amount, rows: [[payments.lines.length > 1 ? "Transfer total" : "Amount", amount]] };
+  }
+  return { title: describeAll(actions), rows: [] };
+}
+
+function movementRow(a: Movement): ReviewRow {
+  return [a.direction === "deposit" ? "Collateral deposit" : "Collateral withdrawal", exactToken(a.amount, a.asset)];
+}
+
+export function summaryOf(actions: readonly DecodedAction[]): string {
+  return reviewTerms(actions).title;
+}
+
+export function amountOf(actions: readonly DecodedAction[]): string | null {
+  return reviewTerms(actions).amount ?? null;
 }
 
 /** True when two reads show the same thing: the same bytes, decode, warnings and state. */
@@ -422,6 +485,11 @@ export function longHold(action: SheetAction, acknowledged: boolean): boolean {
 /** True when the proposal settles through a keeper after it runs. */
 export function settlesByKeeper(actions: readonly DecodedAction[]): boolean {
   return actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
+}
+
+/** The settlement reader reports an individual order, never an outcome for a group. */
+export function severalOrders(actions: readonly DecodedAction[]): boolean {
+  return actions.filter(isOrder).length > 1;
 }
 
 export type SignPageReadState = {

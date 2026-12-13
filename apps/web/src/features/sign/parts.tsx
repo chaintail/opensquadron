@@ -10,6 +10,14 @@ export { StatusBlock };
 const signCss = String.raw`
 .sg-page{display:flex;flex-direction:column;gap:var(--spacing-5);padding:var(--spacing-4) var(--layout-gutter) var(--spacing-7);max-width:var(--layout-detail-max);margin:0 auto;box-sizing:border-box}
 .sg-page>.os-strip{border-radius:var(--radius-md);box-shadow:var(--elevation-card);overflow:hidden}
+.sg-page>.os-strip .os-strip__title{display:block;overflow:visible}
+.sg-page>.os-strip:has(.sg-term){grid-template-columns:40px minmax(0,1fr) minmax(0,1fr)}
+.sg-page>.os-strip .os-strip__amt{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.sg-term{display:block}
+.sg-term>.os-t-caption{color:var(--color-text-secondary)}
+@media(max-width:640px){
+  .sg-page>.os-strip:has(.sg-term) :is(.os-strip__title,.os-strip__amt){grid-column:2/span 2;text-align:left}
+}
 .sg-dock{display:flex;flex-direction:column;gap:var(--spacing-3)}
 .sg-dock__row{display:flex;gap:var(--spacing-3)}
 .sg-dock__row>*{flex:1}
@@ -50,6 +58,8 @@ const signCss = String.raw`
   .sg-review>.sg-foot{flex:none;padding-top:var(--spacing-2);border-top:var(--stroke-hairline) solid var(--color-line-subtle)}
 }
 .sg-kvl{margin:0;overflow:hidden}
+.sg-kvl :is(dt,dd){min-width:0;overflow-wrap:anywhere}
+.sg-kvl dt{flex-shrink:0;max-width:46%}
 .sg-tags{display:flex;flex-wrap:wrap;gap:var(--spacing-2)}
 .sg-foot{display:flex;flex-direction:column}
 .sg-foot .os-keyline{justify-content:center}
@@ -101,7 +111,7 @@ export function SignStyles() {
   );
 }
 
-/** Onyx grouped summary rows (`.os-card.os-kvl`): Amount, From, After your signature. */
+/** Exact proposal terms and the effect of this vote. */
 export function KvRows({ rows, testId }: { rows: [string, ReactNode][]; testId?: string }) {
   return (
     <dl className="os-card os-kvl sg-kvl" data-testid={testId}>
