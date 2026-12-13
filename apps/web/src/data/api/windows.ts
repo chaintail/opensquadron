@@ -84,3 +84,18 @@ export async function readVenueAccounts(provider: DataProvider, multisig: string
   }
   return { positions, idle };
 }
+
+/** Count network time toward an Activity display's lifetime. No renewal on a cache hit.
+ * Never share a display age with voting, proposals, or the account signing reader. */
+export function ledgerLifetime(
+  state: { data?: { requestedAt: number; scope: string }; dataUpdatedAt: number },
+  scope: string,
+  freshMs: number,
+  now: number,
+): number {
+  const { data, dataUpdatedAt } = state;
+  if (!data || data.scope !== scope || !Number.isSafeInteger(data.requestedAt) || data.requestedAt <= 0 ||
+      !Number.isSafeInteger(dataUpdatedAt) || dataUpdatedAt < data.requestedAt || dataUpdatedAt > now ||
+      !Number.isSafeInteger(freshMs) || freshMs <= 0) return 0;
+  return Math.max(0, Math.min(60_000, freshMs) - (dataUpdatedAt - data.requestedAt));
+}
