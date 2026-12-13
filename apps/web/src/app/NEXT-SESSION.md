@@ -61,6 +61,14 @@ smoke account, not invented chain data; it checks both members and threshold, en
 missing secondary, settings recovery, exact u64 bytes and the 390 px layout. Receipts default to
 /tmp/web-wire-evidence; WEB_WIRE_RECEIPTS selects another directory.
 
+For an existing build in its original output location, set WEB_WIRE_DIST to that
+directory and WEB_WIRE_SOURCE_ROOT to the checkout root recorded by its source maps.
+The instrument compares the mapped shell sources with files in the current checkout.
+Run `node apps/web/src/app/release.check.ts --offline --dom-only` to inspect the
+watch screen at 1280 and 390 px without capturing a screenshot. The receipt records
+heading order, link names, control sizing, address geometry and keyboard focus. A
+DOM check cannot assess rendering quality or replace testing with a screen reader.
+
 The direct mainnet failure is preserved in proof/direct-mainnet.json. A control sent the same
 getMultipleAccounts with and without Origin: the default public RPC returned 403 with Origin and
 200 without it. PublicNode permits browser account reads but refuses indexed GPA without a token.
