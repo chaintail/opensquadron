@@ -9,6 +9,7 @@ import { compare, divide, multiply, sum } from "@opensquadron/risk";
 import { NBSP, decimalParts, percent, rawToExact, tokenFromRaw, tokenPlaces, usd } from "@opensquadron/ui-web";
 import { PRICE_FRESH_MS as FRESH_MS, balanceReadings, comparePriceExpiry, outdated, positive, priceKey } from "../../data/market/prices.ts";
 import { isAddress, shortAddress } from "../../app/address.ts";
+import type { Network } from "../../app/index.ts";
 import { verifiedSymbol, verifiedToken, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
 
 export type Selection = "all" | number;
@@ -56,9 +57,14 @@ export function validVaults(vaults: readonly VaultOption[]): boolean {
     && new Set(vaults.map((v) => v.address)).size === vaults.length;
 }
 
-/** A route gets a vault and mint, never a rounded amount or an untrusted symbol. */
-export function actionUrl(multisig: string, action: "send" | "swap", vault: number, mint: string): string {
+/** A Send pin identifies the account to check again. It cannot set the transfer amount. */
+export function actionUrl(multisig: string, action: "send" | "swap", vault: number, mint: string,
+  pin?: { source: Address; network: Network }): string {
   const query = new URLSearchParams({ vault: String(vault), [action === "send" ? "mint" : "from"]: mint });
+  if (action === "send" && mint !== "SOL" && pin) {
+    query.set("source", pin.source);
+    query.set("network", pin.network);
+  }
   return `/s/${encodeURIComponent(multisig)}/${action}?${query.toString()}`;
 }
 

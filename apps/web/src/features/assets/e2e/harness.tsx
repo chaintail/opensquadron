@@ -9,6 +9,8 @@
 // Buffer and process before any module of the app (main.tsx does the same before mounting).
 import "../../../data/live/runtime.ts";
 import { focusManager } from "@tanstack/react-query";
+import { associatedTokenAddress, TOKEN_PROGRAM } from "@opensquadron/solana";
+import { vaultPda } from "@opensquadron/txcheck";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 import { routes } from "../../../app/discover.ts";
 import { StrictMode } from "react";
@@ -16,8 +18,8 @@ import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";
 import { App } from "../../../app/App.tsx";
 import { PriceSource } from "../../../data/market/PriceSource.tsx";
-import { createFixtureData, createFixtureProvider, FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
-import type { DataProvider } from "../../../data/api/index.ts";
+import { createFixtureData, createFixtureProvider, FIXTURE_MULTISIG, FIXTURE_USDC } from "../../../data/fixture/index.ts";
+import type { AccountBalance, DataProvider } from "../../../data/api/index.ts";
 import type { FixtureData } from "../../../data/fixture/index.ts";
 
 declare global {
@@ -216,7 +218,34 @@ function wrap(inner: DataProvider, name: string): DataProvider {
   return inner;
 }
 
-const provider = wrap(createFixtureProvider(bend(createFixtureData(), scenario)), scenario);
+function accountProvider(name: string): DataProvider {
+  const data = createFixtureData();
+  for (const vault of data.snapshot.vaults) vault.address = vaultPda(FIXTURE_MULTISIG, vault.index);
+  data.positions = [];
+  const token = (index: number, amount: string, separate = false): AccountBalance => {
+    const owner = vaultPda(FIXTURE_MULTISIG, index);
+    return { holder: "vault", vaultIndex: index, owner, asset: { mint: FIXTURE_USDC, decimals: 6 }, amount,
+      tokenAccount: {
+        address: separate ? FIXTURE_MULTISIG : associatedTokenAddress(owner, FIXTURE_USDC),
+        program: TOKEN_PROGRAM, associated: !separate, state: "initialized", slot: data.snapshot.slot,
+      } };
+  };
+  const selected = token(1, name === "account-empty" ? "0" : "4000000");
+  if (name === "account-frozen") selected.tokenAccount!.state = "frozen";
+  if (name === "account-unsupported") selected.tokenAccount!.state = "unsupported";
+  const balances = [token(0, "3000000"), token(1, "8000000", true), ...(name === "account-separate" ? [] : [selected])];
+  data.overview.balances = balances.map(({ tokenAccount: _, ...balance }) => balance);
+  const inner = createFixtureProvider(data);
+  return { read(hook, p, ctx) {
+    if (hook === "useBalances") {
+      const vault = "vaultIndex" in p ? p.vaultIndex : undefined;
+      ctx.tokenAccounts?.(balances.filter(b => vault === undefined || vault === b.vaultIndex));
+    }
+    return inner.read(hook, p, ctx);
+  } };
+}
+
+const provider = scenario.startsWith("account-") ? accountProvider(scenario) : wrap(createFixtureProvider(bend(createFixtureData(), scenario)), scenario);
 const root = document.getElementById("root");
 if (!root) throw new Error("harness.html has no #root element");
 createRoot(root).render(

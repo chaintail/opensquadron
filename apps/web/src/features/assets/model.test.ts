@@ -235,6 +235,11 @@ test("an explicit source must be a canonical byte, with no duplicate or invalid 
 test("deep links bind the source and mint without including a rounded display quantity", () => {
   assert.equal(actionUrl("squad", "send", 1, "SOL"), "/s/squad/send?vault=1&mint=SOL");
   assert.equal(actionUrl("squad", "swap", 255, vaults[0]!.address), `/s/squad/swap?vault=255&from=${vaults[0]!.address}`);
+  const pin = { source: vaults[0]!.address, network: "devnet" } as const;
+  const mint = vaults[1]!.address;
+  assert.equal(actionUrl("squad", "send", 1, mint, pin), `/s/squad/send?vault=1&mint=${mint}&source=${pin.source}&network=devnet`);
+  assert.equal(actionUrl("squad", "swap", 1, mint, pin), `/s/squad/swap?vault=1&from=${mint}`);
+  assert.equal(actionUrl("squad", "send", 1, "SOL", pin), "/s/squad/send?vault=1&mint=SOL");
 });
 
 test("SOL rounds half-even, dust stays visible, and exact source amounts remain available", () => {

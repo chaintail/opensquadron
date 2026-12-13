@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { PublicKey } from "@solana/web3.js";
+import { getVaultPda } from "@sqds/multisig";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { qrMatrix } from "../qr.ts";
 import type { Page, TestInfo } from "@playwright/test";
 
@@ -501,6 +504,74 @@ test("multiple source accounts show the total and explain why it cannot be sent 
   await expect(page.getByTestId("s06-exact")).toHaveText("3000.000001 USDC");
   await expect(page.getByTestId("s06-source-1")).toContainText("Held in 2 token accounts.");
   await expect(page.getByTestId("s06-detail-send-1")).toHaveCount(0);
+});
+
+test.describe("associated account", () => {
+  const multisigPda = new PublicKey("HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a");
+  const vault = (index: number) => getVaultPda({ multisigPda, index })[0];
+  const address = (index: number) => getAssociatedTokenAddressSync(new PublicKey(USDC), vault(index), true).toBase58();
+  const link = (index: number) => `/s/${multisigPda.toBase58()}/send?vault=${index}&mint=${USDC}&source=${address(index)}&network=mainnet-beta`;
+
+  test("an explicit source links to exactly its spendable amount, with other accounts kept separate", async ({ page }) => {
+    await open(page, "account-split", "vault=all");
+    await page.getByTestId(`s06-open-${USDC}`).click();
+    await expect(page.getByTestId("s06-exact")).toHaveText("15 USDC");
+    for (const index of [0, 1]) {
+      await expect(page.getByTestId(`s06-associated-${index}`)).toHaveText(address(index));
+      await expect(page.getByTestId(`s06-detail-send-${index}`)).toHaveAttribute("href", link(index));
+      await expect(page.getByTestId(`s06-source-${index}`)).toContainText(vault(index).toBase58());
+    }
+    await expect(page.getByTestId("s06-account-note-0")).toHaveCount(0);
+    await expect(page.getByTestId("s06-account-note-1")).toContainText(
+      "12 USDC total in these accounts. 4 USDC in the associated account. 8 USDC held separately.");
+    await expect(page.getByTestId("s06-detail-swap-1")).toHaveCount(0);
+    const widths = await page.getByTestId("s06-source-1").evaluate(el => Array.from(el.querySelectorAll("span,p,a"))
+      .every(child => child.getBoundingClientRect().right <= innerWidth + 1 && child.scrollWidth <= child.clientWidth + 1));
+    expect(widths).toBe(true);
+    await page.getByTestId("s06-detail-send-1").press("Enter");
+    await expect(page.getByTestId("s07-vault")).toContainText("Vault 1");
+    await expect(page.getByTestId("s07-balance")).toContainText("4.00 USDC available");
+    await expect(page.getByTestId("s07-source-breakdown")).toContainText(address(1));
+    await page.getByTestId("s07-quick-max").click();
+    await expect(page.getByTestId("s07-amount")).toHaveValue("4");
+    await expect(page.getByTestId("s07-hold")).toHaveCount(0);
+  });
+
+  test("the general Send entry asks which source to use for a split token", async ({ page }) => {
+    await open(page, "account-split", "vault=1");
+    await expect(page.getByTestId("s06-send")).toHaveAttribute("href", `/s/${multisigPda.toBase58()}/send?vault=1&mint=${USDC}`);
+    await expect(page.getByTestId("s06-swap")).toHaveCount(0);
+    await page.getByTestId("s06-send").click();
+    await expect(page.getByTestId("s07-missing")).toContainText("Choose a source in Vault 1.");
+    await expect(page.getByTestId("s07-amount")).toHaveCount(0);
+  });
+
+  for (const [name, text] of [["separate", "No funded associated account was found"], ["empty", "associated account is empty"],
+    ["frozen", "associated account is frozen"], ["unsupported", "doesn’t support"]] as const) {
+    test(`${name} source shows a reason and only a relevant remedy`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: "dark" });
+      await open(page, "account-" + name, "vault=1");
+      await page.getByTestId(`s06-open-${USDC}`).click();
+      await expect(page.getByTestId("s06-account-note-1")).toContainText(text);
+      for (const id of ["s06-send", "s06-swap", "s06-detail-send-1", "s06-detail-swap-1"]) await expect(page.getByTestId(id)).toHaveCount(0);
+      if (name === "separate" || name === "empty") {
+        await page.getByTestId("s06-fund-1").click();
+        await expect(page.getByTestId("s06-holding")).not.toBeVisible();
+        await expect(page.getByTestId("s06-receive-address")).toContainText(vault(1).toBase58());
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId("s06-receive-sheet")).not.toBeVisible();
+      } else await expect(page.getByTestId("s06-fund-1")).toHaveCount(0);
+    });
+  }
+
+  test("watch mode can inspect a split holding without a transfer action", async ({ page }) => {
+    await page.addInitScript(([key, value]) => localStorage.setItem(key!, value!), [WATCH_KEY, VAULT_0]);
+    await open(page, "account-split", "vault=1");
+    await page.getByTestId(`s06-open-${USDC}`).click();
+    await expect(page.getByTestId("s06-associated-1")).toHaveText(address(1));
+    await expect(page.getByTestId("s06-detail-send-1")).toHaveCount(0);
+    await expect(page.getByTestId("s06-send")).toHaveCount(0);
+  });
 });
 
 test("a route change closes the old receive address before exposing the new vault", async ({ page }) => {
