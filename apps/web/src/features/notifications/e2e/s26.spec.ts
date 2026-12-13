@@ -141,7 +141,7 @@ test.describe("S26 notifications", () => {
   test("a server without Telegram retains preferences and shows no messaging controls", async ({ page }) => {
     await signedIn(page, { scenario: { notify: "off" }, storage: { [PREFS]: LINKED } });
     await expect(page.getByTestId("s26-off")).toContainText("Telegram unavailable");
-    await expect(page.getByTestId("s26-off").getByRole("link")).toHaveAttribute("href", "/settings");
+    await expect(page.getByTestId("s26-off").getByRole("link", { name: "Server setup" })).toHaveAttribute("href", "/settings?help=server");
     await expect(page.getByTestId("s26-event-new")).toBeEnabled();
     await expect(page.getByTestId("s26-telegram-unlink")).toHaveCount(0);
     await expect(page.getByTestId("s26-telegram-link")).toHaveCount(0);
