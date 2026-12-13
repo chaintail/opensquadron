@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { Keypair, SystemProgram, TransactionInstruction } from "@solana/web3.js";
+import { accounts } from "@sqds/multisig";
+import { proposalPda, transactionPda } from "@opensquadron/squads";
 import { PushPayloadSchema } from "@opensquadron/contracts";
 import type { ProposalView, PushPayload, PushType } from "@opensquadron/contracts";
 import { advance, approve, createVaultTransaction, execute, makeSvm, propose, requireSuccess, setupMultisig, systemTransferData } from "@opensquadron/testkit";
@@ -26,10 +28,13 @@ const owner = "So11111111111111111111111111111111111111112";
 const allEvents: PushType[] = ["proposal.new", "proposal.approved", "proposal.unlocked", "proposal.executed"];
 
 function view(overrides: Partial<ProposalView> = {}): ProposalView {
-  return { multisig, index: "9007199254740993", kind: "vault", status: "active", stale: false, statusAt: 1000,
+  const index = overrides.index ?? "9007199254740993";
+  const pdas = { transaction: transactionPda(multisig, index), proposal: proposalPda(multisig, index) };
+  return { multisig, index, kind: "vault", status: "active", stale: false, statusAt: 1000,
     threshold: 1, rejectCutoff: 1, approved: [], rejected: [], cancelled: [], creator: owner, actions: [], flags: [],
-    read: { match: true, endpoints: ["https://a.test", "https://b.test"], accounts: [{ address: owner, slot: 100, dataHash: "a".repeat(64) }] },
-    pdas: { transaction: multisig, proposal: owner }, ...overrides };
+    read: { match: true, endpoints: ["https://a.test", "https://b.test"], accounts:
+      [multisig, pdas.transaction, pdas.proposal].map(address => ({ address, slot: 100, dataHash: "a".repeat(64) })) },
+    pdas, ...overrides };
 }
 function register(store: NotificationStore, address = multisig, events = allEvents, paired = false) {
   store.register(owner, { multisig: address, channel: "telegram", target: "12345", events }, paired ? consent : undefined);
@@ -184,15 +189,114 @@ test("unlocks respect config staleness and exact indexes; stale approved vaults 
   assert.equal((await watcher.poll()).queued, 0, "older provider data cannot regress persisted status");
 });
 
+test("first observations separate vote notices, approval notices, delayed unlocks and audit wakes", async t => {
+  const core = new Store(":memory:"); t.after(() => core.close());
+  const store = new NotificationStore(core.db);
+  store.register(owner, { multisig, channel: "telegram", target: "12345", events: allEvents });
+  store.register(owner, { multisig, channel: "fcm", target: "only-votes", events: ["proposal.new"] });
+  const wakes: string[] = [];
+  const sent: string[] = [];
+  let now = 1999;
+  const notifier = new Notifier(store, (device, p) => ({ channel: device.channel, async send() {
+    sent.push([device.channel, p.index, p.type].join(" "));
+    return { delivered: true };
+  } }), () => now);
+  let rows = [
+    view({ index: "1", status: "draft" }),
+    view({ index: "2", stale: true }),
+    view({ index: "3", kind: "config", status: "approved", stale: true, executableAt: 1000 }),
+    view({ index: "4", status: "approved", stale: true, approved: [owner], threshold: 3, executableAt: 2000 }),
+    view({ index: "5", kind: "batch", status: "approved", stale: true }),
+    view({ index: "6", kind: "config", status: "approved", executableAt: 5000 }),
+    view({ index: "7" }),
+    view({ index: "8", status: "executed" }),
+    view({ index: "9", status: "cancelled" }),
+    view({ index: "10", status: "rejected" }),
+  ];
+  const watcher = new ProposalWatcher({ store, source: async () => rows, notifier, webOrigin, now: () => now,
+    onEvent: event => { wakes.push(event.detail!); } });
+  const first = watcher.poll();
+  assert.equal(watcher.poll(), first);
+  assert.equal((await first).delivered, 5);
+  assert.deepEqual(sent.sort(), ["fcm 7 proposal.new", "telegram 4 proposal.approved", "telegram 5 proposal.approved",
+    "telegram 6 proposal.approved", "telegram 7 proposal.new"]);
+  assert.deepEqual(wakes, ["proposal:4", "proposal:5", "proposal:6", "proposal:7"]);
+  assert.equal((await watcher.poll()).queued, 0);
+  // The stale vault still has a time lock. The batch has no readable unlock time.
+  now = 2000;
+  assert.equal((await watcher.poll()).delivered, 1);
+  assert.equal(sent.at(-1), "telegram 4 proposal.unlocked");
+  rows = [view({ index: "1" }), view({ index: "4", status: "draft" }),
+    view({ index: "5", kind: "batch", status: "approved", stale: true, executableAt: 2000 }),
+    view({ index: "6", kind: "config", status: "approved", stale: true, executableAt: 5000 }),
+    view({ index: "7", status: "approved", executableAt: 500 }), view({ index: "8" })];
+  now = 5000;
+  assert.equal((await watcher.poll()).delivered, 4);
+  assert.deepEqual(sent.slice(-4).sort(), ["fcm 1 proposal.new", "telegram 1 proposal.new",
+    "telegram 5 proposal.unlocked", "telegram 7 proposal.approved"]);
+  assert.deepEqual(wakes.slice(4), ["proposal:1"]);
+  assert.equal(store.observation(multisig, "4")?.status, "approved");
+  rows = [view({ index: "4", status: "executed", statusAt: 5000 })];
+  assert.equal((await watcher.poll()).delivered, 1);
+  assert.equal((await watcher.poll()).queued, 0);
+  assert.deepEqual(wakes.slice(5), ["executed:4"]);
+});
+
+test("runtime wakes once for a verified approved vault at the stale boundary without asking for votes", async t => {
+  const core = await createApp(loadConfig({ PORT: "38001", DATABASE_PATH: ":memory:", SIWS_ORIGIN: webOrigin }));
+  const svm = makeSvm();
+  const squad = setupMultisig(svm, { timeLock: 60 });
+  const tx = createVaultTransaction(svm, squad, [new TransactionInstruction({ programId: SystemProgram.programId,
+    data: systemTransferData(1n), keys: [{ pubkey: squad.vaultPda, isSigner: true, isWritable: true },
+      { pubkey: squad.member.publicKey, isSigner: false, isWritable: true }] })]);
+  requireSuccess(propose(svm, squad, tx.idx));
+  requireSuccess(approve(svm, squad, tx.idx));
+  const account = svm.getAccount(squad.multisigPda)!;
+  const [state] = accounts.Multisig.deserialize(account.data);
+  const [data] = accounts.Multisig.fromArgs({ ...state, staleTransactionIndex: state.transactionIndex }).serialize();
+  svm.setAccount(squad.multisigPda, { ...account, data });
+  const address = squad.multisigPda.toBase58();
+  const events: unknown[] = [];
+  let calls = 0;
+  const runtime = createNotificationRuntime(core.core, { rpc: localRpc(svm), webOrigin,
+    now: () => Number(svm.getClock().unixTimestamp) * 1000,
+    senders: { telegram: telegram.config, fetcher: async () => { calls++; return Response.json({ ok: true }); } },
+    readMember: async (_address, key) => ({ key, initiate: true, vote: true, execute: true }),
+    onEvent: () => { throw new Error("isolated listener"); } });
+  t.after(async () => { await runtime.close(); await core.close(); });
+  runtime.onEvent(event => events.push(event));
+  const registered = runtime.store.register(owner, { multisig: address, channel: "telegram", target: "12345",
+    events: ["proposal.new", "audit.verdict"] }, consent);
+  assert.equal((await runtime.watcher.poll()).queued, 1);
+  assert.equal((await runtime.watcher.poll()).queued, 0);
+  assert.deepEqual(events, [{ kind: "watcher.proposal", multisig: address, detail: "proposal:1" }]);
+  assert.equal(calls, 0);
+  runtime.store.remove(registered.id, owner);
+  assert.equal((await runtime.watcher.poll()).squadrons, 0);
+});
+
 test("bad pages roll back the whole observation and do not suppress a later healthy read", async t => {
   const core = new Store(":memory:"); t.after(() => core.close());
   const store = new NotificationStore(core.db); register(store);
   let rows = [view(), view({ index: "2", read: { match: false, endpoints: ["a", "b"], accounts: [] } })];
   const notifier = new Notifier(store, device => ({ channel: device.channel, async send() { return { delivered: true }; } }), () => 1000);
-  const watcher = new ProposalWatcher({ store, source: async () => rows, notifier, webOrigin, now: () => 1000 });
+  const triggers: string[] = [];
+  const watcher = new ProposalWatcher({ store, source: async () => rows, notifier, webOrigin, now: () => 1000,
+    onEvent: event => { triggers.push(event.detail!); } });
   assert.deepEqual((await watcher.poll()).errors, [multisig]);
   assert.equal(store.observation(multisig, rows[0]!.index), undefined);
+  const other = view({ index: "2" });
+  for (const read of [
+    { ...other.read, endpoints: ["https://a.test", "https://a.test"] as [string, string] },
+    { ...other.read, accounts: other.read.accounts.filter(a => a.address !== other.pdas.transaction) },
+    { ...other.read, accounts: other.read.accounts.filter(a => a.address !== other.pdas.proposal) },
+  ]) {
+    rows = [view(), { ...other, read }];
+    assert.deepEqual((await watcher.poll()).errors, [multisig]);
+  }
+  assert.deepEqual(triggers, []);
   rows = [view()]; assert.equal((await watcher.poll()).delivered, 2);
+  assert.deepEqual(triggers, ["proposal:" + rows[0]!.index]);
 });
 
 test("polling schedule drains an active poll before close and creates no later poll", async t => {

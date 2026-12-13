@@ -12,14 +12,22 @@ when constructing the source. The package's default per-page fallback scan bound
 One failing squadron is reported by address and does not prevent another from being polled or
 pending deliveries from being retried. Provider errors and secrets are not copied into results.
 
-The first observation of an active non-stale proposal sends `proposal.new`. Drafts establish a
-baseline and produce no event until activation. First seeing an approved proposal sends new and
-approved events, and an unlocked event if its wait has elapsed. An approved stale vault or batch
-can still unlock; an approved stale config cannot. First seeing historical executed, rejected or
-cancelled proposals only establishes a baseline. A later observed execution sends executed, even
-if polling missed the intermediate approved state. Terminal state, older timestamps and older
-slots cannot regress the stored observation. Reaching a time lock is checked each poll and is
-deduplicated independently from approval. Rejected/cancelled have no frozen push type.
+Only a fresh active vote triggers `proposal.new`. First seeing an approval triggers
+`proposal.approved` for a vault, batch or current configuration. A stale vault or batch
+approval survives a squadron change. A stale configuration cannot execute and generates
+no approval or unlock notice. Drafts, stale active votes and terminal history stay quiet.
+The treasury count can include drafts before any vote or alert.
+
+The watcher checks the recorded time lock each poll. A verified approval with a known,
+elapsed wait can trigger `proposal.unlocked` once, independently of the approval notice.
+Members still need permission, current account checks and simulation to execute.
+A later observed execution triggers `proposal.executed` even if the watcher missed approval.
+Terminal state, older timestamps and older slots cannot regress the stored observation.
+
+The same committed observation triggers one `watcher.proposal` event on first seeing an
+open decision, including a draft that went straight to approved between polls.
+A rolled-back page never wakes an agent duty. The host controls duty scheduling and
+pausing. Private delivery still checks device subscriptions and current membership.
 
 Agent, risk and intelligence producers can use the runtime's `publish` function for `agent.proposal`,
 `position.health`, `policy.breach` and `audit.verdict`. They supply a stable source `eventId`, squadron,

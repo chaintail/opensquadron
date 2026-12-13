@@ -1,4 +1,4 @@
-import type { Address, ProposalStatus, Rpc } from "@opensquadron/contracts";
+import type { Address, Rpc } from "@opensquadron/contracts";
 import type { AuditNotifier, WatcherTriggerEvent } from "@opensquadron/agent";
 import { createStoreNotificationPublisher } from "@opensquadron/agent/server";
 import type { CoreServices } from "../core/index.ts";
@@ -6,11 +6,8 @@ import { Notifier, NotificationStore, createDeviceRouter, createSinkFactory, fcm
 import type { MemberReader } from "../core/membership.ts";
 import type { SenderOptions } from "../notify/index.ts";
 import { squadsProposalSource } from "./source.ts";
-import type { ProposalSource } from "./source.ts";
 import { ProposalWatcher } from "./watcher.ts";
 import type { PollResult } from "./watcher.ts";
-
-const TERMINAL_STATUSES: readonly ProposalStatus[] = ["executed", "rejected", "cancelled"];
 
 /** Composition point for the core/router owner. Construction starts no timers or network calls. */
 export function createNotificationRuntime(core: CoreServices, options: {
@@ -43,49 +40,9 @@ export function createNotificationRuntime(core: CoreServices, options: {
     }
   };
 
-  const baseSource = squadsProposalSource(options.rpc);
-  const pendingByMultisig = new Map<Address, WatcherTriggerEvent[]>();
-  const source: ProposalSource = async (multisig) => {
-    const rows = await baseSource(multisig);
-    const events: WatcherTriggerEvent[] = [];
-    for (const proposal of rows) {
-      if (proposal.multisig !== multisig || !proposal.read.match) continue;
-      const previous = store.observation(multisig, proposal.index);
-      const slot = proposal.read.accounts.find((a) => a.address === proposal.pdas.proposal)?.slot ?? 0;
-      if (previous && (slot < previous.slot || proposal.statusAt < previous.statusAt || TERMINAL_STATUSES.includes(previous.status))) {
-        continue;
-      }
-      if (!proposal.stale && (proposal.status === "active" || proposal.status === "approved") && (!previous || previous.status === "draft")) {
-        events.push({ kind: "watcher.proposal", multisig, detail: `proposal:${proposal.index}` });
-      }
-      if (proposal.status === "executed" && previous) {
-        events.push({ kind: "watcher.balance", multisig, detail: `executed:${proposal.index}` });
-      }
-    }
-    if (events.length > 0) pendingByMultisig.set(multisig, events);
-    else pendingByMultisig.delete(multisig);
-    return rows;
-  };
-
-  const watcher = new ProposalWatcher({ store, notifier, source, webOrigin: options.webOrigin, now });
-  const basePoll = watcher.poll.bind(watcher);
-  let activePoll: Promise<PollResult> | undefined;
-  watcher.poll = () => {
-    if (activePoll) return activePoll;
-    pendingByMultisig.clear();
-    activePoll = basePoll()
-      .then((result) => {
-        const failed = new Set(result.errors);
-        for (const [multisig, events] of pendingByMultisig) {
-          if (failed.has(multisig)) continue;
-          for (const event of events) emit(event);
-        }
-        pendingByMultisig.clear();
-        return result;
-      })
-      .finally(() => { activePoll = undefined; });
-    return activePoll;
-  };
+  const watcher = new ProposalWatcher({
+    store, notifier, source: squadsProposalSource(options.rpc), webOrigin: options.webOrigin, now, onEvent: emit,
+  });
 
   const telegram = telegramBinding(options.senders.telegram);
   const channels = [
