@@ -153,6 +153,7 @@ internal fun BrowserVisit.importedTransfer(call: SiteCall, transfer: BrowserTran
         asset = proposal.asset,
         amountRaw = proposal.amountRaw,
         additional = proposal.additional,
+        lookups = transfer.lookups,
         compactMessage = transfer.compactMessage,
         requestBytes = transfer.requestBytes,
         origin = site.host,
@@ -186,7 +187,7 @@ private fun NativeRequest(
                     enforce(fresh.members.singleOrNull { it.key == creator }?.initiate == true, BrowserIssue.Member)
                     val rpc = DualTransferRpc(session.endpoints)
                     var slot = fresh.slot
-                    val packet = BrowserPacket.read(action.bytes, visit.vault.address) { ids ->
+                    val packet = BrowserPacket.read(action.bytes, visit.vault.address, rpc, fresh.slot) { ids ->
                         try {
                             val verified = rpc.verified(ids, slot)
                             slot = verified.slot
@@ -206,7 +207,7 @@ private fun NativeRequest(
                         visit.offer(call, request)
                     } else {
                         val transfer = BrowserTransfer.parse(packet, visit.vault, creator, fresh) { addresses ->
-                            val state = rpc.verified(addresses, fresh.slot)
+                            val state = rpc.verified(addresses, maxOf(fresh.slot, packet.transferLookups?.slot ?: 0))
                             addresses.map { state[it] }
                         }
                         handoff = visit.importedTransfer(call, transfer)
