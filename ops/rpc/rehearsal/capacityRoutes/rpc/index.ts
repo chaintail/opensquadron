@@ -9,7 +9,8 @@ import { Router, type ErrorRequestHandler } from "express";
 import type { CoreServices } from "../../../../../apps/server/src/core/index.ts";
 import { createRpcRouter, type RpcRouterOptions } from "../../../../../apps/server/src/routes/rpc/index.ts";
 
-export const injection = new AsyncLocalStorage<Required<RpcRouterOptions> & { history: boolean }>();
+export type HistoryMode = "available" | "keyless" | "temporary" | "delayed";
+export const injection = new AsyncLocalStorage<Required<RpcRouterOptions> & { history: HistoryMode }>();
 
 export function createRouter(core: CoreServices) {
   const options = injection.getStore();
@@ -27,11 +28,30 @@ export function createRouter(core: CoreServices) {
   // Supply an empty, valid history for the baseline so optional price retries
   // cannot depend on machine speed. The keyless case keeps the normal 503.
   const market = createMarketRouter({
-    keyless, now, coingecko: options.history ? {
-      id: "coingecko", prices: async () => ({}), history: async () => [],
+    keyless, now, coingecko: options.history !== "keyless" ? {
+      id: "coingecko", prices: async () => ({}),
+      // Keep the successful historical point distinct from the current $100.
+      history: async () => options.history === "available" ? [] : [{ t: now() - 600_000, price: "125" }],
       pools: async () => { throw new Error("Unexpected pools request"); },
       tokenInfo: async () => { throw new Error("Unexpected token request"); },
     } : undefined,
+  });
+  // Deliberately different from the market router's typed missing-key response.
+  // Inject after the public middleware so each attempt still costs one request.
+  let first = true;
+  router.get("/market/history", (_req, res, next) => {
+    if (!first) return next();
+    first = false;
+    if (options.history === "temporary") {
+      res.status(503).type("text").send("Temporarily unavailable");
+      return;
+    }
+    if (options.history === "delayed") {
+      res.locals.marketDelay = true;
+      res.status(429).set("Retry-After", "2").json({ error: { code: "RATE_LIMITED", message: "Try later." } });
+      return;
+    }
+    next();
   });
   router.use(market, createMarketCmcRouter({ composite, log, globalEnabled: false }));
   router.get("/squadrons/:multisig/agent", agentRouter(core, {}));

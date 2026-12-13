@@ -7,7 +7,7 @@ import type { BrowserContext } from "@playwright/test";
 import { createApp, loadConfig } from "../../../apps/server/src/core/index.ts";
 import { AGENT_NOT_OFFERED_STATUS } from "../../../apps/server/src/routes/agent/index.ts";
 import { READ_METHODS } from "../../../apps/server/src/routes/rpc/index.ts";
-import { injection } from "./capacityRoutes/rpc/index.ts";
+import { injection, type HistoryMode } from "./capacityRoutes/rpc/index.ts";
 import { addresses, capacityLedger, listing, multisig, native, time, type Call } from "./capacityLedger.ts";
 
 export type Fault = "none" | "blocked" | "busy" | "first" | "index" | "disagree" | "transient" | "lag";
@@ -15,7 +15,9 @@ const providers = ["helius", "orbitflare"].map(name => ({ name, url: `https://${
 function counters() {
   return {
     primary: 0, projections: 0, replies: 0, publicLimit: 0, proxyLimit: 0, busy: 0, unavailable: 0,
-    auxiliary: 0, auxiliaryLimited: 0, marketPrices: 0, marketComposite: 0, marketHistory: 0, agentLookups: 0, retrySeconds: 0, queueMs: 0, forwarded: 0, blocked: 0, throttled: 0, fallback: 0,
+    auxiliary: 0, auxiliaryLimited: 0, marketPrices: 0, marketComposite: 0, marketHistory: 0, agentLookups: 0,
+    historyAbsent: 0, historyUnavailable: 0, historyBusy: 0, historyOk: 0, historyRetryMs: 0,
+    retrySeconds: 0, queueMs: 0, forwarded: 0, blocked: 0, throttled: 0, fallback: 0,
     listings: 0, proposals: 0, transactions: 0, secondaryProposals: 0, secondaryTransactions: 0,
     primaryKeys: 0, secondary: 0, secondaryKeys: 0, secondaryDenied: 0, lagged: 0, prices: 0, peak: 0,
     methods: {} as Record<string, number>, faults: 0,
@@ -23,12 +25,14 @@ function counters() {
 }
 export const origin = "http://127.0.0.1:5817";
 
-export async function serve(context: BrowserContext, www: string, size: 8 | 1001, historyAvailable = true) {
+export async function serve(context: BrowserContext, www: string, size: 8 | 1001, historyMode: HistoryMode = "available") {
   const ledger = capacityLedger(size);
   const hit = () => ({ proposals: new Set<number>(), transactions: new Set<number>() });
   const seen = { primary: hit(), secondary: hit() };
   let counted = { primary: hit(), secondary: hit() };
   let metrics = counters();
+  let firstHistory = 0;
+  let hold: { waiting: boolean; pending: PromiseWithResolvers<void> } | undefined;
   let now = time, fault: Fault = "none", inFlight = 0, last = performance.now();
   const activity = () => { last = performance.now(); };
   function note(call: Call, side: keyof typeof seen) {
@@ -53,7 +57,7 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
   // limits use defaults. Only the clock and provider responses are controlled.
   const config = loadConfig({ PORT: "5817", DATABASE_PATH: ":memory:", SIWS_ORIGIN: origin });
   const runtime = await injection.run({
-    providers, history: historyAvailable, env: {}, now: () => now,
+    providers, history: historyMode, env: {}, now: () => now,
     sleep: async ms => { metrics.queueMs += ms; now += ms; await setImmediate(); },
     fetcher: async (url, init) => {
       const provider = providers.findIndex(p => p.url === String(url));
@@ -70,6 +74,12 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
         if (fault === "blocked" || (fault === "first" && provider === 0) || (fault === "index" && listing(call))) {
           metrics.blocked++;
           return new Response(null, { status: 403 });
+        }
+        // Transaction 500 is outside the newest browsing window. Stop only a
+        // strict full read, after the earlier rows could already be displayed.
+        if (hold && addresses(call).some(k => ledger.transactions.get(k) === 500)) {
+          hold.waiting = true;
+          await hold.pending.promise;
         }
         const result = ledger.answer(call);
         if (listing(call)) metrics.listings++;
@@ -97,7 +107,11 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
       metrics.auxiliary++;
       if (req.path === "/v1/market/prices") metrics.marketPrices++;
       else if (req.path === "/v1/market/composite") metrics.marketComposite++;
-      else if (history) metrics.marketHistory++;
+      else if (history) {
+        metrics.marketHistory++;
+        if (metrics.marketHistory === 1) firstHistory = performance.now();
+        if (metrics.marketHistory === 2) metrics.historyRetryMs = Math.round(performance.now() - firstHistory);
+      }
       else if (agent) metrics.agentLookups++;
       else metrics.faults++;
     } else {
@@ -109,8 +123,12 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
     res.once("finish", () => {
       activity();
       if (!rpc) {
-        if (res.statusCode === 429) metrics.auxiliaryLimited++;
-        else if (res.statusCode !== (agent ? AGENT_NOT_OFFERED_STATUS : history && !historyAvailable ? 503 : 200)) metrics.faults++;
+        if (history && res.locals.marketDelay && res.statusCode === 429 && res.get("Retry-After") === "2") metrics.historyBusy++;
+        else if (res.statusCode === 429) metrics.auxiliaryLimited++;
+        else if (history && res.statusCode === 503 && historyMode === "keyless") metrics.historyAbsent++;
+        else if (history && res.statusCode === 503 && historyMode === "temporary") metrics.historyUnavailable++;
+        else if (history && res.statusCode === 200) metrics.historyOk++;
+        else if (res.statusCode !== (agent ? AGENT_NOT_OFFERED_STATUS : 200)) metrics.faults++;
         return;
       }
       inFlight--;
@@ -134,6 +152,7 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
   app.get(/^\/s\//, (_req, res) => res.sendFile("index.html", { root: www, dotfiles: "deny" }));
   const server = createServer(app);
   const close = async () => {
+    hold?.pending.resolve();
     if (server.listening) await new Promise<void>(resolve => {
       server.close(() => resolve());
       server.closeAllConnections();
@@ -199,6 +218,15 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
     return {
       ledger, config, seen, close,
       mode(next: Fault) { fault = next; },
+      holdStrictRead() {
+        assert.ok(!hold);
+        const pending = Promise.withResolvers<void>();
+        hold = { waiting: false, pending };
+        return {
+          waiting: () => hold?.waiting === true,
+          release: () => { hold = undefined; pending.resolve(); },
+        };
+      },
       now: () => now,
       advance(ms: number) { now += ms; },
       // A fresh local window only. One weighted seed isolates the RPC
@@ -211,7 +239,7 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
       },
       metrics: () => metrics,
       idle: () => inFlight === 0 && performance.now() - last > 325,
-      quiet: () => performance.now() - last > 3_250,
+      observedHistory: () => firstHistory > 0 && performance.now() - firstHistory >= 12_000,
       collect() {
         const row = metrics;
         row.proposals = counted.primary.proposals.size;

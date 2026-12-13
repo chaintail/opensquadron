@@ -29,7 +29,8 @@ function rehearsal(scenario: string, size: Size, check: (visit: Visit) => Promis
     });
     try {
       const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
-      const site = await serve(context, www, size, scenario !== "keyless");
+      const history = scenario === "keyless" || scenario === "temporary" || scenario === "delayed" ? scenario : "available";
+      const site = await serve(context, www, size, history);
       const phases: object[] = [];
       try {
         const { rateLimitMax, rateLimitWindowMs } = site.config;
@@ -52,6 +53,7 @@ function rehearsal(scenario: string, size: Size, check: (visit: Visit) => Promis
           assert.equal(row.faults, 0, phase);
           assert.equal(row.secondaryDenied, 0);
           assert.equal(row.auxiliaryLimited, 0);
+          assert.equal(row.marketHistory, row.historyAbsent + row.historyUnavailable + row.historyBusy + row.historyOk);
           assert.equal(row.auxiliary, row.agentLookups + row.marketPrices + row.marketComposite + row.marketHistory);
           assert.equal(row.primary, row.replies + row.publicLimit + row.proxyLimit + row.busy + row.unavailable);
           assert.ok(row.primaryKeys <= 100 && row.secondaryKeys <= 10);
@@ -87,13 +89,16 @@ async function decisions({ page, size }: Visit, value = "$50.00", indexed = true
   await expect(page.getByTestId("s05-empty")).toHaveCount(0);
 }
 
-async function exportsReady({ page, size, site }: Visit) {
+async function exportsReady({ page, size, site }: Visit, latestExecuted = false) {
   await expect(page.getByTestId("s15-row-2")).toBeVisible({ timeout: 45_000 });
   const rows = page.getByTestId(/^s15-row-[0-9]+$/);
-  await expect(rows).toHaveCount(size - 2);
+  const latest = latestExecuted ? size : size - 1;
+  await expect(rows).toHaveCount(latest - 1);
   const indexes = await rows.evaluateAll(els => els.map(el => Number(el.getAttribute("data-testid")!.split("-").at(-1))));
-  assert.ok(indexes.every((index, i) => index === size - i - 1));
+  assert.ok(indexes.every((index, i) => index === latest - i));
   for (const ext of ["csv", "json"]) await expect(page.getByTestId(`s15-export-${ext}`)).toBeEnabled();
+  // The SDK group has no rent collector. Its rent status appears only with a verified ledger.
+  await expect(page.getByTestId("s15-rent-none")).toBeVisible();
   for (const endpoint of Object.values(site.seen)) {
     assert.equal(endpoint.proposals.size, size);
     assert.equal(endpoint.transactions.size, size);
@@ -253,7 +258,10 @@ rehearsal("revisit", 1001, async visit => {
   };
   const leaveAndReturn = async () => {
     await page.locator(`a.os-nav[href="${home}/proposals"]:visible`).first().click();
-    await expect(page.getByTestId("s09-row-1001")).toBeVisible();
+    await expect(page.getByTestId("s09-row-1")).toBeVisible();
+    // A cached inbox can paint before its background reads begin.
+    const entered = performance.now();
+    await expect.poll(() => performance.now() - entered > 350 && site.idle()).toBe(true);
     await page.locator(`a.os-nav[href="${home}/activity"]:visible`).first().click();
   };
   await page.goto(home + "/activity");
@@ -273,6 +281,7 @@ rehearsal("revisit", 1001, async visit => {
   }
   await page.reload();
   await browse("reloaded");
+  const requestedAt = await page.evaluate(() => Date.now());
   const newRead = await full("reread");
   assert.ok(newRead.transactions >= 950 && newRead.secondaryTransactions >= 950);
 
@@ -280,20 +289,76 @@ rehearsal("revisit", 1001, async visit => {
   await advance(45_000);
   await leaveAndReturn();
   await browse("later");
-  await full("laterRead");
+  const later = await full("laterRead");
+  assert.equal(later.transactions + later.secondaryTransactions, 0);
+  const elapsed = Math.floor(((await page.evaluate(() => Date.now())) - requestedAt) / 1000);
+  assert.ok(elapsed >= 45 && elapsed < 60);
+  await expect(page.getByTestId("s15-observed-age")).toContainText(`${elapsed} s`);
+
+  const recheck = async (testId: "s15-read-all" | "s15-refresh", phase: string, changed: boolean) => {
+    const pause = site.holdStrictRead();
+    try {
+      await page.getByTestId(testId).click();
+      await expect.poll(pause.waiting).toBe(true);
+      for (const ext of ["csv", "json"]) {
+        assert.ok(await page.getByTestId(`s15-export-${ext}`).isDisabled());
+      }
+      assert.equal(await page.getByTestId("s15-rent-none").count(), 0);
+      assert.equal(await page.locator('[data-testid^="s15-reclaim-"]:enabled').count(), 0);
+    } finally { pause.release(); }
+    await exportsReady(visit, changed);
+    const read = await record(phase);
+    assert.ok(read.transactions >= 950 && read.secondaryTransactions >= 950);
+  };
+
+  await advance(3_000);
+  await recheck("s15-refresh", "explicit", false);
+
+  // Same highest index. Its status and exact account bytes have changed.
+  await advance(20_000);
+  site.ledger.markLatestExecuted();
+  await leaveAndReturn();
+  await browse("changed");
+  await expect(page.getByTestId("s15-row-1001")).toBeVisible();
+  await recheck("s15-read-all", "changedRead", true);
+
+  await advance(61_000);
+  await leaveAndReturn();
+  await browse("expired");
+  await recheck("s15-read-all", "expiredRead", true);
+
+  await advance(20_000);
+  site.ledger.changeGroupThreshold();
+  await leaveAndReturn();
+  await browse("group");
+  await recheck("s15-read-all", "groupRead", true);
 });
 
-rehearsal("keyless", 8, async visit => {
-  const { page, site, record } = visit;
-  await page.goto(home + "/activity");
-  await exportsReady(visit);
-  // Include optional price-history retries at 1 and 2 seconds without
-  // requiring those attempts if the client learns to skip a permanent 503.
-  await expect.poll(site.quiet).toBe(true);
-  const result = await record("unpriced");
-  assert.ok(result.marketHistory > 0 && result.marketHistory <= 3);
-  assert.ok(result.primary && result.replies === result.primary);
-});
+for (const scenario of ["keyless", "temporary", "delayed"] as const) {
+  rehearsal(scenario, 8, async visit => {
+    const { page, site, record } = visit;
+    await page.goto(home + "/activity");
+    await exportsReady(visit);
+    if (scenario === "keyless") {
+      // Span the ordinary 1 s and 2 s retries plus the first 8 s reread.
+      await expect.poll(site.observedHistory).toBe(true);
+    } else {
+      await expect.poll(() => site.metrics().historyOk).toBe(1);
+    }
+    // 9,007,199,254,740,993 lamports in the SDK vector, priced at $125 per SOL.
+    // No live quote may substitute for an absent historical quote.
+    const label = scenario === "keyless" ? "No price at the time" : "USD at the time $1,125,899,906.84";
+    await expect(page.getByRole("img", { name: label, exact: true })).toHaveCount(6);
+    const result = await record("prices");
+    assert.equal(result.historyAbsent, scenario === "keyless" ? 1 : 0);
+    assert.equal(result.historyUnavailable, scenario === "temporary" ? 1 : 0);
+    assert.equal(result.historyBusy, scenario === "delayed" ? 1 : 0);
+    assert.equal(result.marketHistory, scenario === "keyless" ? 1 : 2);
+    if (scenario === "delayed") assert.ok(result.historyRetryMs >= 2_000);
+    assert.ok(result.primary && result.replies === result.primary);
+    await exportsReady(visit);
+  });
+}
 
 // Separate direct HTTP controls. No route visits and no wallet or transaction.
 rehearsal("control", 8, async ({ page, site, record, advance }) => {
