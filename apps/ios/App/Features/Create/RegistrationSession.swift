@@ -313,7 +313,10 @@ final class RegistrationSession: ObservableObject {
         case let error as SignWalletError:
             switch error {
             case .declined: return "You closed the wallet. Nothing was sent."
-            case .notConnected, .sessionBusy, .payloadTooLarge: return error.localizedDescription
+            case .notConnected, .sessionBusy: return error.localizedDescription
+            case .linkTooLarge, .payloadTooLarge:
+                return error.localizedDescription +
+                    " Check your wallet history for an earlier creation. If none landed, review the same members and threshold at \(ShellRegistry.webHost)/create with a browser wallet."
             case .invalidReturn: return SquadronCreationError.signature.localizedDescription
             case .failed: return "The wallet request failed. Reconnect your wallet and review again."
             }
