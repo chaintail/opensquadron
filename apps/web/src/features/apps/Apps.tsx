@@ -4,6 +4,8 @@ import { Button, Glyph, KitStyles, Sheet, shortKey } from "@opensquadron/ui-web"
 import { Link, navigate, ReadErrorText, useIdentity, useOpenConnection, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
 import { useSquadron } from "../../data/api/index.ts";
 import { AppRequestReview } from "../import/ImportScreen.tsx";
+import { checkRequest, requestsSwap, type AppResult } from "../import/request.ts";
+import { useReturns } from "./useReturns.ts";
 import { useCompanion } from "./companion.ts";
 import { labelOf, originLabel, parseSite, SITES, validVault } from "./sites.ts";
 import type { Site, Vault } from "./sites.ts";
@@ -54,7 +56,16 @@ function AppsHome({ multisig }: { multisig: string }) {
   const [selection, setSelection] = useState<number | null>(null);
   const data = squadron.data;
   const vaults = data?.vaults ?? [];
-  const vault = selection === null ? vaults[0] : vaults.find((v) => v.index === selection);
+  const connected = identity.mode === "wallet" && wallet.connected && !wallet.disconnecting &&
+    wallet.publicKey?.toBase58() === identity.key && !!wallet.signTransaction;
+  const canPropose = identity.mode === "wallet" && data?.members.some((m) => m.key === identity.key && m.initiate);
+  const condition = settings.network !== "mainnet-beta" ? "network"
+    : !connected ? "wallet"
+    : !canPropose ? "permission"
+    : !pair.ok ? "providers" : "ok";
+  const returns = useReturns(multisig, condition === "ok" && identity.mode === "wallet" ? identity.key : null,
+    wallet.wallet?.adapter, data?.vaults);
+  const vault = selection === null ? returns.restore ?? vaults[0] : vaults.find((v) => v.index === selection);
   const index = vault?.index;
   useEffect(() => {
     if (index !== undefined) setSelection((s) => s ?? index);
@@ -91,22 +102,16 @@ function AppsHome({ multisig }: { multisig: string }) {
     );
   }
 
-  const connected = identity.mode === "wallet" && wallet.connected && !wallet.disconnecting &&
-    wallet.publicKey?.toBase58() === identity.key && !!wallet.signTransaction;
-  const canPropose = identity.mode === "wallet" && data.members.some((m) => m.key === identity.key && m.initiate);
-  const condition = settings.network !== "mainnet-beta" ? "network"
-    : !connected ? "wallet"
-    : !canPropose ? "permission"
-    : !pair.ok ? "providers" : "ok";
-  return <Directory key={JSON.stringify([vault.index, vault.address, condition])} {...{ multisig, vaults, vault, condition }}
-    onSelect={setSelection} />;
+  return <Directory key={JSON.stringify([vault.index, vault.address, condition])} {...{ multisig, vaults, vault, condition, returns }}
+    onSelect={next => { returns.clear(); setSelection(next); }} />;
 }
 
-function Directory({ multisig, vault, vaults, onSelect, condition }: {
+function Directory({ multisig, vault, vaults, onSelect, condition, returns }: {
+  returns: ReturnType<typeof useReturns>;
   multisig: string; vault: Vault; vaults: readonly Vault[]; onSelect: (index: number) => void; condition: Condition;
 }) {
   const { settings } = useSettings();
-  const { open, session, close, installed, notice, answer, returnToSite } = useCompanion(settings, vault, condition === "ok");
+  const { open, session, close: endAccess, installed, notice, answer, returnToSite } = useCompanion(settings, vault, condition === "ok");
   const [chosen, setChosen] = useState<Site | null>(null);
   const [custom, setCustom] = useState("");
   const [error, setError] = useState("");
@@ -118,6 +123,11 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
   const inputError = useId();
   const links = destinations(multisig, vault.index);
   const [lastSite, setLastSite] = useState<Site | null>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const close = (message?: string) => {
+    setLastSite(null);
+    endAccess(message);
+  };
   const endAndCheck = () => {
     close();
     navigate(links.proposals);
@@ -144,6 +154,18 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
   if (session?.request) {
     const request = session.request;
     const { transaction, id, receivedAt, isCurrent } = request;
+    const report = (result: AppResult) => {
+      // A lost reply to the site cannot undo a verified local result. A result from
+      // an old request must never be attached to the next connection.
+      try {
+        if (!isCurrent()) return;
+        const checked = checkRequest({ multisig, transaction, vaultIndex: vault.index,
+          vaultAddress: vault.address, origin: session.site.origin }, settings.network);
+        if (checked.ok) returns.save(vault, requestsSwap(checked.pasted) ? "swap" : "payment", result);
+      } finally {
+        answer(request, result);
+      }
+    };
     const disconnect = (path?: string) => {
       if (!answer(request, null)) return;
       close();
@@ -153,7 +175,7 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
       <div className="os-apps-page">
         <AppRequestReview key={id} {...{ multisig, transaction }} vaultIndex={vault.index} vaultAddress={vault.address}
           grant={{ receivedAt, isCurrent, disconnect }} origin={session.site.origin}
-          onReject={() => answer(request, null)} onResult={(result) => answer(request, result)} />
+          onReject={() => answer(request, null)} onResult={report} />
         <details className="os-apps-guide" data-testid="apps-request-help">
           <summary className="os-t-body">Unsupported request or site error? <Glyph name="caret" /></summary>
           <p className="os-t-body"><bdi dir="ltr">{session.site.origin}</bdi> · Vault {vault.index}</p>
@@ -169,10 +191,11 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
     );
   }
 
+  const followUps = session ? [] : returns.actions(vault);
   return (
     <div className="os-apps-page">
       <header className="os-apps-heading">
-        <h1 className="os-t-title">Apps</h1>
+        <h1 ref={title} tabIndex={-1} className="os-t-title">Apps</h1>
         {!session ? <Link to={links.import} className="os-btn os-btn--secondary" data-testid="apps-import">
           <Glyph name="paste" /> Import transaction
         </Link> : null}
@@ -203,10 +226,24 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
         {copy === "manual" ? <p className="os-t-caption os-muted" role="status">Copy the selected address with your device’s Copy action.</p> : null}
       </div>
 
+      {followUps.map(item => (
+        <section className="os-apps-note" key={item.href} data-testid={"apps-" +
+          (item.state === "submitted" || item.state === "pending" ? "outcome" : "saved")}>
+          <h2 className="os-t-heading">{item.title}</h2>
+          <p className="os-t-body">{item.detail}</p>
+          <div className="os-apps-actions">
+            <Link to={item.href}>{item.label}</Link>
+            {item.state === "submitted" && <Button small onClick={() => {
+              returns.clear();
+              title.current?.focus({ preventScroll: true });
+            }}>Dismiss</Button>}
+          </div>
+        </section>
+      ))}
       {notice ? <div className="os-apps-note" role="status" data-testid="apps-notice">
         {lastSite && <p className="os-t-caption os-muted">Previous site · <bdi dir="ltr">{lastSite.origin}</bdi> · Vault {vault.index}</p>}
         <p className="os-t-body">{notice}</p>
-        <Link to={links.proposals} data-testid="apps-previous-proposals">Check Proposals</Link>
+        {lastSite && !followUps.length && <Link to={links.proposals} data-testid="apps-previous-proposals">Check Proposals</Link>}
       </div> : null}
       {session ? (
         <section className="os-card os-apps-session" data-testid="apps-session" data-stage={session.stage}>
@@ -305,9 +342,9 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
                   : chosen.name}</p>
               </div>
             </div>
-            <SiteDecision key={chosen.origin} site={chosen} {...{ multisig, vault, installed, condition }}
+            <SiteDecision key={chosen.origin} site={chosen} {...{ multisig, vault, installed, condition, followUps }}
               onClose={() => setChosen(null)}
-              onOpen={() => { setChosen(null); setLastSite(chosen); void open(chosen); }}
+              onOpen={() => { returns.clear(); setCustom(""); setChosen(null); setLastSite(chosen); void open(chosen); }}
               onSettings={() => { setChosen(null); if (condition === "providers") connection(); else identity(); }} />
           </div>
         ) : null}
