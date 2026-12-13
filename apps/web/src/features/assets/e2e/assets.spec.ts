@@ -84,6 +84,31 @@ test("default: the vault, its holdings sorted by value, each price with source a
   }
 });
 
+test("idle Phoenix margin stays separate from available tokens and opens Positions", async ({ page }) => {
+  for (const [mode, value] of [["idle", "$50.00"], ["idle-debt", "−$0.000001"]] as const) {
+    await open(page, mode);
+    const row = page.getByTestId("s06-venue-phoenix");
+    await expect(row).toHaveAttribute("href", /\/positions$/);
+    await expect(row).toContainText("No open positions");
+    await expect(row).toContainText("Margin");
+    await expect(row).toContainText(value);
+    await expect(page.getByTestId("s06-at-venues-total")).toContainText(value);
+    await expect(page.getByTestId("s06-empty")).toContainText("No tokens held directly");
+    await expect(page.locator('[data-testid^="s06-row-"]')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  await open(page, "idle", "vault=1");
+  await expect(page.getByTestId("s06-venue-percolator")).toBeVisible();
+  await expect(page.getByTestId("s06-venue-phoenix")).toHaveCount(0);
+});
+
+test("an idle trader for another owner cannot make a vault appear empty", async ({ page }) => {
+  await open(page, "idle-wrong-owner");
+  await expect(page.getByTestId("s06-error")).toBeVisible();
+  await expect(page.getByTestId("s06-empty")).toContainText("No tokens held directly");
+  await expect(page.getByTestId("s06-venue-phoenix")).toHaveCount(0);
+});
+
 test("venue summaries subtract accrued charges and disclose an unpriced account", async ({ page }) => {
   await open(page, "venue-fees");
   await expect(page.getByTestId("s06-venue-jupiter")).toContainText("$263.00");

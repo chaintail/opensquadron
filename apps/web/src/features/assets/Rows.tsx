@@ -102,12 +102,18 @@ export function VenueRowView({ row, href, testId, skeleton }: { row: VenueRow; h
         <span className="s06-vkey os-t-mono-small os-faint">{shortKey(row.account)}</span>
       </div>
       <span className="s06-equity os-t-body">
-        <span className="s06-lbl os-t-caption os-faint">Equity</span>
+        <span className="s06-lbl os-t-caption os-faint">{row.idle ? "Margin" : "Equity"}</span>
         <span className="s06-fig">{row.equityText}</span>
       </span>
       <span className="s06-pnl os-t-body">
-        <span className="s06-lbl os-t-caption os-faint">Unrealised PnL</span>
-        {row.pnl === undefined ? "—" : <Money value={row.pnl} rounding="halfEven" signed />}
+        {row.idle ? (
+          <span className="s06-lbl os-t-caption os-faint">No open positions</span>
+        ) : (
+          <>
+            <span className="s06-lbl os-t-caption os-faint">Unrealised PnL</span>
+            {row.pnl === undefined ? "—" : <Money value={row.pnl} rounding="halfEven" signed />}
+          </>
+        )}
       </span>
       <span className="s06-go" aria-hidden="true">
         <Glyph name="right" />

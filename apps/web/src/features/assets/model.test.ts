@@ -107,6 +107,28 @@ test("a tiny price keeps its significant digits", () => {
   assert.equal(holdings(extra, 0).rows.find((r) => r.key === "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263")?.priceText, "$0.000012");
 });
 
+test("flat margin follows its own vault and hides conflicted, duplicated or expired evidence", () => {
+  const trader = { ...balances.find(b => b.holder === "jupiter")!, holder: "phoenix" as const, amount: "50000000", valueUsd: "50" };
+  const at = trader.price!.observedAt;
+  const row = venueRows([], [], data.snapshot, 0, at, at, [trader]);
+  assert.equal(row.rows[0]?.idle, true);
+  assert.equal(row.rows[0]?.pnl, undefined);
+  assert.equal(row.total, "50");
+  assert.equal(venueRows([], [], data.snapshot, 1, at, at, [trader]).rows.length, 0);
+  const negative = { ...trader, amount: "0", valueUsd: "-0.000001" };
+  assert.equal(venueRows([], [], data.snapshot, "all", at, at, [negative]).totalText, "−$0.000001");
+  const open = { ...data.positions[0]!, owner: trader.owner, venue: "phoenix" as const };
+  for (const view of [
+    venueRows([trader], [], data.snapshot, 0, at, at, [trader]),
+    venueRows([], [open], data.snapshot, 0, at, at, [trader]),
+    venueRows([], [], data.snapshot, 0, at + 60_001, at, [trader]),
+    venueRows([], [], data.snapshot, 0, at, at + 1, [trader]),
+  ]) {
+    assert.equal(view.total, undefined);
+    assert.equal(view.rows[0]?.idle, undefined);
+  }
+});
+
 test("venue rows: equity from the venue's balance, profit from its positions", () => {
   const v0 = venueRows(balances, data.positions, data.snapshot, 0);
   assert.deepEqual(v0.rows.map((r) => [r.name, r.equityText, r.pnlText]), [["Jupiter Perps", "$385.05", "+$15.05"]]);

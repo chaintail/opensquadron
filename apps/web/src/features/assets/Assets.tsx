@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { Button, EmptyState, KitStyles, MoneyDisplay, SectionHead, shortKey } from "@opensquadron/ui-web";
 import { navigate, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
-import { useBalances, usePositions, useSquadron } from "../../data/api/index.ts";
+import { useBalances, useVenueAccounts, useSquadron } from "../../data/api/index.ts";
 import { FindVault } from "./FindVault.tsx";
 import { Qr } from "./Qr.tsx";
 import { AssetRowView, STAND_IN_ASSET, STAND_IN_VENUE, TotalRow, VenueRowView } from "./Rows.tsx";
@@ -129,7 +129,7 @@ export function Assets() {
 
   const squadron = useSquadron({ multisig });
   const balances = useBalances({ multisig });
-  const positions = usePositions({ multisig });
+  const positions = useVenueAccounts({ multisig });
 
   const vaults = useMemo(() => (squadron.data ? vaultOptions(squadron.data) : []), [squadron.data]);
   const searchParams = new URLSearchParams(search);
@@ -153,10 +153,13 @@ export function Assets() {
     && !!balances.data && matchingBalances(balances.data, vaults), [squadron.data, multisig, vaults, balances.data]);
   const held = useMemo(() => consistent && balances.data && selection !== null ? holdings(balances.data, selection, now) : null,
     [balances.data, selection, consistent, now]);
+  const venueMismatch = !!positions.data && !!squadron.data &&
+    (positions.data.idle.some(row => !vaults.some(v => v.address === row.owner && v.index === row.vaultIndex)) ||
+      positions.data.positions.some(p => !vaults.some(v => v.address === p.owner)));
   const venues = useMemo(
-    () => consistent && balances.data && positions.data && squadron.data && selection !== null
-      ? venueRows(balances.data, positions.data, squadron.data, selection, now, positions.dataUpdatedAt) : null,
-    [balances.data, positions.data, positions.dataUpdatedAt, squadron.data, selection, consistent, now],
+    () => consistent && !venueMismatch && balances.data && positions.data && squadron.data && selection !== null
+      ? venueRows(balances.data, positions.data.positions, squadron.data, selection, now, positions.dataUpdatedAt, positions.data.idle) : null,
+    [balances.data, positions.data, positions.dataUpdatedAt, squadron.data, selection, consistent, venueMismatch, now],
   );
 
   const loading = squadron.isPending || balances.isPending;
@@ -295,7 +298,7 @@ export function Assets() {
             {held.rows.length === 0 ? (
               <div className="os-card s06-empty-card">
                 <EmptyState
-                  title={venues?.rows.length ? "No tokens held directly" : selection === "all" ? "These vaults are empty" : "This vault is empty"}
+                  title={!venues || positionsFailure.failed || venues.rows.length ? "No tokens held directly" : selection === "all" ? "These vaults are empty" : "This vault is empty"}
                   testId="s06-empty"
                   action={
                     <Button tone="primary" small disabled={!canReceive} onClick={receive} testId="s06-empty-receive">
@@ -325,7 +328,7 @@ export function Assets() {
                 </div>
               </section>
             )}
-            {positionsFailure.failed ? (
+            {positionsFailure.failed || venueMismatch ? (
               <Group title="Venue accounts" id="s06-at-venues-head">
                 <ErrorLine onRetry={retry} error={positionsFailure.error} retrying={positionsFailure.retrying} />
               </Group>
