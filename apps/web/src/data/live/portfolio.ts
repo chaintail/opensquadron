@@ -1,15 +1,17 @@
 import type { Exact, PerpPosition, RiskReport, SquadronOverview, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
+import type { IdleVenueEquity } from "@opensquadron/risk";
 import { abs, calculateLiquidReserves, calculateTreasuryValuation, compare, divide, multiply, sum } from "@opensquadron/risk";
 import { KEYLESS_ASSETS } from "@opensquadron/market/keyless";
 import { outdated } from "../market/prices.ts";
 import { venueTotals } from "./equity.ts";
 import { unavailable } from "./errors.ts";
-import { LIQUID_STABLE_MINTS, VERIFIED_USDT_MINT, verifiedToken } from "./tokens.ts";
+import { LIQUID_STABLE_MINTS, VERIFIED_USDC_MINT, VERIFIED_USDT_MINT, verifiedToken } from "./tokens.ts";
 
 export interface PortfolioInput {
   snapshot: SquadronSnapshot;
   balances: ValuedBalance[];
   positions: PerpPosition[];
+  idleEquity?: readonly IdleVenueEquity[];
   pendingCount: number;
   now: number;
   monthlySpendUsd?: Exact;
@@ -52,7 +54,9 @@ betaMap[VERIFIED_USDT_MINT] = { asset: "USDT", beta: "1" };
 
 /** Only vault tokens are repriced from raw units. Synthetic venue rows show a signed
  * account value and must reconcile with the actual positions before any projection. */
-export function treasuryValue({ snapshot, balances, positions, now }: PortfolioInput) {
+export function treasuryValue({ snapshot, balances, positions, now, idleEquity = [] }: PortfolioInput) {
+  const idle = new Map(idleEquity.map(t => [t.owner + ":" + t.venue, t]));
+  if (idle.size !== idleEquity.length) unavailable("Duplicate Phoenix margin evidence.");
   const spot = balances.filter(b => b.holder === "vault");
   const accounts = new Map<string, PerpPosition[]>();
   for (const p of positions) {
@@ -67,6 +71,15 @@ export function treasuryValue({ snapshot, balances, positions, now }: PortfolioI
     }
     if (b.holder === "vault") continue;
     const key = b.owner + ":" + b.holder;
+    const trader = idle.get(key);
+    if (trader) {
+      if (accounts.has(key) || b.asset.mint !== VERIFIED_USDC_MINT || b.asset.decimals !== 6 ||
+          b.price?.source !== trader.venue || b.price.value !== "1" || b.price.slot !== trader.slot ||
+          b.price.observedAt !== trader.observedAt || b.amount !== trader.amount ||
+          b.valueUsd !== trader.valueUsd) unavailable("The margin shown differs from the Phoenix trader account.");
+      idle.delete(key);
+      continue;
+    }
     const rows = accounts.get(key);
     const totals = rows && venueTotals(rows);
     if (!totals || compare(totals.equity, b.valueUsd!) !== 0) {
@@ -74,12 +87,13 @@ export function treasuryValue({ snapshot, balances, positions, now }: PortfolioI
     }
     accounts.delete(key);
   }
+  if (idle.size) unavailable("Missing Phoenix margin balance.");
   if (accounts.size) unavailable("Missing venue equity for an open position.");
   // A newly created vault has a zero SOL row and no exposure shares to compute.
-  const empty = !positions.length && spot.every(b => b.amount === "0");
+  const empty = !positions.length && !idleEquity.length && spot.every(b => b.amount === "0");
   let value: ReturnType<typeof calculateTreasuryValuation>;
   try {
-    value = calculateTreasuryValuation(snapshot, empty ? [] : spot, positions, now, betaMap, rounding);
+    value = calculateTreasuryValuation(snapshot, empty ? [] : spot, positions, now, betaMap, rounding, idleEquity);
   } catch {
     return unavailable("Treasury equity cannot be reconciled. Check prices, venue positions and fees.");
   }
@@ -91,8 +105,8 @@ export function treasuryValue({ snapshot, balances, positions, now }: PortfolioI
 
 /** A fresh squadron needs no SOL quote to show how to fund it. Require the native
  * zero row for every vault and no other holdings, venue accounts or positions. */
-function isUnfunded({ balances, positions, snapshot }: PortfolioInput): boolean {
-  return positions.length === 0 && snapshot.vaults.length > 0 && balances.length === snapshot.vaults.length &&
+function isUnfunded({ balances, positions, snapshot, idleEquity }: PortfolioInput): boolean {
+  return positions.length === 0 && !idleEquity?.length && snapshot.vaults.length > 0 && balances.length === snapshot.vaults.length &&
     snapshot.vaults.every(v => balances.some(b => b.holder === "vault" && b.owner === v.address && b.vaultIndex === v.index &&
       b.asset.mint === "SOL" && b.asset.decimals === 9 && b.amount === "0" && (b.valueUsd === undefined || b.valueUsd === "0")));
 }
