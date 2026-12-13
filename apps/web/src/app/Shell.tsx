@@ -14,7 +14,7 @@
  * path needs a parameter (such as `:multisig`) appears once that parameter is known from a visited
  * page. More (`/more`) lists what the tab bar leaves out, and the appearance control.
  */
-import { Component, createElement, isValidElement, useEffect, useMemo, useReducer, useRef } from "react";
+import { Component, Suspense, createElement, isValidElement, useEffect, useMemo, useReducer, useRef } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { Chevrons, Glyph, IconButton, KitStyles, Mark, SectionHead, Segmented, SetRow, SourceChip, usd, WordMark } from "@opensquadron/ui-web";
 import { usePrices, useProposals, useSquadron } from "../data/api/index.ts";
@@ -340,7 +340,8 @@ class ScreenBoundary extends Component<{ children: ReactNode; resetKey: string }
     if (!this.state.failed) return this.props.children;
     return (
       <div className="os-empty" role="alert">
-        <p className="os-empty__title">This screen stopped with an error</p>
+        <p className="os-empty__title">Couldn’t open this page</p>
+        <p className="os-empty__text">Check your connection and reload to try again.</p>
         <div className="os-empty__act">
           <button type="button" onClick={() => window.location.reload()} className="os-btn os-btn--secondary">
             Reload
@@ -439,7 +440,19 @@ function Page({ items, squad }: { items: NavItem[]; squad: Squad | null }) {
   if (match) {
     const el = match.route.element;
     const node = isValidElement(el) || typeof el !== "function" ? el : createElement(el);
-    return <ScreenBoundary resetKey={pathname}>{node}</ScreenBoundary>;
+    // Reset the loading boundary as we leave a feature. A delayed import must
+    // never keep the previous screen or its controls visible on the new URL.
+    return (
+      <ScreenBoundary resetKey={pathname}>
+        <Suspense key={match.route.feature} fallback={
+          <div className="os-empty" role="status" data-testid="page-opening">
+            <p className="os-empty__title">Opening {match.route.title}…</p>
+          </div>
+        }>
+          {node}
+        </Suspense>
+      </ScreenBoundary>
+    );
   }
   if (pathname === "/") return startHref ? null : <Start />;
   if (pathname === MORE_PATH) return <More items={items} squad={squad} />;

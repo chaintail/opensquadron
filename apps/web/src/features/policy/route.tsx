@@ -5,7 +5,9 @@
 import "../../data/live/runtime.ts";
 import "@opensquadron/ui-tokens/tokens.css";
 import "./policy.css";
-import { Policy } from "./Policy.tsx";
+import { lazy } from "react";
+
+const Policy = lazy(() => import("./Policy.tsx").then(m => ({ default: m.Policy })));
 
 export const path = "/s/:multisig/policy";
 export const title = "Policy";

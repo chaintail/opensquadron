@@ -5,7 +5,9 @@
 import "../../data/live/runtime.ts";
 import "@opensquadron/ui-tokens/tokens.css";
 import "./overview.css";
-import { Overview } from "./Overview.tsx";
+import { lazy } from "react";
+
+const Overview = lazy(() => import("./Overview.tsx").then(m => ({ default: m.Overview })));
 
 export const path = "/s/:multisig";
 export const title = "Overview";
