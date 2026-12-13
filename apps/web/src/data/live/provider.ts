@@ -4,6 +4,7 @@ import { EXACT_HISTORY_LIMIT, isPending, readArchiveRange, readHistory, type Pro
 import { readBatchReview } from "./batchReview.ts";
 import { readVaults } from "./vaultReads.ts";
 import { projectionRequest } from "./projection.ts";
+import { rosterRpc, type MemberCandidates } from "./discovery.ts";
 import {
   AddressSchema, ExactSchema, FindingSchema, PerpMarketSchema, PerpPositionSchema, RiskReportSchema,
   SettlementSchema, SettlementV14Schema, U64Schema, ValuedBalanceSchema,
@@ -45,8 +46,8 @@ export interface LiveProviderOptions extends LiveMarketOptions {
   proposalIndexPeer?: ProposalIndex;
   rpcEndpoints?: [string, string];
   venues: ReturnType<typeof createVenueRegistry>;
-  /** Imported addresses; discovery can replace this supplier once its gate is settled. */
-  squadrons: readonly Address[] | ((context: DataReadContext) => Promise<Address[]>);
+  /** Imported addresses or a supplier of membership candidates. */
+  squadrons: readonly Address[] | ((context: DataReadContext) => Promise<Address[] | MemberCandidates>);
   vaultIndexes?: number[];
   /** Browser-local discovery hints. Addresses are always derived from the chain-read multisig. */
   vaultIndexesBySquadron?: (multisig: Address) => readonly number[];
@@ -182,7 +183,15 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     // Projection queries may coalesce. Signing flows always construct their own uncached clients.
     const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal, projectionReads });
     const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch, signal, projectionReads });
-    const rpc = verifiedRpc(discovery, signal, listing);
+    const verified = verifiedRpc(discovery, signal, listing);
+    // A cached address may now belong to a group that removed this member.
+    // Bypass both the projection transport and the relay cache for the pair.
+    const rpc = name === "useSquadrons" && typeof imported === "function" && !options.rpc
+      ? rosterRpc(verified, verifiedRpc(new SolanaRpc(ordered!, {
+        batchSize: 1, signal,
+        fetch: (url, init) => transport(url, projectionRequest(url, init, undefined, signal)),
+      }), signal))
+      : verified;
     const maxKeys = verifiedAddressLimit(discovery);
     // SQ-01 treats its GPA rows as discovery only and verifies the selected page itself.
     const proposalRpc = { ...rpc, getProgramAccounts: (...args: Parameters<LiveRpc["getProgramAccounts"]>) => {
@@ -368,20 +377,34 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     }
     return {
       async useSquadrons() {
-        const addresses = typeof imported === "function" ? await imported(context) : imported;
-        const list = [...new Set(addresses)];
+        const found = typeof imported === "function" ? await imported(context) : imported;
+        const candidates = "addresses" in found ? found : undefined;
+        const list = [...new Set("addresses" in found ? found.addresses : found)];
         const readOne = async (multisig: Address) => {
-          const [s, { rows: ps, pendingScope }] = await Promise.all([snapshot(multisig), pendingSummary(multisig)]);
+          const s = await snapshot(multisig);
+          const owner = candidates?.owner;
+          if (owner && !(owner.mode === "watch" && owner.key === multisig) && !s.members.some(m => m.key === owner.key)) {
+            context.discovery?.exclude(multisig);
+            return null;
+          }
+          const { rows: ps, pendingScope } = await pendingSummary(multisig);
           const health = healthFindings(s, { proposals: ps }, { now, endpoint: rpc.endpoint });
           return { multisig, threshold: s.threshold, memberCount: s.members.length, pendingCount: ps.filter(isPending).length,
             ...(pendingScope ? { pendingScope } : {}),
             health: health.some(f => f.verdict === "stop") ? "danger" as const : health.some(f => f.verdict === "review") ? "warn" as const : "ok" as const };
         };
-        if (!context.unavailableSquadron) return Promise.all(list.map(readOne));
+        if (!context.unavailableSquadron) {
+          const rows = await Promise.all(list.map(readOne));
+          candidates?.current();
+          return rows.filter(row => row !== null);
+        }
         const results = await Promise.allSettled(list.map(readOne));
         signal.throwIfAborted();
-        const available = results.flatMap(row => row.status === "fulfilled" ? [row.value] : []);
-        if (!available.length && results[0]?.status === "rejected") throw results[0].reason;
+        candidates?.current();
+        const available = results.flatMap(row => row.status === "fulfilled" && row.value ? [row.value] : []);
+        const step = context.discovery?.request.kind;
+        if (step !== "next" && step !== "retry" && results[0]?.status === "rejected" &&
+          results.every(row => row.status === "rejected")) throw results[0].reason;
         for (const [i, row] of results.entries()) {
           if (row.status === "rejected") context.unavailableSquadron(list[i]!);
         }

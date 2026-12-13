@@ -59,6 +59,14 @@ The configured listing uses discovery or a watch address. The low-level provider
 fixed list, extra vault indexes and known agent keys. Vault zero and vaults referenced by spending
 limits are always read.
 
+An indexed result supplies candidate addresses. Each list read checks the member against a fresh
+paired snapshot, even if the cached address and transaction index have stayed the same. An explicitly
+watched multisig can also appear as itself. Independent watch and membership failures are reported
+to opted-in rosters. Ordinary list reads reject an interrupted lookup. The default sweep checks both
+layouts for the first ten member positions. Each manual continuation checks at most twenty further
+layout offsets, or retries the remainder of an interrupted page. Refreshing an extended list checks
+the known addresses without reissuing the later index queries. Starting over restores the initial scope.
+
 Squads stores each member’s permissions on chain. Those permissions do not reveal whether a person
 or an agent controls the key. Role-sensitive screens use the public agent endpoint only on Mainnet
 and only for the app’s own service or its configured API. That lookup sends no sign-in credentials.
