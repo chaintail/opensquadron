@@ -4,12 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { PublicKey } from "@solana/web3.js";
+import { accounts } from "@sqds/multisig";
 import { ApiErrorSchema, FindingSchema, ProposalViewSchema, SquadronSnapshotSchema, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
 import type { AccountInfo, Address, DecodedAction, Finding, PerpPosition, ProposalView, Reading, Rpc, RpcClient, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
 import { TOKEN_2022_EXTENSION, createCmcTokenClient, encodeBase58 } from "@opensquadron/intel";
 import { createCoinGecko } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
-import { loadProposalHistory, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
+import { decodeSquadsAccount, loadProposalHistory, loadSquadron, proposalPda, spendingLimitPda, transactionPda } from "@opensquadron/squads";
 import { historyRpc, retainedRows } from "../../agent-host/runner/tests/history-rpc.ts";
 import accountVectors from "@opensquadron/vectors/out/squads/accounts.json" with { type: "json" };
 import messages from "@opensquadron/vectors/out/squads/message.json" with { type: "json" };
@@ -369,6 +370,69 @@ async function selectedView(name: string) {
   f.rpc.getAccount = f.rpc.getAccounts = async () => { throw new Error("Unpaired proposal context"); };
   return { ...f, tx, state, row };
 }
+
+test("the intel route reports immutable settings terms without assigning today's creator role to a past vote", async () => {
+  const f = historyRpc(7n, [[1n, "executed"], [2n, "approved"], [3n, "executed"], [4n, "approved"],
+    [5n, "cancelled"], [6n, "rejected"], [7n, "active"]]);
+  const grant = installTransaction(f, "1", "config_AddSpendingLimit_4");
+  const body = decodeSquadsAccount(grant, "ConfigTransaction");
+  const action = body.actions[0];
+  assert.ok(action?.__kind === "AddSpendingLimit");
+  const revoked = spendingLimitPda(f.multisig, action.createKey.toBase58());
+  const removal = installTransaction(f, "3", "config_RemoveSpendingLimit_5");
+  const bytes = accounts.ConfigTransaction.fromArgs({
+    ...decodeSquadsAccount(removal, "ConfigTransaction"), actions: [{ __kind: "RemoveSpendingLimit", spendingLimit: new PublicKey(revoked) }],
+  }).serialize()[0];
+  removal.dataB64 = bytes.toString("base64");
+  for (const i of ["2", "4", "5", "6", "7"]) installTransaction(f, i, "config_ChangeThreshold_2");
+  const state = await loadSquadron(f.rpc, f.multisig);
+  assert.equal(state.spendingLimits.length, 0);
+  const source = createIntelSource(f.rpc, { snapshot: async () => state, balances: async () => [] });
+  const route = createIntelRouter({ source, market: market(), now: () => instant });
+  const query = (index: string) => get(route, `/v1/squadrons/${f.multisig}/proposals/${index}/intel`);
+  const history = await source.history(state);
+  assert.equal(history.unreadable, 0);
+  assert.equal(history.proposals.length, 7);
+  for (const row of history.proposals) {
+    const response = await query(row.index);
+    assert.equal(response.status, 200);
+    const findings = FindingSchema.array().parse(response.body);
+    const change = named(findings, "authority.change");
+    assert.equal(change.verdict, "review");
+    assert.deepEqual(JSON.parse(change.inputs.changes!), row.actions);
+    const role = named(findings, "agent.configProposal");
+    const term = row.actions[0];
+    assert.ok(term?.kind === "config");
+    if (row.index === "4" || row.index === "7") {
+      assert.equal(role.verdict, "pass");
+      assert.match(term.before, /2 approvals/);
+      assert.match(term.after, /1 approval of/);
+      continue;
+    }
+    assert.equal(role.verdict, "review");
+    assert.equal(role.inputs.creatorKind, "unknown");
+    assert.equal(term.before, "");
+    assert.match(change.title, /Recorded request/);
+    assert.ok(change.sources.some(s => s.value.includes(row.status)));
+    if (row.index === "1") {
+      assert.ok(term.after.includes("18446744073709551615 raw units of " + action.mint.toBase58()));
+      for (const value of [revoked, "every 30 days", "vault 255", ...action.members, ...action.destinations]) {
+        assert.ok(term.after.includes(String(value)));
+      }
+    } else if (row.index === "3") assert.equal(term.after, revoked);
+    else assert.equal(term.after, "1 approval");
+    if (row.index === "2") assert.ok(change.sources.some(s => s.value.includes("approved but can no longer execute")));
+  }
+  const owner = removal.owner;
+  removal.owner = f.multisig;
+  assert.equal((await query("3")).status, 503);
+  removal.owner = owner;
+  const wrongGroup = Buffer.from(removal.dataB64, "base64");
+  PublicKey.default.toBuffer().copy(wrongGroup, 8);
+  removal.dataB64 = wrongGroup.toString("base64");
+  assert.equal((await query("3")).status, 503);
+  assert.equal(f.calls.forbidden, 0);
+});
 
 test("the exact config body is paired at the snapshot floor and rejects any change to the selected evidence", async () => {
   const f = await selectedView("config_ChangeThreshold_2");
