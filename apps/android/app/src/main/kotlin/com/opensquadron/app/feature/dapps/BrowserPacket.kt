@@ -1,6 +1,11 @@
 package com.opensquadron.app.feature.dapps
 
+import com.opensquadron.app.feature.send.Accounts
+import com.opensquadron.app.feature.send.LoadedAddress
+import com.opensquadron.app.feature.send.TransferLookups
+import com.opensquadron.app.feature.send.TransferRpc
 import com.opensquadron.app.feature.swap.ImportedSwap
+import com.opensquadron.app.feature.swap.swapTable
 import com.opensquadron.app.feature.swap.SwapBalances
 import com.opensquadron.app.feature.swap.SwapScope
 import java.util.concurrent.CancellationException
@@ -18,13 +23,14 @@ internal class BrowserPacket private constructor(
     private val vault: Address,
     private val instructions: List<TransactionInstruction>,
     private val tables: List<AddressLookupTable>,
+    val transferLookups: TransferLookups?,
 ) {
     val bytes get() = request.copyOf()
     val isSwap = instructions.any { it.programId == JupiterSwap.PROGRAM }
 
     fun transfer(selected: Address): List<TransactionInstruction> {
         enforce(selected == vault, BrowserIssue.Vault)
-        enforce(!isSwap && tables.isEmpty() && instructions.size <= 8 &&
+        enforce(!isSwap && (tables.isEmpty() || transferLookups != null) && instructions.size <= 8 &&
             instructions.all { it.accounts.size in 2..6 }, BrowserIssue.Unsupported)
         return instructions
     }
@@ -77,6 +83,8 @@ internal class BrowserPacket private constructor(
         suspend fun read(
             raw: ByteArray,
             selected: Address,
+            transferRpc: TransferRpc? = null,
+            minSlot: Long = 0,
             resolve: suspend (List<String>) -> List<AddressLookupTable> = { throw BrowserRefusal(BrowserIssue.Lookup) },
         ): BrowserPacket {
             enforce(raw.size in 1..1232)
@@ -106,7 +114,7 @@ internal class BrowserPacket private constructor(
             }
             val isSwap = records.any { keys[it.program].pubkey == JupiterSwap.PROGRAM }
             val tableCount = if (versioned) cursor.length() else 0
-            enforce(tableCount <= 4 && (isSwap || tableCount == 0), BrowserIssue.Lookup)
+            enforce(tableCount <= 4 && (isSwap || tableCount == 0 || transferRpc != null), BrowserIssue.Lookup)
             val lookups = List(tableCount) {
                 val entry = Lookup(Base58.encode(cursor.take(32)), cursor.indices(), cursor.indices())
                 val indices = entry.writable + entry.readonly
@@ -119,7 +127,29 @@ internal class BrowserPacket private constructor(
             val touched = records.flatMap { it.keys + it.program }.toSet()
             enforce(total <= 64 && touched == (0 until total).toSet())
             enforce(ids.distinct().size == ids.size && keys.none { it.pubkey in ids }, BrowserIssue.Lookup)
-            val tables = if (lookups.isEmpty()) emptyList() else resolve(ids)
+            // The swap callback alone cannot authorize a transfer. Send needs the complete
+            // paired rows, including metadata, for release-time comparison.
+            val paired: Accounts? = if (!isSwap && ids.isNotEmpty()) {
+                try {
+                    val rpc = requireNotNull(transferRpc)
+                    rpc.mainnet()
+                    rpc.verified(ids, minSlot).also { enforce(it.slot >= minSlot, BrowserIssue.Lookup) }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    throw BrowserRefusal(BrowserIssue.Lookup)
+                }
+            } else null
+            val loaded = mutableListOf<LoadedAddress>()
+            val tables = when {
+                ids.isEmpty() -> emptyList()
+                paired != null -> try {
+                    ids.map { paired.swapTable(it) }
+                } catch (_: Exception) {
+                    throw BrowserRefusal(BrowserIssue.Lookup)
+                }
+                else -> resolve(ids)
+            }
             enforce(tables.map { it.key } == ids, BrowserIssue.Lookup)
             // Solana loads all writable addresses across all tables before any read-only ones.
             for (writable in listOf(true, false)) {
@@ -127,6 +157,7 @@ internal class BrowserPacket private constructor(
                     for (index in if (writable) lookup.writable else lookup.readonly) {
                         val key = tables[i].addresses.getOrNull(index) ?: throw BrowserRefusal(BrowserIssue.Lookup)
                         enforce(key !in ids, BrowserIssue.Lookup)
+                        if (paired != null) loaded += LoadedAddress(keys.size, lookup.table, index, key, writable)
                         keys += AccountMeta(key, isWritable = writable)
                     }
                 }
@@ -135,7 +166,14 @@ internal class BrowserPacket private constructor(
             val instructions = records.map { ix ->
                 TransactionInstruction(keys[ix.program].pubkey, ix.keys.map { keys[it] }, ix.data)
             }
-            return BrowserPacket(request, selected, instructions, tables)
+            val proof = paired?.let {
+                try {
+                    TransferLookups(request, ids, it, loaded)
+                } catch (_: Exception) {
+                    throw BrowserRefusal(BrowserIssue.Lookup)
+                }
+            }
+            return BrowserPacket(request, selected, instructions, tables, proof)
         }
     }
 }

@@ -1,5 +1,6 @@
 package com.opensquadron.app.feature.dapps
 
+import com.opensquadron.app.feature.send.TransferLookups
 import java.math.BigInteger
 import java.security.MessageDigest
 import java.util.Base64
@@ -24,6 +25,7 @@ private val tokenPrograms = setOf(CreateBuilder.TOKEN_PROGRAM, CreateBuilder.TOK
 
 internal class BrowserTransfer private constructor(
     val proposal: TransferProposal,
+    val lookups: TransferLookups?,
     compact: ByteArray,
     request: ByteArray,
 ) {
@@ -68,10 +70,11 @@ internal class BrowserTransfer private constructor(
                 selected.index, creator.value, lines.first().recipient, asset, lines.first().amountRaw, additional = more,
             )
             // Compare program IDs, order, every key and privilege, data and instruction count.
-            // The only omitted framing is the discarded outer blockhash and empty signature.
+            // Resolve tables into direct addresses. The empty signature, blockhash and lookup
+            // encoding never enter the proposal. The request still binds every original byte.
             val compact = MessageCodec.compact(MessageCodec.compile(selected.address.value, instructions))
             enforce(proposal.compactMessage().contentEquals(compact), BrowserIssue.Unsupported)
-            return BrowserTransfer(proposal, compact, request)
+            return BrowserTransfer(proposal, packet.transferLookups, compact, request)
         }
 
         private data class Payment(

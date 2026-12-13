@@ -112,8 +112,10 @@ internal suspend fun TransferRpc.transferState(
             add(base.source)
             addAll(base.destinations)
         }
+        draft.lookups?.keys?.forEach { ensureTransfer(add(it), CHANGED) }
     }
     val all = verified(keys.toList(), first?.slot ?: minSlot)
+    draft.lookups?.verify(all)
     val roster = multisigAccount(all[address], address)
     ensureTransfer(BigInteger(roster.transactionIndex) + BigInteger.ONE == BigInteger(nextIndex) &&
         all[base.transactionAddress] == null && all[base.proposalAddress] == null, CHANGED)

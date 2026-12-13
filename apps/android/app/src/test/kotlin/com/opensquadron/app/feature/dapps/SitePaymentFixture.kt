@@ -2,6 +2,8 @@ package com.opensquadron.app.feature.dapps
 
 import com.opensquadron.app.feature.send.ImportedTransfer
 import com.opensquadron.app.feature.send.TransferFixture
+import com.opensquadron.app.feature.send.TransferRpc
+import com.opensquadron.app.feature.send.TransferWorkflow
 import com.opensquadron.app.feature.send.USDC
 import com.opensquadron.app.feature.send.otherPayee
 import java.util.Base64
@@ -57,7 +59,11 @@ internal object SitePayments {
     }
 }
 
-internal class SitePaymentFixture(val bank: TransferFixture, val packet: ByteArray = BrowserFixtures.packet(bank.p)) {
+internal class SitePaymentFixture(
+    val bank: TransferFixture,
+    val packet: ByteArray = BrowserFixtures.packet(bank.p),
+    val rpc: TransferRpc = bank,
+) {
     private val scope = bank.scope
     val vault = BrowserVault(scope.multisig, scope.vaultIndex, scope.vault)
     val site = requireNotNull(BrowserAddress.parse("https://pay.example.org/checkout"))
@@ -75,7 +81,7 @@ internal class SitePaymentFixture(val bank: TransferFixture, val packet: ByteArr
     lateinit var call: SiteCall
     lateinit var transfer: BrowserTransfer
     lateinit var request: ImportedTransfer
-    val workflow = bank.workflow()
+    val workflow = TransferWorkflow(rpc, bank, bank, bank, { it == bank.scope && bank.active }, { bank.now })
 
     init {
         visit.visible = true
@@ -91,8 +97,9 @@ internal class SitePaymentFixture(val bank: TransferFixture, val packet: ByteArr
         val session = last.getValue("payload").jsonObject.getValue("session").jsonPrimitive.content
         receive(BrowserFixtures.propose(session, packet, bank.p.vault))
         call = assertNotNull(visit.pending)
-        transfer = BrowserTransfer.parse(packet, vault, scope.creator, snapshot) { keys ->
-            val rows = bank.verified(keys, snapshot.slot)
+        val resolved = BrowserPacket.read(packet, vault.address, rpc, snapshot.slot)
+        transfer = BrowserTransfer.parse(resolved, vault, scope.creator, snapshot) { keys ->
+            val rows = rpc.verified(keys, maxOf(snapshot.slot, resolved.transferLookups?.slot ?: 0))
             keys.map { rows[it] }
         }
         request = visit.importedTransfer(call, transfer)
@@ -100,5 +107,5 @@ internal class SitePaymentFixture(val bank: TransferFixture, val packet: ByteArr
         assertEquals(bank.p, transfer.proposal)
     }
 
-    suspend fun preview() = request.preview(scope, bank, workflow)
+    suspend fun preview() = request.preview(scope, rpc, workflow)
 }
