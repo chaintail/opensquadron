@@ -1,5 +1,6 @@
 import type { SquadronSnapshot } from "@opensquadron/contracts";
 import { Glyph, KeyText, KitStyles, Tag, ToneTag, clock } from "@opensquadron/ui-web";
+import { useAgentRoles } from "../../data/live/useAgentRoles.ts";
 import { useSquadron } from "../../data/api/index.ts";
 import { explorerUrl, Link, readWait, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { ErrorRow, hasLimits, oldRead, Refresh, useNow } from "./shared.tsx";
@@ -194,10 +195,11 @@ export function Members() {
   const q = useSquadron({ multisig });
   const now = useNow(10_000);
   const failure = readWait(q);
-  const snapshot = q.data?.multisig === multisig ? q.data : undefined;
+  const roles = useAgentRoles(multisig, q.data);
+  const snapshot = roles.snapshot;
   const failed = failure.failed || (q.data !== undefined && !snapshot);
   const old = oldRead(q.dataUpdatedAt, now);
-  const retry = () => void q.refetch();
+  const retry = () => { void q.refetch(); if (roles.status !== "standalone") roles.retry(); };
   return (
     <div className="sx-page s12" data-testid="s12">
       <KitStyles />
@@ -205,7 +207,11 @@ export function Members() {
       {snapshot ? (
         <>
           {old && !failed ? <p className="os-t-body-small s12-warn" role="status">{W.showingFrom(clock(q.dataUpdatedAt, now))} Refresh to check current access.</p> : null}
-          <Access snapshot={snapshot} fresh={!old && !failed} />
+          {roles.status === "unavailable" ? <div className="sx-row" data-testid="s12-registration">
+            <p className="os-t-body-small s12-warn" role="status">Couldn’t check agent registration. Permissions are from Solana. Confirm who controls each key.</p>
+            <Refresh onClick={roles.retry} busy={roles.refreshing} />
+          </div> : null}
+          <Access snapshot={snapshot} fresh={!old && !failed && roles.status !== "checking"} />
           <div className="sx-row">
             <p className="os-t-caption" data-testid="s12-slot">{W.readAt(snapshot.slot)}</p>
             {!failed ? <Refresh onClick={retry} busy={q.isFetching} /> : null}
