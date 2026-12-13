@@ -9,7 +9,7 @@ import type { FlowInput, Phase, SignFlowController, SignTransaction } from "./fl
 export { NETWORK_REFUSED, TRANSACTION_EXPIRED, WALLET_CLOSED } from "./flow.ts";
 export type { FlowInput, Phase, SignTransaction };
 
-export function useSignFlow({ engine, recovery, multisig, index, action, signer, signTransaction, beforeWallet, grantReview, validateSwap, onSettled }: FlowInput) {
+export function useSignFlow({ engine, recovery, multisig, index, action, signer, signTransaction, reviewCurrent, beforeWallet, grantReview, validateSwap, onSettled }: FlowInput) {
   const [phase, setPhase] = useState<Phase>({ p: "checking" });
   const guard = useRef(beforeWallet);
   useLayoutEffect(() => { guard.current = beforeWallet; }, [beforeWallet]);
@@ -30,6 +30,7 @@ export function useSignFlow({ engine, recovery, multisig, index, action, signer,
       action,
       signer,
       signTransaction,
+      ...(reviewCurrent && { reviewCurrent }),
       beforeWallet: read => guard.current?.(read) ?? true,
       grantReview: read => grants.current?.(read) ?? null,
       validateSwap: read => swap.current?.(read) ?? Promise.resolve(false),
@@ -42,7 +43,7 @@ export function useSignFlow({ engine, recovery, multisig, index, action, signer,
       ctrl.dispose();
       if (controller.current === ctrl) controller.current = null;
     };
-  }, [engine, recovery, multisig, index, action, signer, signTransaction]);
+  }, [engine, recovery, multisig, index, action, signer, signTransaction, reviewCurrent]);
 
   const confirm = useCallback(async () => {
     await controller.current?.confirm();

@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { captureReviewSigner } from "../../app/reviewSigner.ts";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { isConfigRecord } from "@opensquadron/decode";
 import { useReadRetry } from "../proposals/hooks.ts";
@@ -377,34 +378,56 @@ function SheetHost({ stack, multisig, index, action, projection, snapshot, earli
   }, [action]);
   const shown = action ?? last;
   if (!shown) return null;
-  return <SheetFlow key={`${shown}:${action ? "open" : "closed"}`} stack={stack} multisig={multisig} index={index} action={shown} open={!!action} projection={projection} snapshot={snapshot} earlier={earlier} settlement={settlement} onClose={onClose} />;
+  return <SheetFlow key={`${multisig}:${index}:${shown}:${action ? "open" : "closed"}`} stack={stack} multisig={multisig} index={index} action={shown} open={!!action} projection={projection} snapshot={snapshot} earlier={earlier} settlement={settlement} onClose={onClose} />;
+}
+
+// A deep link can open before the wallet connects. Bind the first connected
+// session to this one action and keep its public key for checking receipts.
+function useSheetSigner(open: boolean) {
+  const { identity } = useIdentity();
+  const { wallet, signTransaction } = useWallet();
+  const mounted = useRef(false);
+  const [review, setReview] = useState<{
+    signer: { key: string; wallet: string };
+    adapter: NonNullable<typeof wallet>["adapter"] | undefined;
+    signing: ReturnType<typeof captureReviewSigner>;
+  }>();
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  useLayoutEffect(() => {
+    if (!open || review || identity.mode !== "wallet") return;
+    setReview({
+      signer: { key: identity.key, wallet: identity.walletName },
+      adapter: wallet?.adapter,
+      signing: captureReviewSigner(signTransaction, () => mounted.current),
+    });
+  }, [open, review, identity, wallet, signTransaction]);
+
+  const adapter = review?.adapter;
+  const signing = review?.signing;
+  const ended = !!signing?.signTransaction && !signing.current();
+  const sign = useMemo<SignTransaction | undefined>(() => {
+    const request = signing?.signTransaction;
+    if (!request || ended || (adapter && !("signTransaction" in adapter && typeof adapter.signTransaction === "function"))) return;
+    return tx => {
+      if (adapter && !("signTransaction" in adapter && typeof adapter.signTransaction === "function")) {
+        return Promise.reject(new Error("This wallet cannot sign without sending."));
+      }
+      return request(tx);
+    };
+  }, [adapter, ended, signing]);
+  return { signer: review?.signer ?? null, adapter, sign, ended, current: signing?.current };
 }
 
 function SheetFlow({ stack, multisig, index, action, open, projection, snapshot, earlier, settlement, onClose }: {
   stack: SignStack; multisig: string; index: string; action: SheetAction; open: boolean; projection: ProposalView; snapshot: SquadronSnapshot | undefined; earlier: boolean;
   settlement: ReturnType<typeof useSettlement>["data"]; onClose: () => void;
 }) {
-  const { identity } = useIdentity();
-  const { signTransaction, wallet } = useWallet();
   const { settings } = useSettings();
   const queries = useQueryClient();
-  const signer = identity.mode === "wallet" ? { key: identity.key, wallet: identity.walletName } : null;
-  const adapter = wallet?.adapter;
-  const hasSignOnly = Boolean(
-    signTransaction && (!adapter || ("signTransaction" in adapter && typeof adapter.signTransaction === "function")),
-  );
-  const sign = useMemo<SignTransaction | undefined>(
-    () =>
-      hasSignOnly && signTransaction
-        ? (tx) => {
-            if (adapter && !("signTransaction" in adapter && typeof adapter.signTransaction === "function")) {
-              return Promise.reject(new Error("This wallet cannot sign without sending."));
-            }
-            return signTransaction(tx);
-          }
-        : undefined,
-    [hasSignOnly, signTransaction, adapter],
-  );
+  const { signer, adapter, sign, ended, current } = useSheetSigner(open);
   const guard = useRef<((read: SigningRead) => boolean) | null>(null);
   const grantGuard = useRef<GrantReview | null>(null);
   const swapGuard = useRef<((read: SigningRead) => Promise<boolean>) | null>(null);
@@ -420,6 +443,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, snapshot,
     action,
     signer: signer?.key ?? null,
     signTransaction: sign,
+    ...(current && { reviewCurrent: current }),
     beforeWallet: read => guard.current?.(read) ?? false,
     grantReview: read => grantGuard.current?.(read) ?? null,
     validateSwap: read => swapGuard.current?.(read) ?? Promise.resolve(false),
@@ -457,12 +481,12 @@ function SheetFlow({ stack, multisig, index, action, open, projection, snapshot,
       if (!permit || !reviewRead?.swap || !read.swap || permit.scope !== scope ||
           !sameShown(action, permit.read, read) || !signer || adapter?.publicKey?.toBase58() !== signer.key) return false;
       const [updated] = await Promise.all([prices.refresh(read.swap), verifySigningNetwork(settings)]);
-      return active.current?.scope === scope && accepted.current === permit &&
+      return current?.() === true && active.current?.scope === scope && accepted.current === permit &&
         adapter.publicKey?.toBase58() === signer.key && sameSigningRisk(permit.gate, updated);
     };
     guard.current = (read) => {
       const permit = accepted.current;
-      if (!permit || permit.scope !== scope || !reviewRead || !sameShown(action, permit.read, read)) return false;
+      if (!current?.() || !permit || permit.scope !== scope || !reviewRead || !sameShown(action, permit.read, read)) return false;
       if (permit.read !== reviewRead && !sameShown(action, permit.read, reviewRead)) return false;
       if (Date.now() >= permit.until && phase.p !== "wallet") return false;
       if (!signer || adapter?.publicKey?.toBase58() !== signer.key) return false;
@@ -475,7 +499,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, snapshot,
   useEffect(() => { setPriceIssue(null); }, [reviewRead, scope]);
 
   async function confirmReviewed(acknowledged: boolean) {
-    if (!reviewRead || phase.p !== "ready" || inProgress.current || authority?.problem || prices.gate.state === "pending" || prices.gate.blocked) return;
+    if (!current?.() || !reviewRead || phase.p !== "ready" || inProgress.current || authority?.problem || prices.gate.state === "pending" || prices.gate.blocked) return;
     if ((needsPriceAck(prices.gate) || needsAck(action, reviewRead, projection)) && !acknowledged) return;
     inProgress.current = true;
     const until = prices.gate.state === "none" ? Infinity : Date.now() + PRICE_REVIEW_MS;
@@ -490,7 +514,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, snapshot,
         });
         const refreshed = await Promise.race([prices.refresh(), expired]).catch(() => null)
           .finally(() => window.clearTimeout(timer));
-        if (active.current?.scope !== scope || active.current.read !== reviewRead) return;
+        if (!current?.() || active.current?.scope !== scope || active.current.read !== reviewRead) return;
         if (!refreshed || Date.now() >= until) {
           setPriceIssue("expired");
           return;
@@ -519,6 +543,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, snapshot,
       projection={projection}
       earlier={earlier}
       signer={signer}
+      sessionEnded={ended}
       settlement={settlement}
       explorer={(kind, value) => explorerUrl(settings, kind, value)}
       authority={authority}

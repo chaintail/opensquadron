@@ -70,6 +70,19 @@ export async function attachTestEd25519Wallet(
       };
       let connected = false;
       const listeners = new Set<(p: unknown) => void>();
+      let selected = account;
+      function show(next: typeof account) {
+        selected = next;
+        for (const listener of listeners) listener({ accounts: [next] });
+      }
+      const probe = Object.assign(control, {
+        prompts: 0, pause: false,
+        cycle() {
+          const address = "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58";
+          show({ ...account, address, publicKey: decode58(address) });
+          show(account);
+        },
+      });
 
       const stampBogus = (tx: Uint8Array): Uint8Array => {
         const out = new Uint8Array(tx);
@@ -108,6 +121,8 @@ export async function attachTestEd25519Wallet(
           version: "1.0.0",
           supportedTransactionVersions: ["legacy", 0],
           signTransaction: async (...inputs: { transaction: Uint8Array }[]) => {
+            probe.prompts++;
+            if (probe.pause) await new Promise<void>(resolve => addEventListener("release-wallet", () => resolve(), { once: true }));
             if (delay > 0) await new Promise((r) => setTimeout(r, delay));
             if (control.reject) throw new Error("User rejected the request.");
             const hostSign = (window as unknown as { __osqSignTestTx: (b64: string) => Promise<string> }).__osqSignTestTx;
@@ -140,7 +155,7 @@ export async function attachTestEd25519Wallet(
         icon: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHBhdGggZD0iTTggMSAxNC4yIDE0LjYgOCAxMSAxLjggMTQuNloiLz48L3N2Zz4=",
         chains: ["solana:mainnet", "solana:devnet"],
         get accounts() {
-          return connected ? [account] : [];
+          return connected ? [selected] : [];
         },
         features,
       };

@@ -32,6 +32,7 @@ export interface SignSheetProps {
   earlier?: boolean;
   /** Null when no wallet is connected. */
   signer: { key: string; wallet: string } | null;
+  sessionEnded?: boolean;
   settlement?: Settlement | null;
   explorer: (kind: "tx" | "address", value: string) => string;
   price: SigningGate;
@@ -464,8 +465,16 @@ export function SignSheet(props: SignSheetProps) {
   const needs = read ? needsAck(action, read, projection) || needsPriceAck(price) : false;
   const waitingPrice = price.state === "pending" || checkingPrice || !!price.blocked;
   const showExtraWarnings = action !== "reject" && action !== "cancel";
-  const busy = phase.p === "wallet" || phase.p === "sending";
-  const isResult = phase.p === "done" || phase.p === "failed" || phase.p === "unsettled";
+  // Pending and submitted signatures keep their independent status checks.
+  const statusOnly = "signature" in phase && !!phase.signature || phase.p === "blocked" &&
+    (phase.block.kind === "pendingNetwork" || phase.block.kind === "pendingCorrupt");
+  const ended = !!props.sessionEnded && !statusOnly && phase.p !== "checking";
+  const busy = !ended && (phase.p === "wallet" || phase.p === "sending");
+  const isResult = ended || phase.p === "done" || phase.p === "failed" || phase.p === "unsettled";
+  const endedPanel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ended && open) endedPanel.current?.querySelector("button")?.focus();
+  }, [ended, open]);
   const changed = phase.p === "ready" && phase.changed === true;
   const unknownBlock = phase.p === "blocked" && phase.block.kind === "unknown" ? phase.block : undefined;
   const shownRead = phase.p === "ready" ? phase.read : null;
@@ -520,7 +529,16 @@ export function SignSheet(props: SignSheetProps) {
   if (afterText) rows.push([batch ? "If your vote lands" : "After your signature", afterText]);
 
   let body: React.ReactNode;
-  if (!signer) {
+  if (ended) {
+    body = (
+      <div className="sg-stack" ref={endedPanel}>
+        <StatusBlock glyph="bang" wrap testId="s11-session-ended">
+          Your wallet connection changed. This review ended. Check the proposal status before starting a new review.
+        </StatusBlock>
+        <Button tone="secondary" wide onClick={onClose} testId="s11-session-close">Close review</Button>
+      </div>
+    );
+  } else if (!signer) {
     body = (
       <div className="sg-stack">
         {rows.length ? <KvRows rows={rows} /> : null}
