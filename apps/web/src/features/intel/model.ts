@@ -353,7 +353,7 @@ function partOf(f: Finding, ctx: Context): Part {
     case "simulation.verdict":
       return plainPart(f, v === "pass" ? (f.inputs.requiredScope === "execute" ? "Execute check passed" : "Simulated as vault") : v === "review" ? "Not simulated" : "Contradicted", undefined, ctx);
     case "agent.configProposal":
-      return plainPart(f, v === "pass" ? "No" : v === "review" ? "Could not tell who proposed" : "Agent wants a settings change", undefined, ctx);
+      return plainPart(f, v === "pass" ? "No" : v === "review" ? "Proposer role unknown" : "Agent wants a settings change", undefined, ctx);
     case "endpoint.mismatch":
       return plainPart(f, v === "pass" ? "Match" : "Disagree", undefined, ctx);
     default:
@@ -384,7 +384,7 @@ export function viewsOf(findings: readonly Finding[], ctx: Context): CheckView[]
       key: n === 0 ? f.check : `${f.check}-${n}`,
       check: f.check,
       section: sectionOf(f.check),
-      title: TITLES[f.check] ?? f.title,
+      title: f.check === "agent.configProposal" && f.verdict === "review" ? "Settings change" : TITLES[f.check] ?? f.title,
       verdict: f.verdict,
       words: part.words,
       figure: part.figure,

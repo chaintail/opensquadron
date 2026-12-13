@@ -144,6 +144,18 @@ test.describe("panel on S10", () => {
 });
 
 test.describe("S18", () => {
+  test("obsolete settings identify the proposer without asserting their current role", async ({ page }) => {
+    await open(page, checksPath("1"), { scenario: "obsolete", who: "watch" });
+    const role = page.getByTestId("s18-check-agent.configProposal");
+    await expect(role).toHaveAttribute("data-verdict", "review");
+    await expect(role).toContainText("Proposer role unknown");
+    await expect(role).toContainText("Proposed by");
+    await expect(role).not.toContainText("Agent");
+    await role.getByRole("button").press("Enter");
+    await expect(role).toHaveAttribute("data-open", "false");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+
   test("lists every check with its inputs, sources and ages", async ({ page }) => {
     await open(page, checksPath("9"));
     await expect(page.getByTestId("s18-title")).toHaveText("Checks for #9");
