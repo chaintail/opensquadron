@@ -8,7 +8,9 @@ import com.opensquadron.app.ui.kit.Fmt
 import java.math.BigInteger
 import opensquadron.chaincore.decode.core.Programs
 import opensquadron.chaincore.model.Address
+import opensquadron.chaincore.tx.create.AdditionalPayments
 import opensquadron.chaincore.tx.create.CreateBuilder
+import opensquadron.chaincore.tx.create.TransferLine
 import opensquadron.chaincore.tx.create.TransferProposal
 import opensquadron.chaincore.tx.wire.SquadsPda
 
@@ -80,14 +82,20 @@ internal data class TransferDraft(
     val amount: String,
     val recipient: Address,
     val memo: String?,
+    val additional: AdditionalPayments? = null,
 ) {
     init {
         ensureTransfer(holding.vault == scope.vaultIndex && !holding.frozen && holding.decimals in 0..255, CHANGED)
         ensureTransfer(holding.mint != "SOL" || (holding.decimals == 9 && !holding.token2022), CHANGED)
-        ensureTransfer(parseRecipient(recipient.value) == recipient && recipient != scope.multisig &&
-            recipient != scope.vault && recipient.value != holding.mint, "Choose another recipient.")
-        ensureTransfer(amount.matches(Regex("[1-9][0-9]{0,19}")) && BigInteger(amount).bitLength() <= 64 &&
-            BigInteger(amount) <= spendable(holding), INSUFFICIENT)
+        ensureTransfer(amount.matches(Regex("[1-9][0-9]{0,19}")) && BigInteger(amount).bitLength() <= 64, INSUFFICIENT)
+        val recipients = listOf(recipient.value) + additional?.lines.orEmpty().map { it.recipient }
+        ensureTransfer(recipients.distinct().size == recipients.size, DUPLICATE)
+        ensureTransfer(recipients.all { address ->
+            parseRecipient(address)?.value == address && address != scope.multisig.value &&
+                address != scope.vault.value && address != holding.mint
+        }, "Choose a different recipient. Check each address against the source vault and mint.")
+        ensureTransfer(additional?.lines.orEmpty().none { it.createRecipientAccount }, CHANGED)
+        ensureTransfer(totalRaw.bitLength() <= 64 && totalRaw <= spendable(holding), INSUFFICIENT)
         if (memo != null) {
             val bytes = memo.toByteArray(Charsets.UTF_8)
             ensureTransfer(memo.isNotBlank() && memo.trim() == memo && bytes.size <= TransferProposal.MAX_MEMO_BYTES &&
@@ -95,11 +103,31 @@ internal data class TransferDraft(
                 bytes.toString(Charsets.UTF_8) == memo, "Use a short, single-line memo up to 120 bytes.")
         }
     }
-    val exact get() = Fmt.rawToExact(amount, holding.decimals)
-    val after get() = Fmt.rawToExact((BigInteger(holding.raw) - BigInteger(amount)).toString(), holding.decimals)
+    val totalRaw get() = additional?.lines.orEmpty().fold(BigInteger(amount)) { sum, line -> sum + BigInteger(line.amountRaw) }
+    val exact get() = Fmt.rawToExact(totalRaw.toString(), holding.decimals)
+    val after get() = Fmt.rawToExact((BigInteger(holding.raw) - totalRaw).toString(), holding.decimals)
     val program get() = if (holding.token2022) CreateBuilder.TOKEN_2022_PROGRAM else CreateBuilder.TOKEN_PROGRAM
 }
 
-internal fun formDraft(scope: SendScope, holding: Holding, text: String, recipient: String, memo: String) =
-    TransferDraft(scope, holding, parseAmount(text, holding), parseRecipient(recipient) ?: throw SendStop(INVALID_RECIPIENT),
-        memo.trim().takeIf { it.isNotEmpty() })
+internal const val DUPLICATE = "This address appears twice. Combine the amounts or choose a different recipient."
+
+internal data class PaymentFields(val recipient: String = "", val amount: String = "", val id: Long = 0)
+
+internal fun formDraft(
+    scope: SendScope, holding: Holding, text: String, recipient: String, memo: String,
+    extra: List<PaymentFields> = emptyList(),
+): TransferDraft {
+    ensureTransfer(extra.size < TransferProposal.MAX_RECIPIENTS, "Use up to four recipients per proposal.")
+    val address = parseRecipient(recipient) ?: throw SendStop(INVALID_RECIPIENT)
+    val first = parseAmount(text, holding)
+    val lines = extra.mapIndexed { i, fields ->
+        try {
+            val owner = parseRecipient(fields.recipient) ?: throw SendStop(INVALID_RECIPIENT)
+            TransferLine(owner.value, parseAmount(fields.amount, holding))
+        } catch (failure: SendStop) {
+            throw SendStop("Recipient ${i + 2} · ${failure.detail}")
+        }
+    }
+    return TransferDraft(scope, holding, first, address, memo.trim().takeIf { it.isNotEmpty() },
+        lines.takeIf { it.isNotEmpty() }?.let(::AdditionalPayments))
+}

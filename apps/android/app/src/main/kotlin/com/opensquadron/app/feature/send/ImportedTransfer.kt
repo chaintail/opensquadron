@@ -63,7 +63,7 @@ internal class ImportedTransfer(
     fun matches(proposal: TransferProposal): Boolean =
         current() && proposal.multisig == multisig.value && proposal.vaultIndex == vaultIndex &&
             proposal.creator == creator.value && proposal.recipient == recipient.value &&
-            proposal.asset == asset && proposal.amountRaw == amountRaw && proposal.memo == null &&
+            proposal.additional == null && proposal.asset == asset && proposal.amountRaw == amountRaw && proposal.memo == null &&
             compact.contentEquals(proposal.compactMessage())
 
     suspend fun preview(scope: SendScope, rpc: TransferRpc, workflow: TransferWorkflow): TransferReview {

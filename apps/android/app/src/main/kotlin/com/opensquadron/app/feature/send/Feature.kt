@@ -167,7 +167,7 @@ internal fun SendScreen(
                 val current = load()
                 assets = current
                 if (current.assets.none { it.mint == fields.mint }) {
-                    fields = fields.copy(mint = current.assets.first().mint, amount = "")
+                    fields = fields.selectAsset(current.assets.first().mint)
                 }
             } else result = workflow.reconcile(pending)
         } catch (failure: Exception) {
@@ -230,8 +230,8 @@ internal fun SendScreen(
                     OsButton("Back to vault", { nav.back() }, wide = true)
                 }
                 ready != null -> {
-                    val name = contacts.firstOrNull { it.address == ready.state.draft.recipient }?.name
-                    Review(ready, name, edit = { review = null }, submit = {
+                    val names = contacts.associate { it.address.value to it.name }
+                    Review(ready, names[ready.proposal.recipient], otherNames = names, edit = { review = null }, submit = {
                         runCheck("Checking the proposal…") {
                             result = workflow.submit(ready) { busy = it }
                             review = null
@@ -241,17 +241,26 @@ internal fun SendScreen(
                 available != null -> {
                     val selected = available.assets.single { it.mint == fields.mint }
                     SendForm(scope, available, selected, fields, book, contacts, inputProblem,
-                        change = { fields = it; inputProblem = null },
+                        change = {
+                            if (busy == null) {
+                                fields = it
+                                inputProblem = null
+                                review = null
+                            }
+                        },
                         refresh = { refresh++ },
                         preview = {
+                            val inputs = fields
                             val draft = try {
-                                formDraft(scope, selected, fields.amount, fields.recipient, fields.memo)
+                                inputs.draft(scope, selected)
                             } catch (failure: SendStop) {
                                 inputProblem = failure.detail
                                 null
                             }
                             if (draft != null) runCheck("Simulating the transfer and proposal…") {
-                                review = workflow.preview(draft, available.minSlot)
+                                val checked = workflow.preview(draft, available.minSlot)
+                                ensureTransfer(inputs == fields && available === assets, CHANGED)
+                                review = checked
                             }
                         },
                     )

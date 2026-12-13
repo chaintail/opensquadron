@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,9 +45,9 @@ import opensquadron.chaincore.tx.create.TransferProposal
 
 internal fun sol(lamports: BigInteger) = Fmt.rawToExact(lamports.toString(), 9) + " SOL"
 
-private fun TransferProposal.amountLabel(): String {
+private fun TransferProposal.amountLabel(raw: String = totalRaw): String {
     val token = asset as? TransferAsset.Token
-    val row = Holding(vaultIndex, token?.mint ?: "SOL", amountRaw, token?.decimals ?: 9)
+    val row = Holding(vaultIndex, token?.mint ?: "SOL", raw, token?.decimals ?: 9)
     return "${row.exact} ${row.name}"
 }
 
@@ -57,6 +58,7 @@ internal fun Review(
     edit: () -> Unit,
     submit: () -> Unit,
     source: ImportedTransfer? = null,
+    otherNames: Map<String, String> = emptyMap(),
 ) {
     val state = review.state
     val draft = state.draft
@@ -70,7 +72,7 @@ internal fun Review(
     }
     val active = review.current(elapsed) && source?.current() != false
     val token = p.asset as? TransferAsset.Token
-    val offCurve = remember(p.recipient) { !Pda.isOnCurve(Base58.address(p.recipient)) }
+    val multi = p.payments.size > 1
     Heading("Review proposal #${p.index}")
     if (source != null) {
         Panel {
@@ -80,17 +82,29 @@ internal fun Review(
         }
     }
     Panel(Modifier.testTag("s07-review")) {
-        Note("Recipient gets on execution")
+        Note(if (multi) "Total for ${p.payments.size} recipients" else "Recipient gets on execution")
         Text(p.amountLabel(), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
-        if (recipientName != null) Text(recipientName, style = MaterialTheme.typography.titleMedium)
-        else ToneTag(TagTone.Review, "Unsaved recipient")
-        KeyText(p.recipient, Modifier.testTag("s07-payee"), full = true)
-        if (offCurve) Note("This address is controlled by a program. Verify the intended vault or program.")
         if (token != null) {
             Note(if (draft.holding.token2022) "Token-2022 mint" else "Token mint")
             KeyText(token.mint, full = true)
-            Note("Recipient token account")
-            KeyText(p.destination, full = true)
+        }
+        p.payments.forEachIndexed { i, line ->
+            val name = if (i == 0) recipientName else otherNames[line.recipient]
+            if (multi) {
+                HorizontalDivider()
+                Text("${i + 1}. ${p.amountLabel(line.amountRaw)}", Modifier.testTag("s07-line-${i + 1}"),
+                    style = MaterialTheme.typography.titleLarge)
+            }
+            if (name != null) Text(name, style = MaterialTheme.typography.titleMedium)
+            else ToneTag(TagTone.Review, "Unsaved recipient")
+            val suffix = if (i == 0) "" else "-${i + 1}"
+            KeyText(line.recipient, Modifier.testTag("s07-payee$suffix"), full = true)
+            val offCurve = remember(line.recipient) { !Pda.isOnCurve(Base58.address(line.recipient)) }
+            if (offCurve) Note("This is an off-curve address. Verify the intended vault or program.")
+            if (token != null) {
+                Note(if (line.createRecipientAccount) "New recipient token account" else "Recipient token account")
+                KeyText(p.destinations[i], Modifier.testTag("s07-token$suffix"), full = true)
+            }
         }
         p.memo?.let {
             Note("Public memo")
@@ -103,7 +117,8 @@ internal fun Review(
         Note("Balance after execution", Modifier.testTag("s07-preview-after"))
         Text("${draft.after} ${draft.holding.name}", style = MaterialTheme.typography.titleLarge)
         if (state.requiresAta) {
-            Fee("New token account rent", review.cost.tokenRent, "s07-ata-rent")
+            val label = if (state.newAccounts == 1) "New token account rent" else "Rent for ${state.newAccounts} new accounts"
+            Fee(label, review.cost.tokenRent, "s07-ata-rent")
             Note("Paid by the vault on execution. ${sol(state.nativeBalance - review.cost.tokenRent)} remains.")
         }
         ToneTag(TagTone.Pass, "Simulated as vault", Modifier.testTag("s07-sim-tag"))
@@ -134,7 +149,8 @@ internal fun Review(
                 Note("Token program")
                 KeyText(token.program, full = true)
             }
-            Text("Raw amount · ${p.amountRaw}")
+            Text("Raw amount · ${p.totalRaw}")
+            if (multi) p.payments.forEachIndexed { i, line -> Note("Recipient ${i + 1} · ${line.amountRaw} units") }
             Note("Vault message SHA-256")
             KeyText(p.intent().payloadHash, full = true)
             source?.let {
@@ -150,7 +166,9 @@ internal fun Review(
     Note("This creates a proposal. Execution requires $voteText$lock. You can vote separately.")
     if (active) {
         HoldToConfirm(
-            verb = HoldVerb.Propose, objectName = "${p.amountLabel()} to ${p.recipient}", onConfirm = submit,
+            verb = HoldVerb.Propose,
+            objectName = if (multi) "${p.amountLabel()} to ${p.payments.size} recipients" else "${p.amountLabel()} to ${p.recipient}",
+            onConfirm = submit,
             modifier = Modifier.fillMaxWidth().testTag("s07-create"),
         )
         Note("Review valid for ${((MAX_QUOTE_AGE_MS - (elapsed - review.reviewedAt)) + 999) / 1000} seconds.")
@@ -174,8 +192,14 @@ private fun Record(attempt: PendingTransfer, confirmedSignature: Boolean) {
     Panel {
         Note("Vault ${p.vaultIndex} · Solana mainnet")
         Text(p.amountLabel(), style = MaterialTheme.typography.titleLarge)
-        Note("Recipient")
-        KeyText(p.recipient, full = true)
+        p.payments.forEachIndexed { i, line ->
+            Note(if (p.payments.size == 1) "Recipient" else "Recipient ${i + 1} · ${p.amountLabel(line.amountRaw)}")
+            KeyText(line.recipient, full = true)
+            if (p.asset is TransferAsset.Token) {
+                Note("Destination token account")
+                KeyText(p.destinations[i], full = true)
+            }
+        }
         (p.asset as? TransferAsset.Token)?.let {
             Note("Mint")
             KeyText(it.mint, full = true)
@@ -190,6 +214,8 @@ private fun Record(attempt: PendingTransfer, confirmedSignature: Boolean) {
         }
         Fee("Network fee", attempt.cost.fee, "s07-receipt-fee")
         Fee("Proposal rent", attempt.cost.proposalRent, "s07-receipt-rent")
+        if (attempt.cost.tokenRent.signum() > 0) Fee("Estimated account rent on execution", attempt.cost.tokenRent,
+            "s07-receipt-ata-rent")
     }
 }
 
