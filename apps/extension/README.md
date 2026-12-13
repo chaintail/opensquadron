@@ -10,7 +10,7 @@ See the [external app guide](../../docs/integrations/README.md) for mobile setup
 2. Open the Apps section in a squadron on `https://app.opensquadron.com`. Pick a mainnet vault. Check the exact site name before opening it with the companion.
 3. In the new site tab, open the companion from the browser toolbar. Compare the site and full vault address, then choose **Share vault address**. In the site’s own wallet list choose OpenSquadron.
 4. A transaction request returns to Apps for review. Check the decoded actions and simulation. You may decline or create a proposal. Voting and execution are separate steps.
-5. Disconnect from Apps or the toolbar. Closing either tab, leaving Apps, reloading the site, changing the account, expiry or losing the service worker also ends the session. Check proposal history before retrying a request that was interrupted.
+5. Disconnect from Apps or the toolbar. Closing either tab, leaving Apps, reloading the site, changing the account, expiry or losing the service worker also ends the session. If the website reports an error after review, [check the result in Apps](../../docs/integrations/README.md#if-the-website-reports-an-error) before trying again.
 
 This build is for review. There is no Chrome Web Store listing. The included public development manifest key gives the unpacked companion a stable ID. A store release will need its own publisher-controlled key and matching client ID. Self-hosted builds must deliberately change the allowed review origin in both the manifest and policy, and update the client configuration.
 
