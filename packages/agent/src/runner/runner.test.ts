@@ -876,6 +876,34 @@ test("proposal-only guard refuses forged vote or config proposal before signer i
   assert.equal(fx.rpcHarness.sent.length, 0);
 });
 
+test("operator-named vaults support monitoring without extending proposal authority", async () => {
+  const fx = setupSquadron();
+  const policy = await signedPolicy(fx.multisigAddr, fx.human1);
+  for (const complete of [true, false]) {
+    const source = fx.source(thinBreachBalances(fx.vault0));
+    if (complete) source.snapshot = async m => loadSquadron(fx.rpcHarness.rpc, m, {
+      agentKeys: [fx.agent.address], vaultIndexes: [255],
+    });
+    let requests = 0;
+    const runner = createAgentRunner({
+      multisig: fx.multisigAddr, agentKey: fx.agent.address, rpc: fx.rpcHarness.rpc,
+      source, readVaultIndexes: [255], policy: () => policy,
+      policySignatures: p => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
+      coingecko: makeCoinGecko(() => NOW),
+      swap: async () => { requests++; throw new Error("Unexpected quote"); },
+      signStep: async () => { requests++; throw new Error("Unexpected signing request"); },
+      store: new FileAuditStore(join(tempDir("agt02-read-vaults-"), "audit")), now: () => NOW,
+    });
+    const record = await runner.run("runNow");
+    assert.equal(record?.status, complete ? "advised" : "error");
+    assert.match(record?.error ?? "", complete ? /read-only vaults \(255\)/ : /configured vault was missing/);
+    if (complete) assert.ok(record!.evaluations.some(e => e.state === "breach"));
+    assert.deepEqual(record?.options, []);
+    assert.equal(requests, 0);
+    assert.equal(fx.rpcHarness.sent.length, 0);
+  }
+});
+
 test("no CoinGecko reading returns advised with zero proposals; bad policy signature is refused", async () => {
   const fx = setupSquadron();
   const pol = await signedPolicy(fx.multisigAddr, fx.human1);

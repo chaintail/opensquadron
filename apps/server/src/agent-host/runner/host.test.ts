@@ -34,6 +34,9 @@ import type { Svm } from "@opensquadron/testkit";
 import { NotificationStore } from "../../notify/index.ts";
 import { localRpc } from "../../watcher/test-rpc.ts";
 import { historyRpc, retainedRows } from "./tests/history-rpc.ts";
+import { vaultPda } from "@opensquadron/squads";
+import { phoenixTraderAddress } from "@opensquadron/venue-phoenix";
+import { makeChainCtx, makeTraderAccount } from "@opensquadron/venue-phoenix/testing";
 import { Auth } from "../../core/auth.ts";
 import { encodeBase58 } from "../../core/base58.ts";
 import { loadConfig } from "../../core/config.ts";
@@ -107,15 +110,12 @@ function makeLocalRpc(svm: Svm) {
     async getAccounts(addresses: Address[]) { return addresses.map(readAccount); },
     async readVerified(addresses: Address[]) {
       const accounts = addresses.map(readAccount);
-      const receipts = accounts.flatMap((a) =>
-        a
-          ? [{
-              address: a.address,
-              slot: a.slot,
-              dataHash: createHash("sha256").update(Buffer.from([1])).update(Buffer.from(a.dataB64, "base64")).digest("hex"),
-            }]
-          : [],
-      );
+      const receipts = accounts.map((a, index) => ({
+        address: addresses[index]!,
+        slot: a?.slot ?? Number(svm.getClock().slot),
+        dataHash: createHash("sha256").update(Buffer.from([a ? 1 : 0]))
+          .update(Buffer.from(a?.dataB64 ?? "", "base64")).digest("hex"),
+      }));
       return { accounts, read: { accounts: receipts, endpoints: ["http://local-rpc-1.test", "http://local-rpc-2.test"] as [string, string], match: true } };
     },
     async getProgramAccounts(_programId: Address, filters: readonly ({ memcmp: { offset: number; bytesB58: string } } | { dataSize: number })[]) {
@@ -3379,6 +3379,42 @@ test("readiness checks zero and duplicate token rows and the oldest venue source
   scenario = "old mark";
   await assert.rejects(source.positions(snapshot), /invalid treasury evidence/i);
   assert.ok(createConfiguredPerpsVenues().some(v => v.id === "jupiter" && "positionsWithEvidence" in v));
+  assert.ok(!createConfiguredPerpsVenues().some(v => v.id === "phoenix"));
+});
+
+test("host briefing includes verified margin from an operator-named vault without a new trading venue", async t => {
+  const { core, close } = makeCore(":memory:");
+  t.after(close);
+  const { rpc, multisig, calls } = historyRpc(0n, []);
+  const owner = vaultPda(multisig, 255);
+  const address = phoenixTraderAddress(owner, 0, 0);
+  const extra = makeChainCtx({ vault: owner, trader: makeTraderAccount({
+    address, authority: owner, collateralQuoteLots: 50_000_000n,
+  }) });
+  const original = rpc.readVerified.bind(rpc);
+  let observed = 0;
+  rpc.readVerified = (keys, options) => {
+    if (!keys.includes(address)) return original(keys, options);
+    observed++;
+    assert.equal(options?.minContextSlot, 100);
+    return extra.rpc.readVerified(keys);
+  };
+  rpc.getSolBalance = async () => ({ source: "chain", observedAt: NOW, value: "0", stale: false });
+  rpc.getTokenBalances = async () => [];
+  const venues = createConfiguredPerpsVenues().map(venue => ({
+    ...venue, positions: async () => [], positionsWithEvidence: async () => ({ positions: [], observedAt: NOW }),
+  }));
+  const host = createAgentHost(core, {
+    rpc, now: () => NOW, keys: null, allowedSquadrons: [multisig], venues, readVaultIndexes: [255, 255],
+  });
+  host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: NOW });
+  await host.pollAll();
+  const stored = await host.briefingStore.latest(multisig);
+  assert.equal(stored?.briefing.nav.navUsd, "50.00");
+  assert.deepEqual(stored?.baseline.positions, []);
+  assert.equal(observed, 1);
+  assert.equal(calls.forbidden, 0);
+  await host.close();
 });
 
 for (const count of [49, 50, 51, 1001]) {

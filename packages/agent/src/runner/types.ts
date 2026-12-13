@@ -332,6 +332,8 @@ export interface AgentRunnerCommonOptions {
   agentKey: Address;
   rpc: Rpc;
   source: TreasurySource;
+  /** Extra vaults named for monitoring never extend the independently verified proposal scope. */
+  readVaultIndexes?: readonly number[];
   policy: () => Promise<Policy | null> | Policy | null;
   /**
    * Optional explanation returned when `policy()` returns `null` (no active policy), so the runner
