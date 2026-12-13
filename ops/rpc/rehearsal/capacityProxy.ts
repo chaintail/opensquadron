@@ -10,14 +10,14 @@ import { READ_METHODS } from "../../../apps/server/src/routes/rpc/index.ts";
 import { injection } from "./capacityRoutes/rpc/index.ts";
 import { addresses, capacityLedger, listing, multisig, native, time, type Call } from "./capacityLedger.ts";
 
-export type Fault = "none" | "blocked" | "busy" | "first" | "index" | "disagree" | "transient";
+export type Fault = "none" | "blocked" | "busy" | "first" | "index" | "disagree" | "transient" | "lag";
 const providers = ["helius", "orbitflare"].map(name => ({ name, url: `https://${name}.invalid/` }));
 function counters() {
   return {
     primary: 0, projections: 0, replies: 0, publicLimit: 0, proxyLimit: 0, busy: 0, unavailable: 0,
     auxiliary: 0, auxiliaryLimited: 0, marketPrices: 0, marketComposite: 0, marketHistory: 0, agentLookups: 0, retrySeconds: 0, queueMs: 0, forwarded: 0, blocked: 0, throttled: 0, fallback: 0,
     listings: 0, proposals: 0, transactions: 0, secondaryProposals: 0, secondaryTransactions: 0,
-    primaryKeys: 0, secondary: 0, secondaryKeys: 0, secondaryDenied: 0, prices: 0, peak: 0,
+    primaryKeys: 0, secondary: 0, secondaryKeys: 0, secondaryDenied: 0, lagged: 0, prices: 0, peak: 0,
     methods: {} as Record<string, number>, faults: 0,
   };
 }
@@ -166,6 +166,15 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
         if (["getProgramAccounts", "getTokenAccountsByOwner"].includes(call.method) || addresses(call).length > 10) {
           metrics.secondaryDenied++;
           return route.fulfill({ status: 403, headers: cors });
+        }
+        const floor = (call.params?.[1] as { minContextSlot?: number } | undefined)?.minContextSlot;
+        if (fault === "lag" && call.method === "getMultipleAccounts" && floor && floor > 200) {
+          metrics.lagged++;
+          return route.fulfill({ headers: cors, json: {
+            jsonrpc: "2.0", id: call.id, error: {
+              code: -32016, message: "Minimum context slot has not been reached", data: { contextSlot: floor - 200 },
+            },
+          } });
         }
         try {
           const json = ledger.answer(call, fault === "disagree");
