@@ -5,6 +5,7 @@ import com.opensquadron.app.data.live.LiveRepositories
 import com.opensquadron.app.feature.assets.Holding
 import com.opensquadron.app.feature.assets.vaultAddress
 import com.opensquadron.app.feature.settings.EndpointPair
+import com.opensquadron.app.feature.sign.SignRules
 import com.opensquadron.app.feature.squadrons.SquadronIdentity
 import com.opensquadron.app.ui.kit.Fmt
 import opensquadron.chaincore.model.Address
@@ -12,6 +13,7 @@ import opensquadron.chaincore.model.Finding
 import opensquadron.chaincore.model.PerpPosition
 import opensquadron.chaincore.model.ProposalStatus
 import opensquadron.chaincore.model.ProposalView
+import opensquadron.chaincore.model.ProposalViewKind
 import opensquadron.chaincore.model.ReadingExact
 import opensquadron.chaincore.model.Source
 import opensquadron.chaincore.model.SquadronOverview
@@ -26,6 +28,7 @@ internal data class TreasuryReads(
     val positionsAt: Long? = null,
     val health: RepositoryResult<List<Finding>>? = null,
     val healthAt: Long? = null,
+    val queueComplete: Boolean = false,
 ) {
     val stopped get() = clockMismatch || proposals is RepositoryResult.EndpointMismatch ||
         overview is RepositoryResult.EndpointMismatch || positions is RepositoryResult.EndpointMismatch ||
@@ -78,7 +81,7 @@ internal fun knownVaults(reads: TreasuryReads, selected: Int?, remembered: Set<I
     reads.queue?.forEach { p -> p.vaultIndex?.takeIf { it in 0L..255L }?.let { add(it.toInt()) } }
 }.sorted()
 
-internal enum class Attention { Vote, Execute, Waiting, Voted, Watch }
+internal enum class Attention { Vote, Cancel, Execute, Waiting, Voted, Watch }
 
 internal fun attention(
     proposal: ProposalView,
@@ -88,12 +91,15 @@ internal fun attention(
 ): Attention {
     if (member == null || proposal.multisig != identity.address || !proposal.read.match) return Attention.Watch
     return when {
+        proposal.kind == ProposalViewKind.V_batch -> Attention.Watch
+        proposal.status == ProposalStatus.V_approved && member in identity.voters && member !in proposal.cancelled &&
+            proposal.cancelled.any { it in identity.members } -> Attention.Cancel
         proposal.status == ProposalStatus.V_active && !proposal.stale && member in identity.voters ->
             if (member in proposal.approved || member in proposal.rejected || member in proposal.cancelled) Attention.Voted
             else Attention.Vote
         proposal.status == ProposalStatus.V_approved && member in identity.executors &&
-            (proposal.kind == opensquadron.chaincore.model.ProposalViewKind.V_vault ||
-                (proposal.kind == opensquadron.chaincore.model.ProposalViewKind.V_config && !proposal.stale)) ->
+            !SignRules.hasIncompleteDecode(proposal) && (proposal.kind == ProposalViewKind.V_vault ||
+                (proposal.kind == ProposalViewKind.V_config && !proposal.stale)) ->
             if (chainTimeMs != null && proposal.executableAt?.let { it <= chainTimeMs } == true) Attention.Execute
             else Attention.Waiting
         else -> Attention.Watch
@@ -106,8 +112,9 @@ internal fun actionable(
     member: Address?,
     selected: Int?,
 ): List<Pair<ProposalView, Attention>> = reads.queue.orEmpty()
-    .filter { LiveRepositories.isPendingProposal(it) && (selected == null || it.vaultIndex == null || it.vaultIndex == selected.toLong()) }
+    .filter { selected == null || it.vaultIndex == null || it.vaultIndex == selected.toLong() }
     .map { it to attention(it, identity, member, reads.chainTimeMs) }
+    .filter { (view, priority) -> LiveRepositories.isPendingProposal(view) || priority == Attention.Cancel }
     .sortedBy { it.second.ordinal }
 
 internal fun ReadingExact.freshForMs() = when (source) {
