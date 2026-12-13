@@ -405,6 +405,7 @@ function CreationForm({ changed }: { changed: boolean }) {
 
       {signing && args !== null && chain.status === "ready" ? (
         <SignSheet onClose={closeSign} chain={chain} args={args} label={form.name.trim()} onRecorded={setSaved} onCreated={done}
+          onInterruption={setNotice}
           estimate={fee} onFeeChange={(refresh) => {
             setNotice("The creation fee changed. Check the new amount before reviewing again.");
             if (refresh) retry();

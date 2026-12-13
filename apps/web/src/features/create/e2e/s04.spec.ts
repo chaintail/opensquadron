@@ -673,6 +673,103 @@ test.describe("interruption", () => {
     });
   }
 
+  for (const when of ["ready", "wallet", "before broadcast", "receipt", "after broadcast"] as const) {
+    test("a same-tick account return retires the creation review · " + when, async ({ page }) => {
+      const signer = Keypair.generate();
+      const owner = signer.publicKey.toBase58();
+      const key = recoveryKey({ creator: owner, network: "mainnet-beta" });
+      let prompts = 0, answers = 0;
+      let release!: () => void;
+      const wait = new Promise<void>(resolve => { release = resolve; });
+      await page.exposeFunction("__creationSign", async (bytes: string) => {
+        prompts++;
+        if (when === "wallet") await wait;
+        const result = signTransactionBytes(bytes, signer);
+        answers++;
+        return result.signedB64;
+      });
+      await open(page, { bridge: owner, query: when === "after broadcast" ? "?slow=2500" : "" });
+      const name = page.getByTestId("s04-name");
+      const member = page.getByTestId("s04-member-2-address");
+      const openReview = page.getByTestId("s04-create");
+      const button = page.getByTestId("s04-hold");
+      await name.fill("Equipment");
+      await member.fill(SECOND);
+      await openReview.press("Enter");
+      await expect(button).toBeEnabled();
+
+      type Scope = { __creationSwitch(key: string): void; __walletSigned?: number; cycle(): void; cycles: number };
+      await page.evaluate(async ({ when, owner, other }) => {
+        const app = window as unknown as Scope;
+        app.cycles = 0;
+        app.cycle = () => {
+          app.cycles++;
+          app.__creationSwitch(other);
+          app.__creationSwitch(owner);
+        };
+        if (when === "receipt") {
+          // Interrupt after storage commits, before the sender regains control.
+          const locks = navigator.locks;
+          const request = locks.request.bind(locks);
+          Object.defineProperty(locks, "request", { value: async (key: string, ...rest: unknown[]) => {
+            const saved = await Reflect.apply(request, locks, [key, ...rest]);
+            if (!app.cycles && key.startsWith("opensquadron.creation.v1.") && saved === true && localStorage.getItem(key)) app.cycle();
+            return saved;
+          } });
+        }
+        if (when === "ready") app.cycle();
+        if (when === "before broadcast") {
+          const original = window.fetch.bind(window);
+          window.fetch = (input, init) => {
+            if (String(input) === "https://test-vault-b.invalid" && !app.cycles && app.__walletSigned) app.cycle();
+            return original(input, init);
+          };
+        }
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }, { when, owner, other: THIRD });
+
+      if (await button.isVisible()) await hold(page, "s04-hold");
+      if (when === "wallet" || when === "after broadcast") {
+        if (when === "wallet") await expect.poll(() => prompts).toBe(1);
+        else await expect.poll(async () => (await sentTx(page)).length).toBe(1);
+        await page.evaluate(() => (window as unknown as Scope).cycle());
+        release();
+      }
+      await expect.poll(() => page.evaluate(() => (window as unknown as Scope).cycles)).toBe(1);
+      await expect(page.getByTestId("s04-sign")).toHaveCount(0, { timeout: 10_000 });
+      await page.mouse.up();
+      const saved = () => page.evaluate(k => localStorage.getItem(k), key);
+      const result = page.getByTestId("s04-result");
+      if (when === "after broadcast") {
+        await expect(page.getByTestId("s04-pending")).toContainText("Equipment");
+        const ticket = JSON.parse((await saved())!);
+        await page.getByTestId("s04-check-status").press("Enter");
+        await expect(result).toContainText("Squadron created", { timeout: 15_000 });
+        await result.getByText("Transaction details").click();
+        await expect(page.getByTestId("s04-result-signature")).toContainText(ticket.signature);
+        expect(await sentTx(page)).toHaveLength(1);
+        expect(prompts).toBe(1);
+        return;
+      }
+      const expected = when === "ready" ? 0 : 1;
+      await expect.poll(() => answers).toBe(expected);
+      expect({ prompts, broadcasts: (await sentTx(page)).length }).toEqual({ prompts: expected, broadcasts: 0 });
+      expect(await saved()).toBeNull();
+      await expect(name).toHaveValue("Equipment");
+      await expect(member).toHaveValue(SECOND);
+      await expect(openReview).toBeFocused();
+      await expect(page.getByRole("status").filter({ hasText: "Review the squadron again" })).toHaveCount(1);
+      await openReview.press("Enter");
+      await expect(button).toBeEnabled();
+      await button.focus();
+      await page.keyboard.down("Space");
+      await expect(result).toContainText("Squadron created", { timeout: 15_000 });
+      await page.keyboard.up("Space");
+      expect(prompts).toBe(expected + 1);
+      expect(await sentTx(page)).toHaveLength(1);
+    });
+  }
+
   test("a provider changing networks after broadcast keeps creation pending until a verified status check", async ({ page }) => {
     const signer = Keypair.generate();
     const host = await open(page, { signer });
