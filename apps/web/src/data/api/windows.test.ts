@@ -16,6 +16,7 @@ function intercept(effect: (context: DataReadContext) => void): DataProvider {
 test("a nonpaging source keeps its original complete rows", async () => {
   const full = await historyPage(source, FIXTURE_MULTISIG, null, signal);
   assert.equal(full.before, null);
+  assert.ok(Number.isSafeInteger(full.requestedAt) && full.requestedAt <= Date.now());
   assert.equal(full.checkedOpen, true);
   assert.deepEqual(full.rows, createFixtureData().proposals);
 });
@@ -39,8 +40,8 @@ test("an older slice cannot replace a previously displayed active decision", () 
   const head = { ...row, index: "9007199254740992" };
   const newer = { ...row, index: "9007199254740993" };
   assert.deepEqual(combineHistory([
-    { rows: [head, newer], before: newer.index, checkedOpen: true },
-    { rows: [{ ...head, status: "cancelled" }, row], before: null, checkedOpen: false },
+    { rows: [head, newer], before: newer.index, checkedOpen: true, requestedAt: 111 },
+    { rows: [{ ...head, status: "cancelled" }, row], before: null, checkedOpen: false, requestedAt: 222 },
   ]), [newer, head, row]);
 });
 
