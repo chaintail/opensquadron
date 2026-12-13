@@ -207,9 +207,9 @@ export class ProposalAuditor {
   }
 
   /**
-   * Scans the squadron for every open, non-stale proposal from any member that has not yet been
-   * audited, runs `@opensquadron/intel` on each one, pushes one `audit.verdict` notification, and
-   * records the run in the append-only store.
+   * Reviews unaudited decisions from any member in the recent proposal window.
+   * Runs `@opensquadron/intel`, sends one `audit.verdict` notification and
+   * records the run in the append-only store for each decision.
    */
   scan(trigger = "schedule"): Promise<AuditScanResult> {
     const execute = (): Promise<AuditScanResult> => this.#scanOnce(trigger);
@@ -220,7 +220,7 @@ export class ProposalAuditor {
 
   /**
    * Audits a single proposal by index if it has not already been audited in the append-only store.
-   * Returns `null` when paused, when the proposal was already audited, or when it does not exist.
+   * Returns `null` when paused, already audited, missing or no longer open for review.
    */
   auditProposal(index: U64, trigger = "watcher.proposal"): Promise<AuditProposalResult | null> {
     const validIndex = U64Schema.parse(index);
@@ -552,6 +552,7 @@ export class ProposalAuditor {
       if (!candidate || candidate.multisig !== this.#multisig || candidate.index !== index) return null;
       target = candidate;
     }
+    if (!isAuditableProposal(target)) return null;
 
     const [{ decodedByIndex, history }, { policy, treasury }] = await Promise.all([
       this.#decodeHistory(rows, snapshot, observedAt),

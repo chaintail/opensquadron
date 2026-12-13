@@ -99,9 +99,18 @@ export function auditedProposalIndexes(events: readonly AuditEvent[]): Set<U64> 
   return audited;
 }
 
-/** Matches SRV-05's rule for new proposals: open (`active` or `approved`) and not stale. */
-export function isAuditableProposal(proposal: Pick<ProposalView, "status" | "stale">): boolean {
-  return !proposal.stale && (proposal.status === "active" || proposal.status === "approved");
+/**
+ * A decision to review, independent of a particular member's ability to act.
+ * Squads v4 invalidates stale votes and configuration changes. Existing vault
+ * and batch approvals survive. The recorded status belongs to the original
+ * vote, even when the current threshold differs. This never authorizes execution.
+ */
+export function isAuditableProposal<T extends Pick<ProposalView, "kind" | "status" | "stale">>(
+  proposal: T,
+): proposal is T & { status: "active" | "approved" } {
+  if (proposal.status === "active") return proposal.stale === false;
+  return proposal.status === "approved" && (proposal.stale === false ||
+    (proposal.stale === true && (proposal.kind === "vault" || proposal.kind === "batch")));
 }
 
 /**
