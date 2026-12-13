@@ -12,6 +12,8 @@ import { DetailPanels, ReadErrorText, explorerUrl, navigate, readFailure, useSet
 import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { Dock } from "./Dock.tsx";
+import { ShareProposal } from "./Share.tsx";
+import { proposalLink } from "./share.ts";
 import { useNow } from "./hooks.ts";
 import {
   actionLines, amountLine, chainLocked, approvalRows, changeRows, classifyProposalDetailReads, createdAt, evidenceLabel, formationInput, initials, isFinished, kindWord, memberOf, needsYou,
@@ -34,7 +36,7 @@ function hostOf(url: string): string {
   }
 }
 
-function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; now: UnixMs; needs: boolean; mark: string | undefined }) {
+function Head({ p, snapshot, viewer, now, needs, mark, link }: { link: string | null; p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; now: UnixMs; needs: boolean; mark: string | undefined }) {
   const creator = memberOf(snapshot, p.creator);
   const isAgent = creator?.kind === "agent";
   const isYou = viewer.key !== null && viewer.key === p.creator;
@@ -54,7 +56,10 @@ function Head({ p, snapshot, viewer, now, needs, mark }: { p: ProposalView; snap
         {status ? <ToneTag tone={status.tone} glyph={null} testId="s10-status">{status.word}</ToneTag> : null}
         {at !== undefined ? <UnlockChip at={at} locked={chainLocked(p)} testId="s10-countdown" /> : null}
       </div>
-      <h1 className="os-t-title" data-testid="s10-title">{proposalTitle(p)}</h1>
+      <div className="pd-subject">
+        <h1 className="os-t-title" data-testid="s10-title">{proposalTitle(p)}</h1>
+        {link && <ShareProposal link={link} index={p.index} key={link} />}
+      </div>
       {amount ? <p className="pd-amount os-t-body" data-testid="s10-amount">{keepNames(amount)}</p> : null}
       {payment?.notes.length ? <p className="pd-note os-t-body-small" data-testid="s10-payment-notes">
         {payment.notes.join(" ")}
@@ -326,6 +331,7 @@ export function DetailSkeleton() {
 export function ProposalDetail({ multisig, index, viewer, walletName, listHref, showBack }: { multisig: string; index: string; viewer: Viewer; walletName: string | null; listHref: string; showBack: boolean }) {
   const squad = useSquadron({ multisig });
   const prop = useProposal({ multisig, index });
+  const { settings } = useSettings();
   const p = prop.data;
   const squadFailure = readFailure(squad);
   const propFailure = readFailure(prop);
@@ -381,13 +387,14 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
   const failed = readState.failed || readState.autoRecheck || inconsistent;
   const retry = () => void Promise.all([prop.refetch(), squad.refetch()]);
   const previous = failed || prop.isStale || !p.read.match;
+  const link = failed || !p.read.match ? null : proposalLink({ network: settings.network, multisig, index, snapshot, proposal: p });
   const needs = needsYou(p, snapshot, viewer, now);
   const reference = !isFinished(p) && perp ? quote(perpReference(perp, markets.data ?? [])) : null;
   const mark = reference && !markets.isError && !outdated(reference, Date.now(), 60_000) ? reference.value : undefined;
   return (
     <article className="pd" aria-label={`Proposal ${p.index}`} data-testid="s10" data-status={p.status}>
       {back}
-      <Head p={p} snapshot={snapshot} viewer={viewer} now={now} needs={needs} mark={mark} />
+      <Head link={link} p={p} snapshot={snapshot} viewer={viewer} now={now} needs={needs} mark={mark} />
       {failed ? (
         <div className="pp-note" role="alert" data-testid="s10-cached">
           <p className="os-t-body-small">Showing an earlier read. Refresh the proposal and members before signing.</p>
