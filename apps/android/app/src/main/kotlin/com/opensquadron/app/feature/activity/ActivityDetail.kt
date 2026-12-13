@@ -95,6 +95,14 @@ internal fun ActivityDetailScreen(
                             Panel {
                                 Heading("Transaction")
                                 Note("Fee · ${Fmt.rawToExact(detail.fee.toString(), 9)} SOL")
+                                detail.config?.let { config ->
+                                    Note("${detail.version.label} · Signed transaction settings")
+                                    Note("Priority fee · ${config.priorityFee ?: 0} lamports total")
+                                    Note("Compute limit · ${config.computeUnitLimit ?: 0L} units")
+                                    Note("Account data limit · ${config.loadedAccountsDataSizeLimit ?: 0L} bytes")
+                                    Note("Heap · ${config.heapSize ?: 32_768L} bytes")
+                                    Note("The network fee above is the total charged. It already includes any priority fee.")
+                                }
                                 if (entry.failed) Message("Execution failed. Fees can still apply.")
                                 if (detail.operations.isNotEmpty()) {
                                     Note("Squads instructions")

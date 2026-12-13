@@ -173,7 +173,7 @@ internal class DeviceActivity(
         rpc.mainnet()
         val (left, right) = history("getTransaction", entry.signature, buildJsonObject {
             put("encoding", "json")
-            put("maxSupportedTransactionVersion", 0)
+            put("maxSupportedTransactionVersion", 1)
             put("commitment", "finalized")
         })
         val result = verifiedDetail(entry, left, right)
