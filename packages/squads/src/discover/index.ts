@@ -5,7 +5,8 @@
  * behind `discoverSquadrons`. Order and limits come from the G-D1 result (proof/gates/d1.json);
  * results are cached per wallet. Import by address, QR and link do not depend on this area.
  */
-export { discoverSquadrons, createDiscoveryCache, clearDiscoveryCache, DiscoveryError } from './discover.ts';
+export { discoverSquadrons, discoverMemberPage, createDiscoveryCache, clearDiscoveryCache, DiscoveryError } from './discover.ts';
+export type { MemberDiscoveryPage, MemberPageOptions, MemberQueryWindow } from './discover.ts';
 export type { DiscoveryHistory, DiscoveredSquadron, DiscoveryAttempt, DiscoveryResult, DiscoveryDeps, DiscoverOptions, DiscoveryCache } from './discover.ts';
 export { discoveryPlan, DEFAULT_ORDER, DEFAULT_LIMITS, DISCOVERY_METHODS } from './gate.ts';
 export type { DiscoveryMethod, DiscoveryLimits, DiscoveryPlan } from './gate.ts';
