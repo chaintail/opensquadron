@@ -8,7 +8,8 @@ export const GENESIS_HASH: Readonly<Record<Network, string>> = {
   devnet: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
 };
 
-export type NetworkFailure = "providers" | "unavailable" | "wrongCluster" | "session" | "busy";
+export type NetworkFailure = "providers" | "unavailable" | "wrongCluster" | "session" | "busy"
+  | "walletNetwork" | "unsupported" | "uncertain";
 export class SigningNetworkError extends Error {
   readonly reason: NetworkFailure;
   constructor(reason: NetworkFailure, network: Network) {
@@ -18,6 +19,9 @@ export class SigningNetworkError extends Error {
       unavailable: "Couldn’t verify the network with both RPC providers. Check your connection and retry.",
       wrongCluster: `An RPC provider is on a different network. Choose two ${chain} providers in Settings.`,
       session: "The wallet or network changed. Review this request again before signing.",
+      walletNetwork: `The wallet and selected account must both support ${chain}. Check the network and reconnect.`,
+      unsupported: "This wallet or account can’t sign this transaction type. Choose a compatible wallet and review again.",
+      uncertain: "The wallet changed after receiving a submission request. Check the transaction status before trying again.",
       busy: "Finish the current wallet request first.",
     }[reason]);
     this.name = "SigningNetworkError";
