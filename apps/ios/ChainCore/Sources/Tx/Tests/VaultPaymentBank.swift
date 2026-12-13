@@ -145,7 +145,10 @@ actor VaultPaymentBank: RpcTransport {
             let squad = try ByteCodec.decodeCanonicalBase64(proposed ? ProposedPaymentBytes.after : ProposedPaymentBytes.before)
             let active = try ByteCodec.decodeCanonicalBase64(ProposedPaymentBytes.proposal)
             var accounts = initial
-            if fault == .vaultDrift, !keys.contains(wire.source) {
+            // The vault and source intentionally occur in both batches.
+            // Only the spending batch includes the mint.
+            let spending = keys.contains(wire.mint)
+            if fault == .vaultDrift, !spending {
                 accounts[wire.vault] = wire.info(wire.vault, lamports: 10_000_000_001)
             }
             if fault == .ownerNowAssigned {
@@ -160,7 +163,7 @@ actor VaultPaymentBank: RpcTransport {
                 bytes[44] = 9
                 accounts[wire.mint] = wire.info(wire.mint, lamports: 2_000_000, data: bytes)
             }
-            let later = fault == .oldAuxiliary && keys.contains(wire.source)
+            let later = fault == .oldAuxiliary && spending
             return context(.array((params.first?.arrayValue ?? []).map { key in
                 guard let address = key.stringValue else { return .null }
                 if address == wire.multisig { return record(squad, amount: 9_000_000) }
