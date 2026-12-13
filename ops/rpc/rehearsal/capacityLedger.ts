@@ -69,6 +69,18 @@ export function capacityLedger(size: LedgerSize) {
     }
   }
 
+  // A closed proposal has no header or payload. Keep the canonical PDA maps
+  // so the study can prove the absent header was actually read by both legs.
+  const closed = new Set<number>();
+  function closeProposal(i: number) {
+    assert.ok(Number.isSafeInteger(i) && i >= 1 && i <= size && !closed.has(i));
+    const index = BigInt(i);
+    assert.ok(rows.delete(sdk.getProposalPda({ multisigPda, transactionIndex: index })[0].toBase58()));
+    assert.ok(rows.delete(sdk.getTransactionPda({ multisigPda, index })[0].toBase58()));
+    closed.add(i);
+    slot++;
+  }
+
   let slot = 400_000_000;
   function update(lamports: number) {
     rows.set(vault.toBase58(), { owner: SystemProgram.programId.toBase58(), data: Buffer.alloc(0), lamports });
@@ -102,7 +114,7 @@ export function capacityLedger(size: LedgerSize) {
         });
         const matches = [...rows].filter(([, a]) => a.owner === params[0] && tests.every(test => test(a.data)))
           .map(([pubkey]) => ({ pubkey, account: get(pubkey) }));
-        if (listing(call)) assert.equal(matches.length, size);
+        if (listing(call)) assert.equal(matches.length, size - closed.size);
         return withContext ? observed(matches) : respond(matches);
       }
       case "getTokenAccountsByOwner": return observed([]);
@@ -126,5 +138,5 @@ export function capacityLedger(size: LedgerSize) {
     group(1);
     slot++;
   }
-  return { size, vaultAddress: vault.toBase58(), proposals, transactions, update, markLatestExecuted, changeGroupThreshold, answer };
+  return { size, vaultAddress: vault.toBase58(), proposals, transactions, update, closeProposal, markLatestExecuted, changeGroupThreshold, answer };
 }

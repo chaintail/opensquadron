@@ -70,6 +70,14 @@ const archives = {
   "archive-3701": ["firstPage", "limited", "renewed"],
   "archive-1001": ["firstPage", "stopped", "expired", "refreshed"],
 };
+const ranges = {
+  "rangeOne-3701": ["firstPage", "edit", "one", "files"],
+  "rangeTen-3701": ["firstPage", "edit", "ten", "files", "selectAbsent", "absent", "emptyFile"],
+  "rangeMax-3701": ["firstPage", "edit", "fiveHundred", "files"],
+  "rangeRecovery-3701": ["firstPage", "edit", "cancelled", "disagreement", "recovered", "threshold", "refresh", "rechecked", "files"],
+  "rangeExpiry-3701": ["firstPage", "edit", "one", "expired", "renewed", "files"],
+  "archive-3701": archives["archive-3701"],
+};
 const methods = new Set(["getAccountInfo", "getBalance", "getMultipleAccounts", "getProgramAccounts", "getTokenAccountsByOwner"]);
 const counts = [
   "ms", "primary", "projections", "replies", "publicLimit", "proxyLimit", "busy", "unavailable",
@@ -115,20 +123,58 @@ export function summarize(rows: Phase[]) {
   return { http: rpc + rest, rpc, rest, accepted, withheld, upstream, denied, shared: accepted - upstream, secondary };
 }
 
-export function report(dir: string, pin: string, files: number, profile: "capacity" | "archive" = "capacity") {
+/** The first page and any explicit Activity refresh have separate charges.
+ * Missing headers are checked, while their payloads cannot be requested. */
+export function rangeSummary(rows: Phase[], timings: Record<string, number>) {
+  keys(timings, rows.map(r => r.phase));
+  assert.equal(summarize(rows).withheld, 0);
+  const checks: Record<string, [number, number]> = {
+    one: [1, 1], ten: [10, 9], fiveHundred: [500, 500], absent: [1, 0],
+    recovered: [60, 60], rechecked: [60, 60], renewed: [1, 1],
+  };
+  return Object.fromEntries(rows.map((r, i) => {
+    const totals = summarize([r]);
+    const ms = timings[r.phase]!;
+    const span = r.ms - (rows[i - 1]?.ms ?? 0);
+    assert.ok(count(ms) && ms <= span + 1, "Inconsistent monotonic timing");
+    if (["edit", "files", "selectAbsent", "emptyFile", "expired"].includes(r.phase)) {
+      assert.equal(totals.http + totals.upstream + totals.secondary + r.prices, 0);
+    }
+    if (r.phase === "expired") assert.ok(r.ms >= 60_000);
+    if (r.phase !== "firstPage") assert.equal(r.listings, 0);
+    if (r.phase === "refresh") {
+      assert.ok(totals.upstream && totals.secondary && !r.projections);
+      assert.equal(r.proposals + r.transactions + r.secondaryProposals + r.secondaryTransactions, 0);
+    }
+    const expected = checks[r.phase];
+    if (expected) {
+      const [headers, payloads] = expected;
+      assert.deepEqual([r.proposals, r.transactions, r.secondaryProposals, r.secondaryTransactions],
+        [headers, payloads, headers, payloads]);
+      assert.ok(totals.upstream && totals.secondary && !totals.shared && !r.projections);
+    }
+    return [r.phase, { ms, elapsedMs: r.ms, ...totals }];
+  }));
+}
+
+export function report(dir: string, pin: string, files: number, profile: "capacity" | "archive" | "range" = "capacity") {
   const results: Record<string, object> = {};
   const hashes: Record<string, string> = {};
-  for (const [key, phases] of Object.entries(profile === "archive" ? archives : suites)) {
+  const plan = profile === "archive" ? archives : profile === "range" ? ranges : suites;
+  for (const [key, phases] of Object.entries(plan)) {
     const bytes = regular(join(dir, key + ".json"));
     const data = JSON.parse(bytes.toString("utf8"));
-    keys(data, ["version", "scenario", "size", "pin", "rateLimitMax", "rateLimitWindowMs", "phases"]);
+    const bounded = key.startsWith("range");
+    keys(data, ["version", "scenario", "size", "pin", "rateLimitMax", "rateLimitWindowMs", "phases", ...(bounded ? ["timings"] : [])]);
     const [scenario, size] = key.split("-");
     assert.ok(data.version === 1 && data.pin === pin && data.scenario === scenario && data.size === Number(size));
     assert.ok(data.rateLimitMax === 120 && data.rateLimitWindowMs === 60_000);
     const rows: Phase[] = data.phases;
     assert.deepEqual(rows.map(r => r.phase), phases);
     const total = summarize(rows);
-    if (scenario === "archive") {
+    if (bounded) {
+      results[key] = rangeSummary(rows, data.timings);
+    } else if (scenario === "archive") {
       const last = rows.at(-1)!;
       assert.equal(total.withheld, data.size === 3701 ? 1 : 0);
       if (data.size === 3201) {
@@ -216,8 +262,8 @@ export function report(dir: string, pin: string, files: number, profile: "capaci
 
 function run() {
   const [release, pin, destination, profile = "capacity", ...extra] = process.argv.slice(2);
-  assert.ok(release && pin && destination && !extra.length && (profile === "archive" || profile === "capacity"),
-    "Expected RELEASE PIN OUTPUT [archive]");
+  assert.ok(release && pin && destination && !extra.length && (profile === "archive" || profile === "capacity" || profile === "range"),
+    "Expected RELEASE PIN OUTPUT [archive|range]");
   const { www, count: files } = verifyRelease(release, pin);
   const output = resolve(destination);
   const test = resolve(`ops/rpc/rehearsal/${profile}.rehearsal.ts`);
@@ -227,9 +273,16 @@ function run() {
   for (const key of ["HOME", "PATH", "LANG", "TZ", "TMPDIR", "XDG_CACHE_HOME", "PLAYWRIGHT_BROWSERS_PATH"]) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  try {
-    const result = spawnSync(process.execPath, ["--test", "--test-concurrency=1", "--test-reporter=spec", test], { env, stdio: "inherit" });
+  if (profile === "range") env.OSQ_CAPACITY_PORT = "5819";
+  function runTests(...args: string[]) {
+    const result = spawnSync(process.execPath, ["--test", "--test-concurrency=1", "--test-reporter=spec", ...args], { env, stdio: "inherit" });
     assert.equal(result.status, 0, "Incomplete desktop rehearsal");
+  }
+  try {
+    runTests(test);
+    // Same assets, clock and queue. Reuse the full 3,701 control and all of its
+    // assertions, without generating the other two archive studies.
+    if (profile === "range") runTests("--test-name-pattern=^archive 3701$", resolve("ops/rpc/rehearsal/archive.rehearsal.ts"));
   } finally {
     assert.equal(verifyRelease(release, pin).count, files);
   }

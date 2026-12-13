@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { report, summarize, verifyRelease, type Phase } from "./capacity.ts";
+import { rangeSummary, report, summarize, verifyRelease, type Phase } from "./capacity.ts";
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const manifest = `${hash("home")}  index.html\n${hash("code")}  assets/main.js\n`;
@@ -120,3 +120,23 @@ test("a large archive cannot hide an extra denial, missed group renewal or uncon
   save(3701, [first, { ...limited, publicLimit: 2, replies: 111 }, renewed]);
   assert.throws(summarizeArchive, assert.AssertionError);
 }));
+
+test("separate commands, wire charges and paired header coverage govern range reports", () => {
+  const clean = { ...phase, publicLimit: 0, projections: 0, replies: 4, forwarded: 4, blocked: 0, fallback: 0,
+    auxiliary: 0, marketPrices: 0, marketComposite: 0, agentLookups: 0, retrySeconds: 0 };
+  const active = { ...clean, phase: "ten", ms: 5_400, proposals: 10, transactions: 9,
+    secondaryProposals: 10, secondaryTransactions: 9, secondary: 6 };
+  const edit = { ...clean, phase: "edit", ms: 5_000, primary: 0, forwarded: 0, peak: 0, replies: 0,
+    methods: {}, primaryKeys: 0, secondaryKeys: 0, queueMs: 0, proposals: 0, transactions: 0,
+    secondaryProposals: 0, secondaryTransactions: 0, secondary: 0 };
+  const times = { edit: 20, ten: 318 };
+  const ten = rangeSummary([edit, active], times).ten;
+  assert.deepEqual(ten, { ms: 318, elapsedMs: 5400, http: 4, rpc: 4, rest: 0, accepted: 4,
+    withheld: 0, upstream: 4, denied: 0, shared: 0, secondary: 6 });
+  for (const change of [{ secondaryProposals: 9 }, { transactions: 10 }, { listings: 1 }, { projections: 1 }])
+    assert.throws(() => rangeSummary([edit, { ...active, ...change }], times));
+  const invalidTimes: Record<string, number>[] = [{ ten: -1 }, { ten: 402 }, { extra: 1 }];
+  for (const change of invalidTimes) assert.throws(() => rangeSummary([edit, active], { ...times, ...change }));
+  for (const change of [{ phase: "expired" }, { secondary: 1 }, { auxiliary: 1, agentLookups: 1 }])
+    assert.throws(() => rangeSummary([{ ...edit, ...change }], { [change.phase ?? "edit"]: 20 }));
+});

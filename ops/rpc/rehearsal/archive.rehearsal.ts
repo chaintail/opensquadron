@@ -78,7 +78,7 @@ rehearsal("archive", 3701, async visit => {
   const pairs = await open(visit);
   const alert = page.getByTestId("s15-ledger").getByRole("alert");
   await expect(alert).toContainText("Retrying", { timeout: 50_000 });
-  await expect(alert).toContainText("Exports and rent checks are paused");
+  await expect(alert).toContainText("Full exports and rent checks are paused");
   await expect(page.getByTestId("s15-history-progress")).toHaveCount(0);
   await expect(page.getByTestId("s15-stop-history")).toBeVisible();
   await paused(page);
