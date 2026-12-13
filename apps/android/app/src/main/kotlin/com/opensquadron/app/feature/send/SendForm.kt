@@ -150,7 +150,7 @@ internal fun SendForm(
         key(line.id) {
             val duplicate = parsed[index] != null && parsed.count { it == parsed[index] } > 1
             PaymentEditor(scope, selected, line, index + 1, multi, duplicate, book, contacts, ::update,
-                fields, balances, session, copyPayment != null) {
+                fields, balances, session, copyPayment) {
                 focus.clearFocus()
                 change(fields.copy(
                     lines = fields.lines.filterNot { it.id == line.id },
@@ -193,12 +193,6 @@ internal fun SendForm(
     Note("Funds move only after the squadron approves and executes the proposal.")
     Note("Solana mainnet · Wallet ${Fmt.shortKey(scope.creator.value)}")
 
-    val offer = session.offer
-    if (offer != null && copyPayment != null) {
-        PaymentConfirmation(offer, { session.clear() }) { fresh, active ->
-            copyPayment(fresh) { session.active && session.offer === fresh && active() }
-        }
-    }
     if (choosing) OsSheet(true, { choosing = false }, "Choose asset", heading = "Choose asset") {
         for (item in balances.assets) {
             Panel {
@@ -235,7 +229,7 @@ private fun AmountEditor(line: PaymentFields, tag: String, label: String, change
 private fun PaymentEditor(
     scope: SendScope, asset: Holding, line: PaymentFields, number: Int, multi: Boolean, duplicate: Boolean,
     book: AddressBook, contacts: List<Contact>, change: (PaymentFields) -> Unit,
-    fields: SendFields, balances: SendBalances, session: RecipientSession, allowPayment: Boolean, remove: () -> Unit,
+    fields: SendFields, balances: SendBalances, session: RecipientSession, copyPayment: CopyPayment?, remove: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext
     val focus = LocalFocusManager.current
@@ -267,7 +261,7 @@ private fun PaymentEditor(
             is RecipientInput.Plain -> setAddress(input.address.value)
             is RecipientInput.Invalid -> session.problem = input.problem
             is RecipientInput.Request -> try {
-                ensureTransfer(allowPayment, REQUEST_CHANGED)
+                ensureTransfer(copyPayment != null, REQUEST_CHANGED)
                 session.offer = PaymentOffer.check(input, scope, balances, fields, asset)
             } catch (failure: SendStop) {
                 session.problem = failure.detail
@@ -301,7 +295,7 @@ private fun PaymentEditor(
                 modifier = Modifier.testTag("s07-paste$suffix")) { Text("Paste") }
             TextButton(onClick = { open(InputSheet.Scan) },
                 modifier = Modifier.testTag("s07-scan$suffix")) { Text("Scan QR") }
-            if (!multi && allowPayment) TextButton(onClick = { open(InputSheet.Request) },
+            if (!multi && copyPayment != null) TextButton(onClick = { open(InputSheet.Request) },
                 modifier = Modifier.testTag("s07-enter-request")) { Text("Enter link") }
         }
         if (session.row == line.id) session.problem?.let {
@@ -322,13 +316,21 @@ private fun PaymentEditor(
             TextButton(onClick = { open(InputSheet.Save) }) { Text("Save recipient") }
         }
     }
-    when (sheet) {
-        InputSheet.Book -> OsSheet(true, ::close, "Address book", heading = "Address book") {
+    val stage = sheet
+    val offer = session.offer?.takeIf { session.row == line.id && copyPayment != null }
+    when {
+        stage == InputSheet.Book -> OsSheet(true, ::close, "Address book", heading = "Address book") {
             Contacts(book) { setAddress(it.address.value); close() }
         }
-        InputSheet.Save -> EditContact(book, null, address, ::close)
-        InputSheet.Scan -> RecipientScan(::close) { if (sheet == InputSheet.Scan) capture(it) }
-        InputSheet.Request -> EnterRequest(::close) { if (sheet == InputSheet.Request) capture(it) }
-        null -> Unit
+        stage == InputSheet.Save -> EditContact(book, null, address, ::close)
+        offer != null || stage == InputSheet.Scan || stage == InputSheet.Request -> {
+            PaymentSheet(offer, stage == InputSheet.Scan, ::close, select = {
+                if (stage != null && sheet == stage && session.offer == null) capture(it)
+            }) { fresh, active ->
+                copyPayment?.invoke(fresh) {
+                    session.active && session.row == line.id && session.offer === fresh && active()
+                }
+            }
+        }
     }
 }
