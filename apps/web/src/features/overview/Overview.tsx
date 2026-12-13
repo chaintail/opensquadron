@@ -8,6 +8,7 @@ import { useBehindRecheck } from "../../data/live/index.ts";
 import { usePriceChecks } from "../../data/market/PriceSource.tsx";
 import { PriceNotice } from "../market/PriceComparison.tsx";
 import { ReceiveSheet } from "../assets/Receive.tsx";
+import { useVaultReturn } from "../assets/vaultReturn.ts";
 import { attributedHoldings, coverageLabel, covers, fundedSource, holdingAmounts, selectedVault, trackedVaults } from "./scope.ts";
 import { useSpend } from "../risk/spend.ts";
 import { confirmPendingSquadron, pendingSquadronOf } from "../squadrons/book.ts";
@@ -61,15 +62,14 @@ export function Overview() {
   // close the address sheet on a wallet, squadron or network change.
   const queries = useReadings(multisig);
   const context = `${settings.network}:${multisig}:${viewer.key}:${viewer.canSign}`;
-  return <Home key={context} multisig={multisig} queries={queries} viewer={viewer} />;
+  return <Home key={context} context={context} multisig={multisig} queries={queries} viewer={viewer} />;
 }
 
-function Home({ multisig, queries, viewer }: { multisig: string; queries: ReturnType<typeof useReadings>; viewer: Viewer }) {
+function Home({ multisig, context, queries, viewer }: { multisig: string; context: string; queries: ReturnType<typeof useReadings>; viewer: Viewer }) {
   const { key: viewerKey, canSign } = viewer;
   const openIdentity = useOpenIdentity();
-  const { search, pathname } = useLocation();
+  const { search, pathname, hash } = useLocation();
   const link = new URLSearchParams(search);
-  const [selected, setSelected] = useState<number | null>(null);
   const [sheet, setSheet] = useState<"vaults" | { address: string } | null>(null);
   const { overview, squadron, proposals, health, positions } = queries;
   const { book, change } = useBook();
@@ -79,18 +79,21 @@ function Home({ multisig, queries, viewer }: { multisig: string; queries: Return
   const snapshot = projection && (!roster || projection.snapshot.slot > roster.slot) ? projection.snapshot : roster;
   const vaultSnapshot = roster ?? projection?.snapshot;
   const choices = useMemo(() => vaultSnapshot ? trackedVaults(vaultSnapshot) : [], [vaultSnapshot]);
-  const request = link.has("vault") ? link.getAll("vault") : selected === null ? [] : [String(selected)];
-  const { current, invalid } = selectedVault(request, choices);
+  const pin = useVaultReturn("osOverviewVault", context, choices);
+  const request = link.getAll("vault");
+  const choice = selectedVault(request, choices);
+  const invalid = choice.invalid || pin.selected === null ||
+    (pin.selected !== undefined && String(pin.selected) !== request[0]);
+  const current = invalid ? undefined : choice.current;
   const vault = current?.index ?? null;
   const matches = useMemo(() => projection && covers(projection, choices), [projection, choices]);
   const mismatch = Boolean(snapshot && !choices.length || overview.data && !matches || squadron.data && !roster);
   const ov = matches && !mismatch && !invalid ? projection : undefined;
   const choose = (index: number | null) => {
-    setSelected(index);
-    if (link.has("vault")) {
-      link.set("vault", String(index ?? "all"));
-      navigate(`${pathname}?${link}`, { replace: true });
-    }
+    const value = index ?? "all";
+    if (!pin.choose(value)) return;
+    link.set("vault", String(value));
+    navigate(`${pathname}?${link}${hash}`, { replace: true });
   };
   const { spend } = useSpend(multisig, ov?.monthlySpendUsd);
   const now = useQueueTime(proposals);
@@ -220,7 +223,7 @@ function Home({ multisig, queries, viewer }: { multisig: string; queries: Return
               scope={scope}
               invalid={invalid}
               statusView={statusView}
-              source={myMembership?.initiate ? source : undefined}
+              source={!invalid && myMembership?.initiate ? source : undefined}
               onVault={picker ? () => setSheet("vaults") : undefined}
               swapRegistered={routes.some((r) => r.path === "/s/:multisig/swap")}
               onReceive={receiving ? () => setSheet({ address: receiving.address }) : undefined}
@@ -262,7 +265,7 @@ function Home({ multisig, queries, viewer }: { multisig: string; queries: Return
           vaults={vaultRows(ov, vaultSnapshot)}
           readings={allSources}
           total={ov?.navUsd}
-          selected={vault}
+          selected={invalid ? undefined : vault}
           onSelect={choose}
         />
       ) : null}

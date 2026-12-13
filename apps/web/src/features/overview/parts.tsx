@@ -587,7 +587,7 @@ export function VaultSheet({ open, onClose, vaults, total, selected, onSelect, r
   onClose: () => void;
   vaults: VaultRow[];
   total?: Exact;
-  selected: number | null;
+  selected: number | null | undefined;
   onSelect: (v: number | null) => void;
   readings: Reading<unknown>[];
 }) {
@@ -606,7 +606,7 @@ export function VaultSheet({ open, onClose, vaults, total, selected, onSelect, r
             type="button"
             role="option"
             aria-selected={selected === r.index}
-            tabIndex={selected === r.index ? 0 : -1}
+            tabIndex={selected === r.index || (selected === undefined && i === 0) ? 0 : -1}
             onKeyDown={(e) => {
               const next = e.key === "ArrowDown" ? Math.min(i + 1, rows.length - 1)
                 : e.key === "ArrowUp" ? Math.max(i - 1, 0)
