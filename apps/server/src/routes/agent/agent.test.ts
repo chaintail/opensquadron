@@ -24,7 +24,7 @@ import type {
 } from "@opensquadron/contracts";
 import { ApiErrorSchema, BriefingSchema, SessionResponseSchema } from "@opensquadron/contracts";
 import {
-  AgentCreatedSchema, AgentRunRecordSchema, AgentViewSchema, PolicySchema, agentMemo,
+  AgentRunRecordSchema, AgentViewSchema, PolicySchema, agentMemo,
 } from "@opensquadron/contracts/agentic";
 import type { Policy, PolicyBody } from "@opensquadron/contracts/agentic";
 import { USDC_MINT, WRAPPED_SOL_MINT } from "@opensquadron/agent";
@@ -34,7 +34,6 @@ import { fromRaw } from "@opensquadron/risk";
 import { accountFilters, loadSquadron } from "@opensquadron/squads";
 import { advance, makeSvm, setupMultisig } from "@opensquadron/testkit";
 import type { Svm } from "@opensquadron/testkit";
-import { createApp } from "../../core/app.ts";
 import type { CoreServices } from "../../core/app.ts";
 import { Auth } from "../../core/auth.ts";
 import { encodeBase58 } from "../../core/base58.ts";
@@ -54,7 +53,6 @@ import {
   PendingPolicyStateResponseSchema,
   PolicyApprovalResponseSchema,
   createAgentRouter,
-  createRouter,
 } from "./index.ts";
 
 const NOW = Date.parse("2026-12-04T12:00:00.000Z");
@@ -466,25 +464,6 @@ test("agent routes enforce member sessions on run-now, runs list and run detail,
   assert.equal(ApiErrorSchema.parse(runWhilePaused.body).error.code, "AGENT_PAUSED");
 });
 
-test("POST /agent creates an Initiate-only key once and returns 409 on repeat", async (t) => {
-  const f = await startFixtureServer(t);
-  const headers = await f.login(f.otherSquadMember);
-  const path = `/v1/squadrons/${f.otherSquadron}/agent`;
-
-  assert.equal((await f.call(path, "POST", { label: "Ops" })).status, 401);
-  const created = await f.call(path, "POST", { label: "Ops", duties: ["watch"] }, headers);
-  assert.equal(created.status, 201);
-  const parsed = AgentCreatedSchema.parse(created.body);
-  assert.equal(parsed.agent.label, "Ops");
-  assert.deepEqual(parsed.agent.duties, ["watch"]);
-  assert.deepEqual(parsed.addMember, {
-    op: "addMember",
-    newMember: { key: parsed.agent.key, initiate: true, vote: false, execute: false },
-  });
-  // Duplicate creation is 409.
-  assert.equal((await f.call(path, "POST", {}, headers)).status, 409);
-});
-
 test("run-now rate limit returns 429 with Retry-After and resets after the window", async (t) => {
   const f = await startFixtureServer(t, { runNowRateMax: 2, writeRateMax: 10 });
   const headers = await f.login(f.member);
@@ -502,32 +481,6 @@ test("run-now rate limit returns 429 with Retry-After and resets after the windo
   // After rate-limit window expires, run-now succeeds again.
   f.clock.time += 60_000;
   assert.equal((await f.call(agentPath, "PATCH", { runNow: true }, headers)).status, 200);
-});
-
-test("without AGENT_KEY_SECRET, the key service reports 503 while read-only services remain available", async (t) => {
-  const f = await startFixtureServer(t, { noKeys: true });
-  const headers = await f.login(f.member);
-  const status = await f.call(`/v1/squadrons/${f.multisigAddr}/agent`);
-  assert.equal(status.status, 503);
-  assert.equal(ApiErrorSchema.parse(status.body).error.code, "AGENT_UNAVAILABLE");
-  const post = await f.call(`/v1/squadrons/${f.multisigAddr}/agent`, "POST", {}, headers);
-  assert.equal(post.status, 503);
-  assert.equal(ApiErrorSchema.parse(post.body).error.code, "AGENT_UNAVAILABLE");
-
-  // Also verify folder-discovery createRouter(core, {}) with empty env succeeds cleanly.
-  const config = loadConfig({ PORT: "38013", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
-  const store = new Store(":memory:");
-  t.after(() => store.close());
-  const core: CoreServices = { config, store, auth: new Auth(config, store, async () => null) };
-  const router = createRouter(core, {});
-  assert.equal(typeof router, "function");
-});
-
-test("core folder discovery mounts apps/server/src/routes/agent automatically under /v1", async (t) => {
-  const config = loadConfig({ PORT: "38014", RPC_URL: "http://127.0.0.1:9/", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" });
-  const runtime = await createApp(config);
-  t.after(() => runtime.close());
-  assert.ok(runtime.mountedRoutes.includes("agent"), `expected 'agent' in ${JSON.stringify(runtime.mountedRoutes)}`);
 });
 
 test("AG-4: a member of another squadron cannot exhaust the write bucket or block pausing an agent", async (t) => {

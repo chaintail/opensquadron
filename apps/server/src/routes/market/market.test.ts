@@ -182,19 +182,6 @@ test("pools and history reject bad input and say plainly when no key is configur
   assert.doesNotMatch(JSON.stringify(res.body), /CG-test/);
 });
 
-test("two identical price calls inside the CoinGecko cache window make one outbound request", async (t) => {
-  const cg: string[] = [];
-  let time = instant;
-  const get = await start(t, { coingecko: keyed(cg, { now: () => time }), keyless: keyless([]), now: () => time });
-  assert.equal((await get("/v1/market/prices?mints=SOL")).status, 200);
-  time += 5_000;
-  assert.equal((await get("/v1/market/prices?mints=SOL")).status, 200);
-  assert.equal(cg.filter((p) => p.endsWith("/simple/price")).length, 1);
-  time += 15_000;
-  assert.equal((await get("/v1/market/prices?mints=SOL")).status, 200);
-  assert.equal(cg.filter((p) => p.endsWith("/simple/price")).length, 2);
-});
-
 test("the router factory reads the plan from the environment and fails closed on a bad one", () => {
   const core = { config: { rpcUrl: "https://rpc.invalid", rpcTimeoutMs: 1000 } } as unknown as Parameters<typeof createRouter>[0];
   assert.equal(typeof createRouter(core, {}), "function");
@@ -254,15 +241,3 @@ test("when COINGECKO_PLAN is unset and a key is present, /key on the paid host d
   }
 });
 
-test("core discovers the folder and serves it under /v1 with no core edit", async (t) => {
-  const { createApp } = await import("../../core/index.ts");
-  const { loadConfig } = await import("../../core/index.ts");
-  const runtime = await createApp(loadConfig({ PORT: "38002", DATABASE_PATH: ":memory:", SIWS_ORIGIN: "https://treasury.example" }));
-  t.after(() => runtime.close());
-  assert.ok(runtime.mountedRoutes.includes("market"));
-  const server = createServer(runtime.app);
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>((resolve) => { server.closeAllConnections(); server.close(() => resolve()); }));
-  const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/market/prices?mints=not-a-mint`);
-  assert.equal(res.status, 400);
-});

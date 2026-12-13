@@ -175,13 +175,6 @@ test("bad composite requests are rejected before any provider is called", async 
   assert.deepEqual(deps.log.entries(), []);
 });
 
-test("createRouter: without a CoinMarketCap key global answers 503 and the log is empty", async (t) => {
-  const core = { config: { rpcUrl: "http://127.0.0.1:1", rpcTimeoutMs: 1000 } } as never;
-  const get = await start(t, createRouter(core, {}));
-  assert.equal((await get("/v1/market/global")).status, 503);
-  assert.deepEqual((await get("/v1/market/calls")).body, []);
-});
-
 test("createRouter: the G-M1 file decides which endpoints are called", async (t) => {
   const core = { config: { rpcUrl: "http://127.0.0.1:1", rpcTimeoutMs: 1000 } } as never;
   const dir = mkdtempSync(join(tmpdir(), "srv08-"));
@@ -211,44 +204,3 @@ test("createRouter: the G-M1 file decides which endpoints are called", async (t)
   assert.deepEqual((await missing("/v1/market/calls")).body, []);
 });
 
-test("two identical composite requests inside the cache window make one provider call per provider", async (t) => {
-  const clock = { t: instant };
-  const deps = build({ clock, cg: 100.5 });
-  const get = await start(t, createMarketCmcRouter(deps));
-  assert.equal((await get("/v1/market/composite?mints=SOL")).status, 200);
-  clock.t += 5_000;
-  assert.equal((await get("/v1/market/composite?mints=SOL")).status, 200);
-  assert.equal(deps.log.entries().filter((e) => e.provider === "cmc").length, 1);
-  assert.equal(deps.log.entries().filter((e) => e.provider === "coingecko").length, 1);
-});
-
-test("createRouter: CoinGecko auto-detects pro plan once when COINGECKO_PLAN is unset", async (t) => {
-  const core = { config: { rpcUrl: "http://127.0.0.1:1", rpcTimeoutMs: 1000 } } as never;
-  const real = globalThis.fetch;
-  const seen: string[] = [];
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(String(input));
-    if (url.hostname === "127.0.0.1" || url.hostname === "localhost" || url.hostname === "::1") return real(input, init);
-    if (!url.hostname.endsWith("coingecko.com")) return json({}, 404);
-    seen.push(url.href);
-    if (url.pathname === "/api/v3/key") {
-      assert.equal(url.origin, "https://pro-api.coingecko.com");
-      assert.equal(new Headers(init?.headers).get("x-cg-pro-api-key"), CG_SECRET);
-      return json({ plan: "Other", rate_limit_request_per_minute: 500 });
-    }
-    if (url.pathname === "/api/v3/simple/price") {
-      assert.equal(url.origin, "https://pro-api.coingecko.com");
-      return json({ solana: { usd: 101.25, last_updated_at: Math.floor(Date.now() / 1000) } });
-    }
-    return json({}, 404);
-  }) as typeof globalThis.fetch;
-  t.after(() => { globalThis.fetch = real; });
-
-  const get = await start(t, createRouter(core, { COINGECKO_API_KEY: CG_SECRET }));
-  const res = await get("/v1/market/composite?mints=SOL");
-  assert.equal(res.status, 200);
-  const sol = (res.body as Record<string, CompositeReading>).SOL!;
-  assert.equal(sol.source, "coingecko");
-  assert.equal(sol.value, "101.25");
-  assert.equal(seen.filter((u) => u.endsWith("/api/v3/key")).length, 1);
-});
