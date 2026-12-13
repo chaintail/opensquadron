@@ -4,7 +4,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
 import type { DataProvider } from "./provider.ts";
-import { historyPage, combineHistory, readRoster } from "./windows.ts";
+import { historyPage, combineHistory, readRoster, readDecisions } from "./windows.ts";
 import { dataQueryOptions } from "./query.ts";
 
 const ProviderContext = createContext<DataProvider | null>(null);
@@ -23,6 +23,32 @@ function useData<N extends DataHookName>(name: N, params: DataHookParams<N>, opt
   const provider = useContext(ProviderContext);
   if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
   return useQuery({ ...dataQueryOptions(provider, name, params), enabled: options.enabled });
+}
+
+/** Read only the first page even if Activity has many cached pages to revalidate. */
+export function useProposalHead({ multisig }: DataHookParams<"useProposals">, options: DataHookOptions = {}) {
+  const provider = useContext(ProviderContext);
+  if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const base = dataQueryOptions(provider, "useProposals", { multisig });
+  const query = useQuery({
+    queryKey: [...base.queryKey, "head"] as const,
+    queryFn: ({ signal }) => historyPage(provider, multisig, null, signal),
+    enabled: options.enabled,
+  });
+  return { ...query, data: query.data?.rows, firstPageAt: query.data?.requestedAt ?? 0,
+    nextBeforeIndex: query.data?.before ?? null, checkedOpen: query.data?.checkedOpen ?? false };
+}
+
+/** Use for counts, permissions and safety checks that require every possible decision. */
+export function useDecisionProposals({ multisig }: DataHookParams<"useProposals">, options: DataHookOptions = {}) {
+  const provider = useContext(ProviderContext);
+  if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const base = dataQueryOptions(provider, "useProposals", { multisig });
+  return useQuery({
+    queryKey: [...base.queryKey, "decisions"] as const,
+    queryFn: ({ signal }) => readDecisions(provider, multisig, signal),
+    enabled: options.enabled,
+  });
 }
 
 /** Paged browsing is opt-in. Never pass a browsing window into a whole-history check. */
