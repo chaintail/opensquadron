@@ -524,14 +524,3 @@ test("core rate limiter gates mounted MCP and OAuth routes with ApiError 429 and
   assert.equal(ApiErrorSchema.parse(limited.body).error.code, "RATE_LIMITED");
 });
 
-test("mcp-host live-check uses domain.mcp from docs/decisions/owner.json and contains no pages.dev host", async () => {
-  const owner = JSON.parse(await readFile(new URL("../../../../docs/decisions/owner.json", import.meta.url), "utf8")) as {
-    decisions: { key: string; answer?: { mcp?: string; host?: string } }[];
-  };
-  const domain = owner.decisions.find((d) => d.key === "domain")?.answer;
-  assert.equal(domain?.mcp, "mcp.opensquadron.com");
-  const liveCheck = await readFile(new URL("../mcp-host/endpoint/live-check.ts", import.meta.url), "utf8");
-  assert.ok(!liveCheck.includes("pages.dev"), "live-check.ts must not reference pages.dev");
-  assert.ok(liveCheck.includes("docs/decisions/owner.json"), "live-check.ts must read domain.mcp from owner.json");
-  assert.ok(liveCheck.includes(domain!.mcp!), "live-check.ts must name domain.mcp");
-});

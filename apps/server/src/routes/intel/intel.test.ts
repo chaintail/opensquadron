@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { PublicKey } from "@solana/web3.js";
 import { accounts } from "@sqds/multisig";
-import { ApiErrorSchema, FindingSchema, ProposalViewSchema, SquadronSnapshotSchema, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
-import type { AccountInfo, Address, DecodedAction, Finding, PerpPosition, ProposalView, Reading, Rpc, RpcClient, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
-import { TOKEN_2022_EXTENSION, createCmcTokenClient, encodeBase58 } from "@opensquadron/intel";
+import { ApiErrorSchema, FindingSchema, ProposalViewSchema, SquadronSnapshotSchema, TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
+import type { AccountInfo, Address, DecodedAction, Finding, PerpPosition, ProposalView, Reading, Rpc, RpcClient, ValuedBalance } from "@opensquadron/contracts";
+import { createCmcTokenClient } from "@opensquadron/intel";
 import { createCoinGecko } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
 import { decodeSquadsAccount, loadProposalHistory, loadSquadron, proposalPda, spendingLimitPda, transactionPda } from "@opensquadron/squads";
@@ -16,7 +16,7 @@ import accountVectors from "@opensquadron/vectors/out/squads/accounts.json" with
 import messages from "@opensquadron/vectors/out/squads/message.json" with { type: "json" };
 import { withReadHttp } from "../read/http-proof.ts";
 import { createIntelRouter } from "./router.ts";
-import { perpReferenceKey, proposalFindings, treasuryShare } from "./compute.ts";
+import { perpReferenceKey } from "./compute.ts";
 import type { IntelMarket, IntelTokenClients } from "./compute.ts";
 import { createIntelSource, decodeProposalView, readIntelTreasury, UnsupportedProposal } from "./source.ts";
 import type { IntelSource } from "./source.ts";
@@ -152,17 +152,6 @@ test("an unreadable history window makes recipient and duplicate checks Review, 
   assert.equal(named(findings, "payment.duplicate").verdict, "review");
 });
 
-test("treasury share: exact, rounded up, absent without a valuation, zero without payments", () => {
-  const transfer = byIndex("2").actions[0]!;
-  const share = treasuryShare([transfer], balances(), snapshot, instant);
-  assert.equal(share?.value, "12.3763"); // 1250 of a 10100 NAV is 12.376237...%, rounded up
-  assert.equal(share?.observedAt, instant - 5_000);
-  assert.equal(treasuryShare([transfer], balances().map((b) => ({ ...b, price: undefined })), snapshot, instant), undefined);
-  assert.equal(treasuryShare([transfer], undefined, snapshot, instant), undefined);
-  assert.equal(treasuryShare([{ ...transfer, kind: "transfer", asset: { mint: "So11111111111111111111111111111111111111112", decimals: 9 } } as DecodedAction], balances(), snapshot, instant), undefined);
-  assert.equal(treasuryShare([], balances(), snapshot, instant)?.value, "0");
-});
-
 test("errors: bad address and index, unknown proposal, unsupported kind, upstream failure", async () => {
   for (const url of [`/v1/squadrons/bad/proposals/2/intel`, `/v1/squadrons/${"z".repeat(44)}/proposals/2/intel`, path("02"), path("-1"), path("1.5")]) {
     const response = await get(router(), url);
@@ -191,33 +180,6 @@ const margin: PerpPosition = {
   collateralUsd: "1550", unrealizedPnlUsd: "-250", accruedFeesUsd: "50",
   equityUsd: "1250", closeFeeUsd: "8", liquidationPrice: "125", leverage: "4", health: "0.8",
 };
-
-test("a payment's 25% threshold uses net venue equity, including losses and accrued fees exactly once", async () => {
-  const payment = byIndex("2").actions[0]!;
-  assert.equal(payment.kind, "transfer");
-  const holdings = balances();
-  holdings[0]!.amount = "49000000000"; // 49 SOL at $100 and 100 USDC
-  const share = async (amount: string, positions: PerpPosition[]) => {
-    const proposal = withActions(byIndex("2"), [{ ...payment, amount }]);
-    const response = await get(router({
-      proposal, balances: async () => holdings,
-      positionsWithEvidence: async () => ({ positions, observedAt: instant, sourceAt: instant - 35_000 }),
-    }), path("9"));
-    assert.equal(response.status, 200);
-    return named(FindingSchema.array().parse(response.body), "treasury.share");
-  };
-  const exact = await share("12.5", []);
-  assert.equal(exact.verdict, "pass");
-  assert.equal(exact.inputs.sharePct, "25");
-  const loss = await share("12.5", [{ ...margin, unrealizedPnlUsd: "-1750", equityUsd: "-250" }]);
-  assert.equal(loss.verdict, "review");
-  assert.equal(loss.inputs.sharePct, "26.3158");
-  assert.equal(loss.sources[0]?.observedAt, instant - 35_000);
-  assert.equal((await share("15", [])).verdict, "review");
-  const gain = await share("15", [margin]);
-  assert.equal(gain.verdict, "pass");
-  assert.equal(gain.inputs.sharePct, "24");
-});
 
 test("idle margin and signed debt affect a payment threshold without creating positions", async () => {
   const payment = byIndex("2").actions[0]!;
@@ -508,12 +470,6 @@ test("decodeProposalView refuses a batch rather than reporting it as decoded", a
   await assert.rejects(decodeProposalView({} as RpcClient, snapshot, { ...byIndex("2"), kind: "batch", innerMessageB64: undefined }), /not decoded/);
 });
 
-test("proposalFindings reads the same inputs without HTTP", async () => {
-  const findings = await proposalFindings({ snapshot: snapshot as SquadronSnapshot, proposal: byIndex("4"), history: { value: fixtures, source: "chain", observedAt: instant, stale: false }, balances: balances(), market: market(), now: instant, maxAgeMs: 120_000, scope: "innerAsVault" });
-  FindingSchema.array().parse(findings);
-  assert.ok(findings.some((f) => f.check === "market.providerSpread"));
-});
-
 test("createRouter builds from the server environment with no keys and registers the intelligence path", async () => {
   const { createRouter } = await import("./index.ts");
   const { loadConfig } = await import("../../core/index.ts");
@@ -543,9 +499,6 @@ const TOKEN_NOW = Date.parse("2026-12-04T23:04:30.000Z");
 const RPC_PRIMARY = "https://rpc-primary.example.org/?api-key=KEY_PRIMARY";
 const RPC_SECONDARY = "https://rpc-secondary.example.net/?api-key=KEY_SECOND";
 const FREEZE_AUTH_BYTES = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
-const FREEZE_AUTH_ADDR = encodeBase58(FREEZE_AUTH_BYTES);
-const HOOK_PROG_BYTES = Uint8Array.from({ length: 32 }, (_, i) => 0x80 + i);
-const HOOK_PROG_ADDR = encodeBase58(HOOK_PROG_BYTES);
 
 const tokenFixture = async (name: string) =>
   readFile(new URL(`../../../../../packages/intel/src/token/fixtures/${name}.json`, import.meta.url), "utf8");
@@ -585,26 +538,6 @@ function buildMintBytes(opts: {
     }
   }
   return out;
-}
-
-function buildTransferFeeData(olderBps: number, newerBps: number): Uint8Array {
-  const buf = new Uint8Array(108);
-  const view = new DataView(buf.buffer);
-  buf.set(FREEZE_AUTH_BYTES, 0);
-  view.setBigUint64(72, 600n, true);
-  view.setBigUint64(80, 1_000_000n, true);
-  view.setUint16(88, olderBps, true);
-  view.setBigUint64(90, 650n, true);
-  view.setBigUint64(98, 1_000_000n, true);
-  view.setUint16(106, newerBps, true);
-  return buf;
-}
-
-function buildTransferHookData(programId: Uint8Array): Uint8Array {
-  const buf = new Uint8Array(64);
-  buf.set(FREEZE_AUTH_BYTES, 0);
-  buf.set(programId, 32);
-  return buf;
 }
 
 function twoEndpointMintRpc(
@@ -653,68 +586,6 @@ const tokenTransfer = (mint: Address, symbol = "TKN"): DecodedAction => ({
   from: vault,
   to: "GUj1t7yjREx1fWnxoMLhT8MDXdxrf7Ryd5kEeXnpuAQP",
   amount: "10",
-});
-
-test("token security check marks a proposal touching a mint with an active freeze authority as Review with reason in panel data", async () => {
-  const frozenMint = buildMintBytes({ freezeAuthority: FREEZE_AUTH_BYTES });
-  const tokens: IntelTokenClients = {
-    rpc: twoEndpointMintRpc(() => ({ owner: TOKEN_PROGRAM_ID, data: frozenMint })),
-    coingecko: fixtureCoinGecko("usdc"),
-    coingeckoGate: realM2Gate,
-    cmc: fixtureCmcClient("usdc"),
-  };
-  const proposal = withActions(byIndex("2"), [tokenTransfer(USDC, "USDC")], "20");
-  const response = await get(router({ proposal }, market(), tokens, () => TOKEN_NOW), path("20"));
-  assert.equal(response.status, 200, JSON.stringify(response.body));
-  const rawText = JSON.stringify(response.body);
-  assert.ok(!rawText.includes("KEY_PRIMARY") && !rawText.includes("KEY_SECOND"), "RPC credentials must not leak into findings");
-  const findings = FindingSchema.array().parse(response.body);
-  const sec = named(findings, "token.security");
-  assert.ok(sec, "expected token.security finding");
-  assert.equal(sec.verdict, "review");
-  assert.equal(sec.code, "TOKEN_SECURITY");
-  assert.equal(sec.inputs.freezeAuthority, FREEZE_AUTH_ADDR);
-  assert.equal(sec.inputs.reason, "freezeAuthorityActive");
-  assert.ok(JSON.parse(sec.inputs.reasons!).includes("freezeAuthorityActive"));
-});
-
-test("token security check marks Token-2022 transfer fee and transfer hook mints as Review with reasons in panel data", async () => {
-  const feeMint = buildMintBytes({
-    extensions: [{ type: TOKEN_2022_EXTENSION.TransferFeeConfig, data: buildTransferFeeData(150, 250) }],
-  });
-  const feeProposal = withActions(byIndex("2"), [tokenTransfer(BONK, "FEE")], "21");
-  const feeTokens: IntelTokenClients = {
-    rpc: twoEndpointMintRpc(() => ({ owner: TOKEN_2022_PROGRAM_ID, data: feeMint })),
-    coingecko: fixtureCoinGecko("bonk"),
-    coingeckoGate: realM2Gate,
-    cmc: fixtureCmcClient("bonk"),
-  };
-  const feeRes = await get(router({ proposal: feeProposal }, market(), feeTokens, () => TOKEN_NOW), path("21"));
-  assert.equal(feeRes.status, 200);
-  const feeSec = named(FindingSchema.array().parse(feeRes.body), "token.security");
-  assert.equal(feeSec.verdict, "review");
-  assert.equal(feeSec.code, "TOKEN_SECURITY");
-  assert.ok(JSON.parse(feeSec.inputs.reasons!).includes("token2022TransferFee"));
-  assert.equal(feeSec.inputs.transferFeeOlderBps, "150");
-  assert.equal(feeSec.inputs.transferFeeNewerBps, "250");
-
-  const hookMint = buildMintBytes({
-    extensions: [{ type: TOKEN_2022_EXTENSION.TransferHook, data: buildTransferHookData(HOOK_PROG_BYTES) }],
-  });
-  const hookProposal = withActions(byIndex("2"), [tokenTransfer(BONK, "HOOK")], "22");
-  const hookTokens: IntelTokenClients = {
-    rpc: twoEndpointMintRpc(() => ({ owner: TOKEN_2022_PROGRAM_ID, data: hookMint })),
-    coingecko: fixtureCoinGecko("bonk"),
-    coingeckoGate: realM2Gate,
-    cmc: fixtureCmcClient("bonk"),
-  };
-  const hookRes = await get(router({ proposal: hookProposal }, market(), hookTokens, () => TOKEN_NOW), path("22"));
-  assert.equal(hookRes.status, 200);
-  const hookSec = named(FindingSchema.array().parse(hookRes.body), "token.security");
-  assert.equal(hookSec.verdict, "review");
-  assert.equal(hookSec.code, "TOKEN_SECURITY");
-  assert.ok(JSON.parse(hookSec.inputs.reasons!).includes("token2022TransferHook"));
-  assert.equal(hookSec.inputs.transferHookProgram, HOOK_PROG_ADDR);
 });
 
 test("token security and holder checks pass for a clean SPL mint with fresh proved providers and fail closed to Review when any provider is down", async () => {

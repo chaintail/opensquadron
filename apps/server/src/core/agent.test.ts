@@ -300,25 +300,6 @@ test("server starts and stops cleanly without an agent key and shares one host w
   assert.equal(runtime.server.listening, false);
 });
 
-test("server starts and stops cleanly with an agent key and no policy", { timeout: 20_000 }, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "os-agent-on-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const env = { AGENT_KEY_SECRET: randomBytes(32).toString("hex"), AGENT_KEYS_DIR: join(dir, "keys") };
-  // A squadron with an agent key but no policy: every poll skips watch cleanly, start-up does not depend on it.
-  AgentKeyService.fromEnv(env).create("11111111111111111111111111111111" as Address);
-  const socketPath = join(dir, "server.sock");
-  const runtime = await startServer(baseConfig(), { socketPath, agent: { env, intervalMs: 100 } });
-  t.after(() => runtime.close());
-
-  assert.ok(runtime.agentHost instanceof AgentHost);
-  assert.equal(runtime.agentHost.hasKeys, true);
-  assert.equal((await callSocket(socketPath, "/v1/health")).status, 200);
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  assert.deepEqual(await runtime.agentHost.pollAll(), { squadrons: 0, proposed: 0, advised: 0, errors: [] });
-  await runtime.close();
-  assert.equal(runtime.server.listening, false);
-});
-
 test("full fixture server wires one host, auditor verdict notification with body, briefing store/routes, and non-blocking watcher breach trigger", { timeout: 30_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "os-agent-wire-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

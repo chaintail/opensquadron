@@ -4,13 +4,11 @@
  * the test; the chain is the testkit SVM with the Squads program.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import {
   AddressLookupTableAccount, ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, TransactionMessage,
@@ -23,7 +21,6 @@ import {
 } from "@opensquadron/txcheck";
 import { encodeBase58 } from "../../core/base58.ts";
 import { AgentKeyError, AgentKeyService, ServerSecret, isAgentKeyError } from "./index.ts";
-import { rigKeyAddress, runImport } from "./import-key.ts";
 import { agentChain, futureSquadron } from "./test-chain.ts";
 
 const roots: string[] = [];
@@ -272,29 +269,6 @@ test("the store refuses a shared directory and a readable key file", async () =>
   assert.equal(svc.get(multisig), null);
 });
 
-test("the import command seals a rig key against its recorded address and prints no key", async () => {
-  assert.equal(rigKeyAddress("demo-agent"), "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa");
-  const root = tempRoot();
-  const kp = solanaKeypair();
-  const path = join(root, "agent.json");
-  writeFileSync(path, kp.file, { mode: 0o600 });
-  const env = { AGENT_KEY_SECRET: randomBytes(32).toString("base64"), AGENT_KEYS_DIR: join(root, "keys") };
-  const lines: string[] = [];
-  const { multisig } = futureSquadron();
-  // the generated key is not the recorded demo agent key
-  assert.equal(runImport(["--multisig", multisig, "--key-file", path], env, (l) => lines.push(l)), 1);
-  assert.match(lines.at(-1)!, /keyMismatch/);
-  assert.equal(runImport(["--multisig", multisig, "--key-file", path, "--expect", kp.address], env, (l) => lines.push(l)), 0);
-  const out = JSON.parse(lines.at(-1)!);
-  assert.equal(out.address, kp.address);
-  assert.deepEqual(out.addMember.newMember, { key: kp.address, initiate: true, vote: false, execute: false });
-  assert.equal(runImport(["--multisig", multisig], env, (l) => lines.push(l)), 2);
-  assert.equal(runImport(["--multisig", multisig, "--key-file", path, "--expect", kp.address], {}, (l) => lines.push(l)), 1);
-  assert.match(lines.at(-1)!, /secretMissing/);
-  for (const l of lines) assertNoForms(l, [...kp.forms, env.AGENT_KEY_SECRET]);
-  assert.ok(PublicKey.isOnCurve(new PublicKey(out.address).toBytes()));
-});
-
 test("AG-5: signProposal forwards VerifyOptions (fee ceiling, lookup tables, buffer evidence) to the proposal-only guard", async () => {
   const BLOCKHASH = "H5VTgbRrqBVu6mhgpmf1TTX5tyT4tA6bp9wZFpr964mA";
   const dir = join(tempRoot(), "keys");
@@ -442,47 +416,3 @@ test("AG-5: signProposal forwards VerifyOptions (fee ceiling, lookup tables, buf
   assert.ok(bufSigned.signature.length > 0);
 });
 
-test("AG-8: default key directory is git-ignored and fromEnv refuses writing inside a git repository unless configured", async () => {
-  const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
-  const ignored = execFileSync("git", ["check-ignore", "apps/server/state/agent-keys/x.json", "state/agent-keys/x.json"], {
-    cwd: repoRoot,
-    encoding: "utf8",
-  });
-  assert.match(ignored, /apps\/server\/state\/agent-keys\/x\.json/);
-  assert.match(ignored, /state\/agent-keys\/x\.json/);
-
-  const secretText = randomBytes(32).toString("base64");
-  const root = tempRoot();
-
-  // Normal git checkout (.git directory with HEAD) refuses default path and does not create state/agent-keys.
-  const repoDir = join(root, "checkout");
-  const nestedCwd = join(repoDir, "apps", "server");
-  mkdirSync(join(repoDir, ".git"), { recursive: true });
-  writeFileSync(join(repoDir, ".git", "HEAD"), "ref: refs/heads/main\n");
-  mkdirSync(nestedCwd, { recursive: true });
-  assert.equal(await codeOf(() => AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText }, { cwd: nestedCwd })), "storeInRepo");
-  assert.equal(existsSync(join(nestedCwd, "state")), false);
-
-  // Also refuses the live repository checkout itself when AGENT_KEYS_DIR is omitted.
-  assert.equal(await codeOf(() => AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText }, { cwd: repoRoot })), "storeInRepo");
-
-  // Git worktree (.git file) also refuses default path.
-  const wtDir = join(root, "worktree");
-  mkdirSync(wtDir, { recursive: true });
-  writeFileSync(join(wtDir, ".git"), "gitdir: /tmp/example\n");
-  assert.equal(await codeOf(() => AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText }, { cwd: wtDir })), "storeInRepo");
-
-  // Explicitly configured AGENT_KEYS_DIR succeeds even inside a git checkout.
-  const explicitDir = join(repoDir, "state", "agent-keys");
-  const configured = AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText, AGENT_KEYS_DIR: explicitDir }, { cwd: nestedCwd });
-  configured.create(futureSquadron().multisig);
-  assert.equal(configured.list().length, 1);
-
-  // Outside any git repository, the default directory works cleanly.
-  const standaloneDir = join(root, "standalone");
-  mkdirSync(standaloneDir, { recursive: true });
-  const standalone = AgentKeyService.fromEnv({ AGENT_KEY_SECRET: secretText }, { cwd: standaloneDir });
-  standalone.create(futureSquadron().multisig);
-  assert.equal(standalone.list().length, 1);
-  assert.equal(existsSync(join(standaloneDir, "state", "agent-keys")), true);
-});

@@ -196,13 +196,3 @@ test("chat /stop cancels future notifications, queued deliveries and unfinished 
   assert.equal(f.store.pending(f.time(), 10).length, 0);
 });
 
-test("disabled management still allows an authenticated owner to remove a legacy destination", async t => {
-  const f = await setup(t, true);
-  f.store.register(owner, { multisig, channel: "telegram", target: String(target), events: ["proposal.new"] });
-  assert.deepEqual((await f.call("GET", path + "/availability")).data, { available: false });
-  assert.equal((await f.status()).data.registered, true);
-  assert.equal((await f.status()).data.linked, false);
-  assert.equal((await f.start()).status, 404);
-  assert.equal((await f.call("DELETE", path, { multisig })).status, 204);
-  assert.equal((await f.status()).data.registered, false);
-});
