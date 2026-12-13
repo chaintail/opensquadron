@@ -70,3 +70,9 @@ export function fillPath(segments: readonly Segment[], params: Params): string |
   }
   return "/" + parts.join("/");
 }
+
+/** Inspecting one linked proposal leaves the device's current squadron unchanged.
+ * Even invalid or wrong-network links must reach validation before any target read. */
+export function isNestedReview(route: string | undefined, search: string): boolean {
+  return route === "/s/:multisig/proposals/:index" && new URLSearchParams(search).getAll("review").includes("nested");
+}
