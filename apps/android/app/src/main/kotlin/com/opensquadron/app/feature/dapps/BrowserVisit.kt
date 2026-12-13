@@ -3,9 +3,11 @@ package com.opensquadron.app.feature.dapps
 import android.os.SystemClock
 import androidx.compose.runtime.*
 import com.opensquadron.app.feature.swap.ImportedSwap
+import com.opensquadron.app.feature.swap.SwapReceipt
 import com.opensquadron.app.feature.swap.SwapResult
 import java.util.UUID
 import opensquadron.chaincore.model.Address
+import opensquadron.chaincore.tx.create.TransferProposal
 
 /** A native request is tied to one committed document. The reply handler belongs to that
  * document alone. It is cleared before calling back to prevent reentrant reuse. */
@@ -22,6 +24,7 @@ internal class BrowserVisit(
     val member: Address?,
     private val current: () -> Boolean,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
+    internal val results: RecentResults = RecentResults(clock),
 ) {
     var loading by mutableStateOf(true)
         private set
@@ -41,6 +44,22 @@ internal class BrowserVisit(
         private set
     var receipt by mutableStateOf<ProposalReceipt?>(null)
         private set
+    var duplicate by mutableStateOf(false)
+        private set
+    private var displayed: RecentResult? = null
+
+    fun outcome(value: ProposalReceipt): RecentResult? =
+        displayed?.takeIf { receipt === value && results.visible() === it && active && current() }
+
+    fun expire(value: ProposalReceipt) {
+        if (receipt === value && outcome(value) == null) clearReceipt()
+    }
+
+    private fun clearReceipt() {
+        receipt = null
+        displayed = null
+    }
+
     var back by mutableStateOf(false)
     var forward by mutableStateOf(false)
     var visible = false
@@ -59,7 +78,7 @@ internal class BrowserVisit(
         documentUrl = null
         connected = false
         grant = null
-        receipt = null
+        clearReceipt()
         finish(SiteReply.issue(BrowserIssue.Session))
     }
 
@@ -122,6 +141,7 @@ internal class BrowserVisit(
         pending = null
         review = null
         swap = null
+        duplicate = false
         if (callback != null) runCatching { callback(body) }
     }
 
@@ -147,7 +167,7 @@ internal class BrowserVisit(
             if (request is BrowserRequest.Disconnect) {
                 enforce(request.session == grant, BrowserIssue.Session)
                 connected = false
-                receipt = null
+                clearReceipt()
                 grant = null
                 finish(SiteReply.issue(BrowserIssue.Session))
                 reply(SiteReply.disconnected())
@@ -163,7 +183,7 @@ internal class BrowserVisit(
                     enforce(grant == request.session && request.account == vault.address.value, BrowserIssue.Session)
                     enforce(member != null, BrowserIssue.Member)
                     enforce(seenPackets.size < 64 && seenPackets.add(request.requestId), BrowserIssue.Repeated)
-                    receipt = null
+                    clearReceipt()
                 }
                 is BrowserRequest.Disconnect -> return
             }
@@ -193,11 +213,14 @@ internal class BrowserVisit(
         val action = call.action as? BrowserRequest.Propose
         if (!valid(call) || !visible || action == null || action.session != grant ||
             action.requestId != transfer.requestId || transfer.proposal.vault != vault.address.value ||
+            transfer.proposal.multisig != vault.multisig.value || transfer.proposal.vaultIndex != vault.index ||
             transfer.proposal.creator != member?.value
         ) {
             reject(call, BrowserIssue.Session)
         } else if (!seenIntents.add(transfer.intentId)) {
             reject(call, BrowserIssue.Repeated)
+        } else if (results.repeated(vault, member, transfer.intentId)) {
+            duplicate = true
         } else review = transfer
     }
 
@@ -212,6 +235,8 @@ internal class BrowserVisit(
             reject(call, BrowserIssue.Session)
         } else if (!seenIntents.add(request.intentId)) {
             reject(call, BrowserIssue.Repeated)
+        } else if (results.repeated(vault, member, request.intentId)) {
+            duplicate = true
         } else swap = request
     }
 
@@ -245,6 +270,8 @@ internal class BrowserVisit(
             p.multisig != vault.multisig.value || p.vaultIndex != vault.index ||
             p.creator != member?.value || p.digest != request.messageDigest
         ) return reject(call, BrowserIssue.Session)
+        // The site can throw, disconnect or start a new document during delivery.
+        displayed = results.record(VaultResult(vault, p, true), ref.confirmed, request.intentId)
         receipt = ref
         finish(SiteReply.proposal(ref))
     }
@@ -256,10 +283,13 @@ internal class BrowserVisit(
     }
 
     fun submitted(call: SiteCall, transfer: BrowserTransfer, result: ProposalReceipt) {
-        if (!matches(call, transfer) || !result.matches(vault)) {
+        if (!matches(call, transfer) || result.swap || !result.matches(vault)) {
             reject(call, BrowserIssue.Session)
             return
         }
+        val p = SwapReceipt(vault.multisig.value, result.index, transfer.proposal.creator, vault.index,
+            TransferProposal.sha256Hex(transfer.compactMessage))
+        displayed = results.record(VaultResult(vault, p, false), result.confirmed, transfer.intentId)
         receipt = result
         finish(SiteReply.proposal(result))
     }

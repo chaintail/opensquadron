@@ -36,6 +36,7 @@ internal fun AppsLauncher(
     connect: () -> Unit,
     refresh: () -> Unit,
     swap: (() -> Unit)? = null,
+    outcomes: @Composable () -> Unit = {},
     open: (BrowserAddress, BrowserVault) -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -90,6 +91,7 @@ internal fun AppsLauncher(
                 }
             }
         }
+        if (ready) outcomes()
         Column(verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
             OutlinedTextField(
                 value = typed,

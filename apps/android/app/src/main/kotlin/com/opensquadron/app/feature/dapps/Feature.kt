@@ -12,8 +12,10 @@ import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.LockState
 import com.opensquadron.app.data.api.RepositoryResult
 import com.opensquadron.app.feature.proposals.foreground
+import com.opensquadron.app.feature.send.DeviceTransferJournal
 import com.opensquadron.app.feature.send.DualTransferRpc
 import com.opensquadron.app.feature.squadrons.*
+import com.opensquadron.app.feature.swap.DeviceSwapJournal
 import com.opensquadron.app.feature.swap.SeparateSwap
 import com.opensquadron.app.feature.swap.SwapScope
 import com.opensquadron.app.feature.swap.SwapScreen
@@ -26,6 +28,9 @@ import com.opensquadron.app.shell.ShellNavigator
 import com.opensquadron.app.ui.kit.ButtonTone
 import com.opensquadron.app.ui.kit.OsButton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import opensquadron.chaincore.model.SquadronSnapshot
 
 object AppsFeature : Feature {
@@ -35,12 +40,17 @@ object AppsFeature : Feature {
     override val placement = Placement.Tab
     override val order = 30
     override val glyph = Icons.Filled.Search
+    private val results = RecentResults()
 
     @Composable
     override fun Screen(args: RouteArgs, nav: ShellNavigator) {
         val lock by AppLock.Main.state.collectAsState()
-        if (lock == LockState.Locked) return
+        if (lock == LockState.Locked) {
+            SideEffect { results.retain(null, null) }
+            return
+        }
         val session = rememberSquadronSession()
+        SideEffect { results.retain(session.member, session.active) }
         if (session.active == null) {
             Page {
                 Heading("Apps")
@@ -49,7 +59,7 @@ object AppsFeature : Feature {
             }
             return
         }
-        key(session) { AppsDestination(session, nav) }
+        key(session) { AppsDestination(session, nav, results) }
     }
 }
 
@@ -72,7 +82,13 @@ internal suspend fun verifiedSquad(session: SquadronSession): SquadronSnapshot {
 }
 
 @Composable
-private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
+private fun AppsDestination(session: SquadronSession, nav: ShellNavigator, results: RecentResults) {
+    val app = LocalContext.current.applicationContext
+    val reader = remember(app) { ResultReader(DeviceTransferJournal(app), DeviceSwapJournal(app)) }
+    var requested by remember { mutableStateOf<ResultChoice?>(null) }
+    var recent by remember { mutableStateOf<RecentResult?>(null) }
+    var saved by remember { mutableStateOf<SavedResult?>(null) }
+    var unavailable by remember { mutableStateOf(false) }
     var revision by remember { mutableIntStateOf(0) }
     var squad by remember { mutableStateOf<SquadronSnapshot?>(null) }
     var problem by remember { mutableStateOf<BrowserIssue?>(null) }
@@ -85,7 +101,15 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
     fun close() {
         visit?.close()
         visit = null
+        squad = null
         revision++
+    }
+
+    fun check(choice: ResultChoice) {
+        if (!visible || !session.stillSelected() || requested != null) return
+        if (selected?.let { choice.result.belongsTo(it, session.member) } != true) return
+        requested = choice
+        close()
     }
 
     fun openSwap(details: SeparateSwap?) {
@@ -103,7 +127,17 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
         revision++
     }
 
+    LaunchedEffect(visible, recent) {
+        val entry = recent
+        if (visible && entry != null) {
+            delay(results.remaining(entry))
+            if (results.visible() !== entry) recent = null
+        }
+    }
+
     LaunchedEffect(visible, revision) {
+        val choice = requested
+        requested = null // Never retry a tap on resume, refresh or Back.
         if (!visible) return@LaunchedEffect
         if (!session.stillSelected()) {
             close()
@@ -111,12 +145,55 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
             return@LaunchedEffect
         }
         if (visit != null || editor != null) return@LaunchedEffect
+        val turn = revision
         squad = null
         problem = null
+        unavailable = false
+        saved = null
+        recent = null
         try {
             val fresh = verifiedSquad(session)
             val available = BrowserVault.available(fresh, requireNotNull(session.active))
-            selected = selected?.takeIf { it in available } ?: available.first()
+            val member = session.member?.takeIf { key -> fresh.members.singleOrNull { it.key == key } != null }
+            results.retain(member, session.active)
+            val preferred = results.visible()?.result?.vault
+            val vault = selected?.takeIf { it in available } ?: preferred?.takeIf { it in available } ?: available.first()
+            selected = vault
+            results.retain(member, session.active, vault)
+            fun current() = turn == revision && selected == vault && visit == null && editor == null && session.stillSelected()
+            if (choice != null && member == null) unavailable = true
+            if (choice != null && member != null) {
+                val route = try {
+                    reader.check(choice, results, vault, member, fresh, DualTransferRpc(session.endpoints), ::current)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    unavailable = true
+                    null
+                }
+                currentCoroutineContext().ensureActive()
+                if (!current()) return@LaunchedEffect
+                if (route != null) {
+                    squad = fresh
+                    when (route) {
+                        is ResultRoute.Open -> nav.open(route.path)
+                        ResultRoute.CheckSwap -> openSwap(null)
+                    }
+                    return@LaunchedEffect
+                }
+            }
+            if (member != null) {
+                saved = try {
+                    reader.saved(vault, member)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    unavailable = true
+                    null
+                }
+            }
+            if (!current()) return@LaunchedEffect
+            recent = results.visible()
             squad = fresh
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -128,7 +205,6 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
     val scope = editor
     if (scope != null) key(scope) {
         BackHandler { closeEditor() }
-        val app = LocalContext.current.applicationContext
         val workflow = remember(scope) {
             SwapWorkflow.live(app, scope) { expected -> editor == expected && session.stillSelected() }
         }
@@ -144,26 +220,39 @@ private fun AppsDestination(session: SquadronSession, nav: ShellNavigator) {
             vault = selected,
             member = session.member,
             problem = problem,
-            pick = { selected = it },
+            pick = {
+                if (selected != it) {
+                    results.retain(session.member, session.active, it)
+                    selected = it
+                    squad = null
+                    revision++
+                }
+            },
             settings = { nav.open("settings") },
             connect = { nav.open("connect") },
             refresh = { revision++ },
             swap = { openSwap(null) },
+            outcomes = {
+                if (visible) NativeResults(recent, saved, unavailable, ::check, { choice ->
+                    choice.recent?.let {
+                        results.hide(it)
+                        recent = null
+                    }
+                    if (choice.saved != null) saved = null
+                }) {
+                    if (session.stillSelected()) nav.open("proposals")
+                }
+            },
             open = { site, vault ->
                 if (visible && session.stillSelected() && selected == vault && squad?.let(vault::matches) == true) {
-                    visit = BrowserVisit(site, vault, session.member, session::stillSelected)
+                    visit = BrowserVisit(site, vault, session.member, session::stillSelected, results = results)
                 } else revision++
             },
         )
     } else key(current) {
         BrowserScreen(current, session, visible, ::close, ::openSwap) { receipt ->
-            close()
-            val vault = current.vault
-            when {
-                receipt.confirmed -> nav.open("proposal/${vault.multisig.value}/${receipt.index}")
-                receipt.swap -> openSwap(null)
-                else -> nav.open("send/${vault.multisig.value}/${vault.index}")
-            }
+            val entry = current.outcome(receipt)
+            if (entry != null) check(ResultChoice(entry)) else current.expire(receipt)
         }
     }
 }
