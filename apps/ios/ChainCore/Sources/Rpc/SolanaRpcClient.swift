@@ -311,6 +311,30 @@ public final class SolanaRpcClient: Sendable {
 
     typealias ProgramListing = (slot: UInt64, accounts: [RpcAccountInfo])
 
+    /// A missing or one-sided scan cannot prove that no keeper requests or
+    /// competing proposals exist. Compare every result before filtering.
+    func verifiedProgramListing(
+        program: String, filters: [ProgramAccountFilter], minimum: UInt64
+    ) async throws -> ProgramListing {
+        let other = try independentSecondary()
+        async let left = fetchProgramAccounts(
+            at: primaryURL, programId: program, filters: filters, commitment: .confirmed, minContextSlot: minimum
+        )
+        async let right = fetchProgramAccounts(
+            at: other, programId: program, filters: filters, commitment: .confirmed, minContextSlot: minimum
+        )
+        let (a,b) = try await (left, right)
+        try Task.checkCancellation()
+        let one = a.accounts.sorted { $0.address < $1.address }
+        let two = b.accounts.sorted { $0.address < $1.address }
+        let slot = max(a.slot, b.slot)
+        guard slot - min(a.slot, b.slot) <= Self.maxVerificationSlotGap, one.count == two.count,
+              zip(one, two).allSatisfy({ x, y in sameAccount(x, y) }),
+              one.allSatisfy({ !$0.executable && $0.owner == program })
+        else { throw RpcError.protocolViolation("Program listings differ between providers") }
+        return (slot, one)
+    }
+
     private func fetchProgramAccounts(
         at url: URL, programId: String, filters: [ProgramAccountFilter],
         commitment: Commitment?, minContextSlot: UInt64?
@@ -735,17 +759,23 @@ public final class SolanaRpcClient: Sendable {
     /// A site blockhash never becomes the proposal's blockhash. Requiring both
     /// providers to still accept it bounds the age of the original request.
     func verifyWebsiteBlockhash(_ hash: String, slot: UInt64) async throws {
-        try Task.checkCancellation()
-        let secondary = try independentSecondary()
         do {
-            async let a = fetchBlockhashValid(url: primaryURL, blockhash: hash, verifiedSlot: slot, commitment: .confirmed)
-            async let b = fetchBlockhashValid(url: secondary, blockhash: hash, verifiedSlot: slot, commitment: .confirmed)
-            let (first, second) = try await (a, b)
-            guard first && second else { throw WebsiteRequestError.expired }
+            guard try await bothAcceptBlockhash(hash, slot: slot) else { throw WebsiteRequestError.expired }
         } catch {
             try Task.checkCancellation()
             throw WebsiteRequestError.expired
         }
+    }
+
+    /// A block can leave the confirmed fork before its advertised height.
+    /// Confirm the exact hash at the end of review, including a wallet return.
+    func bothAcceptBlockhash(_ hash: String, slot: UInt64) async throws -> Bool {
+        try Task.checkCancellation()
+        let secondary = try independentSecondary()
+        async let a = fetchBlockhashValid(url: primaryURL, blockhash: hash, verifiedSlot: slot, commitment: .confirmed)
+        async let b = fetchBlockhashValid(url: secondary, blockhash: hash, verifiedSlot: slot, commitment: .confirmed)
+        let (first, second) = try await (a, b)
+        return first && second
     }
 
     /// The caller validates both simulated effects against its reviewed instructions.
