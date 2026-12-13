@@ -1,0 +1,142 @@
+# Cross-platform ChainCore decode parity (TypeScript vs Kotlin vs Swift).
+#
+# Verifies all three decoders agree on the 783-case differential decode corpus
+# (95 decode-core, 12 decode-jupiter, 52 decode-percolator, 64 decode-phoenix,
+# 10 Squads stored messages, and 550 generated stored messages) and that live
+# TypeScript output matches the committed canonical hash oracle.
+#
+# Runners: GitHub-hosted only (ubuntu-latest, macos-latest); public repository.
+# Secrets: none.
+name: parity
+
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - "packages/decode/**"
+      - "packages/swap/**"
+      - "packages/txcheck/**"
+      - "packages/vectors/**"
+      - "packages/venue-*/**"
+      - "packages/contracts/fixtures/core/**"
+      - "apps/android/chaincore/**"
+      - "apps/ios/ChainCore/**"
+      - "tools/proof/diff/**"
+      - ".github/workflows/parity.yml"
+  pull_request:
+    paths:
+      - "packages/decode/**"
+      - "packages/swap/**"
+      - "packages/txcheck/**"
+      - "packages/vectors/**"
+      - "packages/venue-*/**"
+      - "packages/contracts/fixtures/core/**"
+      - "apps/android/chaincore/**"
+      - "apps/ios/ChainCore/**"
+      - "tools/proof/diff/**"
+      - ".github/workflows/parity.yml"
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parity-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && github.event_name != 'merge_group' }}
+
+jobs:
+  ts-parity:
+    name: TypeScript decode parity
+    # GitHub-hosted: the repository is public, so fork pull requests must not reach a self-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Typecheck differential decode harness
+        run: node node_modules/typescript/bin/tsc -p tools/proof/diff/tsconfig.json
+
+      - name: Run TypeScript differential decode test
+        run: node --test tools/proof/diff/diff.test.ts
+
+      - name: Verify live TypeScript decode output against canonical hashes
+        run: |
+          node tools/proof/diff/run.mjs
+          git diff --exit-code -- tools/proof/diff/corpus/ts-hashes.json tools/proof/diff/corpus/generated-500.json
+
+  kotlin-parity:
+    name: Kotlin decode parity
+    # GitHub-hosted: the repository is public, so fork pull requests must not reach a self-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check Android ChainCore layout and vector inputs
+        run: python3 apps/android/chaincore/testsupport/verify-scaffold.py
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.12.1"
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+
+      - name: Run Kotlin ChainCore check (including DifferentialDecodeTest)
+        run: gradle --no-daemon --console=plain --project-dir apps/android/chaincore check
+
+  swift-parity:
+    name: Swift decode parity
+    # GitHub-hosted: the repository is public, so fork pull requests must not reach a self-hosted runner.
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Preflight iOS ChainCore layout and vector inputs
+        run: python3 apps/ios/ChainCore/Tests/Support/check.py preflight
+
+      - name: Run Swift ChainCore tests (including DecodeVectorsTests and DifferentialDecodeTests)
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/chaincore-parity"
+          set +e
+          CHAINCORE_TEST_OUTPUT="$out" apps/ios/ci/test.sh
+          rc=$?
+          set -e
+          if [ -f "$out/swift.log" ]; then
+            grep -E '^QA02B-SWIFT-DIFF |Executed [0-9]+ tests?' "$out/swift.log" || true
+            if [ "$rc" -ne 0 ]; then
+              cat "$out/swift.log"
+            fi
+          fi
+          exit "$rc"
+
+      - name: Upload Swift ChainCore logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: swift-parity-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/chaincore-parity/swift.log
+            ${{ runner.temp }}/chaincore-parity/swift.json
+          if-no-files-found: ignore
+          retention-days: 14
