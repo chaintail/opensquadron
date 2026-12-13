@@ -1,6 +1,7 @@
 import type {
   AccountInfo, Address, ReadOptions, Rpc, Sig, SignatureHistoryOptions, TransactionReadOptions, VerifiedRead,
 } from "@opensquadron/contracts";
+import { SolanaRpc } from "@opensquadron/solana";
 import { LiveDataError } from "./errors.ts";
 
 export const bytes = (b64: string) => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
@@ -13,15 +14,21 @@ function sameHost(endpoints: readonly [string, string]): boolean {
   }
 }
 
+/** The native client splits a single logical read using each endpoint's own account limit.
+ * Adapters without that guarantee keep the conservative ten-address ceiling. */
+export function verifiedAddressLimit(rpc: Rpc): 10 | 100 {
+  return rpc instanceof SolanaRpc ? 100 : 10;
+}
+
 /** Validate the receipt as well as the payload. Never release mismatched account bytes. */
 export async function verified(rpc: Rpc, addresses: Address[], options: ReadOptions = {}): Promise<{ accounts: (AccountInfo | null)[]; read?: VerifiedRead }> {
   if (addresses.length === 0) return { accounts: [], read: undefined };
-  // The keyless PublicNode endpoint accepts at most ten accounts per request.
-  if (addresses.length > 10) {
+  const limit = verifiedAddressLimit(rpc);
+  if (addresses.length > limit) {
     const accounts: (AccountInfo | null)[] = [];
     let read: VerifiedRead | undefined;
-    for (let offset = 0; offset < addresses.length; offset += 10) {
-      const part = await verified(rpc, addresses.slice(offset, offset + 10), options);
+    for (let offset = 0; offset < addresses.length; offset += limit) {
+      const part = await verified(rpc, addresses.slice(offset, offset + limit), options);
       if (read && read.endpoints.join("\n") !== part.read!.endpoints.join("\n")) {
         throw new LiveDataError("ENDPOINT_MISMATCH", "Verification endpoints changed during the read");
       }

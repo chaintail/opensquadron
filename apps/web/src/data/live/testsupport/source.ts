@@ -75,6 +75,7 @@ export function testSource(overrides: Partial<LiveProviderOptions> = {}) {
     decode: () => null, explainError: () => null,
   };
   const options: LiveProviderOptions = {
+    proposalIndexPeer: { endpoint: "https://rpc-b.test", getProgramAccounts: rpc.getProgramAccounts.bind(rpc) },
     rpc, squadrons: [LIVE_MULTISIG], venues: createVenueRegistry({ venues: [venue], readGateFile: async () => null }),
     now: () => 1796385600000,
     market: { id: "keyless", async prices(mints) { return Object.fromEntries(mints.flatMap(m => data.prices[m] ? [[m, data.prices[m]!]] : [])); },

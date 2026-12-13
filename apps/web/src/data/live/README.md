@@ -84,18 +84,23 @@ derivations. A closed item, changed parent or bad receipt withholds that page. E
 its own message, decoded actions and flags. The display cannot vote on or execute a batch.
 No simulation is inferred.
 
-A strict history read includes every discovered proposal. The optional `maxProposalPages` setting
-limits strict archive reads in groups of fifty, including the whole last page. Browsing reads at
-most fifty rows per page and checks up to fifty additional open candidates on the first page.
-The dashboard only fetches its first window. The activity and proposal lists share earlier pages
-without refreshing the dashboard archive. Closed accounts can leave empty windows, so follow the
-exact integer cursor even when there are no items. Detail links use the exact proposal address.
+The first proposal page checks every proposal address in the latest fifty index numbers. An
+indexed listing can also point to up to fifty older open decisions. It cannot certify an empty
+window. Earlier pages move back fifty numbers at a time even across gaps left by closed accounts.
+Activity and Proposals share older pages. Direct links check the requested proposal address.
 
-Decision reads check pending candidates and re-read apparently terminal headers from the RPC pair.
-Missing or mismatched evidence must not turn failures into a zero count. An approved vault or batch
-proposal can survive a settings change. An approved stale config change cannot execute.
-If an endpoint cannot list accounts, complete scans stop with an error after 1,000 successive gaps
-or a scan of 10,000 indexes with more remaining. Browsing and exact links are still available.
+Strict archive and decision reads verify every index through 10,000 on the two RPCs. Decision
+reads can skip transaction bodies for terminal headers. The optional `maxProposalPages` setting
+limits complete archives in groups of fifty. An approved vault or batch proposal can survive a
+settings change. An approved stale config change cannot execute.
+
+Above 10,000 indexes the two RPCs must independently list the same retained accounts for strict
+reads. Returned proposal bytes are checked against the selected headers again when loading details.
+A single index is insufficient for a complete export, health assessment or decision check. With
+only one indexed connection, the roster and Home can still show balances and membership. Their
+local `pendingScope: "recent"` marks counts that cover only the latest fifty index numbers.
+The native client requests up to 100 addresses at a time and splits them to each provider's own
+limit, including ten for PublicNode. Other RPC adapters use ten addresses per read.
 
 Valuation first uses injected market data or the server's public `/v1/market` routes, then fills
 missing or stale prices through keyless Jupiter and verified Pyth reads. Source, age, stale state
