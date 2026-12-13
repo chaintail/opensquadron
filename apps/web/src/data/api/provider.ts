@@ -2,6 +2,13 @@ import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron
 
 export interface DataReadContext {
   signal: AbortSignal;
+  /** Optional browser projection. Ordinary contract reads must remain complete or fail. */
+  history?: {
+    beforeIndex: string | null;
+    report: (nextBeforeIndex: string | null, checkedOpen: boolean) => void;
+  };
+  /** Only roster UIs that can explain partial membership opt into per-squadron failures. */
+  unavailableSquadron?: (multisig: string) => void;
 }
 
 /** Read projections only. Signing must freshly read and compare both RPC endpoints on device. */
