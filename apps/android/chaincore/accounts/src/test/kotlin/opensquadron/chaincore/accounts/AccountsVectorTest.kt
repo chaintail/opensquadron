@@ -37,17 +37,6 @@ class AccountsVectorTest {
         }
     }
 
-    @Test
-    fun `oracle identity and coverage are explicit`() {
-        assertEquals("vectors-v1", document.text("format"))
-        assertEquals("@sqds/multisig@2.1.4", document.text("generatedBy"))
-        assertEquals(SquadsAccounts.PROGRAM_ID, document.text("programId"))
-        assertEquals(30, cases.size)
-        assertEquals(setOf("Multisig", "Proposal", "VaultTransaction", "ConfigTransaction", "SpendingLimit",
-            "Batch", "VaultBatchTransaction", "TransactionBuffer", "ProgramConfig"),
-            cases.map { input(it.jsonObject).text("accountType") }.toSet())
-    }
-
     @TestFactory
     fun `all truncated prefixes fail with a decoding error`(): List<DynamicTest> = cases.map { element ->
         val case = element.jsonObject

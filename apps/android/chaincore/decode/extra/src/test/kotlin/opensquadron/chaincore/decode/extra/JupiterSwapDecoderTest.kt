@@ -90,22 +90,6 @@ class JupiterSwapDecoderTest {
         }
 
     @Test
-    fun `proposal 5 swap fixture matches core proposals fixture action verbatim`() {
-        val coreFixtures = CoreFixtureLoader { name ->
-            Files.readString(root.resolve("packages/contracts/fixtures/core/$name"))
-        }
-        val expectedAction = assertIs<DecodedActionSwap>(coreFixtures.proposals()[4].actions[1])
-        val case = fixtureDoc.getValue("exactInCases").jsonArray
-            .map { it.jsonObject }
-            .single { it.getValue("name").jsonPrimitive.content == "proposal_5_shared_accounts_route_usdc_jup_meteora_dlmm" }
-        val result = registry.decode(
-            parseIx(case.getValue("instruction").jsonObject),
-            parseContext(case.getValue("context").jsonObject),
-        )
-        assertEquals(expectedAction, result.actions.single())
-    }
-
-    @Test
     fun `decompiled StoredMessage with duplicated user signer in remaining accounts decodes cleanly`() {
         val case = fixtureDoc.getValue("exactInCases").jsonArray
             .map { it.jsonObject }

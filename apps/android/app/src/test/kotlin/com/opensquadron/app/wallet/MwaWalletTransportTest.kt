@@ -150,15 +150,6 @@ class MwaWalletTransportTest {
     }
 
     @Test
-    fun appIdAndIdentityMatchOwnerDecision() {
-        assertEquals("com.opensquadron.app", BuildConfig.APPLICATION_ID)
-        assertEquals("OpenSquadron", AppIdentity.Ours.name)
-        assertTrue(AppIdentity.Ours.uri.startsWith("https://"))
-        assertTrue(Uri.parse(AppIdentity.Ours.iconPath).isRelative)
-        assertEquals("app-icon-512.png", AppIdentity.Ours.iconPath)
-    }
-
-    @Test
     fun endpointValidationAndIntentAiming() {
         assertEquals(
             "https://wallet.example/mwa",

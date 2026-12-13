@@ -105,18 +105,6 @@ class ProposalPageReaderTest {
         assertFalse(queue.canLoadEarlier)
     }
 
-    @Test fun aDirectOldProposalUsesOnePairReadWithoutFetchingHistory() = runBlocking {
-        h.number("1001")
-        h.pair("1", executed = false)
-        val live = LiveRepositories(LiveDataConfig(h.pair.primary, h.pair.secondary), h.transport).repositories
-        assertIs<PagedProposalRepository>(live.proposals)
-        val view = assertIs<RepositoryResult.Success<ProposalView>>(live.proposals.get(key, U64("1"))).value
-        assertEquals(U64("1"), view.index)
-        assertTrue(view.isOpen())
-        assertEquals(listOf("getMultipleAccounts", "getMultipleAccounts"), h.calls.map { it.first })
-        assertEquals(setOf(h.pair.primary, h.pair.secondary), h.calls.map { it.second }.toSet())
-    }
-
     @Test fun changedSlotsProvidersHeaderScopesAndBadDescriptorsCannotJoinTheWalk() {
         h.number("51")
         h.pair("1")

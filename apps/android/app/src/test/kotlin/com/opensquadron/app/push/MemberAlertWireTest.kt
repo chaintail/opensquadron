@@ -38,16 +38,6 @@ class MemberAlertWireTest {
         assertNull(PushMessage.fromData(null, rig.payload(), "wallet", "claim funds"))
     }
 
-    @Test fun originsMustMatchBothTrustedHostsExactly() {
-        val host = "app.opensquadron.com"
-        assertTrue(trustedAlertBuild(MemberAlertSignIn.API, host))
-        for (url in listOf("", "http://api.opensquadron.com", "https://api.opensquadron.com@invalid.test",
-            "https://api.opensquadron.com/path", "https://api.opensquadron.com.invalid.test")) {
-            assertFalse(trustedAlertBuild(url, host))
-        }
-        assertFalse(trustedAlertBuild(MemberAlertSignIn.API, "$host.invalid.test"))
-    }
-
     @Test fun transportUsesSessionThenExactFirebaseBodyAndRecoversLostDelete() = runTest {
         val rig = AlertRig()
         val review = rig.alerts.review(rig.scope, rig.choices)

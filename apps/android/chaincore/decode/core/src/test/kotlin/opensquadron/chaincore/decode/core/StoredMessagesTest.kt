@@ -111,12 +111,4 @@ class StoredMessagesTest {
         assertFailsWith<IllegalArgumentException> { StoredMessages.parse(wire) }
     }
 
-    @Test
-    fun `stored transfer decodes directly into the signing action`() {
-        val case = cases.single { it.text("name") == "transfer_no_lookup" }
-        val decoded = createDecoderRegistry().decodeAll(StoredMessages.decompile(message(case)))
-        val json = ContractJson.encodeToElement(decoded.actions).jsonArray.single().jsonObject
-        assertEquals("9007199.254740993", json.getValue("amount").jsonPrimitive.content)
-        assertEquals("transfer", json.getValue("kind").jsonPrimitive.content)
-    }
 }

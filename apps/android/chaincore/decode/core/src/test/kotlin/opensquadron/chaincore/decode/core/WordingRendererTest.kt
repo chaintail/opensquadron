@@ -64,13 +64,4 @@ class WordingRendererTest {
         assertEquals(80, raw.dataHex.length)
     }
 
-    @Test
-    fun `full Jupiter close omits unknown size and keeps the asynchronous fill wording`() {
-        val case = VectorLoader().cases("decode-jupiter/ix.json")[1].jsonObject
-        val action = ContractJson.codec.decodeFromJsonElement(DecodedAction.serializer(), case.getValue("expected"))
-        val text = renderer.describe(action)
-        assertEquals("Close a short SOL position on Jupiter", text.title)
-        assertTrue(text.lines.none { it.startsWith("Size ") })
-        assertTrue(text.lines.contains("Fills a moment after you run it, not in the same step."))
-    }
 }

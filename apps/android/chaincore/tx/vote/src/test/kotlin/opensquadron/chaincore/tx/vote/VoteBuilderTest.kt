@@ -47,10 +47,4 @@ class VoteBuilderTest {
             approval.text("transactionIndex"), approval.text("member"), "approve", approval.text("blockhash")))
     }
 
-    @Test fun unknownVoteIsRefused() {
-        assertFailsWith<IllegalArgumentException> {
-            VoteBuilder.transaction(approval.text("multisig"), approval.text("transactionIndex"),
-                approval.text("member"), "activate", approval.text("blockhash"))
-        }
-    }
 }

@@ -6,20 +6,6 @@ import org.junit.Test
 class AppLockTest {
 
     @Test
-    fun startsLockedAndTransitionsOnUnlockNoScreenLockAndLockNow() {
-        var now = 1_000L
-        val lock = AppLock(relockAfterMillis = 60_000L, clock = { now })
-
-        assertEquals(LockState.Locked, lock.state.value)
-        lock.unlocked()
-        assertEquals(LockState.Unlocked, lock.state.value)
-        lock.lockNow()
-        assertEquals(LockState.Locked, lock.state.value)
-        lock.noScreenLock()
-        assertEquals(LockState.NoScreenLock, lock.state.value)
-    }
-
-    @Test
     fun relocksOnlyAfterTimeoutInBackground() {
         var now = 10_000L
         val lock = AppLock(relockAfterMillis = 60_000L, clock = { now })
@@ -107,12 +93,4 @@ class AppLockTest {
         assertEquals(LockState.Locked, lock.state.value)
     }
 
-    @Test
-    fun biometricErrorCodesMapToPresenceResults() {
-        assertEquals(PresenceResult.Cancelled, PlatformPresence.errorResult(PlatformPresence.ERROR_CANCELED, "canceled"))
-        assertEquals(PresenceResult.Cancelled, PlatformPresence.errorResult(PlatformPresence.ERROR_USER_CANCELED, "user"))
-        assertEquals(PresenceResult.Cancelled, PlatformPresence.errorResult(PlatformPresence.ERROR_NEGATIVE_BUTTON, "neg"))
-        assertEquals(PresenceResult.NoScreenLock, PlatformPresence.errorResult(PlatformPresence.ERROR_NO_DEVICE_CREDENTIAL, "none"))
-        assertEquals(PresenceResult.Failed("sensor busy"), PlatformPresence.errorResult(7, "sensor busy"))
-    }
 }

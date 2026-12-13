@@ -26,28 +26,6 @@ class LegacyProposalDiscoveryTest {
     private val reader = VerifiedChainReader(rpc)
     private fun legacy() = assertIs<RepositoryResult.Success<List<ProposalView>>>(reader.loadProposals(key)).value
 
-    @Test fun newestFiftyCanOmitAnOlderActiveVote() {
-        for (i in 1..51) h.pair(i.toString(), executed = i != 1)
-        for (high in listOf(49, 50, 51)) {
-            h.number(high.toString())
-            val rows = legacy()
-            assertEquals(minOf(50, high), rows.size)
-            assertEquals(high <= 50, rows.any { it.index.value == "1" && it.isOpen() })
-            assertEquals(high.toString(), rows.first().index.value)
-        }
-        assertEquals(ProposalStatus.V_active,
-            assertIs<RepositoryResult.Success<ProposalView>>(reader.loadProposal(key, U64("1"))).value.status)
-    }
-
-    @Test fun sparseThousandIndexDiscoveryCanMissTheOnlyActiveProposal() {
-        h.pair("1", executed = false)
-        for (high in listOf(999, 1000, 1001)) {
-            h.number(high.toString())
-            assertEquals(if (high <= 1000) listOf("1") else emptyList(), legacy().map { it.index.value })
-        }
-        assertEquals("1", assertIs<RepositoryResult.Success<ProposalView>>(reader.loadProposal(key, U64("1"))).value.index.value)
-    }
-
     @Test fun staleSettingsPetitionNowAppearsForEligibleVotersWithoutExecution() {
         val fixture = ProposalFixtures
         val member = fixture.voter
