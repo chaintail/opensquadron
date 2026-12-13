@@ -36,6 +36,20 @@ A [spending limit](https://github.com/Squads-Protocol/v4/blob/main/programs/squa
 
 For example, imagine a two-hour delay. A payment was approved 45 minutes ago when a previously approved change takes effect. If that change shortens the delay to 30 minutes, the payment has already waited long enough. Someone with **Execute** can act as soon as the new setting applies.
 
+The [time lock test](../../packages/testkit/test/time-lock-change.test.ts) covers both shorter and longer delays on an already approved payment.
+
+## Can one squadron vote in another?
+
+A squadron can give the **vault address** of another squadron the **Vote** permission. The vault casts one vote. Its individual members gain no personal voting rights in the other squadron.
+
+In the [local Squads program test](../../packages/testkit/test/nested-vote.test.ts), a treasury needs two approvals for a payment. One person votes directly. A committee has the second vote through its vault.
+
+1. Two committee members approve a proposal to cast that vote. Their committee waits one minute before executing it.
+2. The treasury records the committee vault’s vote. This reaches the payment threshold and starts the treasury’s own two-minute wait.
+3. An executor still has to carry out the treasury payment after the wait. Executing the committee vote sends no payment.
+
+This example demonstrates the protocol in a simulator. OpenSquadron does not yet provide a dedicated flow to cast this kind of vote. Avoid arrangements where either group needs the other to reach its own threshold.
+
 ## When the result is unclear
 
 If the wallet closes or the connection drops after you sign, check the original proposal and its Activity record before doing anything again. If providers disagree or the status is unavailable, restore the connection in **Settings** and refresh. A missing response cannot tell you whether your action landed.
