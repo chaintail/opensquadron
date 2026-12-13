@@ -14,7 +14,7 @@ import {
 } from "@opensquadron/ui-web";
 import { useWallet } from "@solana/wallet-adapter-react";
 import { IdentityControl, Link, ReadErrorText, explorerUrl, isRpcFailure, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
-import { usePositions, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
+import { usePositions, useDecisionProposals, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
 import { compare, divide } from "@opensquadron/risk";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { ProposalNotice, useReceipt } from "../hedge/Outcome.tsx";
@@ -482,7 +482,11 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const wallet = useWallet();
   const squadron = useSquadron({ multisig });
   const positions = usePositions({ multisig });
-  const proposals = useProposals({ multisig });
+  // An unsettled request also needs the executed instruction that opened or closed it.
+  const needsHistory = !!positions.data?.some(p => p.pending && p.pending.state !== "filled");
+  const decisions = useDecisionProposals({ multisig }, { enabled: !!positions.data?.length && !needsHistory });
+  const archive = useProposals({ multisig }, { enabled: needsHistory });
+  const proposals = needsHistory ? archive : decisions;
   const markets = useVenueMarkets({});
   const jupiter = useVenueStatus({ venue: "jupiter" });
   const percolator = useVenueStatus({ venue: "percolator" });

@@ -158,7 +158,9 @@ export interface BuildInput {
 
 export const positionKey = (p: PerpPosition) => [p.venue, p.account, p.symbol, p.side].join("/");
 export function rowView(p: PerpPosition, input: BuildInput): RowView {
-  const active = input.proposals.find(r => !r.stale && ["draft", "active", "approved"].includes(r.status) &&
+  // A settings change stops more votes, but a previously approved vault close can still execute.
+  const active = input.proposals.find(r => (r.status === "approved" ? r.kind !== "config" || !r.stale
+    : !r.stale && (r.status === "draft" || r.status === "active")) &&
     r.actions.some(a => a.kind === "perp.close" && a.account === p.account && a.venue === p.venue &&
       a.market === p.symbol && a.side === p.side));
   const settlement: Pick<Settlement, "state"> = p.pending ?? { state: "filled" };
