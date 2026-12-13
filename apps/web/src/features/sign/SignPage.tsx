@@ -12,6 +12,7 @@ import {
   age, Button, CountdownChip, FlightStrip, Formation, KitStyles, SettlementChip, SourceChip, Tag, ToneTag,
 } from "@opensquadron/ui-web";
 import { chainLocked, executionBlock, needsYou, stripState } from "../proposals/model.ts";
+import { previousAgents } from "../../data/live/agentAuthority.ts";
 import { errorMessage, explorerUrl, IdentityControl, navigate, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposal, useSettlement, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
@@ -113,6 +114,7 @@ function PageSkeleton() {
 }
 
 function kindWord(p: ProposalView): string {
+  if (p.kind === "batch") return "Batch";
   if (p.kind === "config") return "Settings change";
   const kinds = new Set(p.actions.map((a) => a.kind));
   if (kinds.has("perp.close")) return "Close";
@@ -146,7 +148,7 @@ function Strip({ p, squadron, keyAddr, now, settlement }: { p: ProposalView; squ
       vault={p.vaultIndex !== undefined ? `Vault ${p.vaultIndex}` : undefined}
       agent={agent ? (agent.label ?? "Agent") : undefined}
       age={age(Math.max(0, now - p.statusAt))}
-      title={summaryOf(p.actions)}
+      title={p.kind === "batch" ? "Review batch items" : summaryOf(p.actions)}
       amount={amount ?? undefined}
       checks={p.stale ? [<Tag key="stale" id="stale" />] : undefined}
       end={end}
@@ -157,6 +159,7 @@ function Strip({ p, squadron, keyAddr, now, settlement }: { p: ProposalView; squ
 
 function Dock({ p, squadron, keyAddr, open, now }: { p: ProposalView; squadron?: SquadronSnapshot; keyAddr: Address | null; open: (a: SheetAction) => void; now: number }) {
   const { identity } = useIdentity();
+  const { settings } = useSettings();
   if (identity.mode !== "wallet" || !keyAddr) {
     return (
       <div className="sg-dock" data-testid="sign-dock">
@@ -166,11 +169,28 @@ function Dock({ p, squadron, keyAddr, open, now }: { p: ProposalView; squadron?:
     );
   }
   if (!p.read.match) return <StatusBlock wrap>Endpoints disagree. Nothing to sign.</StatusBlock>;
-  if (p.kind === "batch") return <StatusBlock wrap>Batch signing is unavailable here.</StatusBlock>;
   const member = squadron?.members.find((m) => m.key === keyAddr);
   const voter = member?.vote ?? false;
   const executor = member?.execute ?? false;
   const go = (a: SheetAction) => () => open(a);
+  if (p.kind === "batch") {
+    if (p.status === "cancelled") return <StatusBlock wrap>Batch cancelled. Earlier items may have executed.</StatusBlock>;
+    if (p.status === "executed") return <StatusBlock wrap>All batch items executed.</StatusBlock>;
+    if (p.status === "rejected") return <StatusBlock wrap>Batch rejected.</StatusBlock>;
+    if (p.status !== "active" && p.status !== "approved") return <StatusBlock wrap>Voting is closed.</StatusBlock>;
+    if (!voter || member?.kind !== "human" ||
+        previousAgents({ multisig: p.multisig, network: settings.network }).includes(keyAddr)) {
+      return <StatusBlock wrap>Only a human voting member can reject or cancel this batch.</StatusBlock>;
+    }
+    if (p.status === "active" && p.stale) return <StatusBlock wrap>Settings changed. Voting is closed.</StatusBlock>;
+    const cancel = p.status === "approved";
+    if ((cancel ? p.cancelled : p.rejected).includes(keyAddr)) return <StatusBlock wrap>You already voted to {cancel ? "cancel" : "reject"}.</StatusBlock>;
+    return <div className="sg-dock" data-testid="sign-dock">
+      <Button tone="secondary" wide onClick={go(cancel ? "cancel" : "reject")} testId={cancel ? "sign-cancel" : "sign-reject"}>
+        {cancel ? "Vote to cancel" : "Reject batch"}
+      </Button>
+    </div>;
+  }
   if (p.status === "active") {
     if (p.stale) return <StatusBlock wrap>Settings changed. Voting is closed.</StatusBlock>;
     if (p.rejected.includes(keyAddr)) return <StatusBlock wrap>You voted to reject.</StatusBlock>;
@@ -406,6 +426,9 @@ function SheetFlow({ stack, multisig, index, action, open, projection, snapshot,
   useLayoutEffect(() => {
     active.current = { scope, read: reviewRead };
     grantGuard.current = (read) => {
+      if (read.txKind === "batch") {
+        return { known: (snapshot?.members ?? []).filter(m => m.kind === "agent").map(m => m.key), reviewed: false };
+      }
       if (!authority) return null;
       const permit = accepted.current;
       return {

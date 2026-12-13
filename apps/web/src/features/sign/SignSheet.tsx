@@ -445,7 +445,9 @@ export function SignSheet(props: SignSheetProps) {
   const coarse = useCoarsePointer();
   const read: SigningRead | undefined = "read" in phase ? phase.read : undefined;
   const actions = read?.actions ?? projection?.actions ?? [];
-  const summary = actions.length ? summaryOf(actions) : undefined;
+  const batch = read?.batch;
+  const summary = batch ? `Batch of ${batch.size} ${batch.size === 1 ? "item" : "items"}`
+    : actions.length ? summaryOf(actions) : undefined;
   const amount = actions.length ? amountOf(actions) : null;
   const vault = read ? read.vaultIndex : (projection?.vaultIndex ?? null);
   const earlier = !!props.earlier || !read || read.status !== projection?.status ||
@@ -495,14 +497,19 @@ export function SignSheet(props: SignSheetProps) {
   const payments = paymentReview(actions);
   const rows: [string, React.ReactNode][] = [];
   if (amount) rows.push([(payments?.lines.length ?? 0) > 1 ? "Transfer total" : "Amount", amount]);
-  if (vault !== null) rows.push(["From", `Vault ${vault}`]);
+  if (vault !== null) rows.push([batch ? "Batch vault" : "From", `Vault ${vault}`]);
+  if (batch && read) {
+    rows.push(["Progress", <span data-testid="s11-batch-progress">{batch.executed} of {batch.size} {batch.size === 1 ? "item" : "items"} executed</span>]);
+    rows.push(["Squadron", <KeyText value={read.multisig} full />]);
+    rows.push(["Proposed by", <KeyText value={batch.creator} full />]);
+  }
   if (read?.status === "approved" && (action === "cancel" || action === "execute")) {
     if (read.txKind === "config" && read.stale) rows.push(["Execution", "Blocked by a settings change"]);
     else if (read.executableAt !== undefined && read.executableAt <= 8_640_000_000_000_000) {
       rows.push(["Scheduled unlock", unlockDate(read.executableAt)]);
     }
   }
-  if (afterText) rows.push(["After your signature", afterText]);
+  if (afterText) rows.push([batch ? "If your vote lands" : "After your signature", afterText]);
 
   let body: React.ReactNode;
   if (!signer) {
@@ -540,9 +547,25 @@ export function SignSheet(props: SignSheetProps) {
             </StatusBlock>
           ) : null}
           {rows.length ? <KvRows rows={rows} testId="s11-rows" /> : <Skeleton kind="line" />}
-          {read ? <ActionList actions={read.actions} tokenPayments={read.tokenPayments} blocked={unknownBlock !== undefined} /> : null}
+          {batch && read ? (
+            <div className="sg-stack" data-testid="s11-batch-vote">
+              {action === "cancel" ? <>
+                <p className="sg-note os-t-body-small">
+                  This vote covers every remaining item. Completed items cannot be reversed.
+                  More items can run before enough cancellation votes land.
+                </p>
+                {!batch.needsResize ? <p className="sg-note os-t-caption">
+                  Your wallet pays the network fee. If the roster grows before confirmation, the program may also charge rent for extra account space.
+                </p> : null}
+              </> : action === "reject" ? (
+                <p className="sg-note os-t-body-small">
+                  You’re voting to reject the entire batch.{signer && read.approved.includes(signer.key) ? " This replaces your earlier approval." : ""}
+                </p>
+              ) : null}
+            </div>
+          ) : read ? <ActionList actions={read.actions} tokenPayments={read.tokenPayments} blocked={unknownBlock !== undefined} /> : null}
           {phase.p === "ready" && authority ? <AuthorityList review={authority} /> : null}
-          <SimulationTags projection={projection} earlier={earlier} action={action} executeChecked={phase.p === "ready"} />
+          {!batch && <SimulationTags projection={projection} earlier={earlier} action={action} executeChecked={phase.p === "ready"} />}
           {read ? <Warnings flags={flags} config={showExtraWarnings && read.txKind === "config"} contradicted={showExtraWarnings && contradicted} /> : null}
           {phase.p === "ready" && phase.storageNotice ? (
             <StatusBlock glyph="bang" wrap testId="s11-storage-fallback">

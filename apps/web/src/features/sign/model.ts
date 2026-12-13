@@ -41,6 +41,11 @@ export function resultWord(action: SheetAction, after?: SigningRead): string {
 export function cancelOutcome(read: SigningRead, key: Address): string {
   const votes = cancellationVotes(read.cancelled, read.members);
   const next = votes.length + (votes.includes(key) ? 0 : 1);
+  if (read.batch) {
+    return next >= read.threshold
+      ? `This vote would stop the remaining items if it lands next (${next} of ${read.threshold}).`
+      : `${next} of ${read.threshold} votes to cancel. The remaining items can still run.`;
+  }
   return next >= read.threshold
     ? `Cancels the proposal if your vote lands next (${next} of ${read.threshold}).`
     : `${next} of ${read.threshold} votes to cancel. A partial vote doesn’t pause execution.`;
@@ -59,6 +64,15 @@ export function rejectionReceipt(after?: SigningRead): string {
 
 export function cancellationReceipt(after?: SigningRead): string {
   if (!after) return "Vote confirmed. Current proposal status unavailable.";
+  if (after.batch) {
+    const { executed, size } = after.batch;
+    if (after.status === "executed") return `All ${size} items ran before the batch could be cancelled.`;
+    if (after.status === "cancelled") return `${executed} of ${size} items ran. Cancellation stopped the remaining ${size - executed}.`;
+    if (after.status === "approved") {
+      const votes = cancellationVotes(after.cancelled, after.members).length;
+      return `${votes} of ${after.threshold} votes to cancel. ${executed} of ${size} items have run. The batch can continue.`;
+    }
+  }
   if (after.status === "executed") return "The proposal executed before cancellation reached the threshold.";
   if (after.status === "cancelled") return "The cancellation threshold was reached.";
   const count = cancellationVotes(after.cancelled, after.members).length;
@@ -220,6 +234,18 @@ export function blockFor(action: SheetAction, read: SigningRead, key: Address, n
   const executor = read.executors.includes(key);
   if (read.status === "executed") return { kind: "closed", text: CLOSED.executed };
   if (read.status === "rejected" || read.status === "cancelled") return { kind: "closed", text: CLOSED.ended };
+  if (read.txKind === "batch") {
+    if (action !== "cancel" && action !== "reject") {
+      return { kind: "closed", text: "Only rejection and cancellation votes are available for batches." };
+    }
+    const batch = read.batch;
+    if (!batch || !batch.size || batch.executed >= batch.size || (action === "reject" && batch.executed !== 0)) {
+      return { kind: "closed", text: "No remaining batch items could be confirmed. Refresh the proposal." };
+    }
+    if (action === "cancel" && voter && read.status === "approved" && !read.cancelled.includes(key) && batch.needsResize) {
+      return { kind: "closed", text: "This vote would need extra account space and could charge your wallet rent. OpenSquadron cannot cap that cost. Review it in another Squads client." };
+    }
+  }
   switch (action) {
     case "approve":
     case "reject": {
@@ -346,6 +372,16 @@ export function sameShown(action: SheetAction, a: SigningRead, b: SigningRead): 
   if ((action === "approve" || action === "approveAndExecute") && JSON.stringify(a.approved) !== JSON.stringify(b.approved)) return false;
   if (action === "reject" && (a.rejectCutoff !== b.rejectCutoff || JSON.stringify(a.rejected) !== JSON.stringify(b.rejected))) return false;
   if ((action === "execute" || action === "cancel") && JSON.stringify(a.cancelled) !== JSON.stringify(b.cancelled)) return false;
+  if (a.txKind === "batch" || b.txKind === "batch") {
+    if (!a.batch || !b.batch || a.txKind !== b.txKind || a.batch.size !== b.batch.size ||
+        a.batch.executed !== b.batch.executed || a.batch.creator !== b.batch.creator ||
+        a.batch.needsResize !== b.batch.needsResize) return false;
+    const older = a.batch.reviewed, newer = b.batch.reviewed;
+    if (!older.match || !newer.match || older.accounts.length !== 3 || newer.accounts.length !== 3 ||
+        JSON.stringify(older.endpoints) !== JSON.stringify(newer.endpoints) ||
+        older.accounts.some((row, i) => row.address !== newer.accounts[i]!.address ||
+          row.dataHash !== newer.accounts[i]!.dataHash || row.slot > newer.accounts[i]!.slot)) return false;
+  }
   if (a.txKind === "config" && JSON.stringify([a.configActions, a.initiators]) !==
       JSON.stringify([b.configActions, b.initiators])) return false;
   if ((a.tokenPayments || b.tokenPayments) && isApprovalOrExecute(action)) {

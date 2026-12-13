@@ -15,8 +15,9 @@
 import type { AddressLookupTableAccount } from "@solana/web3.js";
 import type {
   AccountInfo, Address, ConfigAction, DecodedAction, OuterPrelude, PreparedTx, ProposalStatus, ReadOptions, Rpc, RiskFlag, Sig, SignatureStatus,
-  SpendingLimitView, SquadronSnapshot, U64,
+  SpendingLimitView, SquadronSnapshot, U64, VerifiedRead,
 } from "@opensquadron/contracts";
+import { VerifiedReadSchema, verifiedDataHash } from "@opensquadron/contracts";
 import { signingLookupTable } from "@opensquadron/solana";
 import type { BlockhashExpiryDecision, ClockRead } from "@opensquadron/solana";
 import {
@@ -31,6 +32,9 @@ import {
 } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients, BroadcastStats as SharedBroadcastStats } from "../../data/live/broadcast.ts";
 import {
+  batchCancellationNeedsResize,
+  BatchCancellationResizeRequired,
+  prepareBatchStopVote,
   createSquadsConfigBuilders,
   createSquadsWriteBuilders,
   decodeSquadsAccount,
@@ -39,7 +43,7 @@ import {
   squadronSnapshot,
   TimeLockNotReleased,
 } from "@opensquadron/squads";
-import { decodeTransactionAccount, proposalPda, transactionPda, vaultPda } from "@opensquadron/txcheck";
+import { decodeBatchStopAccount, isBatchAccount, decodeTransactionAccount, proposalPda, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import type { TransactionAccount } from "@opensquadron/txcheck";
 import type { TokenPayments } from "./tokenPayments.ts";
 import type { StoredSwap } from "./swap.ts";
@@ -90,7 +94,9 @@ export interface SigningRead {
   slot: number;
   multisig: Address;
   index: U64;
-  txKind: "vault" | "config";
+  txKind: "vault" | "config" | "batch";
+  /** A protective vote targets only the parent. Child messages are never imported into signing. */
+  batch?: { size: number; executed: number; creator: Address; needsResize: boolean; reviewed: VerifiedRead };
   status: ProposalStatus;
   stale: boolean;
   statusAt: number;
@@ -337,7 +343,8 @@ export function createSignEngine({
       throw new Error("The endpoints answered for other accounts");
     }
     const minContextSlot = Math.min(...result.read.accounts.map((a) => a.slot));
-    const tx = decodeTransactionAccount(bytes(tInfo));
+    const raw = bytes(tInfo);
+    const tx = isBatchAccount(raw) ? decodeBatchStopAccount(raw) : decodeTransactionAccount(raw);
     if (tx.multisig !== multisig || tx.index !== i) throw new Error("The transaction account belongs to another proposal");
     // A config proposal reads in the squadron's spending limits: removing a member or a limit is
     // worded from them. Both endpoints enumerate and read them; a mismatch stops everything, and
@@ -368,13 +375,38 @@ export function createSignEngine({
       // Each table: the account read for its own address, owned by the lookup-table program, active.
       tables = lookups.map((address, k) => signingLookupTable(t.accounts[k], address));
     }
-    const shown = await decode(tx, tables, { transaction: tInfo, snapshot, rpc, endpoints, minContextSlot, spendingLimitsVerified });
+    let batch: SigningRead["batch"];
+    if (tx.kind === "batch") {
+      // Bind the displayed counts to the same three addresses, bytes and read receipts the
+      // builder checks again around simulation. The parent is all a stop vote can affect.
+      const header = decodeSquadsAccount(tInfo, "Batch");
+      const reviewed = VerifiedReadSchema.parse(result.read);
+      if (reviewed.accounts.length !== 3 || result.accounts.length !== 3 ||
+          new Set(reviewed.endpoints.map(url => new URL(url).hostname.toLowerCase().replace(/\.$/, ""))).size !== 2 ||
+          header.size !== tx.size || header.executedTransactionIndex !== tx.executed ||
+          header.vaultIndex !== tx.vaultIndex || i > BigInt(snapshot.transactionIndex) ||
+          (tx.size > 0 && (status.status === "executed") !== (tx.executed === tx.size))) {
+        throw new Error("The batch progress could not be verified. Refresh the proposal.");
+      }
+      for (const [n, info] of [mInfo, pInfo, tInfo].entries()) {
+        const evidence = reviewed.accounts[n]!;
+        if (info.address !== evidence.address || info.slot !== evidence.slot || evidence.dataHash !== await verifiedDataHash(bytes(info))) {
+          throw new Error("The batch receipt changed. Refresh the proposal.");
+        }
+      }
+      batch = {
+        size: tx.size, executed: tx.executed, creator: tx.creator, reviewed,
+        needsResize: batchCancellationNeedsResize(bytes(pInfo).length, snapshot.members.length),
+      };
+    }
+    const shown: DecodedPayload = tx.kind === "batch" ? { actions: [], flags: [] }
+      : await decode(tx, tables, { transaction: tInfo, snapshot, rpc, endpoints, minContextSlot, spendingLimitsVerified });
     // The Clock changes every slot, so it is read from both endpoints under the Clock rule rather
     // than byte for byte; the earlier of the two times is used, so a countdown never ends early.
     const clockRead = await rpc.readClock({ minContextSlot });
     if (!sameEndpoints(clockRead.read.endpoints, endpoints)) throw new Error("The Clock was read from another pair of endpoints");
     if (!clockRead.clock) return { kind: "mismatch", endpoints };
-    const vaultIndex = tx.kind === "vault" ? tx.vaultIndex : null;
+    const vaultIndex = tx.kind === "config" ? null : tx.vaultIndex;
     return {
       kind: "read",
       endpoints,
@@ -382,6 +414,7 @@ export function createSignEngine({
       multisig,
       index,
       txKind: tx.kind,
+      ...(batch ? { batch } : {}),
       ...status,
       members: snapshot.members.map(m => m.key),
       ...(tx.kind === "config" ? { initiators: snapshot.members.filter(m => m.initiate).map(m => m.key) } : {}),
@@ -399,15 +432,22 @@ export function createSignEngine({
       ...(shown.swap ? { swap: shown.swap } : {}),
       ...(shown.tokenPayments ? { tokenPayments: shown.tokenPayments } : {}),
       payload: tx.payload,
-      transactionAccount: bytes(tInfo),
+      transactionAccount: raw,
       chainNow: clockRead.clock.unixTimestamp * 1000,
       readAt: now(),
     };
   }
 
   async function prepare(action: SheetAction, r: SigningRead, member: Address): Promise<PreparedTx> {
-    const builders = r.txKind === "vault" ? createSquadsWriteBuilders(rpc) : createSquadsConfigBuilders(rpc, readers);
     try {
+      if (r.txKind === "batch") {
+        if ((action !== "reject" && action !== "cancel") || !r.batch) {
+          throw new Error("Only rejection and cancellation votes are available for batches.");
+        }
+        return await prepareBatchStopVote(rpc, { multisig: r.multisig, index: r.index, member,
+          vote: action, reviewed: r.batch.reviewed });
+      }
+      const builders = r.txKind === "vault" ? createSquadsWriteBuilders(rpc) : createSquadsConfigBuilders(rpc, readers);
       if (r.swap && action !== "reject" && action !== "cancel") await r.swap.simulate(member);
       if (action === "execute") {
         const outer = r.txKind === "vault" ? await prelude?.(r) : undefined;
@@ -502,6 +542,9 @@ export function createSignEngine({
 
 /** Maps a builder failure to what the sheet shows. */
 export function classify(e: unknown): PrepareFailure {
+  if (e instanceof BatchCancellationResizeRequired) return {
+    kind: "error", message: "This cancellation could also charge your wallet for extra account space. Review the rent cost before continuing in another Squads client.",
+  };
   if (e instanceof TimeLockNotReleased) return { kind: "locked", releaseAt: Number(BigInt(e.releaseTime)) * 1000 };
   const text = message(e);
   if (/two independent endpoints must agree|did not match/i.test(text)) return { kind: "mismatch" };
