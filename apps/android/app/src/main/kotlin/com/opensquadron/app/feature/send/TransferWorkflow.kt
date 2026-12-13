@@ -169,6 +169,17 @@ internal class TransferWorkflow(
         ensureTransfer(active(scope) && rpc.pair == scope.endpoints, "Wallet, squadron or providers changed. Reopen Send.")
     }
 
+    /** A request may copy fields only into the live manual form. This check receives no
+     * request data, so an untrusted string cannot select a provider, mint or account to fetch. */
+    suspend fun recheckPayment(scope: SendScope, reload: suspend () -> SendBalances): SendBalances {
+        requireScope(scope)
+        available(scope.multisig.value)
+        val latest = reload()
+        available(scope.multisig.value)
+        requireScope(scope)
+        return latest
+    }
+
     suspend fun preview(
         draft: TransferDraft,
         minSlot: Long,
