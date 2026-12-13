@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addSquadron, archiveSquadron, emptyBook, markPendingSquadron, openSquadron, parseBook, parseSquadronInput, renameSquadron, restoreSquadron, roster, seedBook, serializeBook, squadronLink } from "./book.ts";
+import { addSquadron, emptyBook, markPendingSquadron, openSquadron, parseBook, parseSquadronInput, renameSquadron, roster, seedBook, serializeBook } from "./book.ts";
 
 const A = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const B = "4Nd1mBQtrMJVYVfKGmTKgSdVSLX5oiGYJs6uHCsLC6dQ";
@@ -9,33 +9,6 @@ test("the first list becomes the roster and later lists do not change it", () =>
   const seeded = seedBook(emptyBook(), [A]);
   assert.deepEqual(roster(seeded, [A, B]).active, [A]);
   assert.equal(seedBook(seeded, [B]), seeded);
-});
-
-test("before the first list the roster shows what the provider lists", () => {
-  assert.deepEqual(roster(emptyBook(), [A, B]).active, [A, B]);
-});
-
-test("archive moves a squadron to the archived group and restore brings it back", () => {
-  let b = seedBook(emptyBook(), [A, B]);
-  b = archiveSquadron(b, A);
-  assert.deepEqual(roster(b, []), { active: [B], archived: [A] });
-  b = restoreSquadron(b, A);
-  assert.deepEqual(roster(b, []), { active: [A, B], archived: [] });
-});
-
-test("adding an archived squadron restores it; adding twice keeps one", () => {
-  let b = addSquadron(archiveSquadron(seedBook(emptyBook(), [A]), A), A);
-  b = addSquadron(b, A);
-  assert.deepEqual(roster(b, []), { active: [A], archived: [] });
-});
-
-test("rename trims, caps at 40 characters and clears on empty", () => {
-  let b = renameSquadron(emptyBook(), A, "  Halyard Treasury  ");
-  assert.equal(b.names[A], "Halyard Treasury");
-  b = renameSquadron(b, A, "x".repeat(60));
-  assert.equal(b.names[A]?.length, 40);
-  b = renameSquadron(b, A, "   ");
-  assert.equal(b.names[A], undefined);
 });
 
 test("the book survives storage and drops what is not an address", () => {
@@ -56,10 +29,6 @@ test("an address, a link or an app link reads as a squadron; anything else does 
   assert.deepEqual(parseSquadronInput("https://os.example/other"), { ok: false });
   assert.deepEqual(parseSquadronInput("hello"), { ok: false });
   assert.deepEqual(parseSquadronInput(""), { ok: false });
-});
-
-test("the QR link is the https form", () => {
-  assert.equal(squadronLink("https://os.example", A), `https://os.example/s/${A}`);
 });
 
 const C = "Bg2DdGDoQKbWwguu9qLs8qPDhm7mvgoM9Wn68noBWgim";

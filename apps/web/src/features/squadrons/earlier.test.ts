@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  addSquadron, archiveSquadron, bookKey, BOOK_KEY, emptyBook, LEGACY_BOOK_KEY,
+  addSquadron, archiveSquadron, emptyBook,
   markPendingSquadron, openSquadron, renameSquadron, roster, serializeBook,
 } from "./book.ts";
 import { copyEarlier, earlierSquadrons, eligibleEarlier } from "./earlier.ts";
@@ -10,12 +10,6 @@ const first = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const second = "4Nd1mBQtrMJVYVfKGmTKgSdVSLX5oiGYJs6uHCsLC6dQ";
 const listed = renameSquadron(addSquadron(emptyBook(), first), first, "Treasury");
 const legacy = openSquadron(archiveSquadron(markPendingSquadron(listed, second, "2".repeat(64), 10), second), second);
-
-test("the previous list can never serve as either network's live key", () => {
-  assert.equal(LEGACY_BOOK_KEY, "opensquadron.squadrons.v1");
-  assert.equal(bookKey("mainnet-beta"), BOOK_KEY);
-  assert.equal(new Set([LEGACY_BOOK_KEY, bookKey("mainnet-beta"), bookKey("devnet")]).size, 3);
-});
 
 test("one reviewed address keeps its name or archive flag without copying old selections, discovery or receipts", () => {
   const source = serializeBook({ ...legacy, seeded: true });

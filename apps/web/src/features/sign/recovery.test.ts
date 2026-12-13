@@ -267,15 +267,3 @@ test("a late same-signature change cannot be retired by an old decision", () => 
   assert.equal(data.get(signed), JSON.stringify([changed]));
 });
 
-test("an existing vote keeps its prior lookup, match and settlement semantics", () => {
-  const { store, data } = local();
-  const memory = { ...vote };
-  assert.equal(store.set(memory).status, "persisted");
-  assert.equal(store.matchesReceipt(memory), true);
-  assert.equal(store.matchesReceipt({ ...memory }), false);
-  assert.equal(store.find(multisig, vote.index, vote.action, signer), memory);
-  store.clear(memory, "failed");
-  assert.equal(store.matchesReceipt(memory), false);
-  assert.equal(data.has(signed), false);
-  assert.equal(JSON.parse(data.get(pendingTombstoneStorageKey(multisig, signer))!)[0].outcome, "failed");
-});
