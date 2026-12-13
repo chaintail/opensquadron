@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as sdk from "@sqds/multisig";
 import { PublicKey } from "@solana/web3.js";
 import { decodeSquadsAccount, proposalPda, transactionPda } from "@opensquadron/squads";
-import { batchPage } from "../api/batch.ts";
+import { batchPage, batchVersion } from "../api/batch.ts";
 import { context, lookupFixture, LIVE_INDEX as index, LIVE_MULTISIG as multisig, testSource } from "./testsupport/source.ts";
 
 function setup(size = 7, executed = 3) {
@@ -158,4 +158,56 @@ test("the selected batch and its child page require the same pair of verified pr
     return value;
   };
   await assert.rejects(batchPage(data.provider, view, 1, context().signal), { code: "ENDPOINT_MISMATCH" });
+});
+test("only an absent child carries the matching public parent version and no endpoint details", async () => {
+  const data = setup();
+  const read = data.rpc.readVerified.bind(data.rpc);
+  data.rpc.readVerified = async (...args) => {
+    const result = await read(...args);
+    result.read.endpoints = ["https://rpc-a.test/private?key=opaque-a", "https://rpc-b.test/private?key=opaque-b"];
+    return result;
+  };
+  const p = await data.load();
+  const before = batchVersion(p);
+  assert.ok(before);
+  data.store.delete(data.item(6));
+  const page = () => batchPage(data.provider, p, 6, context().signal);
+  const missing = (version: string) => (error: unknown) => {
+    assert.ok(error instanceof Error && "code" in error && error.code === "NOT_FOUND");
+    assert.ok("batchVersion" in error && error.batchVersion === version);
+    assert.equal(Object.prototype.propertyIsEnumerable.call(error, "batchVersion"), false);
+    assert.doesNotMatch([error.message, JSON.stringify(error), String(error.batchVersion)].join(" "), /rpc-|https|private|opaque/);
+    return true;
+  };
+  await assert.rejects(page(), missing(before));
+  data.update({ executedTransactionIndex: 4 });
+  const after = batchVersion(await data.load());
+  assert.ok(after && before !== after);
+  // An item failure arrives before batchPage can compare its returned header.
+  // It must never vouch for the old proposal still on screen.
+  await assert.rejects(page(), missing(after));
+  data.store.delete(p.pdas.proposal);
+  await assert.rejects(page(), error => error instanceof Error && !("batchVersion" in error));
+});
+
+test("a missing child with an old absence receipt or changed parent evidence has no voting marker", async () => {
+  for (const problem of ["old", "changed", "duplicate"] as const) {
+    const data = setup();
+    const p = await data.load();
+    const key = data.item(6);
+    data.store.delete(key);
+    const read = data.rpc.readVerified.bind(data.rpc);
+    data.rpc.readVerified = async (...args) => {
+      if (problem === "changed" && args[0].includes(key)) data.update({ executedTransactionIndex: 4 });
+      const result = await read(...args);
+      if (args[0].includes(key)) {
+        const receipt = result.read.accounts.find(a => a.address === key)!;
+        if (problem === "old") receipt.slot--;
+        if (problem === "duplicate") result.read.accounts.push({ ...receipt });
+      }
+      return result;
+    };
+    await assert.rejects(batchPage(data.provider, p, 6, context().signal), error =>
+      error instanceof Error && "code" in error && error.code === "INVALID_DATA" && !("batchVersion" in error));
+  }
 });
