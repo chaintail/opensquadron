@@ -1,10 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { shareReads, SolanaRpc } from "@opensquadron/solana";
 import { InterruptedReads } from "./interruptedReads.ts";
 import { AccountModuleError, rereadDelay, retryRead } from "./readError.ts";
 
 const decisions = ["opensquadron", "data", 1, "useProposals", {}, "decisions"];
+
+function displayTransport() {
+  const key = "11111111111111111111111111111111";
+  const hold = Promise.withResolvers<void>();
+  const started = Promise.withResolvers<void>();
+  let calls = 0;
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const { id, method } = JSON.parse(String(init?.body));
+    assert.equal(method, "getMultipleAccounts");
+    const slot = ++calls;
+    if (slot === 1) { started.resolve(); await hold.promise; }
+    const value = [{ owner: key, data: ["AQ==", "base64"], space: 1, lamports: slot, executable: false, rentEpoch: 0 }];
+    return Response.json({ id, jsonrpc: "2.0", result: { context: { slot }, value } });
+  };
+  const rpc = new SolanaRpc(["https://display.invalid"], { fetch, batchSize: 1, projectionReads: true });
+  const read = async () => (await rpc.getAccounts([key]))[0]!.slot;
+  return { read, hold, started, calls: () => calls };
+}
 
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -16,7 +35,7 @@ function setup() {
     offline = outage;
     return reads.notice(cache.getAll(), offline);
   }
-  const refresh = () => client.refetchQueries({ type: "active", predicate: q => reads.canRefresh(q) }, { cancelRefetch: false });
+  const refresh = () => reads.refresh(client);
   return { client, notice, refresh };
 }
 
@@ -96,4 +115,64 @@ test("a missing account module asks for a document reload instead of retrying th
   await refresh();
   assert.equal(attempts, 1);
   client.clear();
+});
+
+test("healthy visits keep transport sharing but a short reconnect and an explicit check both detach old answers", async () => {
+  const { client, notice, refresh } = setup();
+  const { hold, read, calls } = displayTransport();
+  shareReads();
+  try {
+    hold.resolve();
+    const query = new QueryObserver(client, { queryKey: decisions, initialData: 0, queryFn: read });
+    query.subscribe(() => {});
+    await query.refetch();
+    assert.equal(notice(false).mode, null);
+    assert.equal(await read(), 1);
+    assert.equal(notice(true).mode, "saved");
+    await refresh();
+    assert.equal(calls(), 1);
+    assert.equal(notice(false).mode, "refresh");
+    assert.equal(await read(), 2);
+    await refresh();
+    assert.equal(client.getQueryData(decisions), 3);
+    assert.equal(notice(false).mode, null);
+    assert.equal(await read(), 3);
+    assert.equal(calls(), 3);
+  } finally {
+    shareReads(false);
+    client.clear();
+  }
+});
+
+test("a pre-outage response cannot refill the shared answer or clear its warning after another early refresh", async () => {
+  const { client, notice, refresh } = setup();
+  const { hold, started, read, calls } = displayTransport();
+  const roster = ["opensquadron", "data", 1, "useSquadrons", {}];
+  shareReads();
+  try {
+    const active = new QueryObserver(client, { queryKey: decisions, initialData: 0, queryFn: read });
+    const idle = new QueryObserver(client, { queryKey: roster, initialData: 0, queryFn: read });
+    active.subscribe(() => {});
+    idle.subscribe(() => {});
+    const pending = active.refetch();
+    await started.promise;
+    notice(true);
+    assert.equal(notice(false).mode, "refresh");
+    await refresh();
+    assert.equal(client.getQueryData(roster), 2);
+    assert.equal(notice().mode, "checking");
+    hold.resolve();
+    await pending;
+    assert.equal(await read(), 2);
+    assert.deepEqual(notice(), { mode: "refresh", countPaused: true });
+    await refresh();
+    assert.equal(client.getQueryData(decisions), 3);
+    assert.equal(client.getQueryData(roster), 2);
+    assert.equal(calls(), 3);
+    assert.equal(notice().mode, null);
+  } finally {
+    hold.resolve();
+    shareReads(false);
+    client.clear();
+  }
 });

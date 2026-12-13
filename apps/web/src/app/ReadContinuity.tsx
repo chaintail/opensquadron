@@ -45,7 +45,7 @@ export function useReadContinuity() {
 
   function refresh() {
     if (appearsOffline()) return;
-    void client.refetchQueries({ type: "active", predicate: q => reads.canRefresh(q) }, { cancelRefetch: false });
+    void reads.refresh(client);
   }
   return { ...notice, refresh };
 }
