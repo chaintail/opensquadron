@@ -58,12 +58,15 @@ internal class BrowserTransfer private constructor(
             val instructions = packet.transfer(selected.address)
             val payments = readPayments(instructions, selected.address.value)
             val asset = payments.first().asset
-            val lines = if (asset is TransferAsset.Token) {
-                tokenLines(asset, payments, selected.address.value, accounts)
-            } else payments.map { TransferLine(it.destination, it.amount) }
-            val more = lines.drop(1).takeIf { it.isNotEmpty() }?.let {
-                if (lines.distinctBy { line -> line.recipient }.size == lines.size) AdditionalPayments(it)
-                else AdditionalPayments.importedRepeats(it, TransferProposal.sha256Hex(request))
+            val lines = resolvePayments(payments, selected.address.value, accounts)
+            val repeats = lines.distinctBy { it.recipient }.size < lines.size
+            val more = lines.drop(1).takeIf { it.isNotEmpty() }?.let { rest ->
+                when {
+                    rest.any { it.alternateAsset != null } ->
+                        AdditionalPayments.importedMixed(rest, TransferProposal.sha256Hex(request), repeats)
+                    repeats -> AdditionalPayments.importedRepeats(rest, TransferProposal.sha256Hex(request))
+                    else -> AdditionalPayments(rest)
+                }
             }
             val proposal = TransferProposal(
                 selected.multisig.value, (squad.transactionIndex.value.toBigInteger() + BigInteger.ONE).toString(),
@@ -87,6 +90,7 @@ internal class BrowserTransfer private constructor(
         /** Exactly one transfer or one idempotent ATA setup directly followed by a checked transfer per line. */
         private fun readPayments(instructions: List<TransactionInstruction>, vault: String): List<Payment> {
             val lines = mutableListOf<Payment>()
+            val mints = mutableMapOf<String, TransferAsset>()
             var offset = 0
             while (offset < instructions.size) {
                 enforce(lines.size < TransferProposal.MAX_RECIPIENTS, BrowserIssue.TooMany)
@@ -99,10 +103,8 @@ internal class BrowserTransfer private constructor(
                 val transfer = instructions[offset++]
                 val keys = transfer.accounts.map { it.pubkey }
                 val data = transfer.data
-                val first = lines.firstOrNull()?.asset
                 lines += when (transfer.programId) {
                     SquadsPda.SYSTEM_PROGRAM -> {
-                        enforce(first == null || first == TransferAsset.Sol, BrowserIssue.Mixed)
                         enforce(keys.size == 2 && data.size == 12 &&
                             data.take(4) == byteArrayOf(2, 0, 0, 0).toList(), BrowserIssue.Unsupported)
                         enforce(keys[0] == vault, BrowserIssue.Vault)
@@ -111,8 +113,14 @@ internal class BrowserTransfer private constructor(
                     in tokenPrograms -> {
                         enforce(data.size == 10 && data[0] == 12.toByte() && keys.size == 4, BrowserIssue.Unsupported)
                         val token = TransferAsset.Token(keys[1], data[9].toInt() and 255, transfer.programId, setup != null)
-                        enforce(first == null || (first is TransferAsset.Token &&
-                            token.copy(createRecipientAccount = first.createRecipientAccount) == first), BrowserIssue.Mixed)
+                        val unit = token.unit()
+                        enforce(mints.getOrPut(token.mint) { unit } == unit, BrowserIssue.Mixed)
+                        if (setup != null) {
+                            val owner = setup.accounts[2].pubkey
+                            enforce(setup.accounts.map { it.pubkey } == listOf(vault, keys[2], owner, token.mint,
+                                SquadsPda.SYSTEM_PROGRAM, token.program) &&
+                                token.associatedAddress(owner) == keys[2], BrowserIssue.Associated)
+                        }
                         enforce(keys[3] == vault && token.associatedAddress(vault) == keys[0], BrowserIssue.Vault)
                         Payment(token, keys[2], amountOf(data, 1), setup?.accounts?.get(2)?.pubkey)
                     }
@@ -122,25 +130,41 @@ internal class BrowserTransfer private constructor(
             return lines
         }
 
-        private suspend fun tokenLines(
-            token: TransferAsset.Token,
+        /** One paired read across token units. Resolve owners in the original instruction order. */
+        private suspend fun resolvePayments(
             payments: List<Payment>,
             vault: String,
             accounts: suspend (List<String>) -> List<AccountInfo?>,
         ): List<TransferLine> {
-            val destinations = payments.map { it.destination }.distinct()
-            val keys = listOf(token.associatedAddress(vault), token.mint) + destinations
+            val first = payments.first().asset.unit()
+            val groups = payments.groupBy { it.asset.unit() }
+            val keys = buildList {
+                for ((unit, lines) in groups) {
+                    if (unit !is TransferAsset.Token) continue
+                    add(unit.associatedAddress(vault))
+                    add(unit.mint)
+                    addAll(lines.map { it.destination }.distinct())
+                }
+            }
             enforce(keys.distinct().size == keys.size, BrowserIssue.Associated)
-            val observed = accounts(keys)
+            val observed = if (keys.isEmpty()) emptyList() else accounts(keys)
             enforce(observed.size == keys.size && observed.indices.all {
                 observed[it]?.address?.value == keys[it] || observed[it] == null
             }, BrowserIssue.Verification)
-            val mint = accountBytes(observed[1], token.program, 82)
-            enforce((mint[44].toInt() and 255) == token.decimals && mint[45] == 1.toByte(), BrowserIssue.Verification)
-            enforce(tokenOwner(observed[0], token) == vault, BrowserIssue.Verification)
+            val rows = keys.zip(observed).toMap()
+            for (unit in groups.keys.filterIsInstance<TransferAsset.Token>()) {
+                val mint = accountBytes(rows.getValue(unit.mint), unit.program, 82)
+                enforce((mint[44].toInt() and 255) == unit.decimals && mint[45] == 1.toByte(), BrowserIssue.Verification)
+                enforce(tokenOwner(rows.getValue(unit.associatedAddress(vault)), unit) == vault, BrowserIssue.Verification)
+            }
             val created = mutableMapOf<String, String>()
             return payments.map { line ->
-                val destination = observed[keys.indexOf(line.destination)]
+                val token = line.asset
+                val alternate = token.unit().takeIf { it != first }
+                if (token !is TransferAsset.Token) {
+                    return@map TransferLine(line.destination, line.amount, alternateAsset = alternate)
+                }
+                val destination = rows.getValue(line.destination)
                 val owner = when {
                     line.setupOwner != null -> {
                         enforce(destination == null && line.destination !in created, BrowserIssue.Associated)
@@ -151,7 +175,7 @@ internal class BrowserTransfer private constructor(
                     else -> created[line.destination] ?: throw BrowserRefusal(BrowserIssue.Associated)
                 }
                 enforce(token.associatedAddress(owner) == line.destination, BrowserIssue.Associated)
-                TransferLine(owner, line.amount, line.setupOwner != null)
+                TransferLine(owner, line.amount, line.setupOwner != null, alternate)
             }
         }
 
@@ -168,7 +192,7 @@ internal class BrowserTransfer private constructor(
             // Match native Send exactly. Other extensions and all extended mints stay unsupported.
             val immutableOwner = size == 165 && program == CreateBuilder.TOKEN_2022_PROGRAM && raw.size == 170 &&
                 raw.copyOfRange(165, 170).contentEquals(byteArrayOf(2, 7, 0, 0, 0))
-            enforce(raw.size == size || immutableOwner, BrowserIssue.Unsupported)
+            enforce(raw.size == size || immutableOwner, BrowserIssue.TokenExtension)
             return raw
         }
 
