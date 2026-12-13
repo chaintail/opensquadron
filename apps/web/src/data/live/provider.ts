@@ -1,6 +1,8 @@
+// Initialize the browser globals before any module that imports Squads decoders.
+import "./runtime.ts";
+import { isPending, readHistory } from "./proposalHistory.ts";
 import { readVaults } from "./vaultReads.ts";
 import { projectionRequest } from "./projection.ts";
-import "./runtime.ts";
 import {
   AddressSchema, ExactSchema, FindingSchema, PerpMarketSchema, PerpPositionSchema, RiskReportSchema,
   SettlementSchema, SettlementV14Schema, U64Schema, ValuedBalanceSchema,
@@ -10,7 +12,7 @@ import type {
   SettlementBaseline, SettlementV14, Sig, SquadronSnapshot, U64, ValuedBalance,
 } from "@opensquadron/contracts";
 import { SolanaRpc, decodeLookupTable } from "@opensquadron/solana";
-import { healthFindings, loadProposals, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
+import { healthFindings, loadSquadron, transactionPda } from "@opensquadron/squads";
 import { createVenueRegistry } from "@opensquadron/venues";
 import { decodeConfigTransaction, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import type { DataProvider, DataReadContext, DataReaders } from "../api/provider.ts";
@@ -136,8 +138,8 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
   if (options.rpcEndpoints && new URL(options.rpcEndpoints[0]).hostname === new URL(options.rpcEndpoints[1]).hostname) {
     throw new Error("Verification requires independent RPC hosts");
   }
-  const maxPages = options.maxProposalPages ?? 20;
-  if (!Number.isSafeInteger(maxPages) || maxPages < 1) throw new RangeError("Invalid proposal page bound");
+  const maxPages = options.maxProposalPages;
+  if (maxPages !== undefined && (!Number.isSafeInteger(maxPages) || maxPages < 1)) throw new RangeError("Invalid proposal page bound");
   const settlementRechecks = options.settlementRechecks ?? DEFAULT_SETTLEMENT_RECHECKS;
   if (!Number.isSafeInteger(settlementRechecks) || settlementRechecks < 0) throw new RangeError("Invalid settlement re-check bound");
   const settlementRecheckDelayMs = options.settlementRecheckDelayMs ?? DEFAULT_SETTLEMENT_RECHECK_DELAY_MS;
@@ -227,25 +229,24 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       }
       return { ...proposal, actions, flags };
     }
+    function decisions(multisig: Address) {
+      return once("decisions:" + multisig, () => readHistory({ multisig, rpc: proposalRpc, context, maxPages }, "decisions"));
+    }
     function proposals(multisig: Address): Promise<ProposalView[]> {
-      return once(`proposals:${multisig}`, async () => {
+      return once("proposals:" + multisig, async () => {
+        const rows = context.decisionsOnly ? await decisions(multisig)
+          : await readHistory({ multisig, rpc: proposalRpc, context, maxPages }, context.history ? "browse" : "complete");
         const result: ProposalView[] = [];
-        let beforeIndex: U64 | undefined;
-        for (let page = 0; page < maxPages; page++) {
+        for (const value of rows) {
           signal.throwIfAborted();
-          const values = await loadProposals(proposalRpc, multisig, { beforeIndex });
-          for (const value of values) result.push(await decode(value));
-          if (values.length < 50) return result;
-          beforeIndex = values.at(-1)!.index;
+          result.push(await decode(value));
         }
-        unavailable("Proposal page bound reached; narrow the imported account history");
+        return result;
       });
     }
     async function proposal(multisig: Address, index: U64) {
       AddressSchema.parse(multisig); U64Schema.parse(index);
-      if (!await rpc.getAccount(proposalPda(multisig, index))) throw new LiveDataError("NOT_FOUND", "Proposal not found");
-      const beforeIndex = BigInt(index) === 0xffff_ffff_ffff_ffffn ? undefined : (BigInt(index) + 1n).toString();
-      const values = await loadProposals(proposalRpc, multisig, { beforeIndex, limit: 1 });
+      const values = await readHistory({ multisig, rpc: proposalRpc, context }, { index });
       if (values[0]?.index !== index) throw new LiveDataError("NOT_FOUND", "Proposal not found");
       return decode(values[0]);
     }
@@ -278,7 +279,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     }
     async function projection(multisig: Address, monthlySpendUsd?: string) {
       if (monthlySpendUsd !== undefined) ExactSchema.parse(monthlySpendUsd);
-      const [s, b, { rows: p, times }, ps] = await Promise.all([snapshot(multisig), balances(multisig), positionRead(multisig), proposals(multisig)]);
+      const [s, b, { rows: p, times }, ps] = await Promise.all([snapshot(multisig), balances(multisig), positionRead(multisig), decisions(multisig)]);
       if (p.length && !options.venueBalances) unavailable("Complete venue account equity is required for NAV");
       const equity = options.venueBalances ? ValuedBalanceSchema.array().parse(await options.venueBalances(s, context, { rpc, positions: p, now: clock(), times })) : [];
       if (equity.some(row => row.holder === "vault" || !s.vaults.some(v => v.index === row.vaultIndex && v.address === row.owner))) throw new LiveDataError("INVALID_DATA", "Invalid venue equity attribution");
@@ -288,7 +289,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       const completed = clock();
       if (completed < now || completed - now > 60_000) unavailable("The treasury read expired. Refresh balances and positions.");
       const input: PortfolioInput = { snapshot: s, balances: [...b, ...equity], positions: p,
-        pendingCount: ps.filter(p => !p.stale && ["draft", "active", "approved"].includes(p.status)).length, now: completed,
+        pendingCount: ps.filter(isPending).length, now: completed,
         ...(monthlySpendUsd === undefined ? {} : { monthlySpendUsd }) };
       // The treasury projection values every row it gets: it sees the balances NAV counts.
       return portfolio(input, await options.treasury?.(valuedInput(input), context));
@@ -296,13 +297,22 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     return {
       async useSquadrons() {
         const addresses = typeof imported === "function" ? await imported(context) : imported;
-        return Promise.all([...new Set(addresses)].map(async multisig => {
-          const [s, ps] = await Promise.all([snapshot(multisig), proposals(multisig)]);
+        const list = [...new Set(addresses)];
+        const readOne = async (multisig: Address) => {
+          const [s, ps] = await Promise.all([snapshot(multisig), decisions(multisig)]);
           const health = healthFindings(s, { proposals: ps }, { now, endpoint: rpc.endpoint });
-          return { multisig, threshold: s.threshold, memberCount: s.members.length,
-            pendingCount: ps.filter(p => !p.stale && ["draft", "active", "approved"].includes(p.status)).length,
-            health: health.some(f => f.verdict === "stop") ? "danger" : health.some(f => f.verdict === "review") ? "warn" : "ok" };
-        }));
+          return { multisig, threshold: s.threshold, memberCount: s.members.length, pendingCount: ps.filter(isPending).length,
+            health: health.some(f => f.verdict === "stop") ? "danger" as const : health.some(f => f.verdict === "review") ? "warn" as const : "ok" as const };
+        };
+        if (!context.unavailableSquadron) return Promise.all(list.map(readOne));
+        const results = await Promise.allSettled(list.map(readOne));
+        signal.throwIfAborted();
+        const available = results.flatMap(row => row.status === "fulfilled" ? [row.value] : []);
+        if (!available.length && results[0]?.status === "rejected") throw results[0].reason;
+        for (const [i, row] of results.entries()) {
+          if (row.status === "rejected") context.unavailableSquadron(list[i]!);
+        }
+        return available;
       },
       useSquadron: ({ multisig }) => snapshot(multisig),
       useBalances: ({ multisig, vaultIndex }) => balances(multisig, vaultIndex),
@@ -346,7 +356,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         return SettlementSchema.parse(observed);
       },
       async useHealth({ multisig }) {
-        const [s, ps] = await Promise.all([snapshot(multisig), proposals(multisig)]);
+        const [s, ps] = await Promise.all([snapshot(multisig), decisions(multisig)]);
         return healthFindings(s, { proposals: ps }, { now, endpoint: rpc.endpoint });
       },
       async useIntel({ multisig, index }) {
