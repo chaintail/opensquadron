@@ -15,6 +15,7 @@ import type {
   PerpSymbol,
   Reading,
   Settlement,
+  SimulationResult,
   Sig,
   U64,
   VenueCapabilities,
@@ -43,6 +44,7 @@ import {
 import { scaled, ticksToUsd } from '../read/exact.ts';
 import {
   buildPositionsFromChain,
+  checkReturnToken,
   decodeArenaHeader,
   decodeGlobalConfiguration,
   decodeOrderbookHeader,
@@ -51,6 +53,8 @@ import {
   decodeTrader,
   divCeil,
   positionInitialMarginQuoteLots,
+  readWithdrawQueue,
+  requireFlatTrader,
   solvePhoenixLiquidationTicks,
 } from './accounts.ts';
 import type { ChainPerpAssetMapFull, ChainPerpMarketRisk, DecodedGlobalConfiguration, DecodedTrader } from './accounts.ts';
@@ -297,20 +301,16 @@ async function readVerifiedExchangeWith(
     PHOENIX_ATB_HEADER,
     ...extraAddresses,
   ]);
-  const [gcAcc, gtiAcc, atbAcc] = accounts;
+  return { exchange: exchangeFrom(accounts), extras: accounts.slice(3) };
+}
+
+function exchangeFrom([gcAcc, gtiAcc, atbAcc]: (AccountInfo | null)[]): VerifiedExchangeContext {
   if (!gcAcc || !gtiAcc || !atbAcc) throw new PhoenixWriteError('missingExchangeState', 'Phoenix exchange accounts are missing');
   const globalConfig = decodeGlobalConfiguration(gcAcc);
   assertGlobalPins(globalConfig);
   const gti = decodeArenaHeader(gtiAcc, 'gti');
   const atb = decodeArenaHeader(atbAcc, 'atb');
-  return {
-    exchange: {
-      globalConfig,
-      globalTraderIndex: gti.addresses,
-      activeTraderBuffer: atb.addresses,
-    },
-    extras: accounts.slice(3),
-  };
+  return { globalConfig, globalTraderIndex: gti.addresses, activeTraderBuffer: atb.addresses };
 }
 
 function finalizePlan(instructions: Ix[], e: BuildEnv, extra?: Pick<InnerPlan, 'priceBand' | 'memo'>): InnerPlan {
@@ -449,7 +449,7 @@ export async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]>
   return positionRead(c, vault, await c.rpc.getAccounts(positionKeys(vault)), false).positions;
 }
 
-async function positionSnapshot(c: Ctx, keys: Address[], minContextSlot = 0) {
+async function verifiedSnapshot(c: Ctx, keys: Address[], minContextSlot = 0) {
   const { accounts, read } = await c.rpc.readVerified(keys, { minContextSlot });
   if (!read.match || new URL(read.endpoints[0]).hostname === new URL(read.endpoints[1]).hostname) {
     throw new PhoenixWriteError('endpointMismatch', 'Independent RPC endpoints disagreed on Phoenix chain accounts');
@@ -483,7 +483,7 @@ async function positionSnapshot(c: Ctx, keys: Address[], minContextSlot = 0) {
  * use only the final, atomic read of the same trader plus its contributing markets. */
 export async function positionsWithEvidence(c: Ctx, vault: Address): Promise<PhoenixPositionRead> {
   const key = phoenixTraderAddress(vault, 0, 0);
-  const first = await positionSnapshot(c, [key]);
+  const first = await verifiedSnapshot(c, [key]);
   const initial = first.accounts[0];
   if (initial === null) return positionRead(c, vault, first.accounts, true);
   const trader = positionTrader(vault, initial);
@@ -494,7 +494,7 @@ export async function positionsWithEvidence(c: Ctx, vault: Address): Promise<Pho
     throw new PhoenixWriteError('unsupportedMarket', 'Unsupported or duplicate Phoenix position market');
   }
   const keys = [key, PHOENIX_PERP_ASSET_MAP, ...symbols.map(symbol => PHOENIX_MARKETS[symbol])];
-  const final = await positionSnapshot(c, keys, first.slot);
+  const final = await verifiedSnapshot(c, keys, first.slot);
   const current = final.accounts[0];
   if (!current || current.owner !== initial!.owner || current.dataB64 !== initial!.dataB64 ||
       final.endpoints.some((endpoint, i) => endpoint !== first.endpoints[i])) {
@@ -1169,6 +1169,86 @@ export const buildExit: NonNullable<PerpsVenue['buildExit']> = async (c, vault, 
     e,
   });
 };
+
+/** Exact, immediate path only. Displayed margin is an accounting value. It is
+ * never the source of the amount, and the submitter must still simulate both
+ * the vault instructions and the outer proposal before requesting a signature. */
+export interface PhoenixReturn {
+  readonly vault: Address;
+  readonly trader: Address;
+  readonly usdcAta: Address;
+  readonly phoenixAta: Address;
+  readonly createsPhoenixAta: boolean;
+  readonly slot: number;
+  readonly amount: U64;
+  readonly vaultUsdc: U64;
+  readonly withdrawalFee: U64;
+  readonly enqueuingFee: U64;
+  readonly plan: InnerPlan;
+}
+
+export async function buildPhoenixReturn(c: Ctx, e: BuildEnv, minContextSlot = 0): Promise<PhoenixReturn> {
+  checkBuildEnv(e);
+  const { vault } = e;
+  const traderPda = phoenixTraderAddress(vault, 0, 0);
+  const usdcAta = associatedTokenAddress(vault, PHOENIX_USDC_MINT);
+  const phoenixAta = associatedTokenAddress(vault, PHOENIX_CANONICAL_MINT);
+  const { accounts, slot } = await verifiedSnapshot(c, [
+    PHOENIX_GLOBAL_CONFIG, PHOENIX_GTI_HEADER, PHOENIX_ATB_HEADER, PHOENIX_WITHDRAW_QUEUE,
+    traderPda, usdcAta, phoenixAta,
+  ], minContextSlot);
+  const exchange = exchangeFrom(accounts);
+  const { globalConfig } = exchange;
+  if (globalConfig.quoteDecimals !== 6) throw new Error('Phoenix collateral precision changed.');
+  const [, , , queueAcc, traderAcc, usdcAcc, phxAcc] = accounts;
+  if (!traderAcc || !queueAcc || !usdcAcc || phxAcc === undefined) {
+    throw new Error('Check the Phoenix trader, withdrawal queue and vault USDC account before continuing.');
+  }
+  const trader = verifyTraderAccount(traderAcc, vault, TRADER_CAPABILITY.CAN_WITHDRAW);
+  requireFlatTrader(traderAcc, trader);
+  if (trader.lastDepositSlot + globalConfig.depositCooldownPeriodInSlots > BigInt(slot)) {
+    throw new Error('The Phoenix deposit cooldown is still active. Refresh after the cooldown.');
+  }
+  const amount = trader.quoteLotCollateral;
+  if (amount <= 0n) throw new Error('There is no positive Phoenix collateral to return.');
+  const queue = readWithdrawQueue(queueAcc);
+  if (queue.queued > 0n || amount > queue.remaining) {
+    throw new Error('Phoenix may queue this withdrawal. Check any pending withdrawals and retry when immediate settlement is available.');
+  }
+  const vaultUsdc = checkReturnToken(usdcAcc, usdcAta, vault, PHOENIX_USDC_MINT);
+  if (vaultUsdc + amount > 0xffff_ffff_ffff_ffffn) throw new Error('The vault token account cannot receive this amount.');
+  if (phxAcc && checkReturnToken(phxAcc, phoenixAta, vault, PHOENIX_CANONICAL_MINT) !== 0n) {
+    throw new Error('The vault already holds Phoenix tokens. Check any earlier withdrawals before continuing.');
+  }
+  const plan = assembleWithdrawPlan({
+    exchange, trader, usdcAtaAcc: usdcAcc, phoenixAtaAcc: phxAcc, traderPda, usdcAta, phoenixAta, amount, e,
+  });
+  return Object.freeze({
+    vault, trader: traderPda, usdcAta, phoenixAta, createsPhoenixAta: !phxAcc, slot, plan,
+    amount: amount.toString(), vaultUsdc: vaultUsdc.toString(),
+    withdrawalFee: queue.withdrawalFee.toString(), enqueuingFee: queue.enqueuingFee.toString(),
+  });
+}
+
+/** G-X1b checks the whole atomic exit. Configured withdrawal fees do not
+ * establish the amount redeemed. Only exact post-state supports this route. */
+export function checkPhoenixReturnSimulation(draft: PhoenixReturn, result: SimulationResult): U64 {
+  const { slot, accounts } = result;
+  if (result.err !== null || !Number.isSafeInteger(slot) || slot < draft.slot ||
+      accounts?.length !== 3 || accounts.some(a => !a || a.slot !== slot)) {
+    throw new Error('Could not verify immediate Phoenix settlement. Refresh and check for a queue or a changed balance.');
+  }
+  const [traderAcc, usdcAcc, phxAcc] = accounts;
+  const { vault } = draft;
+  const trader = verifyTraderAccount(traderAcc!, vault, TRADER_CAPABILITY.CAN_WITHDRAW);
+  requireFlatTrader(traderAcc!, trader);
+  if (trader.address !== draft.trader || trader.quoteLotCollateral !== 0n ||
+      checkReturnToken(phxAcc!, draft.phoenixAta, vault, PHOENIX_CANONICAL_MINT) !== 0n ||
+      checkReturnToken(usdcAcc!, draft.usdcAta, vault, PHOENIX_USDC_MINT) !== BigInt(draft.vaultUsdc) + BigInt(draft.amount)) {
+    throw new Error('The simulated withdrawal did not return the exact USDC amount to the vault.');
+  }
+  return draft.createsPhoenixAta ? phxAcc!.lamports : '0';
+}
 
 export const buildOuterPrelude: PerpsVenue['buildOuterPrelude'] = async () => ({
   instructions: [],

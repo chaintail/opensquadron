@@ -11,7 +11,7 @@ import {
 import { ASSET_MAP_SIZE } from '../read/chain.ts';
 import { scaled, ticksToUsd } from '../read/exact.ts';
 import { bytesEqual, decodeBase64Strict, readI56LE, readI64LE, readU64LE, viewOf } from './bytes.ts';
-import { ACCOUNT_DISCRIMINANTS, phoenixArenaAddress } from './wire.ts';
+import { ACCOUNT_DISCRIMINANTS, PHOENIX_WITHDRAW_QUEUE, TRADER_CAPABILITY, phoenixArenaAddress } from './wire.ts';
 
 const BPS = 10_000n;
 const MAX_HAWKEYE_LIQUIDATION_TICKS = 0xffff_ffffn;
@@ -208,6 +208,36 @@ export function decodeTrader(account: AccountInfo): DecodedTrader {
   };
 }
 
+/** Rise 0.12.1 Trader. A cold account has no entries in the active trader buffer.
+ * Do not approximate its off-account orders when HOT is set. Conditional orders
+ * and splines live outside the positions array, and unknown entries are not cash. */
+export function requireFlatTrader(account: AccountInfo, trader: DecodedTrader): void {
+  const data = requireBytes(account, PHOENIX_ETERNAL_PROGRAM_ID, TRADER_HEADER_LEN, 'Trader');
+  if (trader.lockedDepositQuoteLots > 0n) throw new Error('Phoenix margin is locked. Refresh after the lock ends.');
+  if ((trader.capabilityFlags & TRADER_CAPABILITY.HOT) || viewOf(data).getUint16(152, true) ||
+      data.subarray(200, 224).some(Boolean)) {
+    throw new Error('Check active and conditional orders on Phoenix before returning margin.');
+  }
+  if (trader.capabilityFlags & ~Object.values(TRADER_CAPABILITY).reduce((a, b) => a | b, 0)) {
+    throw new Error('Phoenix reported an unsupported trader state.');
+  }
+  if (readU64LE(data, 224) !== 0n) {
+    throw new Error('Close all positions and clear other collateral or pending entries on Phoenix first.');
+  }
+}
+
+/** Rise 0.12.1 WithdrawQueueHeader. Read the current budget without predicting
+ * future replenishment. A global queue is not evidence of an individual return. */
+export function readWithdrawQueue(account: AccountInfo) {
+  if (account.address !== PHOENIX_WITHDRAW_QUEUE) throw new Error('Unexpected Phoenix withdrawal queue.');
+  const data = requireBytes(account, PHOENIX_ETERNAL_PROGRAM_ID, 120, 'WithdrawQueue');
+  requireDiscriminator(data, ACCOUNT_DISCRIMINANTS.WITHDRAW_QUEUE_HEADER, 'WithdrawQueue');
+  const remaining = readU64LE(data, 32);
+  if (remaining > readU64LE(data, 24) || readU64LE(data, 48) > BigInt(account.slot) ||
+      readU64LE(data, 16) > BigInt(account.slot)) throw new Error('Invalid Phoenix withdrawal queue state.');
+  return { remaining, queued: readU64LE(data, 56), withdrawalFee: readU64LE(data, 64), enqueuingFee: readU64LE(data, 72) };
+}
+
 export interface DecodedOrderbookHeader {
   readonly address: Address;
   readonly marketStatus: number;
@@ -354,6 +384,22 @@ export function decodeSplTokenAccount(account: AccountInfo): DecodedSplTokenAcco
     delegatedAmount: hasDelegate ? readU64LE(data, 121) : 0n,
     initialized: data[108] === 1,
   };
+}
+
+export function checkReturnToken(account: AccountInfo, address: Address, vault: Address, mint: Address): bigint {
+  const token = decodeSplTokenAccount(account);
+  const data = requireBytes(account, TOKEN_PROGRAM_ID, 165, 'SplTokenAccount');
+  const v = viewOf(data);
+  if (account.address !== address || token.mint !== mint || !token.initialized || token.owner !== vault ||
+      v.getUint32(109, true) || v.getUint32(129, true)) {
+    throw new Error('The receiving token account is not the expected active vault account.');
+  }
+  // Check option tags as well as the raw allowance. An exhausted SPL approval
+  // clears the delegate option and delegated amount, not necessarily its bytes.
+  if (v.getUint32(72, true) || readU64LE(data, 121) !== 0n) {
+    throw new Error('A token approval is still present. Check account delegates before returning margin.');
+  }
+  return token.amount;
 }
 
 // ---- Exact BigInt Phoenix margin and liquidation calculations (matching Rise SDK margin/math + margin/liquidation) ----
