@@ -267,6 +267,7 @@ data class SignerInfo(
 data class RenderedAction(
     val action: DecodedAction,
     val description: Description,
+    val requested: List<RequestedField>? = null,
 )
 
 /**
@@ -761,7 +762,8 @@ object SignRules {
         renderer: WordingRenderer = WordingRenderer(),
     ): DecodedProposalSummary {
         val view = snapshot.proposal
-        val renderedActions = view.actions.map { original ->
+        val recorded = view.isRecordedSettings()
+        val renderedActions = if (recorded) snapshot.recordedSettings(renderer) else view.actions.map { original ->
             val action = original.forDisplay()
             RenderedAction(action, renderer.describe(action))
         }
@@ -778,9 +780,13 @@ object SignRules {
             status = view.status,
             stale = view.stale,
             vaultIndex = view.vaultIndex,
-            summaryTitle = summaryOf(view.actions, renderer),
-            amountDisplay = amountOf(view.actions),
-            fromDisplay = view.vaultIndex?.let { "Vault $it" },
+            summaryTitle = when {
+                !recorded -> summaryOf(view.actions, renderer)
+                renderedActions.isEmpty() -> "Settings details unavailable"
+                else -> "Original settings request"
+            },
+            amountDisplay = if (recorded) null else amountOf(view.actions),
+            fromDisplay = if (recorded) null else view.vaultIndex?.let { "Vault $it" },
             actions = renderedActions,
             flags = mergedFlags(view.flags, projection?.flags),
             preApprovalSimulation = view.simulation ?: projection?.simulation,
