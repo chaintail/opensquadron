@@ -134,6 +134,64 @@ test("Assets and discovery during a second treasury outage", async ({ context, b
 });
 
 if (!control) {
+  test("Overview values the vault and links every open decision", async ({ context, baseURL }) => {
+    await visit(context, baseURL!, async ({ t, journal, page, report }) => {
+      await page.goto(`/s/${t.ms}`);
+      await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$50.00", { timeout: 60_000 });
+      expect(journal.prices).toBeGreaterThan(0);
+      await expect(page.getByTestId("s05-unfunded")).toHaveCount(0);
+      await expect(page.getByTestId("s05-metric-threshold")).toBeVisible();
+      report("overview");
+      const decisions = page.getByTestId("s05-needs");
+      for (const index of [head, 1]) {
+        await expect(decisions.locator(`a[href="/s/${t.ms}/proposals/${index}"]`)).toBeVisible();
+      }
+      // The page includes old open decisions, but doesn't certify all earlier history.
+      const scope = page.getByTestId("s05-open-incomplete");
+      await expect(scope).toBeVisible();
+      await expect(scope).toHaveAttribute("role", "status");
+      await expect(page.getByTestId("s05-empty")).toHaveCount(0);
+      await expect(page.getByTestId("s05-all-proposals")).toHaveAttribute("href", `/s/${t.ms}/proposals?tab=active`);
+      await assertNoHorizontalOverflow(page);
+      report("decisions");
+      await page.getByTestId("s05-members").click();
+      await expect(page.getByTestId("s12-threshold")).toContainText("1 of 2");
+      await expect(page.getByTestId("s12-transaction-index")).toHaveText(String(head));
+      for (const member of [t.chain.voter1, t.chain.voter2, t.chain.agent]) {
+        for (const action of ["propose", "vote", "execute"]) {
+          const enabled = member !== t.chain.agent || action === "propose";
+          await expect(page.getByTestId(`s12-member-${member.publicKey.toBase58()}-${action}`))
+            .toHaveAttribute("data-on", String(enabled));
+        }
+      }
+      report("members");
+    });
+  });
+
+  test("Activity gates exports on all 999 verified executions", async ({ context, baseURL }) => {
+    await visit(context, baseURL!, async ({ t, journal, page, report }) => {
+      await page.goto(`/s/${t.ms}/activity`);
+      const csv = page.getByTestId("s15-export-csv");
+      const json = page.getByTestId("s15-export-json");
+      await expect(page.getByTestId("s15-row-1000")).toBeVisible();
+      await expect(csv).toBeDisabled();
+      await expect(json).toBeDisabled();
+      await history(page, "s15", report);
+      await expect(csv).toBeDisabled();
+      await expect(json).toBeDisabled();
+      await page.getByTestId("s15-read-all").click();
+      await expect(page.getByTestId("s15-row-2")).toBeVisible({ timeout: 150_000 });
+      await exactRows(page, "s15", Array.from({ length: head - 2 }, (_, i) => head - 1 - i));
+      await expect(csv).toBeEnabled();
+      await expect(json).toBeEnabled();
+      for (const rpc of journal.endpoints) {
+        expect(rpc.proposals.size).toBe(head);
+        expect(rpc.transactions.size).toBe(head);
+      }
+      report("activity-complete");
+    });
+  });
+
   test("The first 50 transactions have no proposals and no index listing", async ({ context, baseURL }) => {
     await visit(context, baseURL!, async ({ t, journal, page, report }) => {
       await page.setViewportSize({ width: 390, height: 844 });
