@@ -55,9 +55,16 @@ initializes Buffer and the environment object required by Beet; `buffer` current
 through the installed dependency graph and needs a direct web manifest dependency at the next
 contract checkpoint.
 
-Only imported squadron addresses are listed. A `squadrons(context)` supplier can connect the
-discovery package after its gate is settled. Configure additional `vaultIndexes` and known
-`agentKeys` explicitly. Vault zero and vaults referenced by spending limits are always read.
+The configured listing uses discovery or a watch address. The low-level provider also accepts a
+fixed list, extra vault indexes and known agent keys. Vault zero and vaults referenced by spending
+limits are always read.
+
+Squads stores each member’s permissions on chain. Those permissions do not reveal whether a person
+or an agent controls the key. Role-sensitive screens use the public agent endpoint only on Mainnet
+and only for the app’s own service or its configured API. That lookup sends no sign-in credentials.
+A recognized agent key can only lose options through this check. A registered key remains marked for
+the tab even if the service later fails. Standalone use has no remote directory. Members must confirm
+who controls each key independently. The public registration check cannot identify arbitrary external bots.
 Positions cover every registered venue and selected vault, including read-only venues; a venue
 failure propagates. Register every venue whose holdings should contribute to the projection.
 Gate evidence continues to control the registry's trading status.
