@@ -5,7 +5,7 @@ import Foundation
 import XCTest
 
 /// Ephemeral test identity. All signed test bytes stay inside SendRPC.
-private actor PaymentTestWallet: SignWallet {
+actor PaymentTestWallet: SignWallet {
     nonisolated let identity: SignWalletIdentity?
     private let key: Curve25519.Signing.PrivateKey
     private let callback: @Sendable () async -> Void
