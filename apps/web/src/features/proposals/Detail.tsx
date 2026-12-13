@@ -329,7 +329,7 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
       <IconButton glyph="back" label={W.back} onClick={() => navigate(listHref)} />
       <span className="pd-back__idx os-t-mono">#{index}</span>
       <span className="pd-sp" />
-      {p && squad.data ? <Formation {...formationInput(p, squad.data, needsYou(p, squad.data, viewer, now))} /> : null}
+      {p && squad.data && !isConfigRecord(p) ? <Formation {...formationInput(p, squad.data, needsYou(p, squad.data, viewer, now))} /> : null}
     </div>
   ) : null;
 

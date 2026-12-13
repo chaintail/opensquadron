@@ -14,7 +14,8 @@ type ReviewState = "idle" | "pending" | "error" | "expired" | NestedVoteReview;
 
 function Payment({ review }: { review: NestedVoteReview }) {
   const { target: t, payment } = review;
-  const closed = t.status === "cancelled" || t.status === "rejected" || (t.stale && (t.kind === "config" || t.status !== "approved"));
+  const closed = t.status === "cancelled" || t.status === "rejected" ||
+    (t.status !== "executed" && t.stale && (t.kind === "config" || t.status !== "approved"));
   if (!payment) return <p>{closed ? "The linked proposal can no longer execute."
     : t.status === "executed" ? "The linked proposal executed separately."
     : "Carrying out the linked instructions requires separate execution."}</p>;

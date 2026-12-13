@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { instructions, types } from "@sqds/multisig";
-import { approve, createVaultTransaction, makeSvm, propose, requireSuccess, setupMultisig } from "@opensquadron/testkit";
+import { advance, approve, createVaultTransaction, execute, makeSvm, propose, requireSuccess, setupMultisig } from "@opensquadron/testkit";
 import { verifiedDataHash, type AccountInfo, type Rpc } from "@opensquadron/contracts";
 import { decodeInstructions, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import { loadProposals, squadronSnapshot } from "@opensquadron/squads";
@@ -13,7 +13,7 @@ import type { NestedFixture } from "./nestedFixture.ts";
 
 const endpoints: [string, string] = ["https://first.invalid/", "https://second.invalid/local-probe"];
 const unsafeActions = ["s10-approve", "s10-execute", "s10-approve-execute", "s10-approve-anyway", "s10-ack"];
-type Mode = "approve" | "cancel" | "extra" | "other-pair";
+type Mode = "approve" | "cancel" | "extra" | "other-pair" | "executed";
 type Control = { hold?: Promise<void>; disagreement?: boolean; close?: boolean };
 type State = { nestedFixture: NestedFixture };
 
@@ -34,7 +34,13 @@ async function ledger(mode: Mode) {
   const payment = createVaultTransaction(svm, treasury, [send]);
   requireSuccess(propose(svm, treasury));
   requireSuccess(approve(svm, treasury));
-  if (mode === "cancel") requireSuccess(approve(svm, treasury, payment.idx, lead));
+  if (mode === "cancel" || mode === "executed") requireSuccess(approve(svm, treasury, payment.idx, lead));
+  if (mode === "executed") {
+    svm.airdrop(treasury.vaultPda, 5_000_000n);
+    advance(svm, { secs: 120n });
+    requireSuccess(await execute(svm, treasury));
+    expect(svm.getAccount(recipient)!.lamports).toEqual(1_000_000n);
+  }
   const ballot = (mode === "cancel" ? instructions.proposalCancelV2 : instructions.proposalApprove)({
     multisigPda: treasury.multisigPda, transactionIndex: payment.idx, member: committee.vaultPda,
   });
@@ -175,6 +181,18 @@ test("one vault vote, two waits and a separate payment, then an eligible member 
   await expect(page.getByTestId("s10-linked-check")).toBeVisible();
   await expect(page.getByTestId("s10-linked-open")).toHaveCount(0);
 });
+test("an executed target shows recorded approvals without claiming a former threshold or delay", async ({ page }) => {
+  const f = await open(page, "executed");
+  await verify(page);
+  const target = page.getByTestId("s10-linked-target");
+  await expect(target).toContainText("Recorded votes · 2 to approve, 0 to reject, 0 to cancel");
+  await expect(target).toContainText("separately executed a transfer of 0.001 SOL");
+  await expect(target).not.toContainText(/of 2 approvals|wait after approval|Current threshold/);
+  await expect(page.getByTestId("s10-linked-source")).toContainText("1 of 2 approvals · 1 min wait after approval");
+  expect(f.calls).toHaveLength(4);
+  expect(f.unexpected).toEqual([]);
+});
+
 test("cancellation may charge the voting vault rent, with no positive action or silent refresh", async ({ page }) => {
   const f = await open(page, "cancel");
   await verify(page);
