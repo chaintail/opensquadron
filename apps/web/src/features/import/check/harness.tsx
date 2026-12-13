@@ -7,7 +7,7 @@
  */
 import "../../../data/live/runtime.ts";
 import "../../../app/shell.css";
-import { Fragment, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { multisigPda, vaultPda } from "@opensquadron/txcheck";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -36,8 +36,7 @@ const which = new URLSearchParams(window.location.search).get("case") ?? "defaul
 
 const swap = which === "app-swap";
 const site = which === "app" || swap;
-const Boundary = site ? SigningBoundary : Fragment;
-if (site && !swap) installSigningNetwork();
+if (!swap) installSigningNetwork();
 const control = { fail: false };
 const data = createFixtureData();
 // The local bank derives its addresses from the fixture's create key. Match those
@@ -135,11 +134,11 @@ createRoot(document.getElementById("root") as HTMLElement).render(
     <QueryClientProvider client={client}>
       <DataProviderRoot provider={provider}>
         <IdentityProvider>
-          <Boundary>
+          <SigningBoundary>
             <RouterProvider routes={screens}>
               <Shell />
             </RouterProvider>
-          </Boundary>
+          </SigningBoundary>
         </IdentityProvider>
       </DataProviderRoot>
     </QueryClientProvider>
