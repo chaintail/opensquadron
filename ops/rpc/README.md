@@ -26,3 +26,26 @@ Exit 0 indicates success, 1 a failed observation or unhealthy window, and 2 inva
 The offline summary accepts up to 4096 chronological JSON lines or 4 MiB. It counts failures, timeouts, throttles, frozen slots over at least a minute and slot regressions. Successful p50 and p95 times cover each provider's full read sequence. Short windows cannot establish sustained capacity or uptime. Record the sample count, duration and missing runs before interpreting a percentile.
 
 For a wrong cluster or disagreement, hold the release and check configuration and routing without weakening the signing pair. For repeated throttles compare the two sides, review the approved provider quota and expected client usage, then collect a fresh window. There is no automatic failover, retry loop, notification delivery or capacity purchase.
+
+## Measure desktop RPC demand offline
+
+Run from the repository root with installed workspace dependencies, Node 24 and Playwright Chromium. Reserve loopback `127.0.0.1:5817`. Use a local release directory containing `www/index.html`, its assets and a sibling `SHA256SUMS`. Supply the independently recorded SHA-256 of that manifest and a new output directory outside the release.
+
+```sh
+node ops/rpc/capacity.ts "$RELEASE" "$MANIFEST_SHA256" "$NEW_OUTPUT"
+```
+
+The runner verifies every file before and after the run. It rejects links, missing files, unlisted files and digest changes. It runs one browser at a time, mounts the real API middleware, RPC and supporting market and agent routes with an in-memory database, and writes private aggregate JSON files plus `summary.json`. No production server, user account, wallet, signing or funded transaction is involved. Do not substitute a live host. Chromium blocks service workers and external traffic. Both upstreams, the independent ten-key endpoint and market prices are local test responses.
+
+**What is measured.** A public visitor opens Overview, follows the link to the active inbox, browses history and opens Activity. The SDK fixtures have 8 or 1,001 proposals, including one old approved and one recent active decision. Both export controls require all 6 or 999 executions in order. The larger visit also loads an older page, explicitly requests full history and repeats that action after reloading Activity late in the same public window. The test checks that a rejected read pauses exports and that the automatic retry reads every proposal and payload from both endpoints after reset. The baseline supplies a valid empty price history. A separate keyless case records the optional history requests when that service returns 503.
+
+**How to read the counts.** `visit.http` includes the proxy POSTs and all supporting public REST requests. Each RPC POST in this fixture carries a single read. The public middleware allows 120 HTTP requests per 60 seconds by default. The proxy then reserves up to 240 read items per IP in that window, before display caching. Successes and failures count separately at each boundary.
+
+- `accepted` counts RPC calls answered with HTTP 200. `withheld` counts rejected or unavailable RPC calls. Phase files distinguish public and proxy limits, provider-busy responses and unavailable upstreams.
+- `upstream` counts successful forwarded reads. `denied` counts individual provider 403 and 429 attempts, including attempts rescued by failover. `shared` is successful client replies minus forwarded successes. A cache hit still costs part of both request budgets.
+- `secondary` counts the browser's independent endpoint reads, outside those server budgets. `remaining` is arithmetic headroom in the first public window. `refresh` includes reopening Activity and repeating the full read. `recovery` is a separate window.
+- `ms` is controlled server time. `queueMs` is the sum of requested queue waits. Neither measures elapsed user latency. Browser timers drive ordinary client retry behavior.
+
+**Failure and control cases.** Check provider 403, sustained 429, alternate-provider recovery, disagreement and a denied optional proposal index. After recovery the fixture balance changes from 0.5 to 0.75 SOL and the UI must show the new value. The direct HTTP control checks display sharing, cache expiry and fresh independent reads. It also injects two temporary 429s and seeds exactly 239 reads in a fresh isolated reservation window. One more read succeeds, the following cached request fails before sharing, and a new read succeeds after reset. Those control requests do not count toward a desktop visit.
+
+A passing study can include a deliberate denial on the repeated full read. Review the first visit, repeated request, recovery and each provider count separately. A successful run proves behavior for this pinned browser build, server source and scripted input. It cannot establish live reachability, latency, sustained provider capacity or a safe number of concurrent users.

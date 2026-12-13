@@ -1,0 +1,284 @@
+/**
+ * Isolated public desktop. Run with node --test against a verified local release.
+ * Only numeric aggregates and fixed phase labels leave memory.
+ */
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { chromium, expect as playwrightExpect, type Page } from "@playwright/test";
+import { multisig, time } from "./capacityLedger.ts";
+import { origin, serve } from "./capacityProxy.ts";
+
+const expect = playwrightExpect.configure({ timeout: 18_000 });
+const home = `/s/${multisig}`;
+type Site = Awaited<ReturnType<typeof serve>>;
+type Size = 8 | 1001;
+type Visit = {
+  page: Page; site: Site; size: Size;
+  record: (phase: string) => Promise<ReturnType<Site["collect"]>>;
+  advance: (ms: number) => Promise<void>;
+};
+
+function rehearsal(scenario: string, size: Size, check: (visit: Visit) => Promise<void>) {
+  test(`${scenario} ${size}`, { timeout: 180_000 }, async () => {
+    const { OSQ_CAPACITY_WWW: www, OSQ_CAPACITY_PIN: pin, OSQ_CAPACITY_OUTPUT: output } = process.env;
+    assert.ok(www && output && pin && /^[a-f0-9]{64}$/.test(pin), "Use the offline capacity runner");
+    const browser = await chromium.launch({
+      headless: true, args: ["--no-proxy-server", "--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"],
+    });
+    try {
+      const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+      const site = await serve(context, www, size, scenario !== "keyless");
+      const phases: object[] = [];
+      try {
+        const { rateLimitMax, rateLimitWindowMs } = site.config;
+        assert.equal(rateLimitMax, 120);
+        assert.equal(rateLimitWindowMs, 60_000);
+        const page = await context.newPage();
+        let errors = 0;
+        page.on("pageerror", () => { errors++; });
+        page.setDefaultTimeout(15_000);
+        await page.clock.setFixedTime(site.now());
+        const advance = async (ms: number) => {
+          site.advance(ms);
+          await page.clock.setFixedTime(site.now());
+        };
+        const record = async (phase: string) => {
+          await expect.poll(site.idle).toBe(true);
+          const row = site.collect();
+          phases.push({ phase, ms: site.now() - time, ...row });
+          assert.equal(errors, 0);
+          assert.equal(row.faults, 0, phase);
+          assert.equal(row.secondaryDenied, 0);
+          assert.equal(row.auxiliaryLimited, 0);
+          assert.equal(row.auxiliary, row.agentLookups + row.marketPrices + row.marketComposite + row.marketHistory);
+          assert.equal(row.primary, row.replies + row.publicLimit + row.proxyLimit + row.busy + row.unavailable);
+          assert.ok(row.primaryKeys <= 100 && row.secondaryKeys <= 10);
+          return row;
+        };
+        try {
+          await check({ page, site, size, record, advance });
+        } catch (error) {
+          const visible = await page.locator("[data-testid$='-error'], [role='alert'], [data-testid$='-empty']").evaluateAll(
+            els => els.slice(0, 6).map(el => el.getAttribute("data-testid")),
+          ).catch(() => []);
+          console.error("First issue", JSON.stringify({ phases: phases.length, visible, current: site.metrics(), errors }));
+          throw error;
+        }
+        writeFileSync(join(output, `${scenario}-${size}.json`), JSON.stringify({
+          version: 1, scenario, pin, size, rateLimitMax, rateLimitWindowMs, phases,
+        }) + "\n", { flag: "wx", mode: 0o600 });
+      } finally {
+        try { await context.close(); }
+        finally { await site.close(); }
+      }
+    } finally { await browser.close(); }
+  });
+}
+
+async function decisions({ page, size }: Visit, value = "$50.00", indexed = true) {
+  await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", value);
+  const choices = page.getByTestId("s05-needs");
+  for (const index of indexed ? [size, 1] : [size]) {
+    await expect(choices.locator(`a[href="${home}/proposals/${index}?tab=active"]`)).toBeVisible();
+  }
+  if (size === 1001) await expect(page.getByTestId("s05-open-incomplete")).toBeVisible();
+  await expect(page.getByTestId("s05-empty")).toHaveCount(0);
+}
+
+async function exportsReady({ page, size, site }: Visit) {
+  await expect(page.getByTestId("s15-row-2")).toBeVisible({ timeout: 45_000 });
+  const rows = page.getByTestId(/^s15-row-[0-9]+$/);
+  await expect(rows).toHaveCount(size - 2);
+  const indexes = await rows.evaluateAll(els => els.map(el => Number(el.getAttribute("data-testid")!.split("-").at(-1))));
+  assert.ok(indexes.every((index, i) => index === size - i - 1));
+  for (const ext of ["csv", "json"]) await expect(page.getByTestId(`s15-export-${ext}`)).toBeEnabled();
+  for (const endpoint of Object.values(site.seen)) {
+    assert.equal(endpoint.proposals.size, size);
+    assert.equal(endpoint.transactions.size, size);
+  }
+}
+
+async function held(page: Page) {
+  for (const ext of ["csv", "json"]) await expect(page.getByTestId(`s15-export-${ext}`)).toBeDisabled();
+}
+
+async function journey(visit: Visit) {
+  const { page, size, record, advance } = visit;
+  await page.goto(home);
+  await decisions(visit);
+  const overview = await record("overview");
+  assert.ok(overview.projections && overview.marketPrices && overview.marketComposite && overview.secondary);
+  await advance(3_000);
+  await page.getByTestId("s05-all-proposals").click();
+  for (const index of [size, 1]) await expect(page.getByTestId(`s09-row-${index}`)).toBeVisible();
+  await record("inbox");
+  await page.getByTestId("s09-tab-history").click();
+  await expect(page.getByTestId(`s09-row-${size - 1}`)).toBeVisible();
+  if (size === 1001) {
+    const cursor = page.getByTestId("s09-earlier-cursor");
+    await expect(cursor).toContainText("#952");
+    await page.getByTestId("s09-earlier").click();
+    await expect(cursor).toContainText("#902");
+    await expect(page.getByTestId("s09-row-951")).toBeVisible();
+  }
+  await record("history");
+  await advance(3_000);
+  await page.locator(`a[href="${home}/activity"]:visible`).first().click();
+  await expect(page.getByTestId(`s15-row-${size - 1}`)).toBeVisible();
+  if (size === 1001) {
+    await held(page);
+    await record("activity");
+    await page.getByTestId("s15-read-all").click();
+  }
+  await exportsReady(visit);
+  await record("verified");
+}
+
+rehearsal("journey", 8, journey);
+rehearsal("journey", 1001, async visit => {
+  await journey(visit);
+  const { page, site, record, advance } = visit;
+  // The user refreshes Activity late in that same 60 s public window. Wall
+  // time waits in the client are real, the server clock moves only by phase.
+  await advance(51_000);
+  await page.reload();
+  await expect(page.getByTestId("s15-row-1000")).toBeVisible();
+  await held(page);
+  await record("reopened");
+  await page.getByTestId("s15-read-all").click();
+  const alert = page.getByTestId("s15-ledger").getByRole("alert");
+  await expect(alert).toContainText("Exports and rent checks are paused");
+  await held(page);
+  const denied = await record("limited");
+  assert.ok(denied.publicLimit >= 1 && denied.publicLimit <= 3);
+  assert.equal(denied.proxyLimit, 0);
+  assert.equal(denied.retrySeconds, 3);
+  for (const endpoint of Object.values(site.seen)) {
+    endpoint.proposals.clear();
+    endpoint.transactions.clear();
+  }
+  await advance(3_000);
+  await exportsReady(visit);
+  await expect(alert).toHaveCount(0);
+  const recovered = await record("rechecked");
+  assert.equal(recovered.publicLimit, 0);
+  assert.ok(recovered.forwarded > 0);
+});
+
+for (const fault of ["blocked", "busy", "disagree"] as const) {
+  rehearsal(fault, 8, async visit => {
+    const { page, site, record, advance } = visit;
+    site.mode(fault);
+    await page.goto(home);
+    const alert = page.getByTestId("s05-error");
+    await expect(alert).toBeVisible();
+    await expect(page.getByTestId("s05-nav")).toHaveCount(0);
+    await expect(page.getByTestId("s05-empty")).toHaveCount(0);
+    const unavailable = await record("withheld");
+    if (fault === "blocked") assert.ok(unavailable.blocked && unavailable.unavailable);
+    if (fault === "busy") assert.ok(unavailable.throttled && unavailable.busy && unavailable.retrySeconds);
+    if (fault === "disagree") assert.ok(unavailable.replies && unavailable.secondary);
+    assert.ok(unavailable.primary < 120 && !unavailable.proxyLimit && !unavailable.publicLimit);
+
+    site.mode("none");
+    site.ledger.update(750_000_000);
+    await advance(61_000);
+    // Recover during the scheduled client retry, before a manual retry is offered.
+    await decisions(visit, "$75.00");
+    await expect(alert).toHaveCount(0);
+    const ok = await record("updated");
+    assert.ok(ok.forwarded && ok.secondary && !ok.busy && !ok.unavailable);
+  });
+}
+
+rehearsal("fallback", 8, async visit => {
+  const { page, site, record } = visit;
+  site.mode("first");
+  await page.goto(home);
+  await decisions(visit);
+  const ok = await record("fallback");
+  assert.ok(ok.blocked && ok.fallback && ok.forwarded && !ok.unavailable);
+});
+
+rehearsal("noindex", 1001, async ({ page, site, record }) => {
+  site.mode("index");
+  await page.goto(`${home}/proposals?tab=active`);
+  await expect(page.getByTestId("s09-row-1001")).toBeVisible();
+  await expect(page.getByTestId("s09-row-1")).toHaveCount(0);
+  await expect(page.getByTestId("s09-empty")).toHaveCount(0);
+  await expect(page.getByTestId("s09-earlier-cursor")).toContainText("#952");
+  const first = await record("unindexed");
+  assert.ok(first.blocked && first.unavailable && first.secondary);
+  await page.getByTestId("s09-tab-history").click();
+  await page.getByTestId("s09-earlier").click();
+  await expect(page.getByTestId("s09-earlier-cursor")).toContainText("#902");
+  await expect(page.getByTestId("s09-row-951")).toBeVisible();
+  const next = await record("earlier");
+  assert.ok(next.secondary && next.forwarded);
+});
+
+rehearsal("keyless", 8, async visit => {
+  const { page, site, record } = visit;
+  await page.goto(home + "/activity");
+  await exportsReady(visit);
+  // Include optional price-history retries at 1 and 2 seconds without
+  // requiring those attempts if the client learns to skip a permanent 503.
+  await expect.poll(site.quiet).toBe(true);
+  const result = await record("unpriced");
+  assert.ok(result.marketHistory > 0 && result.marketHistory <= 3);
+  assert.ok(result.primary && result.replies === result.primary);
+});
+
+// Separate direct HTTP controls. No route visits and no wallet or transaction.
+rehearsal("control", 8, async ({ page, site, record, advance }) => {
+  const balance = async (id: number, project = false, expectedStatus = 200) => {
+    const response = await page.request.post(origin + "/v1/rpc", {
+      data: { jsonrpc: "2.0", method: "getBalance", params: [site.ledger.vaultAddress], id },
+      headers: project ? { "X-OpenSquadron-Projection": "1" } : {},
+    });
+    assert.equal(response.status(), expectedStatus);
+    const json = await response.json();
+    if (expectedStatus === 429) {
+      assert.equal(json.error.code, "RATE_LIMITED");
+      assert.equal(response.headers()["retry-after"], "60");
+      return;
+    }
+    assert.equal(json.id, id);
+    return json.result.value;
+  };
+  const old = 500_000_000, fresh = 750_000_000;
+  assert.deepEqual(await Promise.all([balance(1, true), balance(2, true)]), [old, old]);
+  site.ledger.update(fresh);
+  assert.equal(await balance(3, true), old);
+  assert.deepEqual(await Promise.all([balance(4), balance(5)]), [fresh, fresh]);
+  const sharing = await record("sharing");
+  assert.equal(sharing.projections, 3);
+  assert.equal(sharing.replies, 5);
+  assert.equal(sharing.forwarded, 3);
+  await advance(2_000);
+  assert.equal(await balance(6, true), fresh);
+  assert.equal((await record("expired")).forwarded, 1);
+
+  site.mode("transient");
+  assert.equal(await balance(7), fresh);
+  const queued = await record("queued");
+  assert.equal(queued.throttled, 2);
+  assert.equal(queued.queueMs, 2_000);
+  assert.equal(queued.replies, 1);
+  assert.equal(queued.forwarded, 1);
+
+  site.mode("none");
+  await advance(61_000);
+  site.reserveControlReads();
+  assert.equal(await balance(8, true), fresh);
+  await balance(9, true, 429);
+  const reserved = await record("seeded");
+  assert.equal(reserved.publicLimit, 0);
+  assert.equal(reserved.proxyLimit, 1, "proxy charges before consulting the display cache");
+  assert.equal(reserved.forwarded, 1);
+  await advance(60_000);
+  assert.equal(await balance(10, true), fresh);
+  assert.equal((await record("reset")).forwarded, 1);
+});

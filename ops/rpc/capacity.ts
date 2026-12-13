@@ -1,0 +1,160 @@
+/**
+ * One isolated public desktop per case, served from a caller-pinned release.
+ * Requires the repository root as cwd. No live provider or local wallet.
+ */
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
+const regular = (path: string) => {
+  assert.ok(lstatSync(path).isFile() && realpathSync(path) === resolve(path), "Expected a regular local file");
+  return readFileSync(path);
+};
+
+export function verifyRelease(dir: string, pin: string) {
+  assert.match(pin, /^[a-f0-9]{64}$/);
+  const manifest = regular(join(dir, "SHA256SUMS"));
+  assert.equal(sha(manifest), pin, "Release pin mismatch");
+  const www = resolve(dir, "www");
+  const expected = new Map<string, string>();
+  for (const line of manifest.toString("utf8").trimEnd().split("\n")) {
+    const m = /^([a-f0-9]{64})  (?:\.\/)?(?:www\/)?([^\r\n\\]+)$/.exec(line);
+    assert.ok(m, "Invalid manifest entry");
+    const name = m[2]!;
+    assert.ok(!expected.has(name) && name.split("/").every(x => x && x !== "." && x !== ".."), "Duplicate or unsafe path");
+    expected.set(name, m[1]!);
+  }
+  assert.ok(expected.has("index.html"), "Missing release entry");
+  const count = expected.size;
+  function check(folder: string) {
+    const base = resolve(www, folder);
+    assert.ok(lstatSync(base).isDirectory() && realpathSync(base) === base, "Unexpected release directory");
+    for (const item of readdirSync(base, { withFileTypes: true })) {
+      const name = folder + item.name;
+      if (item.isDirectory()) check(name + "/");
+      else {
+        assert.ok(item.isFile() && expected.has(name), "Unlisted entry or link");
+        assert.equal(sha(regular(join(www, name))), expected.get(name), "Release file changed");
+        expected.delete(name);
+      }
+    }
+  }
+  check("");
+  assert.equal(expected.size, 0, "Incomplete release");
+  return { count, www };
+}
+
+const suites = {
+  "journey-8": ["overview", "inbox", "history", "verified"],
+  "journey-1001": ["overview", "inbox", "history", "activity", "verified", "reopened", "limited", "rechecked"],
+  "blocked-8": ["withheld", "updated"],
+  "busy-8": ["withheld", "updated"],
+  "disagree-8": ["withheld", "updated"],
+  "fallback-8": ["fallback"],
+  "keyless-8": ["unpriced"],
+  "noindex-1001": ["unindexed", "earlier"],
+  "control-8": ["sharing", "expired", "queued", "seeded", "reset"],
+};
+const methods = new Set(["getAccountInfo", "getBalance", "getMultipleAccounts", "getProgramAccounts", "getTokenAccountsByOwner"]);
+const counts = [
+  "ms", "primary", "projections", "replies", "publicLimit", "proxyLimit", "busy", "unavailable",
+  "auxiliary", "auxiliaryLimited", "marketPrices", "marketComposite", "marketHistory", "agentLookups",
+  "retrySeconds", "queueMs", "forwarded", "blocked", "throttled", "fallback", "peak", "listings",
+  "proposals", "transactions", "secondaryProposals", "secondaryTransactions", "primaryKeys", "secondary",
+  "secondaryKeys", "secondaryDenied", "prices", "faults",
+] as const;
+export type Phase = Record<typeof counts[number], number> & { phase: string; methods: Record<string, number> };
+const count = (x: number) => Number.isSafeInteger(x) && x >= 0 && x <= 1_000_000;
+const keys = (o: object, expected: string[]) => assert.deepEqual(Object.keys(o).sort(), expected.sort());
+
+/** Reject missing or unrecognized data. Every observed RPC here carries one read item. */
+export function summarize(rows: Phase[]) {
+  assert.ok(rows.length > 0);
+  let rpc = 0, rest = 0, accepted = 0, withheld = 0, upstream = 0, denied = 0, secondary = 0;
+  let ms = 0;
+  for (const r of rows) {
+    keys(r, [...counts, "phase", "methods"]);
+    assert.ok(counts.every(k => count(r[k])) && r.ms >= ms);
+    ms = r.ms;
+    assert.ok(Object.entries(r.methods).every(([k, n]) => methods.has(k) && count(n)));
+    assert.equal(Object.values(r.methods).reduce((a, b) => a + b, 0), r.primary);
+    assert.equal(r.primary, r.replies + r.publicLimit + r.proxyLimit + r.busy + r.unavailable);
+    assert.equal(r.auxiliary, r.agentLookups + r.marketPrices + r.marketComposite + r.marketHistory);
+    assert.equal(r.auxiliaryLimited + r.secondaryDenied + r.faults, 0);
+    assert.ok(r.primaryKeys <= 100 && r.secondaryKeys <= 10 && r.forwarded <= r.replies);
+    assert.ok(r.projections <= r.primary && r.peak <= r.primary && r.replies - r.forwarded <= r.projections);
+    assert.ok(r.queueMs <= r.primary * 6_000);
+    assert.ok(!(r.publicLimit + r.proxyLimit + r.busy) || r.retrySeconds > 0);
+    rpc += r.primary;
+    rest += r.auxiliary;
+    accepted += r.replies;
+    withheld += r.publicLimit + r.proxyLimit + r.busy + r.unavailable;
+    upstream += r.forwarded;
+    denied += r.blocked + r.throttled;
+    secondary += r.secondary;
+  }
+  return { http: rpc + rest, rpc, rest, accepted, withheld, upstream, denied, shared: accepted - upstream, secondary };
+}
+
+export function report(dir: string, pin: string, files: number) {
+  const results: Record<string, object> = {};
+  const hashes: Record<string, string> = {};
+  for (const [key, phases] of Object.entries(suites)) {
+    const bytes = regular(join(dir, key + ".json"));
+    const data = JSON.parse(bytes.toString("utf8"));
+    keys(data, ["version", "scenario", "size", "pin", "rateLimitMax", "rateLimitWindowMs", "phases"]);
+    const [scenario, size] = key.split("-");
+    assert.ok(data.version === 1 && data.pin === pin && data.scenario === scenario && data.size === Number(size));
+    assert.ok(data.rateLimitMax === 120 && data.rateLimitWindowMs === 60_000);
+    const rows: Phase[] = data.phases;
+    assert.deepEqual(rows.map(r => r.phase), phases);
+    const total = summarize(rows);
+    if (scenario === "journey") {
+      const first = rows.slice(0, phases.indexOf("verified") + 1);
+      const visit = summarize(first);
+      // One 100-key primary read can split into ten 10-key secondary requests.
+      assert.ok(!visit.withheld && visit.http <= data.rateLimitMax && visit.secondary <= visit.rpc * 10);
+      const remaining = data.rateLimitMax - visit.http;
+      if (data.size === 1001) {
+        const [reopened, limited, rechecked] = rows.slice(-3) as [Phase, Phase, Phase];
+        assert.ok(limited.publicLimit > 0 && !limited.proxyLimit && limited.ms < data.rateLimitWindowMs);
+        assert.equal(summarize([reopened, limited]).http - limited.publicLimit, remaining);
+        assert.ok(rechecked.ms >= data.rateLimitWindowMs && rechecked.replies === rechecked.primary);
+        for (const row of [first.at(-1)!, rechecked]) {
+          assert.deepEqual([row.proposals, row.transactions, row.secondaryProposals, row.secondaryTransactions], Array(4).fill(data.size));
+        }
+        results[key] = { visit, remaining, refresh: summarize([reopened, limited]), publicLimit: limited.publicLimit, recovery: summarize([rechecked]) };
+      } else results[key] = { visit, remaining };
+    } else results[key] = total;
+    hashes[key] = sha(bytes);
+  }
+  return { pin, files, results, hashes };
+}
+
+function run() {
+  const [release, pin, destination, ...extra] = process.argv.slice(2);
+  assert.ok(release && pin && destination && extra.length === 0, "Expected RELEASE PIN OUTPUT");
+  const { www, count: files } = verifyRelease(release, pin);
+  const output = resolve(destination);
+  const test = resolve("ops/rpc/rehearsal/capacity.rehearsal.ts");
+  assert.ok(lstatSync(test).isFile() && !output.startsWith(www + "/"));
+  mkdirSync(output, { mode: 0o700 });
+  const env: NodeJS.ProcessEnv = { OSQ_CAPACITY_WWW: www, OSQ_CAPACITY_PIN: pin, OSQ_CAPACITY_OUTPUT: output };
+  for (const key of ["HOME", "PATH", "LANG", "TZ", "TMPDIR", "XDG_CACHE_HOME", "PLAYWRIGHT_BROWSERS_PATH"]) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  try {
+    const result = spawnSync(process.execPath, ["--test", "--test-concurrency=1", "--test-reporter=spec", test], { env, stdio: "inherit" });
+    assert.equal(result.status, 0, "Incomplete desktop rehearsal");
+  } finally {
+    assert.equal(verifyRelease(release, pin).count, files);
+  }
+  const summary = JSON.stringify(report(output, pin, files), null, 2) + "\n";
+  writeFileSync(join(output, "summary.json"), summary, { flag: "wx", mode: 0o600 });
+  console.log(`Validated ${files} release files twice. Summary SHA256 ${sha(summary)}`);
+}
+
+if (import.meta.main) run();
