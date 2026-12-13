@@ -15,7 +15,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import {
-  ComputeBudgetProgram, Keypair, PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction,
+  AddressLookupTableAccount, AddressLookupTableProgram, ComputeBudgetProgram, Keypair,
+  PublicKey, SystemProgram, TransactionInstruction, VersionedTransaction,
 } from "@solana/web3.js";
 import * as multisig from "@sqds/multisig";
 import {
@@ -29,7 +30,7 @@ import { AgentRunRecordSchema } from "@opensquadron/contracts/agentic";
 import { describePush } from "@opensquadron/decode";
 import type { CoinGeckoTokenSource, PriceReading } from "@opensquadron/intel";
 import type { OnchainTokenInfo } from "@opensquadron/market";
-import { accountFilters } from "@opensquadron/squads";
+import { accountFilters, transactionPda } from "@opensquadron/squads";
 import {
   TOKEN, USDC, advance, approve, associatedTokenAddress, createVaultTransaction, execute,
   fundVaultUsdc, makeSvm, nextTxPda, propose, requireSuccess, sendV0, setupMultisig, systemTransferData,
@@ -1218,6 +1219,106 @@ test("one audit for an approved vault at the stale boundary, including the origi
   assert.deepEqual((await auditor.scan()).skippedIndexes, ["1"]);
   assert.equal(await auditor.auditProposal("1"), null);
   assert.equal(deliveries.length, 1);
+});
+
+test("an audit uses a paired lookup table to resolve the actual recipient and never delivers from the wrong owner", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  const address = squad.multisigPda.toBase58();
+  const recipient = Keypair.generate().publicKey;
+  const key = Keypair.generate().publicKey;
+  const data = Buffer.concat([Buffer.alloc(56), recipient.toBuffer()]);
+  data.writeUInt32LE(1);
+  data.writeBigUInt64LE(0xffffffffffffffffn, 4);
+  const table = new AddressLookupTableAccount({ key, state: AddressLookupTableAccount.deserialize(data) });
+  const tx = createVaultTransaction(svm, squad, [solTransferIx(squad.vaultPda, recipient, 100n)], { innerAlts: [table] });
+  requireSuccess(propose(svm, squad, tx.idx));
+  const setTable = (owner: PublicKey) => svm.setAccount(key, { lamports: 1_461_600n, data, owner, executable: false });
+  setTable(TOKEN);
+  const store = new FileAuditStore(join(tempDir("agt05-table-"), "audit"));
+  const deliveries: AuditNotification[] = [];
+  const inspected: ProposalView[] = [];
+  const auditor = createProposalAuditor({
+    multisig: address, rpc: makeReadOnlySvmRpc(svm), store, webOrigin: WEB_ORIGIN, now: () => NOW,
+    simulate: async proposal => { inspected.push(proposal); return undefined; },
+    notify: delivery => { deliveries.push(delivery); return true; },
+  });
+  const blocked = await auditor.scan("manual");
+  assert.deepEqual(blocked.errors.map(row => row.index), [String(tx.idx)]);
+  assert.equal(deliveries.length, 0);
+  assert.equal(inspected.length, 0);
+  assert.equal(store.readEvents(address).length, 0);
+  setTable(AddressLookupTableProgram.programId);
+  const verified = await auditor.scan("manual");
+  assert.deepEqual(verified.errors, []);
+  assert.equal(deliveries.length, 1);
+  const proposal = inspected[0]!;
+  const action = proposal.actions[0];
+  assert.ok(action?.kind === "transfer");
+  assert.equal(action.to, recipient.toBase58());
+  assert.deepEqual(proposal.read.accounts.map(r => r.address),
+    [address, tx.proposalPda.toBase58(), tx.transactionPda.toBase58(), key.toBase58()]);
+});
+
+test("a changed configuration is never retried within an audit or recorded as a delivery", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  const address = squad.multisigPda.toBase58();
+  const indexes = Array.from({ length: 4 }, () =>
+    createConfigProposalByMember(svm, squad, squad.member, [{ __kind: "ChangeThreshold", newThreshold: 1 }]));
+  const transactions = indexes.map(index => transactionPda(address, index));
+  const store = new FileAuditStore(join(tempDir("agt05-changed-config-"), "audit"));
+  const rpc = makeReadOnlySvmRpc(svm);
+  const paired = rpc.readVerified;
+  const deliveries: AuditNotification[] = [];
+  const attempts = [0, 0, 0, 0];
+  let active = 0, peak = 0, conflict = true;
+  rpc.readVerified = async (keys, options) => {
+    if (keys.length !== 3) return paired(keys, options);
+    const index = transactions.indexOf(keys[2]!);
+    assert.ok(index >= 0);
+    attempts[index] = attempts[index]! + 1;
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    const result = await paired(keys, options);
+    if (conflict && attempts[index] === 1) {
+      if (index === 0) result.read.match = false;
+      if (index === 1) {
+        const original = result.accounts[2]!;
+        const bytes = Buffer.concat([Buffer.from(original.dataB64, "base64"), Buffer.of(0)]);
+        result.accounts[2] = { ...original, dataB64: bytes.toString("base64") };
+        result.read.accounts[2]!.dataHash = createHash("sha256").update(Buffer.of(1)).update(bytes).digest("hex");
+      }
+      if (index === 2) result.read.accounts.pop();
+      if (index === 3) {
+        const slot = options!.minContextSlot! - 1;
+        result.accounts[2] = { ...result.accounts[2]!, slot };
+        result.read.accounts[2]!.slot = slot;
+      }
+    }
+    return result;
+  };
+  const auditor = createProposalAuditor({
+    multisig: address, rpc, store, webOrigin: WEB_ORIGIN, now: () => NOW,
+    notify: delivery => { deliveries.push(delivery); return true; },
+  });
+  const scan = await auditor.scan("watcher.proposal");
+  assert.deepEqual(scan.errors.map(row => row.index), indexes);
+  assert.deepEqual(scan.audited, []);
+  assert.deepEqual(attempts, [1, 1, 1, 1]);
+  assert.equal(peak, 3);
+  attempts.fill(0);
+  await assert.rejects(auditor.auditProposal(indexes[0]!), /Could not verify and decode/);
+  assert.deepEqual(attempts, [1, 1, 1, 1]);
+  assert.equal(deliveries.length, 0);
+  assert.equal(store.readEvents(address).length, 0);
+  conflict = false;
+  const retry = await auditor.scan("manual");
+  assert.deepEqual(retry.errors, []);
+  assert.deepEqual(retry.audited.map(row => row.index), indexes);
+  assert.deepEqual(deliveries.map(row => row.index), indexes);
+  assert.deepEqual((await auditor.scan("manual")).audited, []);
 });
 
 test("a verified watcher index can reach an older approval outside the recent audit window exactly once", async () => {

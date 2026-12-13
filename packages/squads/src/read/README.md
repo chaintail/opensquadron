@@ -56,6 +56,23 @@ identical group is read at the stricter floor and every hash must still match.
 An incomplete, invalid, changed or interrupted read throws. This is advisory
 context for the reviewed proposal, never a signature or a guarantee of settlement.
 
+## Tables across a batch
+
+`loadVerifiedTables(rpc, parent, addresses, messages, options)` accepts the parent
+`VerifiedRead`, an exact subset of account addresses and compact base64 messages.
+The batch reader must check the PDA, owner, layout and message of every selected
+child first. Pass all addresses used to derive those messages, including the
+parent and proposal. A missing, absent or duplicate receipt cannot support a
+selected account. The helper rechecks the selected bytes and the union of the
+named tables in one paired read, with the same 100-account bound and extension
+checks as `loadProposalContext`. The second read, when needed, repeats every key.
+
+Options are `minContextSlot`, `commitment` and `signal`. With no table references
+and all selected receipts already at the required slot, the original proof is
+returned without an RPC. A higher requested floor forces a fresh paired read.
+The result has `lookupTables` and `read`. Interpret the checked child messages
+against those tables before showing any decoded actions.
+
 ## Squadron and recent page reads
 
 SQ-01 implements the read side of `@opensquadron/squads` against the frozen contracts and `@sqds/multisig` 2.1.4. Import public functions from `@opensquadron/squads`.

@@ -3,14 +3,15 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { AddressLookupTableAccount, PublicKey } from "@solana/web3.js";
+import { PublicKey } from "@solana/web3.js";
 import { ApiErrorSchema, FindingSchema, ProposalViewSchema, SquadronSnapshotSchema, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
 import type { AccountInfo, Address, DecodedAction, Finding, PerpPosition, ProposalView, Reading, Rpc, RpcClient, SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
 import { TOKEN_2022_EXTENSION, createCmcTokenClient, encodeBase58 } from "@opensquadron/intel";
 import { createCoinGecko } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
-import { loadSquadron, proposalPda } from "@opensquadron/squads";
-import { historyRpc } from "../../agent-host/runner/tests/history-rpc.ts";
+import { loadProposalHistory, loadSquadron, proposalPda, transactionPda } from "@opensquadron/squads";
+import { historyRpc, retainedRows } from "../../agent-host/runner/tests/history-rpc.ts";
+import accountVectors from "@opensquadron/vectors/out/squads/accounts.json" with { type: "json" };
 import messages from "@opensquadron/vectors/out/squads/message.json" with { type: "json" };
 import { withReadHttp } from "../read/http-proof.ts";
 import { createIntelRouter } from "./router.ts";
@@ -321,22 +322,93 @@ test("decodeProposalView decodes a stored vault transfer without lookup tables",
   assert.equal(view.actions.length, 1);
 });
 
-test("decodeProposalView resolves a program through its lookup table and refuses a wrong account", async () => {
-  const vector = messages.cases.find((c) => c.name === "one_lookup_program_loaded")!;
-  const tableKey = vector.input.lookupTables[0]!.key;
-  const addresses = vector.input.lookupTables[0]!.addresses.map((a: string) => new PublicKey(a));
+function installTransaction(f: ReturnType<typeof historyRpc>, index: string, name: string) {
+  const key = transactionPda(f.multisig, index);
+  const data = Buffer.from(accountVectors.cases.find(row => row.name === name)!.input.dataHex, "hex");
+  data.writeBigUInt64LE(BigInt(index), 72);
+  const tx = { ...f.bank.get(key)!, dataB64: data.toString("base64") };
+  f.bank.set(key, tx);
+  return tx;
+}
+
+async function selectedView(name: string) {
+  const f = historyRpc(11n, [[11n, "approved"]]);
+  const tx = installTransaction(f, "11", name);
+  const state = await loadSquadron(f.rpc, f.multisig);
+  const [row] = await loadProposalHistory(f.rpc, f.multisig, { mode: { index: "11" } });
+  assert.ok(row);
+  f.rpc.getAccount = f.rpc.getAccounts = async () => { throw new Error("Unpaired proposal context"); };
+  return { ...f, tx, state, row };
+}
+
+test("the exact config body is paired at the snapshot floor and rejects any change to the selected evidence", async () => {
+  const f = await selectedView("config_ChangeThreshold_2");
+  const source = createIntelSource(f.rpc, { snapshot: async () => f.state, balances: async () => [] });
+  const detail = await source.proposal(f.state, f.row.index);
+  const action = detail?.actions[0];
+  assert.ok(action?.kind === "config");
+  assert.equal(action.op, "changeThreshold");
+  assert.deepEqual(detail?.read.accounts.map(r => r.address), [f.multisig, f.row.pdas.proposal, f.tx.address]);
+  assert.equal(f.reads.at(-1)?.options?.minContextSlot, f.state.slot);
+  await assert.rejects(decodeProposalView(f.rpc, { ...f.state, slot: f.state.slot + 1 }, f.row), /slot/);
+  await assert.rejects(decodeProposalView(f.rpc, f.state, { ...f.row, pdas: { ...f.row.pdas, transaction: f.multisig } }), /PDA/);
+  installTransaction(f, "11", "config_SetTimeLock_3");
+  await assert.rejects(decodeProposalView(f.rpc, f.state, f.row), /context changed/);
+  assert.equal(f.calls.forbidden, 0);
+});
+
+test("decodeProposalView rechecks the program table alongside its verified proposal and refuses changed evidence", async () => {
+  const f = await selectedView("vault_transaction_one_lookup_program_loaded");
+  const vector = messages.cases.find(c => c.name === "one_lookup_program_loaded")!;
+  const { key, addresses } = vector.input.lookupTables[0]!;
   const header = Buffer.alloc(56);
   header.writeUInt32LE(1, 0);
   header.writeBigUInt64LE(0xffffffffffffffffn, 4);
-  const data = Buffer.concat([header, ...addresses.map((a: PublicKey) => a.toBuffer())]);
-  assert.equal(AddressLookupTableAccount.deserialize(data).addresses.length, addresses.length);
-  const good = { getAccounts: async (keys: Address[]) => keys.map((k) => account(k, "AddressLookupTab1e1111111111111111111111111", data)) } as unknown as RpcClient;
-  const view = await decodeProposalView(good, snapshot, vaultView(vector.expected.compactHex));
+  const data = Buffer.concat([header, ...addresses.map(a => new PublicKey(a).toBuffer())]);
+  const table = { ...account(key, "AddressLookupTab1e1111111111111111111111111", data), slot: f.state.slot };
+  f.bank.set(key, table);
+  const view = await decodeProposalView(f.rpc, f.state, f.row);
   assert.ok(view.actions.length > 0);
-  const wrong = { getAccounts: async (keys: Address[]) => keys.map((k) => account(k, "11111111111111111111111111111111", data)) } as unknown as RpcClient;
-  await assert.rejects(decodeProposalView(wrong, snapshot, vaultView(vector.expected.compactHex)));
-  const missing = { getAccounts: async (keys: Address[]) => keys.map(() => null) } as unknown as RpcClient;
-  await assert.rejects(decodeProposalView(missing, snapshot, vaultView(vector.expected.compactHex)));
+  assert.deepEqual(view.read.accounts.map(r => r.address), [f.multisig, f.row.pdas.proposal, f.tx.address, key]);
+  assert.equal(f.reads.at(-1)?.options?.minContextSlot, f.state.slot);
+  f.bank.set(key, { ...table, owner: f.multisig });
+  await assert.rejects(decodeProposalView(f.rpc, f.state, f.row));
+  f.bank.delete(key);
+  await assert.rejects(decodeProposalView(f.rpc, f.state, f.row));
+  f.bank.set(key, table);
+  const paired = f.rpc.readVerified;
+  f.rpc.readVerified = async (keys, opts) => {
+    const result = await paired(keys, opts);
+    result.read.match = false;
+    return result;
+  };
+  await assert.rejects(decodeProposalView(f.rpc, f.state, f.row), /Stop/);
+  assert.equal(f.calls.forbidden, 0);
+});
+
+test("recent comparisons keep 50 rows ordered, bound concurrent context reads and mark any failed decode", async () => {
+  const f = historyRpc(51n, retainedRows(51));
+  for (let i = 1; i <= 51; i++) installTransaction(f, String(i), "config_ChangeThreshold_2");
+  const state = await loadSquadron(f.rpc, f.multisig);
+  const failed = transactionPda(f.multisig, "47");
+  const paired = f.rpc.readVerified;
+  let active = 0, peak = 0, reads = 0;
+  f.rpc.readVerified = async (keys, opts) => {
+    if (keys.length !== 3) return paired(keys, opts);
+    reads++;
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    const result = await paired(keys, opts);
+    if (keys.includes(failed)) result.read.match = false;
+    return result;
+  };
+  const source = createIntelSource(f.rpc, { snapshot: async () => state, balances: async () => [] });
+  const history = await source.history(state);
+  assert.equal(history.unreadable, 1);
+  assert.deepEqual(history.proposals.map(p => p.index), Array.from({ length: 50 }, (_, i) => String(51 - i)).filter(i => i !== "47"));
+  assert.equal(reads, 50);
+  assert.equal(peak, 3);
 });
 
 test("decodeProposalView refuses a batch rather than reporting it as decoded", async () => {
