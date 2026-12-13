@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureProvider, createFixtureData, FIXTURE_MULTISIG } from "../fixture/index.ts";
-import { combineHistory, historyPage, readRoster } from "./windows.ts";
+import { combineHistory, historyPage, readRoster, readDecisions } from "./windows.ts";
 import type { DataProvider, DataReadContext } from "./provider.ts";
 
 const signal = new AbortController().signal;
@@ -56,4 +56,15 @@ test("only an opted-in roster can receive separate unavailable keys, and cancell
   const ctrl = new AbortController();
   await assert.rejects(readRoster(intercept(() => ctrl.abort()), ctrl.signal), { name: "AbortError" });
   await assert.rejects(historyPage(source, FIXTURE_MULTISIG, null, ctrl.signal), { name: "AbortError" });
+});
+
+test("strict pending reads have no page or partial coverage and accept older providers", async () => {
+  const reader = intercept(ctx => {
+    assert.equal(ctx.decisionsOnly, true);
+    assert.equal(ctx.history, undefined);
+  });
+  const all = await source.read("useProposals", { multisig: FIXTURE_MULTISIG }, { signal });
+  const decisions = await readDecisions(reader, FIXTURE_MULTISIG, signal);
+  assert.deepEqual(decisions, all.filter(row => ["draft", "active", "approved"].includes(row.status)));
+  await assert.rejects(readDecisions(reader, FIXTURE_MULTISIG, AbortSignal.abort()), { name: "AbortError" });
 });

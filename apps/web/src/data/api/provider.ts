@@ -2,6 +2,8 @@ import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron
 
 export interface DataReadContext {
   signal: AbortSignal;
+  /** All potentially actionable rows, including stale approvals. Never a partial browser window. */
+  decisionsOnly?: boolean;
   /** Optional browser projection. Ordinary contract reads must remain complete or fail. */
   history?: {
     beforeIndex: string | null;

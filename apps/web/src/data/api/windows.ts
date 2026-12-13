@@ -48,3 +48,13 @@ export async function readRoster(provider: DataProvider, signal: AbortSignal) {
   signal.throwIfAborted();
   return { rows, unavailable: [...missing] };
 }
+
+/** Read all non-terminal proposals, including approvals that predate a configuration change.
+ * A provider without the optimization can still return the full archive. */
+export async function readDecisions(provider: DataProvider, multisig: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const rows = await provider.read("useProposals", { multisig }, { signal, decisionsOnly: true });
+  signal.throwIfAborted();
+  if (rows.some(row => row.multisig !== multisig || !validCursor(row.index))) throw new Error("Proposal scope changed");
+  return rows.filter(row => row.status === "active" || row.status === "approved" || row.status === "draft");
+}
