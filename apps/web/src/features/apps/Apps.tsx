@@ -222,7 +222,7 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
               <details className="os-apps-guide" data-testid="apps-session-help">
                 <summary className="os-t-body">Can’t find the wallet or finish a request? <Glyph name="caret" /></summary>
                 <p className="os-t-body">Reopen the site’s wallet list. Some sites only check for wallets on startup or require an instant signature.</p>
-                <p className="os-t-body">Only one unsigned transfer transaction or supported Jupiter swap can be reviewed at a time. If the site shows an error, check Proposals before trying again.</p>
+                <p className="os-t-body">Send one unsigned transaction at a time. It can contain several payments or one supported Jupiter swap. If the site shows an error, check Proposals before trying again.</p>
                 <p className="os-t-body">Use Disconnect here or in the toolbar to end access. This won’t undo a proposal or erase information already shared.</p>
               </details>
             )}
@@ -276,12 +276,13 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
             <details className="os-apps-guide" data-testid="apps-guide">
               <summary className="os-t-body">Which requests can I review? <Glyph name="caret" /></summary>
               <p className="os-t-body">Only a member with Propose permission can create a proposal. Voting and execution happen separately in OpenSquadron.</p>
-              <p className="os-t-body">Use one unsigned mainnet transaction with the vault as its only signer. Batches, login signatures, lending and liquidity instructions are unsupported.</p>
+              <p className="os-t-body">Use one unsigned mainnet transaction with the vault as its only signer. It can include several SOL or checked token payments. Each payment counts, even when a recipient repeats.</p>
+              <p className="os-t-body">Requests for multiple transactions, login signatures, lending and liquidity instructions are unsupported.</p>
               {installed ? <>
                 <p className="os-t-body">A Jupiter swap must match a fresh check of the route, accounts and minimum. Extra fee instructions require a separate swap.</p>
                 <p className="os-t-body">The site never gets a signature. It may show an error after a proposal is created. Check Proposals before trying again.</p>
               </> : (
-                <p className="os-t-body">Without a companion, use Import transaction for an unsigned SOL or checked token transfer exported by the site. For a new quote, open Swap in OpenSquadron.</p>
+                <p className="os-t-body">Without a companion, use Import transaction for SOL or checked token transfers exported together in one unsigned transaction. For a new quote, open Swap in OpenSquadron.</p>
               )}
             </details>
           </div>

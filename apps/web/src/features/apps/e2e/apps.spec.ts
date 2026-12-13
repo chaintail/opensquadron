@@ -85,7 +85,9 @@ for (const width of [320, 390, 768, 1280]) for (const scheme of ["light", "dark"
     await expect(directoryHelp).toContainText("reload it and refresh Apps");
     await expect(directoryHelp.locator("code")).toHaveText("bchnjafljcaeaampbhabfhmgknfhflmp");
     await page.getByTestId("apps-guide").locator("summary").click();
-    await expect(page.getByTestId("apps-guide")).toContainText("Batches, login signatures");
+    await expect(page.getByTestId("apps-guide")).toContainText("several SOL or checked token payments");
+    await expect(page.getByTestId("apps-guide")).toContainText("Each payment counts");
+    await expect(page.getByTestId("apps-guide")).toContainText("Requests for multiple transactions, login signatures");
     await expect(page.getByTestId("apps-guide")).toContainText("checked token transfer");
     await expect(page.getByTestId("apps-guide")).toContainText("Voting and execution happen separately");
     await bounds(page);
