@@ -325,6 +325,10 @@ private fun ActivityCard(value: DisplayLine, fetching: Boolean, open: () -> Unit
     Panel(Modifier.testTag("s15-row-${row.key}").clickable(role = Role.Button, onClickLabel = "View details", onClick = open)) {
         Note(row.context)
         Text(row.title, style = MaterialTheme.typography.titleMedium)
+        row.ordered?.markets?.takeIf { it.isNotEmpty() }?.let { markets ->
+            val label = markets.take(3).joinToString(" · ")
+            Note(if (markets.size > 3) "$label · +${markets.size - 3} more" else label)
+        }
         row.token?.let { text ->
             if (row.amount?.role in listOf("Swap input", "Collateral")) Note(requireNotNull(row.amount).role)
             Text(text, style = MaterialTheme.typography.titleLarge)
@@ -333,7 +337,7 @@ private fun ActivityCard(value: DisplayLine, fetching: Boolean, open: () -> Unit
         row.recipient?.let { Note("To ${value.party(value.recipientName, it)}") }
         if (row.entry != null) Note(Fmt.shortKey(row.entry.signature))
         value.label?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
-        if (row.keeper) Note("Keeper fill unconfirmed")
+        if (row.keeper) Note(if (row.ordered == null) "Keeper fill unconfirmed" else "Keeper fills unconfirmed")
         if (row.incomplete) Note("Some actions couldn’t be decoded")
         if (fetching) Note("Checking details…") else if (row.detailUnavailable) Note("Details unavailable")
         Note(localDateTime(row.at))
