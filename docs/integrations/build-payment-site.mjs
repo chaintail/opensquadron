@@ -17,6 +17,8 @@ export async function buildPaymentSite(output) {
   // Nothing from the table accounts, test bank, member wallet or review UI is bundled.
   const packet = { transaction: sol.transaction, payments: sol.payments, totalRaw: sol.totalRaw }
   const { outputFiles } = await build({
+    // Keep module labels and the CSP digest identical in the CLI and browser tests.
+    absWorkingDir: fileURLToPath(new URL("../../", import.meta.url)),
     entryPoints: [fileURLToPath(new URL("payment-site.mjs", import.meta.url))],
     define: { PAYMENT_REQUEST: JSON.stringify({ vault, sol: packet }) },
     platform: "browser", target: "chrome116", format: "iife", bundle: true, write: false,

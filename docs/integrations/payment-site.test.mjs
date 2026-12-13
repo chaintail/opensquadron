@@ -1,4 +1,6 @@
 import { strict as assert } from "node:assert"
+import { execFileSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
 import { createHash } from "node:crypto"
 import { mkdtemp, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -28,4 +30,15 @@ test("standalone payment client bundles only a public test packet and the site a
   for (const row of data.tables) assert.ok(!html.includes(row.dataB64))
   assert.doesNotMatch(html, /__opensquadronBanks|__sendWallet|<script src|solana:signTransaction|app\.opensquadron\.com/)
   await assert.rejects(buildPaymentSite(file), { code: "EEXIST" })
+})
+
+test("the CLI and companion rehearsal build the same bytes from different directories", async t => {
+  const work = await mkdtemp(join(tmpdir(), "osq-site-build-"))
+  t.after(() => rm(work, { recursive: true, force: true }))
+  const script = fileURLToPath(new URL("build-payment-site.mjs", import.meta.url))
+  const file = join(work, "site.html")
+  const hash = await buildPaymentSite(join(work, "reference.html"))
+  const stamp = execFileSync(process.execPath, [script, file], { cwd: work, encoding: "utf8" })
+  assert.equal(stamp.trim(), hash + " " + file)
+  assert.equal(createHash("sha256").update(await readFile(file)).digest("hex"), hash)
 })
