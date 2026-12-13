@@ -754,6 +754,73 @@ test.describe("states", () => {
   });
 });
 
+test("Vault transfers stays under the original tap and keyboard focus when payments become exportable", async ({ page }, info) => {
+  await boot(page, { wallet: "watch" });
+  // Preserve the first page and delay only the strict read that unlocks the
+  // payments report. No wallet, index scan or transfer RPC is needed.
+  await page.route("**/features/activity/devStack.ts*", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `import { createLocalStack as local } from "/src/features/activity/fixture/local.ts";
+      import { FIXTURE_USDC } from "/src/data/fixture/index.ts";
+      export function createLocalStack() {
+        const stack = local();
+        return { ...stack, provider: { async read(hook, params, ctx) {
+          const value = await stack.provider.read(hook, params, ctx);
+          if (hook !== "useProposals") return value;
+          if (ctx.archiveProgress) await new Promise((resolve, reject) => {
+            window.releaseLedger = resolve;
+            ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), { once: true });
+          });
+          const send = value.find(p => p.index === "2");
+          const transfer = send.actions.find(a => a.kind === "transfer");
+          return [{ ...send, status: "executed", cancelled: [], actions: [{ ...transfer,
+            asset: { mint: FIXTURE_USDC, symbol: "USDC", decimals: 6 }, amount: "2" }] }];
+        } } };
+      }`,
+  }));
+  const trigger = page.getByTestId("s15-vault-transfers");
+  const payment = page.getByTestId("s15-export-payments");
+  const consent = page.getByTestId("s15-export-labels");
+  const sheet = page.getByRole("dialog", { name: "Vault transfers" });
+  const files: string[] = [];
+  page.on("download", file => files.push(file.suggestedFilename()));
+  for (const size of phone(info) ? [390, 320] : [1280]) {
+    await page.setViewportSize({ width: size, height: phone(info) ? 844 : 800 });
+    await open(page);
+    await expect(page.getByTestId("s15-ledger")).toBeVisible();
+    await expect(page.getByTestId("s15-row-2")).toContainText("USDC");
+    await page.waitForFunction(() => "releaseLedger" in window);
+    await expect(page.getByTestId("s15-export-csv")).toBeDisabled();
+    await expect(payment).toHaveCount(0);
+    await expect(consent).toBeDisabled();
+    await expect(consent).not.toBeChecked();
+    await page.evaluate(() => document.fonts.ready.then(() => null));
+    await page.getByTestId("s15-find").focus();
+    await page.keyboard.press("Tab");
+    await expect(trigger).toBeFocused();
+    const before = await box(page, "s15-vault-transfers");
+    const find = await box(page, "s15-find");
+    await page.evaluate(() => (window as unknown as { releaseLedger(): void }).releaseLedger());
+    await expect(payment).toBeEnabled();
+    await expect(page.getByTestId("s15-ledger")).toHaveCount(0);
+    await expect(consent).toBeEnabled();
+    await expect(consent).not.toBeChecked();
+    await expect(trigger).toBeFocused();
+    expect(await box(page, "s15-vault-transfers")).toEqual(before);
+    expect(await box(page, "s15-find")).toEqual(find);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    if (phone(info)) await page.touchscreen.tap(before.x + before.width / 2, before.y + before.height / 2);
+    else await page.keyboard.press("Enter");
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    await expectReadable(page.locator(".s15-meta"));
+  }
+  expect(files).toEqual([]);
+  expect(await signed(page)).toBe(0);
+});
+
 test("all payment lines are searchable and exported in order, with a total only for matching units", async ({ page }, info) => {
   if (phone(info)) await page.setViewportSize({ width: 320, height: 720 });
   await boot(page, { steer: { payments: true } });
