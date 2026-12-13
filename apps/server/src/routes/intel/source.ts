@@ -5,7 +5,7 @@ import { PerpPositionSchema, ValuedBalanceSchema } from "@opensquadron/contracts
 import type { Address, DecodedAction, ProposalView, RiskFlag, RpcClient, SquadronSnapshot, U64 } from "@opensquadron/contracts";
 import { decodeConfigTransaction, decodeInstructions, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import { checkedTreasuryTime } from "@opensquadron/risk";
-import { loadProposals } from "@opensquadron/squads";
+import { loadProposalHistory, loadProposals } from "@opensquadron/squads";
 import { decode as decodeJupiter } from "@opensquadron/venue-jupiter";
 import { decode as decodePercolator } from "@opensquadron/venue-percolator";
 import type { ReadSource } from "../read/index.ts";
@@ -63,7 +63,9 @@ export async function decodeProposalView(rpc: RpcClient, snapshot: SquadronSnaps
   }
   if (view.kind !== "vault" || !view.innerMessageB64) throw new UnsupportedProposal(`Proposal kind ${view.kind} is not decoded`);
   const bytes = new Uint8Array(Buffer.from(view.innerMessageB64, "base64"));
-  const keys = [...new Set(parseStoredMessage(bytes, "borsh").addressTableLookups.map((l) => l.accountKey.toBase58()))];
+  // SQ-01 exposes compact SmallVec bytes. Raw account slices have a different layout.
+  const message = parseStoredMessage(bytes, "compact");
+  const keys = [...new Set(message.addressTableLookups.map((l) => l.accountKey.toBase58()))];
   const infos = keys.length ? await rpc.getAccounts(keys, { minContextSlot: snapshot.slot }) : [];
   const lookupTables = keys.map((key, i) => {
     const info = infos[i];
@@ -72,7 +74,7 @@ export async function decodeProposalView(rpc: RpcClient, snapshot: SquadronSnaps
   });
   const actions: DecodedAction[] = [];
   const flags: RiskFlag[] = [];
-  for (const ix of decompileStoredMessage(bytes, { encoding: "borsh", lookupTables })) {
+  for (const ix of decompileStoredMessage(message, { lookupTables })) {
     const venue = VENUE_DECODERS.map((decode) => decode(ix)).find((action) => action !== null);
     if (venue) { actions.push(venue); continue; }
     const result = decodeInstructions([ix]);
@@ -91,7 +93,11 @@ export function createIntelSource(rpc: RpcClient, read: Pick<ReadSource, "snapsh
     ...(read.balancesWithEvidence ? { balancesWithEvidence: read.balancesWithEvidence.bind(read) } : {}),
     ...(read.positionsWithEvidence ? { positionsWithEvidence: read.positionsWithEvidence.bind(read) } : {}),
     async proposal(snapshot, index) {
-      const rows = await loadProposals(rpc, snapshot.multisig as Address, { limit: 1, beforeIndex: (BigInt(index) + 1n).toString(), minContextSlot: snapshot.slot });
+      if (index === "0") return null;
+      const rows = await loadProposalHistory(rpc, snapshot.multisig, {
+        mode: { index }, minContextSlot: snapshot.slot, expectedTransactionIndex: snapshot.transactionIndex,
+        signal: AbortSignal.timeout(60_000),
+      });
       const row = rows[0];
       if (!row || row.index !== index) return null;
       return decodeProposalView(rpc, snapshot, row);
