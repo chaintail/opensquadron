@@ -41,7 +41,7 @@ export interface BriefingDutyOptions {
   market?: MarketData | null;
   /** Loads the member-signed policy. */
   policy?: () => Promise<Policy | null> | Policy | null;
-  /** Loads current proposals for the squadron. */
+  /** Loads recent activity and every older open decision. Return null if coverage is incomplete. */
   proposals?: (snapshot: SquadronSnapshot | null) => Promise<ProposalView[] | null> | ProposalView[] | null;
   /** Append-only audit store from the agent runner. */
   auditStore?: AgentAuditStore | null;
@@ -178,8 +178,10 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
   let proposalsObservedAt: UnixMs | undefined;
   if (options.proposals) {
     try {
+      // The first record in a multi-page history can be much older than the final response.
+      const started = clock();
       proposals = await options.proposals(snapshot);
-      proposalsObservedAt = clock();
+      proposalsObservedAt = started;
     } catch {
       proposals = null;
     }
