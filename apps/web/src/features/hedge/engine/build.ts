@@ -24,7 +24,6 @@ import type { Description } from "@opensquadron/decode";
 import {
   BROADCAST_EXPIRED_MESSAGE,
   broadcastTransaction,
-  bytesToBase64,
 } from "../../../data/live/broadcast.ts";
 import type { BroadcasterConfig, BroadcastPairClients, BroadcastResult } from "../../../data/live/broadcast.ts";
 import { buildOpen as jupiterBuildOpen, decode as jupiterDecode, JUPITER_PROGRAM_ID } from "@opensquadron/venue-jupiter";
@@ -34,6 +33,7 @@ import { errorMessage } from "../../../app/readError.ts";
 
 import { authority, CHANGED, proposalIntent, releaseProposal, requireProposer } from "./guard.ts";
 import { verifyHoldings } from "./holdings.ts";
+import { verifyOutcome, verifyPerpNetwork, type ReceiptSession } from "./receipt.ts";
 import type { Authority } from "./guard.ts";
 
 export const HEDGE_VAULT_INDEX = 0;
@@ -282,8 +282,6 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
 
 /** An already-signed hedge proposal held until confirmed, failed, or proven expired on both endpoints. */
 export interface PendingHedge {
-  readonly prepared: Prepared;
-  readonly signedB64: string;
   readonly signature: string;
   readonly lastValidBlockHeight: number;
 }
@@ -301,39 +299,33 @@ export class HedgeSubmitError extends Error {
   }
 }
 
-export interface SubmitInput {
+export interface SubmitInput extends ReceiptSession {
   rpc: Rpc;
   /** Optional single-attempt two-endpoint pair for the shared web broadcaster. */
   broadcast?: BroadcastPairClients;
   /** Optional broadcaster timing overrides (used by tests). */
   broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;
   prepared: Prepared;
-  current?: () => boolean;
   now?: () => number;
   /** The wallet: signs the exact bytes it is given. */
   signTransaction(tx: VersionedTransaction): Promise<VersionedTransaction>;
   pollMs: number;
   /** Status reads before giving up, for a client that cannot wait for blockhash expiry. */
   maxPolls?: number;
-  /** Cancellation signal when the sheet closes or unmounts. */
-  signal?: AbortSignal;
   /** Called immediately after the wallet returns verified signed bytes, before broadcast completes. */
   onSigned?: (pending: PendingHedge) => void;
 }
 
-export interface WatchInput {
+export interface WatchInput extends ReceiptSession {
   rpc: Rpc;
   broadcast?: BroadcastPairClients;
   broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;
   pending: PendingHedge;
-  signal?: AbortSignal;
 }
 
 function handleHedgeBroadcast(
   result: BroadcastResult,
-  prepared: Prepared,
-  signedB64: string,
-  lastValidBlockHeight: number,
+  pending: PendingHedge,
 ): { signature: string } {
   switch (result.state) {
     case "confirmed":
@@ -347,29 +339,26 @@ function handleHedgeBroadcast(
     case "cancelled":
       throw new HedgeSubmitError("cancelled", "Cancelled");
     case "undecided":
-      throw new HedgeSubmitError("undecided", result.message, {
-        prepared,
-        signedB64,
-        signature: result.signature,
-        lastValidBlockHeight,
-      });
+      throw new HedgeSubmitError("undecided", result.message, pending);
   }
 }
 
 /** Keeps watching an already-signed undecided hedge proposal without re-signing. */
 export async function watchHedgeProposal(input: WatchInput): Promise<{ signature: string }> {
   const { rpc, broadcast, broadcastOptions, pending, signal } = input;
+  await verifyPerpNetwork(input);
   const result = await broadcastTransaction({
     rpc,
     ...(broadcast ? { endpoints: broadcast.endpoints, checkBlockhashExpiry: broadcast.checkBlockhashExpiry } : {}),
     ...broadcastOptions,
-    signed: pending.signedB64,
+    signed: "",
     signature: pending.signature,
     lastValidBlockHeight: pending.lastValidBlockHeight,
     resumeOnly: true,
     ...(signal ? { signal } : {}),
   });
-  return handleHedgeBroadcast(result, pending.prepared, pending.signedB64, pending.lastValidBlockHeight);
+  await verifyOutcome(input, result, pending.signature, true);
+  return handleHedgeBroadcast(result, pending);
 }
 
 /** Signs the checked bytes, broadcasts them through the shared web broadcaster and waits until decided. */
@@ -386,9 +375,10 @@ export async function submitHedgeProposal(input: SubmitInput): Promise<{ signatu
     sign: input.signTransaction, current, signal: input.signal, broadcast: input.broadcast,
     verifyPlan: () => review.verifyPlan(now),
   });
-  const signedB64 = bytesToBase64(out);
   const lastValidBlockHeight = review.height;
-  input.onSigned?.({ prepared: review, signedB64, signature, lastValidBlockHeight });
+  await verifyPerpNetwork({ ...input, current });
+  const pending = { signature, lastValidBlockHeight };
+  input.onSigned?.(pending);
   const hasConfirm = typeof (input.rpc as { confirm?: unknown }).confirm === "function";
   const result = await broadcastTransaction({
     rpc: input.rpc,
@@ -402,6 +392,6 @@ export async function submitHedgeProposal(input: SubmitInput): Promise<{ signatu
     lastValidBlockHeight,
     ...(input.signal ? { signal: input.signal } : {}),
   });
-  if (result.state === "confirmed" && (result.signature !== signature || result.status.signature !== signature)) throw new Error(CHANGED);
-  return handleHedgeBroadcast(result, input.prepared, signedB64, lastValidBlockHeight);
+  await verifyOutcome(input, result, signature, false);
+  return handleHedgeBroadcast(result, pending);
 }

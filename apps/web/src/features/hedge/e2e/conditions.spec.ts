@@ -5,6 +5,7 @@ import { quote as quotePhoenix, phoenixTraderAddress } from "@opensquadron/venue
 import { makeTraderAccount } from "@opensquadron/venue-phoenix/testing";
 import { injectWallet } from "./wallet.ts";
 import { ledgerData } from "../ledger.ts";
+import { receiptKey } from "../engine/receipt.ts";
 import { phoenixChain } from "../fixtures/phoenixChain.ts";
 
 const pagePath = "/src/features/hedge/e2e/harness.html";
@@ -103,6 +104,87 @@ test("a pending proposal can be checked after reload without another wallet or b
   await page.evaluate(signature => { (window as any).__s20Resume = signature; }, entry.signature);
   await page.getByRole("button", { name: "Check status", exact: true }).click();
   await expect(page.getByTestId("perps-result")).toContainText("Proposal #3 created");
+  expect(await page.evaluate(() => [(window as any).__s20Signed.length, Boolean((window as any).__s20Pending)])).toEqual([0, false]);
+});
+
+test("network changes before and during proposal status never retire a pending hedge", async ({ page }) => {
+  await page.goto(pagePath + "?case=pending");
+  await page.getByTestId("s20-create").click();
+  await page.evaluate(() => {
+    const control = window as Window & { __s20Resume?: string; __s20Lookups?: number; wrongAt?: number };
+    control.__s20Resume = "sent";
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (String(input) === "https://test-vault-b.invalid" && (control.__s20Lookups ?? 0) >= (control.wrongAt ?? 1)) {
+        return Response.json({ jsonrpc: "2.0", id: JSON.parse(String(init!.body)).id,
+          result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" });
+      }
+      return original(input, init);
+    };
+  });
+  await hold(page);
+  const receipt = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.includes(".perps.")));
+  const lookups = () => page.evaluate(() => (window as any).__s20Lookups as number);
+  const status = page.getByTestId("perps-result");
+  const check = status.getByRole("button", { name: "Check status", exact: true });
+  await expect(status).toContainText("Awaiting confirmation");
+  const saved = await receipt();
+  expect(saved).toHaveLength(1);
+  expect(await lookups()).toBe(1);
+  await check.click();
+  await expect(status).toContainText("different network");
+  expect(await lookups()).toBe(1);
+  await page.evaluate(() => { (window as any).wrongAt = 2; });
+  await check.click();
+  await expect.poll(lookups).toBe(2);
+  await expect(status).toContainText("different network");
+  expect(await receipt()).toEqual(saved);
+  await page.evaluate(() => { (window as any).wrongAt = 99; });
+  await check.click();
+  await expect(status).toContainText("Proposal #3 created");
+  expect(await receipt()).toEqual([]);
+  expect(await page.evaluate(() => (window as any).__s20Signed.length)).toBe(1);
+});
+
+test("an unreadable receipt blocks review until reconciled", async ({ page }) => {
+  const key = receiptKey(ledgerData().snapshot.multisig);
+  await page.addInitScript(key => localStorage.setItem(key, "{"), key);
+  await page.goto(pagePath + "?case=resume");
+  await expect(page.getByText(/saved receipt is unreadable/)).toBeVisible();
+  await expect(page.getByTestId("s20-create")).toBeDisabled();
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe("{");
+  expect(await page.evaluate(() => (window as any).__s20Signed.length)).toBe(0);
+});
+
+test("a settings change during status cannot link an old proposal from another network", async ({ page }) => {
+  const key = receiptKey(ledgerData().snapshot.multisig);
+  const signature = "1".repeat(63) + "2";
+  const saved = JSON.stringify({ signature, venue: "phoenix", step: "open", index: "3", lastValidBlockHeight: 100 });
+  await page.addInitScript(({ key, saved }) => localStorage.setItem(key, saved), { key, saved });
+  await page.goto(pagePath + "?case=resume");
+  const notice = page.getByTestId("perps-result");
+  await expect(notice).toContainText("Awaiting confirmation");
+  await page.evaluate(signature => {
+    const control = window as Window & { __s20Resume?: string; __s20Lookups?: number };
+    control.__s20Resume = signature;
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (String(input) === "https://test-vault-b.invalid" && control.__s20Lookups) {
+        window.fetch = original;
+        const key = "opensquadron.settings.v1";
+        const newValue = JSON.stringify({ ...JSON.parse(localStorage.getItem(key)!), network: "devnet" });
+        localStorage.setItem(key, newValue);
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+        await new Promise(resolve => requestAnimationFrame(resolve));
+      }
+      return original(input, init);
+    };
+  }, signature);
+  await notice.getByRole("button", { name: "Check status" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect.poll(() => page.evaluate(async key => (await navigator.locks.query()).held?.some(lock => lock.name === key), key)).toBe(false);
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(saved);
+  await expect(page.getByRole("button", { name: "Review proposal #3" })).toHaveCount(0);
   expect(await page.evaluate(() => [(window as any).__s20Signed.length, Boolean((window as any).__s20Pending)])).toEqual([0, false]);
 });
 
