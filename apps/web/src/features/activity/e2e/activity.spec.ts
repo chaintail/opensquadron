@@ -14,6 +14,8 @@ import { Keypair } from "@solana/web3.js";
 import { signTransactionBytes } from "../../../../e2e/support/wallet.ts";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 import { expectReadable } from "../../../../e2e/support/readability.ts";
+import { STORAGE_KEY } from "../../../app/settings.ts";
+import { scopedKey, serializeBook } from "../../addressbook/book.ts";
 import { KEYS } from "../../proposals/tests/support.ts";
 import type { BatchSteering } from "../../proposals/tests/batchFixture.ts";
 import type { HistorySteering } from "../../proposals/tests/historyFixture.ts";
@@ -318,6 +320,14 @@ test.describe("exports", () => {
     await boot(page);
     await open(page);
     await ready(page);
+    const consent = page.getByTestId("s15-export-labels");
+    await expect(consent).not.toBeChecked();
+    await expect(consent).toHaveAccessibleDescription("Public keys and chain data remain.");
+    const plain = parseCsv((await download(page, "s15-export-csv")).text);
+    expect(plain[2]![6]).toBe("Vault 0");
+    await consent.focus();
+    await page.keyboard.press("Space");
+    await expect(consent).toBeChecked();
     const file = await download(page, "s15-export-csv");
     expect(file.name).toMatch(/^opensquadron-activity-[1-9A-Za-z]{4}-[1-9A-Za-z]{4}\.csv$/);
     const [head, ...body] = parseCsv(file.text);
@@ -330,6 +340,8 @@ test.describe("exports", () => {
     const json = JSON.parse((await download(page, "s15-export-json")).text) as { rows: Record<string, string | null>[] };
     expect(json.rows.map((r) => r.proposal)).toEqual(["1", "4"]);
     expect(json.rows[1]!.usd).toBe("250");
+    expect(json.rows[1]!.vault).toBe("Operations");
+    await expect(consent).toBeChecked();
     expect(json.rows[0]!.amount).toBeNull();
   });
 
@@ -360,9 +372,14 @@ test.describe("labels", () => {
     await expect(page.getByTestId("s15-count")).toHaveText("1 of 2 executed");
     await expect(page.getByTestId("s15-row-1")).toHaveCount(0);
     expect(page.url()).toBe(url);
-    expect(parseCsv((await download(page, "s15-export-csv")).text).slice(1).map((r) => r[0])).toEqual(["4"]);
-    expect(JSON.parse((await download(page, "s15-export-json")).text).rows).toHaveLength(1);
+    const csv = (await download(page, "s15-export-csv")).text;
+    const json = (await download(page, "s15-export-json")).text;
+    expect(parseCsv(csv).slice(1).map((r) => r[0])).toEqual(["4"]);
+    expect(JSON.parse(json).rows).toHaveLength(1);
+    expect(csv + json).not.toMatch(/November|novemBER|Operations/);
+    await page.getByTestId("s15-export-labels").check();
     await search.fill("#1");
+    await expect(page.getByTestId("s15-export-labels")).not.toBeChecked();
     await expect(page.getByTestId("s15-row-1")).toBeVisible();
     await search.fill("no matching label");
     await expect(page.getByTestId("s15-empty-filtered")).toBeVisible();
@@ -440,11 +457,16 @@ test.describe("labels", () => {
     await shot(page, info, "label-sheet");
     await page.getByTestId("s15-label-save").click();
     await expect(page.getByTestId("s15-row-4-label")).toHaveText("November hedge");
+    const preference = page.getByTestId("s15-export-labels");
+    await expect(preference).not.toBeChecked();
+    expect((await download(page, "s15-export-json")).text).not.toMatch(/November hedge|Operations/);
+    await preference.check();
     const file = await download(page, "s15-export-csv");
     expect(parseCsv(file.text)[2]![5]).toBe("November hedge");
     await page.reload();
     await ready(page);
     await expect(page.getByTestId("s15-row-4-label")).toHaveText("November hedge");
+    await expect(preference).not.toBeChecked();
     await page.getByTestId("s15-row-4-label").click();
     await page.getByTestId("s15-label-remove").click();
     await expect(page.getByTestId("s15-row-4-label")).toHaveText("Add label");
@@ -713,11 +735,13 @@ test.describe("states", () => {
     await open(page);
     await ready(page);
     await expect(page.getByTestId("s15-age")).toHaveCount(0);
+    await page.getByTestId("s15-export-labels").check();
     await page.clock.fastForward(130_000);
     await expect(page.getByTestId("s15-age")).toContainText("old", { timeout: 15_000 });
     await shot(page, info, "stale");
     await page.getByTestId("s15-refresh").click();
     await expect(page.getByTestId("s15-age")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByTestId("s15-export-labels")).not.toBeChecked();
   });
 
   test("no prices: dollars are dashes and the export leaves them empty", async ({ page }) => {
@@ -1109,5 +1133,152 @@ test.describe("batch activity", () => {
     await noBatchReads(page);
     await page.getByTestId("s15-row-5-title").click();
     await expect(page.getByTestId("s10-batch-progress")).toContainText("7 of 7 executed.");
+  });
+});
+test.describe("export privacy", () => {
+  const destination = "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58";
+  const other = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+  const note = '=SUM(1,2) "Café" 🪴';
+  const contact = '+Private "Studio"';
+  const privateText = /Private|SUM|Café|Operations|FORGED|Earlier notes|Private filter/;
+  const addresses = scopedKey("mainnet-beta", { mode: "watch", key: CONTROLLER });
+  const ledger = (page: Page) => page.getByTestId("s15-export-labels");
+  const payments = (page: Page) => page.getByTestId("s15-export-payment-labels");
+  const book = (label: string) => serializeBook([{ address: destination, label }, { address: other, label: "Private filter" }]);
+  async function named(page: Page) {
+    await boot(page, { wallet: "watch", steer: { payments: true } });
+    await page.addInitScript(({ key, raw }) => {
+      localStorage.setItem(key, raw);
+      localStorage.setItem("opensquadron.addressbook.v1", raw.replace("Private", "Earlier notes"));
+    }, { key: addresses, raw: book(contact) });
+    await open(page);
+    await ready(page);
+    await expect(page.getByTestId("s15-row-14-who")).toHaveText(contact);
+    await page.getByTestId("s15-row-14-label").click();
+    await page.getByTestId("s15-label-input").fill(note);
+    await page.getByTestId("s15-label-save").click();
+    await expect(page.getByTestId("s15-row-14-label")).toHaveText(note);
+    await expect(ledger(page)).not.toBeChecked();
+    await expect(payments(page)).not.toBeChecked();
+  }
+
+  test("downloads keep keys and units but withhold notes, aliases and vault names by default", async ({ page }, info) => {
+    await named(page);
+    if (phone(info)) await page.setViewportSize({ width: 320, height: 720 });
+    await expectReadable(page.locator(".s15-export-heading"));
+    await expectReadable(page.locator(".s15-payment-export"));
+    const csv = await download(page, "s15-export-csv");
+    const json = await download(page, "s15-export-json");
+    const split = await download(page, "s15-export-payments");
+    expect(csv.text + json.text + split.text + csv.name + json.name + split.name).not.toMatch(privateText);
+    const [header, ...lines] = parseCsv(csv.text);
+    const row = lines.find(line => line[0] === "14")!;
+    expect(row[header!.indexOf("counterparty")]).toBe(destination);
+    expect(row[header!.indexOf("label")]).toBe("");
+    expect(row[header!.indexOf("vault")]).toMatch(/^Vault [01]$/);
+    const file = JSON.parse(json.text);
+    expect(file.rows.find((r: { proposal: string }) => r.proposal === "14")).toMatchObject({
+      counterparty: destination, label: null, amount: "19", vault: row[header!.indexOf("vault")],
+    });
+    expect(file.rows.find((r: { proposal: string }) => r.proposal === "15")).toMatchObject({
+      counterparty: other + ", " + destination, label: null, amount: null,
+    });
+    const [names, ...entries] = parseCsv(split.text);
+    expect(entries).toHaveLength(6);
+    expect(entries.map(line => [line[names!.indexOf("to")], line[names!.indexOf("raw_amount")]])).toEqual(
+      file.payments.map((line: { to: string; raw_amount: string }) => [line.to, line.raw_amount]),
+    );
+    expect(entries.every(line => !line[names!.indexOf("label")])).toBe(true);
+    expect(file.payments.filter((line: { proposal: string }) => line.proposal === "15")
+      .map((line: { raw_amount: string }) => line.raw_amount)).toEqual(["1", "2000000"]);
+    const select = ledger(page);
+    if (phone(info)) await select.tap();
+    else { await select.focus(); await page.keyboard.press("Space"); }
+    await expect(select).toBeChecked();
+    await expect(payments(page)).not.toBeChecked();
+    const privateCSV = parseCsv((await download(page, "s15-export-csv")).text).find(line => line[0] === "14")!;
+    expect(privateCSV[header!.indexOf("counterparty")]).toBe("'" + contact);
+    expect(privateCSV[header!.indexOf("label")]).toBe("'" + note);
+    const local = JSON.parse((await download(page, "s15-export-json")).text);
+    expect(local.rows.find((r: { proposal: string }) => r.proposal === "14")).toMatchObject({ counterparty: contact, label: note });
+    expect(local.payments.filter((p: { proposal: string }) => p.proposal === "14").map((p: { label: string }) => p.label)).toEqual([note, note]);
+    await expect(select).toBeChecked();
+    expect((await download(page, "s15-export-payments")).text).not.toMatch(privateText);
+    await expect(select).not.toBeChecked();
+    await payments(page).check();
+    const paymentFile = parseCsv((await download(page, "s15-export-payments")).text);
+    expect(paymentFile.filter(line => line[0] === "14").map(line => line[names!.indexOf("label")])).toEqual(["'" + note, "'" + note]);
+    await expect(payments(page)).toBeChecked();
+    expect((await download(page, "s15-export-json")).text).not.toMatch(privateText);
+    await expect(payments(page)).not.toBeChecked();
+    await expect(page.getByTestId("s15-row-14-who")).toHaveText(contact);
+    await expect(page.getByTestId("s15-row-14-label")).toHaveText(note);
+    expect(await page.evaluate(key => localStorage.getItem(key), addresses)).toBe(book(contact));
+  });
+
+  test("a new address-book entry or note, a private search and a return to the same filter each need a new choice", async ({ page }) => {
+    await named(page);
+    await ledger(page).check();
+    await page.evaluate(({ key, raw }) => {
+      localStorage.setItem(key, raw);
+      dispatchEvent(new StorageEvent("storage", { key, newValue: raw }));
+    }, { key: addresses, raw: book("Private revised") });
+    await expect(page.getByTestId("s15-row-14-who")).toHaveText("Private revised");
+    await expect(ledger(page)).not.toBeChecked();
+    await payments(page).check();
+    await page.getByTestId("s15-row-14-label").click();
+    await page.getByTestId("s15-label-input").fill("Private revised note");
+    await page.getByTestId("s15-label-save").click();
+    await expect(page.getByTestId("s15-row-14-label")).toHaveText("Private revised note");
+    await expect(payments(page)).not.toBeChecked();
+    await ledger(page).check();
+    await page.getByTestId("s15-find").click();
+    const input = page.getByTestId("s15-search");
+    await input.fill("Private filter");
+    await expect(page.getByTestId("s15-row-14")).toHaveCount(0);
+    await expect(page.getByTestId("s15-row-2")).toBeVisible();
+    await expect(ledger(page)).not.toBeChecked();
+    const filtered = await download(page, "s15-export-json");
+    expect(filtered.text).not.toMatch(privateText);
+    expect(JSON.parse(filtered.text).rows.map((r: { proposal: string }) => r.proposal)).toEqual(["2", "15"]);
+    await input.press("Escape");
+    await expect(ledger(page)).not.toBeChecked();
+    await expect(page.getByTestId("s15-row-14-who")).toHaveText("Private revised");
+  });
+
+  test("leaving a watch identity and changing networks cannot carry consent or names across scopes", async ({ page }) => {
+    await named(page);
+    await ledger(page).check();
+    await page.getByTestId("identity-button").first().click();
+    await page.getByRole("button", { name: "Stop watching" }).click();
+    await expect(page.getByTestId("s15-row-14-label")).toHaveText("Add label");
+    await expect(ledger(page)).not.toBeChecked();
+    await expect(page.getByTestId("s15-row-14-who")).not.toHaveText(contact);
+    await page.getByTestId("identity-button").first().click();
+    await page.getByLabel("Watch an address", { exact: true }).fill(CONTROLLER);
+    await page.getByRole("button", { name: "Watch", exact: true }).click();
+    await expect(page.getByTestId("s15-row-14-label")).toHaveText(note);
+    await expect(ledger(page)).not.toBeChecked();
+    await payments(page).check();
+    for (const network of ["devnet", "mainnet-beta"]) {
+      await page.evaluate(({ key, network }) => {
+        localStorage.setItem(key, JSON.stringify({ network }));
+        dispatchEvent(new StorageEvent("storage", { key }));
+      }, { key: STORAGE_KEY, network });
+      await expect(page.getByTestId("s15-row-14-label")).toHaveText(network === "devnet" ? "Add label" : note);
+      await expect(payments(page)).not.toBeChecked();
+      expect((await download(page, "s15-export-payments")).text).not.toMatch(privateText);
+    }
+  });
+
+  test("an expired payment report cannot download between age ticks", async ({ page }) => {
+    await named(page);
+    await payments(page).check();
+    const downloads: string[] = [];
+    page.on("download", file => downloads.push(file.suggestedFilename()));
+    await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 61_001);
+    await page.getByTestId("s15-export-payments").evaluate(node => (node as HTMLButtonElement).click());
+    await expect(payments(page)).not.toBeChecked();
+    expect(downloads).toEqual([]);
   });
 });

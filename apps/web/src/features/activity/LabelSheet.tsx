@@ -3,7 +3,7 @@ import { Button, Sheet } from "@opensquadron/ui-web";
 import { LABEL_MAX } from "./model.ts";
 import { W } from "./words.ts";
 
-/** A label for one row. Kept on this device and written into the exports. */
+/** A label for one row. Local to this device. Exports need explicit opt-in. */
 export function LabelSheet({
   open,
   index,

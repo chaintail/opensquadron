@@ -28,6 +28,7 @@ import { Resume } from "../overview/Resume.tsx";
 import { useLabels } from "./useLabels.ts";
 import { download } from "./download.ts";
 import { fileName, paymentFileName, paymentsCsv, toCsv, toJson } from "./export.ts";
+import { ExportLabels } from "./ExportLabels.tsx";
 import { VaultTransfers } from "./VaultTransfers.tsx";
 import { RangeExport } from "./RangeExport.tsx";
 import { RANGE_LIMIT } from "./range.ts";
@@ -207,10 +208,6 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   };
   const today = new Date(now).setHours(0, 0, 0, 0);
 
-  // ---- exports ----
-  const exportAs = (ext: "csv" | "json") =>
-    readyForAction() && download(fileName(multisig, ext), ext === "csv" ? "text/csv" : "application/json", ext === "csv" ? toCsv(shown) : toJson(multisig, shown));
-
   // ---- rent ----
   const [reclaiming, setReclaiming] = useState<string | null>(null);
   const [reclaimed, setReclaimed] = useState<ReadonlySet<string>>(new Set());
@@ -265,6 +262,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   const failed = wrongSquadron || ((!loading || shownFailure.retrying) && readFailed && !(squadron.data && proposals));
   const refetchFailed = !loading && !failed && readFailed;
   const retry = () => {
+    setConsent(undefined);
     void squadron.refetch({ cancelRefetch: false });
     if (!showingLedger || proposalsFailure.failed) void history.refetch({ cancelRefetch: false });
     if (needAll) void full.refetch({ cancelRefetch: false });
@@ -313,6 +311,23 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
     retry();
     return false;
   }
+  // Bind permission to this read, selection and local names. Moving away and back
+  // creates a new context even when the old filters or labels are restored.
+  type Report = "activity" | "payments";
+  const exportScope = useMemo(() => ({}), [scope, canUseLedger, proposalAt, full.dataUpdatedAt, kind, vault, term, labels, book]);
+  const [consent, setConsent] = useState<{ scope: object; report: Report }>();
+  const included = consent?.scope === exportScope ? consent.report : undefined;
+  const choose = (report: Report) => (selected: boolean) => setConsent(selected ? { scope: exportScope, report } : undefined);
+  function exportAs(format: "csv" | "json" | "payments") {
+    if (!readyForAction() || !shown.length) return;
+    const report = format === "payments" ? "payments" : "activity";
+    const options = { includeLabels: included === report };
+    if (included && !options.includeLabels) setConsent(undefined);
+    if (format === "payments") download(paymentFileName(multisig), "text/csv", paymentsCsv(shown, options));
+    else if (format === "csv") download(fileName(multisig, format), "text/csv", toCsv(shown, options));
+    else download(fileName(multisig, format), "application/json", toJson(multisig, shown, options));
+  }
+
   // A sheet already underway checks the exact proposal separately. Keep it
   // mounted when its successful close invalidates the list queries.
   const rentTarget = reclaiming ? (ledger?.find((p) => p.index === reclaiming) ?? null) : null;
@@ -322,7 +337,11 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   return (
     <Frame>
       <header className="s15-head">
-        <h1 className="s15-title os-t-title">{W.title}</h1>
+        <div className="s15-export-heading">
+          <h1 className="s15-title os-t-title">{W.title}</h1>
+          {canUseLedger && shown.length > 0 ? <ExportLabels id="s15-export-labels"
+            checked={included === "activity"} onChange={choose("activity")} /> : null}
+        </div>
         <div className="s15-actions">
           <Button tone="primary" glyph="down" onClick={() => exportAs("csv")} disabled={!canUseLedger || shown.length === 0} aria-describedby={batchScope ? "s15-batch-export-scope" : undefined} testId="s15-export-csv">
             {W.exportCsv}
@@ -370,15 +389,13 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
               {searching ? "Close search" : "Search"}
             </button>
             {canUseLedger && shown.some(row => row.payments?.length) ? (
-              <button
-                type="button"
-                className="s15-find os-t-caption"
-                data-testid="s15-export-payments"
-                aria-label="Download payments CSV, one row per transfer in these results"
-                onClick={() => download(paymentFileName(multisig), "text/csv", paymentsCsv(shown))}
-              >
-                Payments CSV
-              </button>
+              <div className="s15-payment-export">
+                <button type="button" className="s15-find os-t-caption" data-testid="s15-export-payments"
+                  aria-label="Download payments CSV, one row per transfer in these results" onClick={() => exportAs("payments")}>
+                  Payments CSV
+                </button>
+                <ExportLabels id="s15-export-payment-labels" checked={included === "payments"} onChange={choose("payments")} />
+              </div>
             ) : null}
             {filtered ? (
               <Button small onClick={resetFilters} testId="s15-clear">
@@ -416,7 +433,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
         ) : null}
         {squadron.data && !wrongSquadron && /^[1-9]\d{0,19}$/.test(squadron.data.transactionIndex)
           && (BigInt(squadron.data.transactionIndex) >= RANGE_LIMIT || head?.before || fullError || proposalsFailure.failed) ? (
-          <RangeExport snapshot={squadron.data} observedAt={squadron.dataUpdatedAt} failed={squadronFailure.failed}
+          <RangeExport onOpen={() => setConsent(undefined)} snapshot={squadron.data} observedAt={squadron.dataUpdatedAt} failed={squadronFailure.failed}
             checking={squadron.fetchStatus !== "idle"} head={scope} network={settings.network} labels={labels} />
         ) : null}
       </div>

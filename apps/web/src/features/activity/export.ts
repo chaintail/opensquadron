@@ -10,6 +10,7 @@
  * hook should carry it), so the only signature exported is the keeper's fill.
  */
 import { compare, fromRaw, toRaw } from "@opensquadron/risk";
+import { isAddress } from "../../app/address.ts";
 import type { ActivityRow, PaymentLine } from "./model.ts";
 
 export const COLUMNS = [
@@ -37,16 +38,40 @@ function ledger(rows: readonly ActivityRow[]): ActivityRow[] {
   return [...rows].sort((a, b) => a.at - b.at || (BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0));
 }
 
-export function recordsOf(rows: readonly ActivityRow[]): ExportRecord[] {
+interface Options { includeLabels?: boolean }
+
+export function vaultNumber(index: number | null): string | null {
+  return index === null ? null : "Vault " + index;
+}
+
+function annotations(row: ActivityRow, options: Options) {
+  return options.includeLabels === true
+    ? { label: row.label || null, vault: row.vaultLabel }
+    : { label: null, vault: vaultNumber(row.vaultIndex) };
+}
+
+function counterparty(row: ActivityRow, options: Options): string | null {
+  if (row.kind === "batch") return null;
+  if (options.includeLabels === true) return row.counterparty;
+  // Contacts, members and named vaults all share the same display field.
+  // Derive payment destinations solely from the decoded instruction keys.
+  if (row.payments?.length) {
+    const keys = [...new Set(row.payments.map(line => line.to))];
+    return keys.every(isAddress) ? keys.join(", ") : null;
+  }
+  if (row.counterpartyAddress !== undefined) return isAddress(row.counterpartyAddress) ? row.counterpartyAddress : null;
+  return row.kind === "send" ? null : row.counterparty;
+}
+
+export function recordsOf(rows: readonly ActivityRow[], options: Options = {}): ExportRecord[] {
   return ledger(rows)
     .map((r) => ({
       proposal: r.index,
       executed_at: iso(r.at),
       kind: r.kind,
-      title: r.title,
-      counterparty: r.kind === "batch" ? null : r.counterparty,
-      label: r.label === "" ? null : r.label,
-      vault: r.vaultLabel,
+      title: r.title, // Generated solely from decoded actions and public token identities.
+      counterparty: counterparty(r, options),
+      ...annotations(r, options),
       asset: r.asset,
       amount: r.amount,
       usd: r.usd,
@@ -71,9 +96,9 @@ export function reportCell(value: string | null): string {
 }
 
 /** RFC 4180: a header row, CRLF between rows, quotes doubled inside quoted cells. */
-export function toCsv(rows: readonly ActivityRow[]): string {
+export function toCsv(rows: readonly ActivityRow[], options: Options = {}): string {
   const lines = [COLUMNS.join(",")];
-  for (const r of recordsOf(rows)) lines.push(COLUMNS.map((c) => cell(c, r[c])).join(","));
+  for (const r of recordsOf(rows, options)) lines.push(COLUMNS.map((c) => cell(c, r[c])).join(","));
   return `${lines.join("\r\n")}\r\n`;
 }
 
@@ -93,17 +118,17 @@ function rawPayment(line: PaymentLine): string | null {
 }
 
 /** Each row is a decoded transfer, not a balance delta or a pro rata share of fees. */
-export function paymentRecords(rows: readonly ActivityRow[]): PaymentRecord[] {
+export function paymentRecords(rows: readonly ActivityRow[], options: Options = {}): PaymentRecord[] {
   return ledger(rows).flatMap(r => (r.payments ?? []).map((line, i) => ({
-    proposal: r.index, payment: String(i + 1), executed_at: iso(r.at), vault: r.vaultLabel, label: r.label || null,
+    proposal: r.index, payment: String(i + 1), executed_at: iso(r.at), ...annotations(r, options),
     from: line.from, to: line.to, account_type: line.mint === "SOL" ? "address" : "token account",
     asset: line.asset, mint: line.mint, decimals: String(line.decimals), amount: line.amount, raw_amount: rawPayment(line),
   })));
 }
 
-export function paymentsCsv(rows: readonly ActivityRow[]): string {
+export function paymentsCsv(rows: readonly ActivityRow[], options: Options = {}): string {
   const out = [PAYMENT_COLUMNS.join(",")];
-  for (const p of paymentRecords(rows)) out.push(PAYMENT_COLUMNS.map(c => cell("payment", p[c])).join(","));
+  for (const p of paymentRecords(rows, options)) out.push(PAYMENT_COLUMNS.map(c => cell("payment", p[c])).join(","));
   return out.join("\r\n") + "\r\n";
 }
 
@@ -111,9 +136,9 @@ export function paymentFileName(multisig: string): string {
   return fileName(multisig, "csv").replace("activity", "payments");
 }
 
-export function toJson(multisig: string, rows: readonly ActivityRow[]): string {
-  const payments = paymentRecords(rows);
-  return `${JSON.stringify({ multisig, columns: COLUMNS, rows: recordsOf(rows), ...(payments.length && { payments }) }, null, 2)}\n`;
+export function toJson(multisig: string, rows: readonly ActivityRow[], options: Options = {}): string {
+  const payments = paymentRecords(rows, options);
+  return `${JSON.stringify({ multisig, columns: COLUMNS, rows: recordsOf(rows, options), ...(payments.length && { payments }) }, null, 2)}\n`;
 }
 
 export function fileName(multisig: string, ext: "csv" | "json"): string {

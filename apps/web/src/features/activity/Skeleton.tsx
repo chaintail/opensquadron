@@ -33,7 +33,7 @@ export function ActivitySkeleton({ resume }: { resume?: ReactNode }) {
   return (
     <Frame busy>
       <header className="s15-head">
-        <h1 className="s15-title os-t-title">{W.title}</h1>
+        <div className="s15-export-heading"><h1 className="s15-title os-t-title">{W.title}</h1></div>
         <div className="s15-actions">
           <Button tone="primary" glyph="down" disabled testId="s15-export-csv">
             {W.exportCsv}
