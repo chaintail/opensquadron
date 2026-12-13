@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
@@ -24,6 +26,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.LifecycleEventObserver
 import com.opensquadron.app.feature.addressbook.AddressBook
 import com.opensquadron.app.feature.assets.*
 import com.opensquadron.app.feature.home.TreasuryBody
@@ -36,11 +39,15 @@ import com.opensquadron.app.wallet.SOLANA_MAINNET
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import kotlin.test.*
+import opensquadron.chaincore.tx.create.TransferProposal
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
 import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
@@ -52,7 +59,20 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-xhdpi")
 class PaymentLinkScreensTest {
-    @get:Rule val compose = createComposeRule()
+    private annotation class LargeSystemText
+
+    // A modal sheet is a separate window. Set the system size before the activity exists.
+    private val systemText = TestRule { next, test ->
+        if (test.getAnnotation(LargeSystemText::class.java) == null) next else object : Statement() {
+            override fun evaluate() {
+                val previous = RuntimeEnvironment.getFontScale()
+                RuntimeEnvironment.setFontScale(1.2f)
+                try { next.evaluate() } finally { RuntimeEnvironment.setFontScale(previous) }
+            }
+        }
+    }
+    private val compose = createComposeRule()
+    @get:Rule val ui: TestRule = RuleChain.outerRule(systemText).around(compose)
     private val app get() = RuntimeEnvironment.getApplication()
     private val clipboard get() = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     private val nav = object : ShellNavigator {
@@ -91,6 +111,7 @@ class PaymentLinkScreensTest {
         node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         val text = node.fetchSemanticsNode()
+        if (report && tag == "s07-request-note") assertTrue(text.layoutInfo.density.fontScale >= 1.2f)
         val start = text.positionInRoot
         // boundsInRoot includes the clips imposed by the sheet, page and scrolling ancestors.
         val clip = text.boundsInRoot
@@ -136,7 +157,10 @@ class PaymentLinkScreensTest {
                 SendScreen(rig.f.scope, rig.workflow, book, nav, ShellRegistry.features, load)
             }
             if (picker == null) screen()
-            else CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) { screen() }
+            else CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                if (picker is Gallery) picker.Observe()
+                screen()
+            }
         }
         waitFor("s07-asset")
     }
@@ -213,6 +237,7 @@ class PaymentLinkScreensTest {
 
     @Test
     @Config(qualifiers = "w320dp-h780dp-xhdpi")
+    @LargeSystemText
     fun pasteShowsAllTrustedFieldsSeparatelyThenNeedsExplicitCopyAndReview() {
         val rig = PaymentLinkRig()
         val f = rig.f
@@ -393,36 +418,105 @@ class PaymentLinkScreensTest {
         rig.untouched()
     }
 
+    /** Exercise the platform picker contract and real image reader. The registry records delivery
+     * separately from the content read and the result visible on the native sheet. */
+    private inner class Gallery(var immediate: Boolean) : ActivityResultRegistryOwner {
+        private val image = Uri.parse("content://local.example/requests/vault.png")
+        var opened = 0
+        private var delivered = false
+        private var request = -1
+        private val lifecycle = mutableListOf<String>()
+        private var stream: ByteArrayInputStream? = null
+        private var expected = 0
+        private var digest = ""
+
+        fun supply(bytes: ByteArray) {
+            expected = bytes.size
+            digest = TransferProposal.sha256Hex(bytes)
+            stream = ByteArrayInputStream(bytes).also { shadowOf(app.contentResolver).registerInputStream(image, it) }
+        }
+
+        override val activityResultRegistry: ActivityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
+                options: ActivityOptionsCompat?) {
+                assertTrue(contract is ActivityResultContracts.GetContent)
+                assertEquals("image/*", input as? String)
+                assertEquals(-1, request)
+                opened++
+                delivered = false
+                request = requestCode
+                if (immediate) deliver()
+            }
+        }
+
+        fun deliver(cancelled: Boolean = false) {
+            val code = request
+            check(code != -1)
+            request = -1
+            delivered = if (cancelled) activityResultRegistry.dispatchResult(code, Activity.RESULT_CANCELED, null)
+                else activityResultRegistry.dispatchResult(code, Activity.RESULT_OK, Intent().setData(image))
+            assertTrue(delivered)
+        }
+
+        @Composable
+        fun Observe() {
+            val activity = LocalActivity.current as ComponentActivity
+            DisposableEffect(activity) {
+                val observer = LifecycleEventObserver { _, event -> lifecycle.add(event.name) }
+                activity.lifecycle.addObserver(observer)
+                onDispose { activity.lifecycle.removeObserver(observer) }
+            }
+        }
+
+        fun verify(expectedState: String) {
+            fun has(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
+            fun text(value: String) = compose.onAllNodesWithText(value, substring = true).fetchSemanticsNodes().isNotEmpty()
+            val remaining = requireNotNull(stream).available()
+            val state = when {
+                !delivered -> "no-result"
+                has("s07-request-owner") -> "resolved"
+                text("Couldn’t read one complete code") -> "refused"
+                text("Image picker unavailable") -> "unavailable"
+                text("Reading image") -> "busy"
+                has("s07-input-problem") -> "rejected"
+                has("s07-scanned") -> "address"
+                has("s07-qr-image") -> "picker"
+                else -> "closed"
+            }
+            val trace = "immediate=$immediate launch=$opened delivered=$delivered bytes=$expected read=${expected - remaining} " +
+                "state=$state sha=$digest lifecycle=${lifecycle.joinToString(",")}"
+            println("PAY_GALLERY $trace")
+            assertEquals(expectedState, state, trace)
+            assertEquals(if (state == "picker") expected else 0, remaining, trace)
+        }
+    }
+
+    private fun requestPng(request: VaultRequest): ByteArray {
+        val bitmap = Bitmap.createBitmap(requestPixels(request), QR_SIDE, QR_SIDE, Bitmap.Config.ARGB_8888)
+        return try {
+            ByteArrayOutputStream().use { data ->
+                assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, data))
+                data.toByteArray()
+            }
+        } finally { bitmap.recycle() }
+    }
+
+    private fun expectRecipient(picker: Gallery) {
+        try { waitFor("s07-request-owner") } finally { picker.verify("resolved") }
+    }
+
     @Test fun receiveQrThroughSyntheticGalleryResolvesTheFullVaultBeforeAnyCopy() {
         val rig = PaymentLinkRig()
         val f = rig.f
         val request = assertNotNull(VaultRequest.make(f.multisig, 3, PaymentAsset.SOL, "0.000000001", SOLANA_MAINNET))
-        val bitmap = Bitmap.createBitmap(requestPixels(request), QR_SIDE, QR_SIDE, Bitmap.Config.ARGB_8888)
-        val png = ByteArrayOutputStream().use { data ->
-            assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, data))
-            data.toByteArray()
-        }
-        bitmap.recycle()
-        val image = Uri.parse("content://local.example/requests/vault.png")
-        shadowOf(app.contentResolver).registerInputStream(image, ByteArrayInputStream(png))
-        var opened = 0
-        val picker = object : ActivityResultRegistryOwner {
-            override val activityResultRegistry = object : ActivityResultRegistry() {
-                override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
-                    options: ActivityOptionsCompat?) {
-                    assertTrue(contract is ActivityResultContracts.GetContent)
-                    assertEquals("image/*", input as? String)
-                    opened++
-                    dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(image))
-                }
-            }
-        }
+        val picker = Gallery(immediate = true)
+        picker.supply(requestPng(request))
         send(rig, picker)
         val before = f.calls.size
         tap("s07-scan")
         tap("s07-qr-image")
-        waitFor("s07-request-owner")
-        assertEquals(1, opened)
+        expectRecipient(picker)
+        assertEquals(1, picker.opened)
         completeText("s07-request-owner", request.vault.value)
         completeText("s07-request-vault", f.vault)
         tag("s07-request-amount").assertTextEquals("0.000000001 SOL")
@@ -433,6 +527,69 @@ class PaymentLinkScreensTest {
         assertEquals(request.vault.value, value("s07-recipient"))
         assertEquals("0.000000001", value("s07-amount"))
         assertFalse(f.requests.any { request.vault.value in it.keys })
+        rig.untouched()
+    }
+
+    @Test fun galleryCancellationAndInvalidImageNeverCopyAndValidRetryStillNeedsApproval() {
+        val rig = PaymentLinkRig()
+        val request = assertNotNull(VaultRequest.make(rig.f.multisig, 3, PaymentAsset.SOL, "0.000000001", SOLANA_MAINNET))
+        val picker = Gallery(immediate = false)
+        val png = requestPng(request)
+        picker.supply(png)
+        send(rig, picker)
+        val before = rig.f.calls.size
+        tap("s07-scan")
+        tap("s07-qr-image")
+        tag("s07-qr-image").assertIsNotEnabled()
+        compose.runOnIdle { picker.deliver(cancelled = true) }
+        tag("s07-qr-image").assertIsEnabled()
+        picker.verify("picker")
+        tag("s07-request-owner").assertDoesNotExist()
+        picker.supply(byteArrayOf(1, 2, 3))
+        tap("s07-qr-image")
+        compose.runOnIdle { picker.deliver() }
+        compose.waitUntil(15_000) {
+            compose.onAllNodesWithText("Couldn’t read one complete code", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        picker.verify("refused")
+        tag("s07-request-owner").assertDoesNotExist()
+        picker.supply(png)
+        tap("s07-qr-image")
+        compose.runOnIdle { picker.deliver() }
+        expectRecipient(picker)
+        completeText("s07-request-owner", request.vault.value)
+        assertEquals(3, picker.opened)
+        compose.onNodeWithContentDescription("Close").performSemanticsAction(SemanticsActions.OnClick)
+        waitFor("s07-request-owner", false)
+        assertEquals("", value("s07-recipient"))
+        assertEquals("", value("s07-amount"))
+        assertEquals(before, rig.f.calls.size)
+        rig.untouched()
+    }
+
+    @Test fun repeatedValidGalleryResultsReachTheSameReviewWithImmediateAndDelayedDelivery() {
+        val rig = PaymentLinkRig()
+        val request = assertNotNull(VaultRequest.make(rig.f.multisig, 3, PaymentAsset.SOL, "0.000000001", SOLANA_MAINNET))
+        val picker = Gallery(immediate = true)
+        val png = requestPng(request)
+        send(rig, picker)
+        val before = rig.f.calls.size
+        repeat(8) { iteration ->
+            picker.immediate = iteration % 2 == 0
+            picker.supply(png)
+            tap("s07-scan")
+            tap("s07-qr-image")
+            if (!picker.immediate) compose.runOnIdle { picker.deliver() }
+            expectRecipient(picker)
+            completeText("s07-request-owner", request.vault.value)
+            tag("s07-request-amount").assertTextEquals("0.000000001 SOL")
+            compose.onNodeWithContentDescription("Close").performSemanticsAction(SemanticsActions.OnClick)
+            waitFor("s07-request-owner", false)
+            assertEquals("", value("s07-recipient"))
+            assertEquals("", value("s07-amount"))
+        }
+        assertEquals(8, picker.opened)
+        assertEquals(before, rig.f.calls.size)
         rig.untouched()
     }
 

@@ -214,10 +214,10 @@ private fun ReviewTransaction(
     summary.fromDisplay?.let { Note(it) }
     payments?.notes?.forEach { Note(it) }
     DecodedInstructions(summary.actions)
-    if (summary.txKind == ProposalViewKind.V_config) {
+    if (!replacedSettings && summary.txKind == ProposalViewKind.V_config) {
         Message("This proposal changes squadron settings. Check each permission and threshold before signing.")
     }
-    if (summary.flags.isNotEmpty()) WarningPanel(summary.flags)
+    if (summary.flags.isNotEmpty()) WarningPanel(summary.flags, recordedSettings = replacedSettings)
     if (action.executesProposal) {
         if (check?.verdict == SimulationCheckVerdict.V_confirmed && state.executeCheckPassed) {
             Message("Execution simulation passed on this device.", problem = false)

@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import com.opensquadron.app.feature.sign.SignRules
 import com.opensquadron.app.feature.sign.SubmissionNotice
+import com.opensquadron.app.feature.sign.isRecordedSettings
 import com.opensquadron.app.feature.sign.paymentReview
 import com.opensquadron.app.feature.squadrons.*
 import com.opensquadron.app.shell.theme.OsSpacing
@@ -257,7 +258,8 @@ private fun ProposalCard(view: ProposalView, now: Long, agent: Boolean, request:
             TagRow {
                 ToneTag(if (view.status == ProposalStatus.V_executed) TagTone.Pass else TagTone.Muted, view.stateLabel(now))
                 request?.let { ToneTag(TagTone.You, it) }
-                if (agent) Tag(TagId.Agent)
+                if (agent && view.isRecordedSettings()) ToneTag(TagTone.Muted, "Current agent")
+                else if (agent) Tag(TagId.Agent)
                 if (warning != null) ToneTag(if (danger) TagTone.Stop else TagTone.Review, warning)
                 if (view.rejected.isNotEmpty() && view.status == ProposalStatus.V_active) ToneTag(TagTone.Review, "${view.rejected.size} rejected")
             }
