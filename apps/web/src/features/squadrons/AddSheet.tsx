@@ -9,7 +9,7 @@ import type { SquadronListItem } from "@opensquadron/contracts";
 import { Link, readFailure } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useSquadron, useSquadrons } from "../../data/api/index.ts";
-import { useBehindRecheck } from "../../data/live/index.ts";
+import { useBehindRecheck } from "../../data/live/useBehindRecheck.ts";
 import { Chevron, Field, Line, List } from "../connect/bridge/ui.tsx";
 import { canScan, ScanView } from "../connect/bridge/scan.tsx";
 import { parseSquadronInput } from "./book.ts";

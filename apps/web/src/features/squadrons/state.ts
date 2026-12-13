@@ -3,7 +3,7 @@
  * A lagging second endpoint (`EndpointBehindError`) maps to checking/loading or stale with
  * automatic re-check, never to "not a Squads multisig", "did not load" or an empty list.
  */
-import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
+import { isEndpointBehindError, isNotFoundError } from "../../data/live/errors.ts";
 import type { PendingCreated } from "./book.ts";
 
 export interface SquadronsListState {
