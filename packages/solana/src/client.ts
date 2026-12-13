@@ -11,7 +11,7 @@ import { evaluateBlockhashExpiry, parseEpochInfo } from './expiry.ts';
 import type { BlockhashExpiryDecision, EndpointHeightReading } from './expiry.ts';
 import { EndpointUnavailableError, HttpError, Transport } from './transport.ts';
 import type { TransportCallOptions, TransportOptions } from './transport.ts';
-import { historyContext } from './history.ts';
+import { historyContext, type StaticHistoryHeader } from './history.ts';
 import { verificationEndpoint } from './domains.ts';
 import { clampPriorityFee, classifyConfirmationStatus, normalizePriorityFeeOptions } from './fees.ts';
 import type { ResolvedPriorityFeeOptions } from './fees.ts';
@@ -112,7 +112,7 @@ function sameStrings(a: readonly string[] | undefined, b: readonly string[] | un
 }
 function sameTransaction(a: RpcTransaction | null, b: RpcTransaction | null): boolean {
   if (a === null || b === null) return a === b;
-  if (a.slot !== b.slot) return false;
+  if (a.slot !== b.slot || (a.blockTime ?? null) !== (b.blockTime ?? null)) return false;
   if (!sameStrings(a.transaction.signatures, b.transaction.signatures)) return false;
   if (!sameStrings(a.transaction.message.accountKeys, b.transaction.message.accountKeys)) return false;
   if (!sameInstructions(a.transaction.message.instructions, b.transaction.message.instructions)) return false;
@@ -120,6 +120,7 @@ function sameTransaction(a: RpcTransaction | null, b: RpcTransaction | null): bo
   if (a.meta.err !== b.meta.err) return false;
   if (!sameStrings(a.meta.loadedAddresses?.writable, b.meta.loadedAddresses?.writable)) return false;
   if (!sameStrings(a.meta.loadedAddresses?.readonly, b.meta.loadedAddresses?.readonly)) return false;
+  if ((a.meta.innerInstructions === undefined) !== (b.meta.innerInstructions === undefined)) return false;
   const innerA = a.meta.innerInstructions ?? [];
   const innerB = b.meta.innerInstructions ?? [];
   return innerA.length === innerB.length && innerA.every((group, i) =>
@@ -392,13 +393,22 @@ export class SolanaRpc implements RpcClient {
     callOptions?: TransportCallOptions,
   ): Promise<SignatureHistoryEntry[]> {
     const result = await this.#transport.call('getSignaturesForAddress', [key, config], pinned, callOptions);
-    return array(result.value).map(item => {
+    const rows = array(result.value);
+    if (rows.length > (typeof config.limit === 'number' ? config.limit : 1000)) throw new ProtocolError('Oversized signature history');
+    const seen = new Set<string>();
+    let previousSlot = Infinity;
+    return rows.map(item => {
       const row = object(item);
-      return {
-        signature: sig(row.signature),
-        slot: natural(row.slot),
-        err: errorJson(row.err ?? null),
-      };
+      const signature = sig(row.signature);
+      const slot = natural(row.slot);
+      if (seen.has(signature) || slot > previousSlot) throw new ProtocolError('Invalid signature history order');
+      if (row.confirmationStatus != null && row.confirmationStatus !== 'finalized'
+        && (row.confirmationStatus !== 'confirmed' || config.commitment !== 'confirmed')) {
+        throw new ProtocolError('Insufficient history commitment');
+      }
+      seen.add(signature);
+      previousSlot = slot;
+      return { signature, slot, err: errorJson(row.err) };
     });
   }
   /** Confirmed/finalized signature history read from two independent endpoints and compared entry by entry. */
@@ -426,7 +436,7 @@ export class SolanaRpc implements RpcClient {
       && a.every((entry, i) => entry.signature === b[i]!.signature && entry.slot === b[i]!.slot && entry.err === b[i]!.err);
     return { signatures: match ? a : [], read: { match, endpoints: [first, second] } };
   }
-  async #transaction(signature: Sig, comm: 'confirmed' | 'finalized', pinned: string): Promise<{ tx: RpcTransaction; context: string } | null> {
+  async #transaction(signature: Sig, comm: 'confirmed' | 'finalized', pinned: string): Promise<({ tx: RpcTransaction } & ReturnType<typeof historyContext>) | null> {
     const result = await this.#transport.call('getTransaction', [
       signature,
       { commitment: comm, encoding: 'json', maxSupportedTransactionVersion: 1 },
@@ -460,7 +470,7 @@ export class SolanaRpc implements RpcClient {
         });
       }
       meta = {
-        err: errorJson(metaObj.err ?? null),
+        err: errorJson(metaObj.err),
         ...(loadedAddresses === undefined ? {} : { loadedAddresses }),
         ...(innerInstructions === undefined ? {} : { innerInstructions }),
       };
@@ -471,15 +481,23 @@ export class SolanaRpc implements RpcClient {
       meta,
       transaction: { signatures, message: { accountKeys, instructions } },
     };
-    return { tx, context: historyContext(row.version, msgObj, tx) };
+    return { tx, ...historyContext(row.version, msgObj, tx) };
   }
   /** One confirmed/finalized transaction read from two independent endpoints and compared. */
-  async getTransactionVerified(signature: Sig, o: TransactionReadOptions = {}): Promise<VerifiedTransactionRead> {
+  async getTransactionVerified(signature: Sig, o: TransactionReadOptions & { includeStaticHeader: true }):
+    Promise<VerifiedTransactionRead & { staticHeader: StaticHistoryHeader | null }>;
+  async getTransactionVerified(signature: Sig, o?: TransactionReadOptions): Promise<VerifiedTransactionRead>;
+  async getTransactionVerified(signature: Sig, o: TransactionReadOptions & { includeStaticHeader?: true } = {}):
+    Promise<VerifiedTransactionRead & { staticHeader?: StaticHistoryHeader | null }> {
     if (!SIG_PATTERN.test(signature)) throw new Error('Invalid signature');
     const comm = verifiedCommitment(o.commitment, this.#commitment);
     const { first, second, a, b } = await this.#pair(endpoint => this.#transaction(signature, comm, endpoint));
     const match = a?.context === b?.context && sameTransaction(a?.tx ?? null, b?.tx ?? null);
-    return { transaction: match && a ? a.tx : null, read: { match, endpoints: [first, second] } };
+    return {
+      transaction: match && a ? a.tx : null,
+      read: { match, endpoints: [first, second] },
+      ...(o.includeStaticHeader ? { staticHeader: match && a ? a.staticHeader : null } : {}),
+    };
   }
   async getProgramAccounts(programId: Address, filters: ProgramAccountFilter[], o: ReadOptions = {}): Promise<AccountInfo[]> {
     address(programId);
