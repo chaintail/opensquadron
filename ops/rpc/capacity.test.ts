@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { report, summarize, verifyRelease, type Phase } from "./capacity.ts";
+
+const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const manifest = `${hash("home")}  index.html\n${hash("code")}  assets/main.js\n`;
+
+function directory(run: (path: string) => void) {
+  const path = mkdtempSync(join(tmpdir(), "capacity-"));
+  try { run(path); }
+  finally { rmSync(path, { recursive: true, force: true }); }
+}
+
+function release(dir: string) {
+  mkdirSync(join(dir, "www/assets"), { recursive: true });
+  writeFileSync(join(dir, "SHA256SUMS"), manifest);
+  writeFileSync(join(dir, "www/index.html"), "home");
+  writeFileSync(join(dir, "www/assets/main.js"), "code");
+}
+
+test("verify the caller's pin and the whole tree including nested files", () => directory(dir => {
+  release(dir);
+  assert.equal(verifyRelease(dir, hash(manifest)).count, 2);
+  assert.throws(() => verifyRelease(dir, hash("wrong pin")));
+  writeFileSync(join(dir, "www/assets/main.js"), "changed");
+  assert.throws(() => verifyRelease(dir, hash(manifest)));
+}));
+
+test("release verification refuses changes to coverage or identity", () => {
+  for (const change of ["extra", "missing", "link", "duplicate", "traversal"]) directory(dir => {
+    release(dir);
+    let list = manifest;
+    if (change === "extra") writeFileSync(join(dir, "www/extra.js"), "code");
+    if (change === "missing") rmSync(join(dir, "www/assets/main.js"));
+    if (change === "link") {
+      writeFileSync(join(dir, "copy.js"), "code");
+      rmSync(join(dir, "www/assets/main.js"));
+      symlinkSync(join(dir, "copy.js"), join(dir, "www/assets/main.js"));
+    }
+    if (change === "duplicate") list += manifest;
+    if (change === "traversal") list = list.replace("index.html", "../www/index.html");
+    writeFileSync(join(dir, "SHA256SUMS"), list);
+    assert.throws(() => verifyRelease(dir, hash(list)));
+  });
+});
+
+const phase: Phase = {
+  phase: "overview", ms: 0, primary: 4, projections: 3, replies: 3, publicLimit: 1, proxyLimit: 0, busy: 0,
+  unavailable: 0, auxiliary: 2, auxiliaryLimited: 0, marketPrices: 1, marketComposite: 1, marketHistory: 0,
+  agentLookups: 0, retrySeconds: 3, queueMs: 0, forwarded: 2, blocked: 1, throttled: 0, fallback: 1, peak: 2,
+  listings: 0, proposals: 8, transactions: 8, secondaryProposals: 8, secondaryTransactions: 8,
+  primaryKeys: 17, secondary: 3, secondaryKeys: 10, secondaryDenied: 0, prices: 0, faults: 0,
+  methods: { getMultipleAccounts: 4 },
+};
+
+test("public HTTP, proxy success, shared reads and upstream attempts are different counts", () => {
+  assert.deepEqual(summarize([phase]), {
+    http: 6, rpc: 4, rest: 2, accepted: 3, withheld: 1, upstream: 2, denied: 1, shared: 1, secondary: 3,
+  });
+  assert.equal(summarize([phase, phase]).http, 12);
+});
+
+test("reject inconsistent counters, unsupported requests, bad clocks and unrecognized fields", () => {
+  for (const change of [
+    { replies: 4 }, { publicLimit: -1 }, { secondaryKeys: 11 }, { primaryKeys: 101 }, { faults: 1 },
+    { retrySeconds: 0 }, { forwarded: 4 }, { projections: 0 }, { methods: { sendTransaction: 4 } },
+    { methods: { getBalance: 3 } }, { arbitrary: "text" }, { auxiliary: 1.5 }, { queueMs: 24_001 },
+  ]) assert.throws(() => summarize([{ ...phase, ...change } as Phase]));
+  assert.throws(() => summarize([{ ...phase, ms: 1 }, phase]));
+});
+
+test("an incomplete, mixed-pin or reordered study cannot produce a summary", () => directory(dir => {
+  const pin = hash(manifest);
+  const first = {
+    version: 1, pin, scenario: "journey", size: 8, rateLimitMax: 120, rateLimitWindowMs: 60_000,
+    phases: ["overview", "inbox", "history", "verified"].map(name => ({ ...phase, phase: name, replies: 4, publicLimit: 0 })),
+  };
+  const path = join(dir, "journey-8.json");
+  writeFileSync(path, JSON.stringify(first));
+  assert.throws(() => report(dir, pin, 2), { code: "ENOENT" });
+  assert.throws(() => report(dir, hash("other"), 2), assert.AssertionError);
+  first.phases.reverse();
+  writeFileSync(path, JSON.stringify(first));
+  assert.throws(() => report(dir, pin, 2), assert.AssertionError);
+}));
