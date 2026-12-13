@@ -45,6 +45,12 @@ object PositionsFeature : Feature {
 
     @Composable
     override fun Screen(args: RouteArgs, nav: ShellNavigator) {
+        PositionDestination(nav) { done -> ProviderReport(nav, done) }
+    }
+}
+
+@Composable
+private fun ProviderReport(nav: ShellNavigator, done: () -> Unit) {
         PortfolioProjection<List<VenuePositions>>(nav, "positions", fetch = { repositories, address ->
             when (val result = repositories.positions.list(address)) {
                 is RepositoryResult.Success -> RepositoryResult.Success(projectPositions(address, result.value))
@@ -54,10 +60,10 @@ object PositionsFeature : Feature {
                 is RepositoryResult.Unavailable -> result
             }
         }) { venues, _, now ->
+            OsButton("Back to Jupiter", done, wide = true)
             PositionCards(venues, now)
             OsButton("View risk", { nav.open(RiskFeature.route) }, wide = true)
         }
-    }
 }
 
 @Composable
@@ -83,11 +89,11 @@ internal fun PositionCards(venues: List<VenuePositions>, now: Long) {
         }
         for (row in venue.rows) PositionCard(row, now)
     }
-    Note("Only venues and vaults returned by the provider are included. Check other accounts separately. Open the web app to review supported close proposals.")
+    Note("Only reported venues and vaults appear here. Use Jupiter on this phone to check a close, or review Phoenix on the web.")
 }
 
 @Composable
-private fun PositionCard(row: PositionRow, now: Long) {
+internal fun PositionCard(row: PositionRow, now: Long, action: @Composable () -> Unit = {}) {
     val p = row.position
     val side = if (p.side == Side.V_long) "Long" else "Short"
     val handler = LocalUriHandler.current
@@ -149,5 +155,6 @@ private fun PositionCard(row: PositionRow, now: Long) {
             }) { Text("View account on Solana Explorer") }
             if (failed) Message("Couldn’t open Explorer. Copy the position account to check it.")
         }
+        action()
     }
 }
