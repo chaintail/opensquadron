@@ -17,7 +17,7 @@ export interface ReclaimStack {
 
 export async function loadReclaimStack(pair: readonly [string, string] | null): Promise<ReclaimStack> {
   if (import.meta.env.DEV) {
-    const { createLocalStack } = await import("./fixture/local.ts");
+    const { createLocalStack } = await import("./devStack.ts");
     return createLocalStack();
   }
   if (!pair) throw new Error("Add a second endpoint in Settings to reclaim.");
