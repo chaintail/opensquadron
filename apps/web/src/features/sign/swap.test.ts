@@ -11,10 +11,10 @@ import type { VaultMessage } from "@opensquadron/txcheck";
 import { JUPITER_AGGREGATOR_PROGRAM_ID, USDC_MINT, WSOL_MINT } from "@opensquadron/swap";
 import { RECIPIENT } from "../send/check/constants.ts";
 import type { SheetAction } from "./engine.ts";
-import { blockFor } from "./model.ts";
+import { amountOf, blockFor, summaryOf } from "./model.ts";
 import { checkBeforeWallet } from "./intent.ts";
 import { createSignFlowController, PendingStore } from "./flow.ts";
-import { storedWorld } from "./e2e/storedWorld.ts";
+import { storedWorld, paymentMessage } from "./e2e/storedWorld.ts";
 
 async function stored(routed = false, reverse = false, approved = false) {
   const member = Keypair.generate();
@@ -211,3 +211,29 @@ test("a storage failure discards the unsent swap so a later retry cannot bypass 
   assert.equal(f.sent.length, 1);
   flow.dispose();
 });
+
+for (const change of ["none", "before", "wallet"] as const) {
+  test("two transfers bind the second recipient through local signing, change " + change, async () => {
+    const f = await stored();
+    const original = paymentMessage(f.vault);
+    const updated = structuredClone(original);
+    updated.accountKeys[2] = f.key;
+    f.setMessage(original);
+    const read = await f.read();
+    assert.equal(read.actions.length, 2);
+    assert.equal(summaryOf(read.actions), "Send to 2 addresses");
+    assert.equal(amountOf(read.actions), "2.000000001 SOL");
+    const flow = f.flow("approve", () => { if (change === "wallet") f.setMessage(updated); });
+    try {
+      await flow.start();
+      assert.equal(flow.phase().p, "ready");
+      if (change === "before") f.setMessage(updated);
+      await flow.confirm();
+      assert.equal(f.sent.length, change === "none" ? 1 : 0);
+      assert.equal(f.stats.calls, change === "before" ? 0 : 1);
+      assert.equal(flow.phase().p === "done", change === "none");
+    } finally {
+      flow.dispose();
+    }
+  });
+}

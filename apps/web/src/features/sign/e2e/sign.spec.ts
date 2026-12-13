@@ -8,6 +8,7 @@
 import { Keypair } from "@solana/web3.js";
 import { expect, test } from "@playwright/test";
 import type { Page, TestInfo } from "@playwright/test";
+import { RECIPIENT, TREASURER } from "../../send/check/constants.ts";
 import { FIXTURE_OBSERVED_AT } from "../../../data/fixture/index.ts";
 import { attachTestEd25519Wallet } from "./wallet.ts";
 
@@ -484,4 +485,37 @@ test("direct cancellation during the lock reports a partial vote and prevents an
   await page.getByTestId("sign-recheck-execution").click();
   await expect(page.getByTestId("s11")).toBeVisible();
   expect(await signed(page)).toBe(1);
+});
+
+for (const mode of ["pair", "repeat", "changed"] as const) test("stored two-payment review " + mode, async ({ page }) => {
+  await boot(page);
+  await page.addInitScript(value => { Object.assign(window, { storedPayment: value }); }, mode === "repeat" ? "repeat" : "pair");
+  await page.route("**/features/sign/devStack.ts*", route => route.fulfill({
+    contentType: "application/javascript",
+    body: 'export { createLocalStack } from "/src/features/sign/e2e/swapStack.ts";',
+  }));
+  await visit(page, `/s/${RECORDED}/proposals/1/sign/approve`);
+  const sheet = page.getByTestId("s11");
+  await expect(sheet).toContainText(mode === "repeat" ? "2 transfers to 1 account" : "Send to 2 addresses", { timeout: 20_000 });
+  await expect(sheet).toContainText("Transfer total");
+  await expect(sheet).toContainText("2.000000001 SOL");
+  const list = page.getByTestId("s11-actions");
+  await expect(list).toContainText("All 2 actions");
+  await expect(page.getByTestId("s11-action-0")).toContainText(RECIPIENT);
+  await expect(page.getByTestId("s11-action-1")).toContainText(mode === "repeat" ? RECIPIENT : TREASURER);
+  expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  if (mode === "repeat") {
+    await expect(list).toContainText("A destination appears more than once");
+    expect(await signed(page)).toBe(0);
+    return;
+  }
+  type Browser = { storedCheck: { sent: string[]; changeRecipient(): void } };
+  await hold(page);
+  if (mode === "changed") {
+    await expect(page.getByTestId("s11-wallet")).toBeVisible();
+    await page.evaluate(() => (window as unknown as Browser).storedCheck.changeRecipient());
+  }
+  await expect(page.getByTestId("s11-result")).toContainText(mode === "changed" ? "Not sent" : "Voted to approve", { timeout: 15_000 });
+  expect(await signed(page)).toBe(1);
+  expect(await page.evaluate(() => (window as unknown as Browser).storedCheck.sent.length)).toBe(mode === "changed" ? 0 : 1);
 });

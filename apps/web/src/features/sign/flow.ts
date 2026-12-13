@@ -592,11 +592,9 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     | { kind: "checkPending"; entry: PendingEntry }
     | { kind: "broadcast"; entry: PendingEntry; signedB64: string; read?: SigningRead };
 
-  const reviewedVote = action === "cancel" || action === "reject";
-
-  // Another ballot or a roster change can turn a partial vote into the
-  // decisive vote. Check both after the wallet and after a delayed save.
-  async function voteCurrent(read: SigningRead | undefined, stillOwned: () => boolean): Promise<boolean> {
+  // Every signed instruction refers to the particular proposal we showed.
+  // Recheck it before sending, including a retry after storage was unavailable.
+  async function proposalCurrent(read: SigningRead | undefined, stillOwned: () => boolean): Promise<boolean> {
     if (!read || !engine || !signer) return false;
     try {
       const latest = await engine.read(multisig, index);
@@ -607,10 +605,10 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     }
   }
 
-  function voteChanged(read?: SigningRead) {
+  function reviewChanged(read?: SigningRead) {
     ready = null;
     setPhase({ p: "failed", read, word: "Not sent",
-      message: "The vote or membership changed, or could not be verified. Review the proposal again." });
+      message: "The proposal or signing details changed, or could not be verified. Review the proposal again." });
   }
 
   async function retryPersistAndBroadcast(entry: PendingEntry, opts: { allowMemoryOnly: boolean }): Promise<void> {
@@ -641,33 +639,13 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               store.discardUnsent(entry);
               return { kind: "checkPending", entry: lockedLookup.entry };
             }
-            if (reviewedVote) {
-              const stable = await voteCurrent(entry.read, stillOwned);
-              if (!alive || gen !== generation) return { kind: "none" };
-              if (!stable) {
-                store.discardUnsent(entry);
-                entry.unsentSignedB64 = undefined;
-                voteChanged(entry.read);
-                return { kind: "none" };
-              }
-            } else {
-              // Re-read chain from both endpoints before broadcasting an unsent tx held in memory.
-              try {
-                const fresh = await engine.read(multisig, index);
-                if (!alive || gen !== generation) return { kind: "none" };
-                if (fresh.kind === "mismatch") {
-                  setPhase({ p: "blocked", read: entry.read, block: { kind: "endpoints" } });
-                  return { kind: "none" };
-                }
-                const freshBlock = blockFor(action, fresh, signer, now());
-                if (freshBlock) {
-                  store.discardUnsent(entry);
-                  setPhase({ p: "blocked", read: fresh, block: freshBlock });
-                  return { kind: "none" };
-                }
-              } catch {
-                // If RPC read failed transiently while retrying local save, still allow persisting first.
-              }
+            const stable = await proposalCurrent(entry.read, stillOwned);
+            if (!alive || gen !== generation) return { kind: "none" };
+            if (!stable) {
+              store.discardUnsent(entry);
+              entry.unsentSignedB64 = undefined;
+              reviewChanged(entry.read);
+              return { kind: "none" };
             }
 
             if (opts.allowMemoryOnly) {
@@ -917,11 +895,11 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               return { kind: "none" };
             }
 
-            if (reviewedVote) {
-              const stable = await voteCurrent(read, stillOwned);
+            if (!trading) {
+              const stable = await proposalCurrent(read, stillOwned);
               if (!alive || gen !== generation) return { kind: "none" };
-              if (!stable) {
-                voteChanged(read);
+              if (!stable || options.beforeWallet && !options.beforeWallet(read)) {
+                reviewChanged(read);
                 return { kind: "none" };
               }
             }

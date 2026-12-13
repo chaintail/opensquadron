@@ -113,7 +113,12 @@ test("the summary counts every action after the main one; a System account creat
   const small = { kind: "transfer", asset: sol, from: "V", to: TREASURER, amount: "0.001" } as DecodedAction;
   const drain = { kind: "transfer", asset: sol, from: "V", to: AGENT, amount: "500" } as DecodedAction;
   const create = { kind: "account.create", detail: "Create account, 500 SOL rent" } as unknown as DecodedAction;
-  assert.match(summaryOf([small, drain]), /, and 1 more action$/);
+  assert.equal(summaryOf([small, drain]), "Send to 2 addresses");
+  assert.equal(amountOf([small, drain]), "500.0010 SOL");
+  assert.equal(summaryOf([small, small]), "2 transfers to 1 account");
+  assert.equal(summaryOf([small, create]), "1 transfer and 1 other action");
+  assert.equal(amountOf([small, create]), null);
+  assert.equal(amountOf([create, drain]), null);
   assert.equal(mainAction([create, small]), create);
   assert.match(summaryOf([create, small]), /, and 1 more action$/);
   assert.doesNotMatch(summaryOf([small]), /more/);
@@ -125,6 +130,9 @@ test("amounts are exact and always name the token (QA-03a HIGH-4b)", () => {
   assert.equal(amountOf([spl]), "100.009999 USDC");
   const sol = { kind: "transfer", asset: { mint: "SOL", symbol: "SOL", decimals: 9 }, from: "V", to: TREASURER, amount: "1.00009" } as DecodedAction;
   assert.equal(amountOf([sol]), "1.00009 SOL");
+  assert.equal(amountOf([spl, sol]), null);
+  assert.equal(amountOf([sol, spl]), null);
+  assert.equal(amountOf([spl, spl]), "200.019998 USDC");
   assert.equal(amountOf([{ ...sol, amount: "2" } as DecodedAction]), "2.0000 SOL");
 });
 
@@ -134,6 +142,7 @@ test("a fresh read shows the same thing only with the same bytes, actions, flags
   assert.equal(sameShown("reject", a, { ...a, rejectCutoff: 3 }), false);
   assert.equal(sameShown("approveAndExecute", a, { ...a, approved: [] }), false);
   assert.equal(sameShown("approve", a, { ...a, rejected: [DIRECTOR] }), true);
+  assert.equal(sameShown("approve", { ...a, approved: [DIRECTOR] }, { ...a, approved: [TREASURER] }), false);
   assert.equal(sameShown("approve", a, shown({ actions: a.actions })), true);
   assert.equal(sameShown("approve", a, shown({ actions: [{ kind: "config", op: "setTimeLock", before: "1 hour", after: "1 minute" } as DecodedAction] })), false);
   assert.equal(sameShown("approve", a, shown({ actions: a.actions, flags: [{ code: "AGENT_CONFIG_PROPOSAL", severity: "danger", enforcement: "advisory", evidence: {} }] })), false);

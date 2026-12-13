@@ -6,13 +6,13 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { DecodedAction, ProposalView, RiskFlag, Settlement, Sig } from "@opensquadron/contracts";
 import { describe } from "@opensquadron/decode";
-import { proposalDescription, unverifiedMints } from "../proposals/model.ts";
+import { paymentReview } from "../proposals/payments.ts";
+import { actionAssets, evidenceLabel, proposalDescription, unverifiedMints } from "../proposals/model.ts";
 import { unlockDate } from "../proposals/timing.ts";
 import {
   Arrows, Button, CountdownChip, Formation, Glyph, HoldToConfirm, KeeperTags, KeyLine, KeyText, NothingToSign, ResultHead, Seal, SendingDots, Sheet, SignatureRow, StatusBlock, Step, Steps, Tag, ToneTag, countdown, shortKey,
 } from "@opensquadron/ui-web";
 import type { ArrowState, HoldTone } from "@opensquadron/ui-web";
-import { evidenceLabel } from "../proposals/model.ts";
 import { needsPriceAck } from "../intel/priceGate.ts";
 import type { SigningGate } from "./swapMarket.ts";
 import { FLAG_TITLES, W } from "../proposals/words.ts";
@@ -145,9 +145,17 @@ function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; b
   if (actions.length === 0) return null;
   const words = actions.map(a => blocked && a.kind === "unknown" ? describe(a, BLOCKED_WORDING) : proposalDescription(a));
   const many = actions.length > 1;
+  const payments = paymentReview(actions);
+  const mints = [...new Set(actions.flatMap(a => {
+    const unverified = unverifiedMints(a);
+    return actionAssets(a).map(asset => asset.mint).filter(mint => mint !== "SOL" && !unverified.includes(mint));
+  }))];
   return (
     <section className="sg-acts" aria-label="What this proposal does" data-testid="s11-actions">
       {many ? <h3 className="os-t-placard sg-acts__head">{`All ${actions.length} actions`}</h3> : null}
+      {payments?.notes.map(note => (
+        <div className="sg-warn sg-warn--warn os-t-body-small" key={note}>{note}</div>
+      ))}
       <ol className="os-card sg-acts__list">
         {words.map((d, i) => (
           <li key={i} className="sg-act" data-testid={`s11-action-${i}`} data-kind={actions[i]!.kind}>
@@ -166,6 +174,12 @@ function ActionList({ actions, blocked }: { actions: readonly DecodedAction[]; b
           </li>
         ))}
       </ol>
+      {mints.length > 0 ? (
+        <details className="sg-mints os-t-body-small">
+          <summary>{mints.length === 1 ? "Token mint" : "Token mints"}</summary>
+          {mints.map(mint => <KeyText key={mint} value={mint} full />)}
+        </details>
+      ) : null}
     </section>
   );
 }
@@ -424,7 +438,7 @@ export function SignSheet(props: SignSheetProps) {
     }
   }
   const rows: [string, React.ReactNode][] = [];
-  if (amount) rows.push(["Amount", amount]);
+  if (amount) rows.push([(paymentReview(actions)?.lines.length ?? 0) > 1 ? "Transfer total" : "Amount", amount]);
   if (vault !== null) rows.push(["From", `Vault ${vault}`]);
   if (read?.status === "approved" && (action === "cancel" || action === "execute")) {
     if (read.txKind === "config" && read.stale) rows.push(["Execution", "Blocked by a settings change"]);
