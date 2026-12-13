@@ -1,13 +1,16 @@
 import type { AccountInfo, Address, ProposalView, Rpc, U64 } from "@opensquadron/contracts";
-import { accountFilters, decodeMultisig, decodeSquadsAccount, loadProposals, proposalPda,
+import { accountFilters, decodeMultisig, decodeSquadsAccount, loadProposalHistory, loadProposals, ProposalHistoryLimitError, proposalPda,
   requireAddress, SQUADS_PROGRAM_ID } from "@opensquadron/squads";
 import type { DataReadContext } from "../api/provider.ts";
 import { LiveDataError, unavailable } from "./errors.ts";
 
 const PAGE = 50;
+export const EXACT_HISTORY_LIMIT = 10_000n;
 type Entry = { info: AccountInfo; index: bigint; finished: boolean };
-type Scope = { multisig: Address; rpc: Rpc; context: DataReadContext; maxPages?: number };
-type Mode = "complete" | "decisions" | "browse" | { index: U64 };
+export type ProposalIndex = Pick<Rpc, "endpoint" | "getProgramAccounts">;
+type Scope = { multisig: Address; rpc: Rpc; context: DataReadContext; maxPages?: number; maxKeys?: 10 | 100;
+  listingPair?: () => readonly [ProposalIndex, ProposalIndex] };
+type Mode = "complete" | "decisions" | "browse" | "recent" | { index: U64 };
 
 /** Stale vault and batch approvals survive settings changes. Stale config proposals cannot execute. */
 export function isPending(p: Pick<ProposalView, "status" | "kind" | "stale">): boolean {
@@ -25,141 +28,155 @@ function entry(info: AccountInfo, multisig: Address, slot: number): Entry {
   return { info, index, finished: status === "Executed" || status === "Rejected" || status === "Cancelled" };
 }
 
-/** The indexed endpoint is used only to find candidate addresses. A listing cannot clear an open
- * decision. Re-read apparently finished headers from both endpoints before omitting their payload.
+
+function listed(accounts: AccountInfo[], multisig: Address, slot: number, top: bigint) {
+  const entries = accounts.map(info => entry(info, multisig, slot));
+  if (new Set(entries.map(e => e.info.address)).size !== entries.length) {
+    throw new LiveDataError("INVALID_DATA", "Duplicate proposal in the listing");
+  }
+  return entries.filter(row => row.index <= top).sort((a, b) => a.index > b.index ? -1 : 1);
+}
+
+/** A single listing provides optional hints for older decisions. For sparse and very large
+ * archives beyond the exact scan budget, require two independent indexes to agree as well.
  */
-async function decisions(scope: Scope, entries: Entry[], slot: number): Promise<Entry[]> {
-  const open = entries.filter(row => !row.finished);
-  const finished = entries.filter(row => row.finished);
+async function indexedArchive(scope: Scope, top: bigint, slot: number) {
+  if (!scope.listingPair) return unavailable("Two indexed connections are needed for a complete archive of this size.");
+  const pair = scope.listingPair();
+  const hosts = pair.map(source => new URL(source.endpoint).hostname.toLowerCase().replace(/\.$/, ""));
+  if (new Set(hosts).size !== 2) throw new LiveDataError("ENDPOINT_MISMATCH", "Archive indexes must be independent");
+  const [a, b] = await Promise.all(pair.map(async source => {
+    const accounts = await source.getProgramAccounts(SQUADS_PROGRAM_ID, accountFilters("Proposal", scope.multisig), { minContextSlot: slot });
+    const entries = listed(accounts, scope.multisig, slot, top);
+    if (entries.length !== accounts.length) throw new LiveDataError("INVALID_DATA", "The squadron changed. Refresh the proposals.");
+    return entries;
+  }));
+  if (!a || !b || a.length !== b.length || a.some((entry, i) =>
+      entry.index !== b[i]?.index || entry.info.dataB64 !== b[i]?.info.dataB64)) {
+    throw new LiveDataError("ENDPOINT_MISMATCH", "The archive indexes disagree. Refresh to check again.");
+  }
+  return a;
+}
+
+/** Verify each index of a browsing window, including every apparent gap. A listing is never
+ * required to move to an earlier page. The browser can continue beyond a completely empty window.
+ */
+async function windowRows(scope: Scope, top: bigint, slot: number, hints: Entry[]) {
   const { rpc, context: { signal }, multisig } = scope;
-  // Keep the request fan-out small on the public pair. No old token or lookup metadata is needed.
-  for (let start = 0; start < finished.length; start += 30) {
+  const bottom = top > BigInt(PAGE) ? top - BigInt(PAGE) + 1n : 1n;
+  const rows = hints.filter(row => row.index >= bottom);
+  const present = new Set(rows.map(row => row.index));
+  const absent: Address[] = [];
+  for (let index = top; index >= bottom; index--) {
+    if (!present.has(index)) absent.push(proposalPda(multisig, String(index)));
+  }
+  const size = scope.maxKeys ?? 10;
+  const width = size === 100 ? size : 3 * size;
+  for (let index = 0; index < absent.length; index += width) {
     signal.throwIfAborted();
-    const chunk = finished.slice(start, start + 30);
-    const parts = await Promise.all([0, 10, 20].filter(n => n < chunk.length).map(n =>
-      rpc.getAccounts(chunk.slice(n, n + 10).map(e => e.info.address), { minContextSlot: slot })));
-    const rows = parts.flat();
-    if (rows.length !== chunk.length) throw new LiveDataError("INVALID_DATA", "Proposal header count changed");
-    rows.forEach((info, i) => {
-      if (!info) return;
-      const expected = chunk[i]!.info.address;
-      const actual = entry(requireAddress(info, expected, slot), multisig, slot);
-      if (!actual.finished) open.push(actual);
+    const chunk = absent.slice(index, index + width);
+    const parts = await Promise.all(Array.from({ length: Math.ceil(chunk.length / size) }, (_, n) =>
+      rpc.getAccounts(chunk.slice(n * size, (n + 1) * size), { minContextSlot: slot })));
+    const observed = parts.flat();
+    if (observed.length !== chunk.length) throw new LiveDataError("INVALID_DATA", "Incomplete proposal discovery");
+    observed.forEach((info, i) => {
+      if (info) rows.push(entry(requireAddress(info, chunk[i]!, slot), multisig, slot));
     });
   }
-  return open.sort((a, b) => a.index > b.index ? -1 : 1);
+  rows.sort((a, b) => a.index > b.index ? -1 : 1);
+  if (bottom > 1n) rows.push(...hints.filter(row => row.index < bottom && !row.finished).slice(0, PAGE));
+  return { rows, next: bottom > 1n ? String(bottom) : null };
 }
 
-/** Keep discovery finite when GPA is disabled. A sparse window can have no rows but still offer an
- * older cursor. A consumer needing a complete result gets an error rather than a fabricated count.
- */
-async function walk(scope: Scope, start: bigint, slot: number, browse: boolean) {
-  const { rpc, context: { signal }, multisig } = scope;
-  const rows: Entry[] = [];
-  let cursor = start;
-  let empty = 0;
-  // One non-indexed summary must not launch an unbounded scan on a large u64 ceiling.
-  const scanBudget = 10000n;
-  while (cursor > 0n) {
-    signal.throwIfAborted();
-    const addresses: Address[] = [];
-    for (let i = 0; i < PAGE && cursor > 0n; ++i, --cursor) addresses.push(proposalPda(multisig, String(cursor)));
-    const accounts = await rpc.getAccounts(addresses, { minContextSlot: slot });
-    if (accounts.length !== addresses.length) throw new LiveDataError("INVALID_DATA", "Incomplete proposal discovery");
-    for (const [i, info] of accounts.entries()) {
-      if (!info) {
-        if (!browse && ++empty >= 1000 && (cursor > 0n || i + 1 < accounts.length)) {
-          unavailable("The provider cannot list older proposals. Browse by index or use an indexed RPC.");
-        }
-        continue;
-      }
-      rows.push(entry(requireAddress(info, addresses[i]!, slot), multisig, slot));
-      empty = 0;
-    }
-    if (browse) break;
-    if (cursor > 0n && start - cursor >= scanBudget) unavailable("The provider cannot scan this much history. Browse by index or use an indexed RPC.");
-    if (scope.maxPages && rows.length > scope.maxPages * PAGE) unavailable("Too many proposals for the configured history limit");
-  }
-  return { rows, next: cursor > 0n ? String(cursor + 1n) : null };
-}
-
-/** Reuse one discovery per request. SQ-01 checks each selected proposal and transaction, including
- * the discriminator, PDA, matching multisig and paired receipt. Never reuse this data for signing.
- */
 export async function readHistory(scope: Scope, mode: Mode): Promise<ProposalView[]> {
   const { multisig, rpc, context: { signal, history }, maxPages } = scope;
-  const browse = mode === "browse";
+  const browse = mode === "browse" || mode === "recent";
   signal.throwIfAborted();
+  const common = { signal, maxAccountsPerRead: scope.maxKeys ?? 10, concurrency: scope.maxKeys === 100 ? 1 : 3 };
+  if (typeof mode === "object") {
+    if (mode.index === "0") throw new LiveDataError("NOT_FOUND", "Proposal not found");
+    return loadProposalHistory(rpc, multisig, { ...common, mode });
+  }
   const initial = await rpc.readVerified([multisig]);
   const info = requireAddress(initial.accounts[0], multisig);
   const highest = BigInt(decodeMultisig(info).transactionIndex.toString());
-  const before = browse ? history?.beforeIndex : null;
+  const before = mode === "browse" ? history?.beforeIndex : null;
   if (before != null && (!/^[1-9][0-9]{0,19}$/.test(before) || BigInt(before) > 18446744073709551615n)) {
     throw new LiveDataError("INVALID_DATA", "Invalid proposal page index");
   }
   const top = before && BigInt(before) <= highest ? BigInt(before) - 1n : highest;
   if (top === 0n) {
-    if (browse) history?.report(null, true);
+    if (mode === "browse") history?.report(null, true);
     return [];
   }
   const slot = info.slot;
-  let raw: AccountInfo[] | undefined;
-  if (typeof mode === "object") {
-    if (BigInt(mode.index) > highest || BigInt(mode.index) < 1n) return [];
-    const address = proposalPda(multisig, mode.index);
-    const exact = await rpc.getAccount(address, { minContextSlot: slot });
-    raw = exact ? [requireAddress(exact, address, slot)] : [];
-  } else try {
-    raw = await rpc.getProgramAccounts(SQUADS_PROGRAM_ID, accountFilters("Proposal", multisig), { minContextSlot: slot });
-  } catch {
-    signal.throwIfAborted();
-    // Unsupported program listings can fall back to exact PDA reads. Parsing errors never do.
+  if (!browse && highest <= EXACT_HISTORY_LIMIT) {
+    try {
+      return await loadProposalHistory(rpc, multisig, { ...common, mode: mode === "decisions" ? "nonterminal" : "complete",
+        minContextSlot: slot, expectedTransactionIndex: String(highest),
+        maxViews: mode === "complete" && maxPages ? Math.min(10_000, maxPages * PAGE) : 10_000 });
+    } catch (error) {
+      if (error instanceof ProposalHistoryLimitError) unavailable("Too many proposals for the configured history limit");
+      throw error;
+    }
   }
 
   let selected: Entry[];
   let next: U64 | null = null;
-  if (raw === undefined) {
-    const found = await walk(scope, top, slot, browse);
-    selected = mode === "decisions" ? found.rows.filter(row => !row.finished) : found.rows;
-    next = found.next;
-  } else {
-    const entries = raw.map(row => entry(row, multisig, slot));
-    if (new Set(entries.map(e => e.info.address)).size !== entries.length) {
-      throw new LiveDataError("INVALID_DATA", "Duplicate proposal in the listing");
-    }
-    const rows = entries.filter(row => row.index <= top).sort((a, b) => a.index > b.index ? -1 : 1);
-    if (browse) {
-      selected = rows.slice(0, PAGE);
-      if (rows.length > PAGE) {
-        next = String(selected.at(-1)!.index);
-        // Surface older decisions on the first page too. These are discovery hints only.
-        if (before == null) selected.push(...rows.slice(PAGE).filter(row => !row.finished).slice(0, PAGE));
+  if (browse) {
+    let raw: AccountInfo[] = [];
+    if (before == null && mode === "browse") {
+      try {
+        raw = await rpc.getProgramAccounts(SQUADS_PROGRAM_ID, accountFilters("Proposal", multisig), { minContextSlot: slot });
+      } catch {
+        signal.throwIfAborted();
+        // An unavailable optional index cannot block exact browsing. Invalid rows still fail.
       }
-    } else if (mode === "decisions") {
-      selected = await decisions(scope, rows, slot);
-    } else {
-      if (maxPages && rows.length > maxPages * PAGE) unavailable("Too many proposals for the configured history limit");
-      selected = rows;
     }
+    const hints = listed(raw, multisig, slot, top);
+    const page = await windowRows(scope, top, slot, hints);
+    selected = page.rows;
+    next = page.next;
+  } else {
+    const entries = await indexedArchive(scope, highest, slot);
+    if (mode === "complete" && maxPages && entries.length > maxPages * PAGE) unavailable("Too many proposals for the configured history limit");
+    selected = mode === "decisions" ? entries.filter(row => !row.finished) : entries;
   }
 
+  if (!browse && !selected.length) {
+    const current = await rpc.readVerified([multisig], { minContextSlot: slot });
+    if (current.accounts[0]?.dataB64 !== info.dataB64) {
+      throw new LiveDataError("INVALID_DATA", "The squadron changed. Refresh the proposals.");
+    }
+  }
   const result: ProposalView[] = [];
   for (let i = 0; i < selected.length; i += PAGE) {
     signal.throwIfAborted();
     const page = selected.slice(i, i + PAGE).map(row => row.info);
-    // Each page shares the original discovery floor. Its proposal/transaction group still
-    // re-reads governance from the pair. A block advancing mid-page cannot age out our discovery.
+    const expected = new Map(page.map(row => [row.address, row.dataB64] as const));
+    // SQ-01 still verifies the exact multisig, proposal and transaction together for each group.
     const views = await loadProposals({
       ...rpc,
-      readVerified: (keys, options) => keys.length === 1 && keys[0] === multisig
-        ? Promise.resolve(initial) : rpc.readVerified(keys, options),
+      readVerified: async (keys, options) => {
+        if (keys.length === 1 && keys[0] === multisig) return initial;
+        const current = await rpc.readVerified(keys, options);
+        if (current.accounts[0]?.dataB64 !== info.dataB64) {
+          throw new LiveDataError("INVALID_DATA", "The squadron changed. Refresh the proposals.");
+        }
+        if (!browse && keys.some((address, pos) =>
+          expected.has(address) && current.accounts[pos]?.dataB64 !== expected.get(address))) {
+          throw new LiveDataError("INVALID_DATA", "The archive changed. Refresh the proposals.");
+        }
+        return current;
+      },
       getProgramAccounts: async () => page,
-    }, multisig, {
-      minContextSlot: slot, limit: page.length,
-    });
+    }, multisig, { minContextSlot: slot, limit: page.length });
+    if (!browse && views.length !== page.length) {
+      throw new LiveDataError("INVALID_DATA", "The archive changed. Refresh the proposals.");
+    }
     result.push(...views);
   }
   signal.throwIfAborted();
-  if (browse) history?.report(next, next === null);
+  if (mode === "browse") history?.report(next, next === null);
   return result;
 }

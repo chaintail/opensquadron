@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { accounts } from "@sqds/multisig";
-import { decodeMultisig, decodeSquadsAccount, proposalPda, transactionPda } from "@opensquadron/squads";
+import { accountFilters, SQUADS_PROGRAM_ID, decodeMultisig, decodeSquadsAccount, proposalPda, transactionPda } from "@opensquadron/squads";
 import { combineHistory, historyPage, readDecisions, readRoster } from "../api/windows.ts";
 import { context, LIVE_INDEX, LIVE_MULTISIG as multisig, LIVE_VAULT, testSource } from "./testsupport/source.ts";
 
@@ -166,14 +166,16 @@ test("all pending decisions load without fetching unrelated closed transaction b
   await assert.rejects(readDecisions(data.provider, multisig, context().signal));
 });
 
-test("an account that closes after discovery never becomes another pending decision", async () => {
+test("a proposal closed during paired discovery invalidates the old decision read", async () => {
   const data = ledger(56);
-  const list = data.rpc.getProgramAccounts.bind(data.rpc);
-  data.rpc.getProgramAccounts = async (...args) => {
-    const found = await list(...args);
-    data.store.delete(proposalPda(multisig, "1"));
+  const fetch = data.rpc.readVerified.bind(data.rpc);
+  const first = proposalPda(multisig, "1");
+  data.rpc.readVerified = async (...args) => {
+    const found = await fetch(...args);
+    if (args[0].includes(first) && !args[0].includes(multisig)) data.store.delete(first);
     return found;
   };
+  await assert.rejects(readDecisions(data.provider, multisig, context().signal), /changed/);
   const decisions = await readDecisions(data.provider, multisig, context().signal);
   assert.deepEqual(decisions.map(row => row.index), ["56"]);
 });
@@ -182,4 +184,55 @@ test("a supplied 20-page ceiling applies to complete reads without limiting acti
   const data = ledger(51, 1);
   assert.equal((await readDecisions(data.provider, multisig, context().signal)).length, 2);
   await assert.rejects(data.provider.read("useProposals", { multisig }, context()), /history limit/);
+});
+
+test("an omitted program listing cannot remove an open proposal from the roster or complete export", async () => {
+  const data = ledger(52);
+  const list = data.rpc.getProgramAccounts.bind(data.rpc);
+  data.rpc.getProgramAccounts = async (...args) =>
+    (await list(...args)).filter(x => x.address !== proposalPda(multisig, "1"));
+  assert.equal((await data.list())[0]?.pendingCount, 2);
+  const all = await data.provider.read("useProposals", { multisig }, context());
+  assert.equal(all.length, 52);
+  const older = await data.page("3");
+  assert.deepEqual(older.rows.map(p => p.index), ["2", "1"]);
+  assert.equal(older.checkedOpen, true);
+});
+
+test("an empty indexed reply alone can never certify an empty history", async () => {
+  const data = ledger(6);
+  data.rpc.getProgramAccounts = async () => [];
+  const first = await data.page();
+  assert.equal(first.rows.length, 6);
+  assert.equal(first.checkedOpen, true);
+  assert.equal((await readDecisions(data.provider, multisig, context().signal)).length, 2);
+});
+
+test("a discrepant pair of indexes cannot certify an oversized sparse archive", async () => {
+  const data = testSource();
+  data.rpc.getProgramAccounts = async () => [];
+  await assert.rejects(data.provider.read("useProposals", { multisig }, context()), /disagree/);
+  const exact = await data.provider.read("useProposal", { multisig, index: LIVE_INDEX }, context());
+  assert.equal(exact.index, LIVE_INDEX);
+  const unpaired = testSource({ proposalIndexPeer: undefined });
+  await assert.rejects(unpaired.provider.read("useProposals", { multisig }, context()), /indexed connections/);
+  assert.equal((await historyPage(unpaired.provider, multisig, null, context().signal)).rows[0]!.index, LIVE_INDEX);
+});
+
+
+test("a single usable index still allows a scoped roster and overview, never a strict decision", async () => {
+  const { provider, rpc } = testSource({ proposalIndexPeer: undefined });
+  const list = rpc.getProgramAccounts.bind(rpc);
+  rpc.getProgramAccounts = async (...args) => {
+    if (args[0] === SQUADS_PROGRAM_ID) assert.notDeepEqual(args[1], accountFilters("Proposal", multisig));
+    return list(...args);
+  };
+  const [squadron] = await provider.read("useSquadrons", {}, context());
+  const overview = await provider.read("useOverview", { multisig }, context());
+  for (const summary of [squadron!, overview]) {
+    assert.equal(summary.pendingCount, 1);
+    assert.equal("pendingScope" in summary && summary.pendingScope, "recent");
+  }
+  await assert.rejects(provider.read("useHealth", { multisig }, context()), /indexed connections/);
+  await assert.rejects(readDecisions(provider, multisig, context().signal), /indexed connections/);
 });

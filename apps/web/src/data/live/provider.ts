@@ -1,6 +1,6 @@
 // Initialize the browser globals before any module that imports Squads decoders.
 import "./runtime.ts";
-import { isPending, readHistory } from "./proposalHistory.ts";
+import { EXACT_HISTORY_LIMIT, isPending, readHistory, type ProposalIndex } from "./proposalHistory.ts";
 import { readBatchReview } from "./batchReview.ts";
 import { readVaults } from "./vaultReads.ts";
 import { projectionRequest } from "./projection.ts";
@@ -18,7 +18,7 @@ import { createVenueRegistry } from "@opensquadron/venues";
 import { decodeConfigTransaction, decompileStoredMessage, parseStoredMessage } from "@opensquadron/decode";
 import type { DataProvider, DataReadContext, DataReaders } from "../api/provider.ts";
 import { abortable, LiveDataError, unavailable } from "./errors.ts";
-import { bytes, verifiedRpc } from "./verified.ts";
+import { bytes, verifiedAddressLimit, verifiedRpc } from "./verified.ts";
 import { vaultBalances } from "./balances.ts";
 import type { LiveRpc } from "./balances.ts";
 import { liveMarket } from "./market.ts";
@@ -37,6 +37,8 @@ export interface PositionTime {
 export interface LiveProviderOptions extends LiveMarketOptions {
   /** Inject an RPC client, or supply two independent hosts to construct one per request. */
   rpc?: LiveRpc;
+  /** For injected transports, an independent index to corroborate archives above the scan limit. */
+  proposalIndexPeer?: ProposalIndex;
   rpcEndpoints?: [string, string];
   venues: ReturnType<typeof createVenueRegistry>;
   /** Imported addresses; discovery can replace this supplier once its gate is settled. */
@@ -163,11 +165,18 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     const discovery = options.rpc ?? new SolanaRpc(ordered!, { batchSize: 1, fetch: requestFetch, signal, projectionReads: true });
     const listing: LiveRpc = options.rpc ?? new SolanaRpc(listingEndpointsFor(ordered!), { batchSize: 1, fetch: requestFetch, signal, projectionReads: true });
     const rpc = verifiedRpc(discovery, signal, listing);
+    const maxKeys = verifiedAddressLimit(discovery);
     // SQ-01 treats its GPA rows as discovery only and verifies the selected page itself.
     const proposalRpc = { ...rpc, getProgramAccounts: (...args: Parameters<LiveRpc["getProgramAccounts"]>) => {
       signal.throwIfAborted();
       return listing.getProgramAccounts(...args);
     } };
+    const listingPair = options.rpc
+      ? (options.proposalIndexPeer ? () => [options.rpc!, options.proposalIndexPeer!] as const : undefined)
+      : ordered!.some(isNoIndexedEndpoint) ? undefined : () => {
+          const client = (endpoint: string) => new SolanaRpc([endpoint], { batchSize: 1, fetch: requestFetch, signal, projectionReads: true });
+          return [client(ordered![0]), client(ordered![1])] as const;
+        };
     const clock = options.now ?? Date.now;
     const now = clock();
     const market = liveMarket({ ...options, keyless: { ...options.keyless, accounts: options.keyless?.accounts ?? {
@@ -243,12 +252,20 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       return { actions, flags };
     }
     function decisions(multisig: Address) {
-      return once("decisions:" + multisig, () => readHistory({ multisig, rpc: proposalRpc, context, maxPages }, "decisions"));
+      return once("decisions:" + multisig, () => readHistory({ multisig, rpc: proposalRpc, maxKeys, context, maxPages, listingPair }, "decisions"));
+    }
+    // A limited display count is never a signing, health or export decision.
+    async function pendingSummary(multisig: Address) {
+      if (!listingPair && BigInt((await snapshot(multisig)).transactionIndex) > EXACT_HISTORY_LIMIT) {
+        const rows = await readHistory({ multisig, rpc: proposalRpc, maxKeys, context }, "recent");
+        return { rows, pendingScope: "recent" as const };
+      }
+      return { rows: await decisions(multisig), pendingScope: undefined };
     }
     function proposals(multisig: Address): Promise<ProposalView[]> {
       return once("proposals:" + multisig, async () => {
         const rows = context.decisionsOnly ? await decisions(multisig)
-          : await readHistory({ multisig, rpc: proposalRpc, context, maxPages }, context.history ? "browse" : "complete");
+          : await readHistory({ multisig, rpc: proposalRpc, maxKeys, context, maxPages, listingPair }, context.history ? "browse" : "complete");
         const result: ProposalView[] = [];
         for (const value of rows) {
           signal.throwIfAborted();
@@ -259,7 +276,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     }
     async function proposal(multisig: Address, index: U64) {
       AddressSchema.parse(multisig); U64Schema.parse(index);
-      const values = await readHistory({ multisig, rpc: proposalRpc, context }, { index });
+      const values = await readHistory({ multisig, rpc: proposalRpc, maxKeys, context }, { index });
       if (values[0]?.index !== index) throw new LiveDataError("NOT_FOUND", "Proposal not found");
       return decode(values[0]);
     }
@@ -292,7 +309,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     }
     async function projection(multisig: Address, monthlySpendUsd?: string) {
       if (monthlySpendUsd !== undefined) ExactSchema.parse(monthlySpendUsd);
-      const [s, b, { rows: p, times }, ps] = await Promise.all([snapshot(multisig), balances(multisig), positionRead(multisig), decisions(multisig)]);
+      const [s, b, { rows: p, times }, { rows: ps, pendingScope }] = await Promise.all([snapshot(multisig), balances(multisig), positionRead(multisig), pendingSummary(multisig)]);
       if (p.length && !options.venueBalances) unavailable("Complete venue account equity is required for NAV");
       const equity = options.venueBalances ? ValuedBalanceSchema.array().parse(await options.venueBalances(s, context, { rpc, positions: p, now: clock(), times })) : [];
       if (equity.some(row => row.holder === "vault" || !s.vaults.some(v => v.index === row.vaultIndex && v.address === row.owner))) throw new LiveDataError("INVALID_DATA", "Invalid venue equity attribution");
@@ -305,16 +322,18 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
         pendingCount: ps.filter(isPending).length, now: completed,
         ...(monthlySpendUsd === undefined ? {} : { monthlySpendUsd }) };
       // The treasury projection values every row it gets: it sees the balances NAV counts.
-      return portfolio(input, await options.treasury?.(valuedInput(input), context));
+      const value = portfolio(input, await options.treasury?.(valuedInput(input), context));
+      return pendingScope ? { ...value, overview: { ...value.overview, pendingScope } } : value;
     }
     return {
       async useSquadrons() {
         const addresses = typeof imported === "function" ? await imported(context) : imported;
         const list = [...new Set(addresses)];
         const readOne = async (multisig: Address) => {
-          const [s, ps] = await Promise.all([snapshot(multisig), decisions(multisig)]);
+          const [s, { rows: ps, pendingScope }] = await Promise.all([snapshot(multisig), pendingSummary(multisig)]);
           const health = healthFindings(s, { proposals: ps }, { now, endpoint: rpc.endpoint });
           return { multisig, threshold: s.threshold, memberCount: s.members.length, pendingCount: ps.filter(isPending).length,
+            ...(pendingScope ? { pendingScope } : {}),
             health: health.some(f => f.verdict === "stop") ? "danger" as const : health.some(f => f.verdict === "review") ? "warn" as const : "ok" as const };
         };
         if (!context.unavailableSquadron) return Promise.all(list.map(readOne));
