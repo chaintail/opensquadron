@@ -1,0 +1,19 @@
+.os-discovery {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-2) var(--spacing-4);
+}
+.os-discovery > [role="status"] {
+  flex: 1 1 19rem;
+  text-wrap: pretty;
+  min-width: 0;
+}
+.os-discovery-buttons {
+  display: flex;
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+}
+.os-discovery-buttons button {
+  min-height: var(--layout-touch-target);
+}

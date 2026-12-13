@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Glyph, Sheet, Tag } from "@opensquadron/ui-web";
 import { Link, ReadErrorText, readFailure, useIdentity, useStickyParams } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
-import { useAvailableSquadrons } from "../../data/api/index.ts";
+import { DiscoveryCoverage, useKeySquadrons } from "./DiscoveryCoverage.tsx";
 import { useBehindRecheck } from "../../data/live/useBehindRecheck.ts";
 import { ReadIssue } from "./ReadIssue.tsx";
 import { Field, Head, Line, List, MoreButton, Page, QrCode, RosterSkeleton, StaleBanner } from "../connect/bridge/ui.tsx";
@@ -20,7 +20,7 @@ import { useBook } from "./useBook.ts";
 type Action = { kind: "menu" | "rename" | "qr"; multisig: string } | null;
 
 export function Squadrons() {
-  const listing = useAvailableSquadrons();
+  const listing = useKeySquadrons();
   const { book, change, persistent, network } = useBook();
   const networkName = network === "mainnet-beta" ? "Mainnet" : "Devnet";
   const { identity } = useIdentity();
@@ -84,7 +84,8 @@ export function Squadrons() {
   const loading = listState.kind === "loading";
   const stale = (Boolean(listing.data) || listState.autoRecheck) && (listState.kind === "stale" || (hasRows && failure.retrying));
   const failed = !stale && (listState.kind === "error" || failure.retrying || (listing.isError && !listState.autoRecheck));
-  const empty = listState.kind === "empty";
+  const empty = listState.kind === "empty" && listing.search?.directError === undefined &&
+    listing.search?.memberError === undefined && !listing.searchError;
   const addButton = (
     <Button tone="primary" small glyph="plus" testId="s03-add" onClick={() => setAdding(true)}>Add squadron</Button>
   );
@@ -128,6 +129,8 @@ export function Squadrons() {
           retry={() => void listing.refetch()} fallback="Squadrons did not load. You can still add a multisig by address." />
       ) : null}
 
+      <DiscoveryCoverage query={listing} testId="s03-search" />
+
       <SavedCreation>{saved => saved ? (
         <List label="Saved on this device" testId="s03-saved">
           <li>
@@ -144,7 +147,7 @@ export function Squadrons() {
       ) : empty ? (
         <section className="os-card s03-empty" data-testid="s03-empty">
           <span className="ob-choice-icon"><Glyph name="members" /></span>
-          <h2 className="os-t-heading">No squadrons yet</h2>
+          <h2 className="os-t-heading">{identity.mode === "none" ? "No squadrons yet" : "Know the address?"}</h2>
           <p className="os-t-body os-muted">Add a Squads v4 address or link to watch a treasury on {networkName} without signing.</p>
           <Link className="os-btn os-btn--line" to="/create" data-testid="s03-empty-create">Create a squadron</Link>
           {identity.mode === "none" ? (
