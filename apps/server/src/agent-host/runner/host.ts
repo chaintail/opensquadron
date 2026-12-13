@@ -59,6 +59,7 @@ import type {
 import {
   AgentRunner,
   DEFAULT_SCHEDULE_INTERVAL_MS,
+  MAX_WATCHER_AUDIT_HINTS,
   FileBriefingStore,
   MemoryBriefingStore,
   ProposalAuditor,
@@ -70,11 +71,12 @@ import {
   makeRunId,
   runBriefingDuty,
   verifyOnChainAgentPermissions,
+  watcherProposalIndex,
 } from "@opensquadron/agent/server";
 import type { DraftStepSigner, GuardedSignature } from "@opensquadron/agent/server";
 import { canReplacePendingPolicy, checkPolicy, checkPolicyThreshold } from "@opensquadron/policy";
 import type { PolicySignature } from "@opensquadron/policy";
-import { loadProposals, squadronSnapshot } from "@opensquadron/squads";
+import { loadProposalHistory, squadronSnapshot } from "@opensquadron/squads";
 import { HttpError } from "../../core/errors.ts";
 import { validateAgentSquadrons } from "../../core/config.ts";
 import type { CoreServices } from "../../core/app.ts";
@@ -347,7 +349,7 @@ export interface AgentHostOptions {
   briefingsDir?: string;
   /** Minimum interval between scheduled briefings per squadron in milliseconds (default 24 h). */
   briefingIntervalMs?: number;
-  /** Optional proposal loader for briefing runs (defaults to `loadProposals`). */
+  /** Optional briefing projection. Return null unless all open decisions and recent activity are available. */
   briefingProposals?: (multisig: Address, snapshot: SquadronSnapshot | null) => Promise<ProposalView[] | null> | ProposalView[] | null;
   /** Optional discovery callbacks for squadrons subscribed to `audit.verdict` without an agent key. */
   auditSquadrons?: () => Address[];
@@ -844,6 +846,7 @@ export class AgentHost {
   readonly #hooks: RunnerHooks | undefined;
   readonly #runners = new Map<Address, AgentRunner>();
   readonly #auditors = new Map<Address, { auditor: ProposalAuditor; agentKey: Address | undefined }>();
+  readonly #watcherAuditHints = new Map<Address, Set<string>>();
   readonly #briefingQueues = new Map<Address, Promise<unknown>>();
   readonly #policyLocks = new Map<Address, Promise<unknown>>();
   readonly #agentRevisions = new Map<Address, number>();
@@ -1851,7 +1854,11 @@ export class AgentHost {
    */
   async runBriefing(multisig: Address): Promise<RenderedBriefing> {
     this.#requireOffered(multisig);
-    const execute = (): Promise<RenderedBriefing> => this.#executeBriefing(multisig);
+    return this.#queueBriefing(multisig);
+  }
+
+  #queueBriefing(multisig: Address, signal?: AbortSignal): Promise<RenderedBriefing> {
+    const execute = () => this.#executeBriefing(multisig, signal ?? AbortSignal.timeout(this.#pollSquadronTimeoutMs));
     const prev = this.#briefingQueues.get(multisig) ?? Promise.resolve();
     const next = prev.then(execute, execute);
     const settled = next.then(() => undefined, () => undefined);
@@ -1975,8 +1982,18 @@ export class AgentHost {
   #scheduleAudit(
     multisig: Address,
     trigger: string,
-    options: { bypassMinInterval?: boolean } = {},
+    options: { bypassMinInterval?: boolean; detail?: string } = {},
   ): Promise<AuditScanResult | null> {
+    const index = watcherProposalIndex(options.detail);
+    if (index) {
+      // Retain the oldest exact hints across a burst. The ordinary scan already covers recent rows.
+      const hints = this.#watcherAuditHints.get(multisig) ?? new Set<string>();
+      hints.add(index);
+      if (hints.size > MAX_WATCHER_AUDIT_HINTS) {
+        hints.delete([...hints].reduce((a, b) => BigInt(a) > BigInt(b) ? a : b));
+      }
+      this.#watcherAuditHints.set(multisig, hints);
+    }
     const squadronBudget = this.#squadronBudgetFor(multisig);
     return this.#auditCoalescer.enqueue(
       multisig,
@@ -1989,7 +2006,9 @@ export class AgentHost {
             if (key?.paused || !this.#dutiesFor(multisig, { allowImplicitAudit: true }).includes("audit")) return null;
             const auditor = await this.#auditorFor(multisig);
             if (!auditor) return null;
-            return auditor.scan(activeTrigger);
+            const hints = this.#watcherAuditHints.get(multisig);
+            this.#watcherAuditHints.delete(multisig);
+            return auditor.scan(activeTrigger, hints ? [...hints] : []);
           },
         ),
       {
@@ -2012,7 +2031,7 @@ export class AgentHost {
     if (key?.paused) return;
     const duties = this.#dutiesFor(event.multisig, { allowImplicitAudit: event.kind === "watcher.proposal" });
     if (event.kind === "watcher.proposal" && duties.includes("audit")) {
-      void this.#scheduleAudit(event.multisig, "watcher.proposal").catch(() => undefined);
+      void this.#scheduleAudit(event.multisig, "watcher.proposal", { detail: event.detail }).catch(() => undefined);
     }
     if (this.#keys && key && duties.includes("watch") && (this.store.getActivePolicy(event.multisig) || this.getPendingPolicy(event.multisig))) {
       const trigger = event.detail ? `${event.kind}:${event.detail}` : event.kind;
@@ -2033,7 +2052,7 @@ export class AgentHost {
     let auditRecord: AgentRunRecord | null = null;
     if (event.kind === "watcher.proposal" && duties.includes("audit")) {
       try {
-        const auditRes = await this.#scheduleAudit(event.multisig, "watcher.proposal");
+        const auditRes = await this.#scheduleAudit(event.multisig, "watcher.proposal", { detail: event.detail });
         auditRecord = auditRes?.audited.at(-1)?.record ?? null;
       } catch {
         // Isolate audit errors so watch-duty triggers still proceed cleanly.
@@ -2072,6 +2091,7 @@ export class AgentHost {
       const duties = this.#dutiesFor(multisig);
       let timedOut = false;
       let watchAttempted = false;
+      const briefing = new AbortController();
 
       const work = (async () => {
         if (
@@ -2111,7 +2131,7 @@ export class AgentHost {
         if (timedOut || this.#safeGetKey(multisig)?.paused) return;
         if (duties.includes("briefing") && this.#dutiesFor(multisig).includes("briefing")) {
           try {
-            await this.#maybeRunScheduledBriefing(multisig);
+            await this.#maybeRunScheduledBriefing(multisig, briefing.signal);
           } catch {
             // Briefing failures are isolated per squadron and must not halt the schedule loop.
           }
@@ -2127,6 +2147,7 @@ export class AgentHost {
         const outcome = await Promise.race([work.then(() => "done" as const), timeoutPromise]);
         if (outcome === "timeout") {
           timedOut = true;
+          briefing.abort();
           if (watchAttempted) {
             result.squadrons++;
             result.errors.push(multisig);
@@ -2391,29 +2412,35 @@ export class AgentHost {
     return checks;
   }
 
-  async #maybeRunScheduledBriefing(multisig: Address): Promise<RenderedBriefing | null> {
+  async #maybeRunScheduledBriefing(multisig: Address, signal: AbortSignal): Promise<RenderedBriefing | null> {
     const now = this.#now();
     const latest = await this.briefingStore.latest(multisig);
+    if (signal.aborted) return null;
     if (latest && now - latest.briefing.at < this.#briefingIntervalMs) return null;
     const lastAttempt = this.#lastBriefingAttempt.get(multisig);
     if (lastAttempt !== undefined && now - lastAttempt < Math.min(60_000, this.#briefingIntervalMs)) return null;
     this.#lastBriefingAttempt.set(multisig, now);
-    return this.runBriefing(multisig);
+    this.#requireOffered(multisig);
+    return this.#queueBriefing(multisig, signal);
   }
 
-  async #executeBriefing(multisig: Address): Promise<RenderedBriefing> {
+  async #executeBriefing(multisig: Address, signal: AbortSignal): Promise<RenderedBriefing> {
+    signal.throwIfAborted();
     return runBriefingDuty({
       multisig,
       source: this.#source,
       market: this.#briefingMarket(),
-      isPaused: () => this.#safeGetKey(multisig)?.paused === true ||
+      isPaused: () => signal.aborted || this.#safeGetKey(multisig)?.paused === true ||
         (this.store.getProfile(multisig)?.duties.includes("briefing") === false),
       policy: () => this.store.getActivePolicy(multisig),
       proposals: async (snapshot) => {
+        signal.throwIfAborted();
         if (this.#briefingProposals) return this.#briefingProposals(multisig, snapshot);
-        return loadProposals(this.#rpc, multisig, {
-          limit: 50,
-          ...(snapshot ? { minContextSlot: snapshot.slot } : {}),
+        if (!snapshot) return null;
+        // Keep recent activity small while counting every decision, even a surviving old approval.
+        return loadProposalHistory(this.#rpc, multisig, {
+          mode: { recent: 50 }, signal,
+          minContextSlot: snapshot.slot, expectedTransactionIndex: snapshot.transactionIndex,
         });
       },
       auditStore: this.store,
