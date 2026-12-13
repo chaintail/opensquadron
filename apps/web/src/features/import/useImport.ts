@@ -8,7 +8,7 @@ import type { Analysis, ImportInput, PlannedImport } from "./plan.ts";
 export type Checked =
   | { state: "idle" }
   | { state: "running" }
-  | { state: "done"; check: SimulationCheck; planned: PlannedImport; proposalBytes: number | null; priorityFee: string }
+  | { state: "done"; check: SimulationCheck; planned: PlannedImport; proposalBytes: number | null; priorityFee: string; proposalRent: string | null }
   | { state: "stopped"; reason: "endpoints" | "reads"; message: string }
   | { state: "unavailable" };
 
@@ -38,8 +38,8 @@ export function useImportChecks(rpc: DeviceRpc | null, input: ImportInput | null
         const check = await simulateImport(rpc, planned, input.creator);
         if (!live) return;
         const made = await prepareImport(rpc, input, planned, false);
-        if (made.ok) finish({ state: "done", check, planned, proposalBytes: wireSize(made.value), priorityFee: made.value.checked.computeBudget.priorityFeeLamports });
-        else if ("stop" in made && made.stop.code === "tooLarge") finish({ state: "done", check, planned, proposalBytes: null, priorityFee: "0" });
+        if (made.ok) finish({ state: "done", check, planned, proposalBytes: wireSize(made.value), priorityFee: made.value.checked.computeBudget.priorityFeeLamports, proposalRent: made.value.proposalRent });
+        else if ("stop" in made && made.stop.code === "tooLarge") finish({ state: "done", check, planned, proposalBytes: null, priorityFee: "0", proposalRent: null });
         else throw "stop" in made ? made.stop : new ImportStop("changed", made.refusal.message);
       } catch (error) {
         if (isEndpointMismatch(error)) finish({ state: "stopped", reason: "endpoints", message: "" });

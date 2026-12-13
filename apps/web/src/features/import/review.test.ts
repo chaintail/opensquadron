@@ -41,7 +41,7 @@ test("nonzero vault, exact checked-token amount and a matching associated accoun
   assert.equal(planned.analysis.actions.find((a) => a.kind === "transfer")?.amount, "9007199254.740993");
   const check = await simulateImport(rpc, planned, CREATOR);
   assert.equal(check.verdict, "confirmed");
-  assert.equal(check.diffs.find((d) => d.account === target.toBase58())?.after, "9007199254740993");
+  assert.equal(check.diffs.find((d) => d.account === target.toBase58() && d.asset.mint === USDC)?.after, "9007199254740993");
   const prepared = await prepareImport(rpc, input, planned, true);
   assert.ok(prepared.ok);
   const mintInfo = bank.read(USDC)!;

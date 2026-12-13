@@ -4,10 +4,10 @@
  * decode what was sent.
  */
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { ComputeBudgetProgram, PublicKey, Keypair } from "@solana/web3.js";
 import { decodeStoredMessage } from "@opensquadron/decode";
-import { encodeVaultMessage, multisigPda, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
+import { encodeVaultMessage, multisigPda, sha256Hex, SQUADS_PROGRAM_ID, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import { VersionedTransaction, TransactionMessage } from "@solana/web3.js";
 import type { SignIntent } from "@opensquadron/contracts";
 import snapshot from "@opensquadron/contracts/fixtures/core/snapshot.json" with { type: "json" };
@@ -17,9 +17,15 @@ import type { WalletControl } from "../../send/check/fakeWallet.ts";
 import type { Bank as DevBank } from "../../send/dev/bank.ts";
 import { changeBeforeRelease, installTransferWallet, verifiedPayer } from "../../send/check/signingWallet.ts";
 import { toBase58, toBase64, transferBytes } from "./transfer.ts";
+import vector from "./site-payments.json" with { type: "json" };
+import { first, second, mint, mixedPayments } from "./payments.ts";
 
 const PAGE = "/src/features/import/check/harness.html";
 const nbsp = (s: string) => s.replace(/ /g, " ");
+
+test.beforeEach(async ({ context, baseURL }) => {
+  await context.route("**/*", route => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
+});
 
 async function open(page: Page, o: { case?: string; wallet?: boolean; query?: string } = {}) {
   if (o.wallet !== false) await installTransferWallet(page);
@@ -206,7 +212,10 @@ test.describe("states", () => {
 
 /** The proposal's vault message, built independently of the screen. */
 function expectedHash(vault: string, lamports: bigint): string {
-  const bytes = transferBytes({ vault, to: RECIPIENT, lamports });
+  return reviewedHash(vault, transferBytes({ vault, to: RECIPIENT, lamports }));
+}
+
+function reviewedHash(vault: string, bytes: Uint8Array) {
   const message = TransactionMessage.decompile(VersionedTransaction.deserialize(bytes).message);
   // Compact vault message of the instructions, vault as payer: what Squads stores.
   const compact = new TransactionMessage({ payerKey: new PublicKey(vault), recentBlockhash: PublicKey.default.toBase58(), instructions: message.instructions }).compileToLegacyMessage();
@@ -329,6 +338,222 @@ function siteReplies(page: Page) {
     return { results, declines };
   });
 }
+
+test.describe("several payments in one transaction", () => {
+  const payment = (scope: Page | Locator, n: number) => scope.locator(`[data-payment="${n}"]`);
+  const site = { ...appRequest, vaultAddress: vector.vault, vaultIndex: vector.vaultIndex, transaction: vector.v0.transaction };
+
+  async function onScreen(control: Locator) {
+    await control.evaluate(el => el.scrollIntoView({ block: "center", behavior: "instant" }));
+    await expect.poll(() => control.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+        r.height >= 44 && r.width >= 44 &&
+        [r.left + 5, r.right - 5].every(x => [r.top + 5, r.bottom - 5].every(y =>
+          el.contains(document.elementFromPoint(x, y))));
+    })).toBe(true);
+  }
+
+  async function fits(scope: Locator) {
+    const clipped = await scope.evaluate(el => {
+      const nodes = [...el.querySelectorAll(".im-key, .im-totals, .im-action, .im-repeat, .im-app-site, .im-kv, [data-testid=s14-preview-rent]")];
+      return nodes.filter(node => {
+        const r = node.getBoundingClientRect();
+        return !r.width || r.left < -1 || r.right > innerWidth + 1 || node.scrollWidth > node.clientWidth + 1 ||
+          node.scrollHeight > node.clientHeight + 1;
+      }).map(node => node.className);
+    });
+    expect(clipped).toEqual([]);
+    expect(await scope.evaluate(el => document.documentElement.scrollWidth <= innerWidth && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  }
+
+  test("website, four ordered payments, total and repeated recipient survive review and exact wallet bytes", async ({ page, isMobile }) => {
+    const scheme = isMobile ? "dark" : "light";
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" });
+    await openApp(page, { request: site });
+    const create = page.getByTestId("s14-create");
+    await expect(create).toBeEnabled();
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe(scheme);
+    await expect(page.getByTestId("s14-create-menu")).toHaveCount(0);
+    for (const review of [false, true]) {
+      const scope = review ? page.getByRole("dialog") : page.getByTestId("s14");
+      if (review) {
+        await create.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByTestId("s14-hold")).toBeEnabled();
+      }
+      await expect(scope).toContainText(site.origin);
+      await expect(scope).toContainText("Mainnet");
+      await expect(scope).toContainText(vector.vault);
+      await expect(scope.getByTestId("s14-totals")).toContainText("4 payments · 3 recipients");
+      await expect(scope.getByTestId("s14-total")).toContainText(vector.total + " SOL");
+      await expect(scope.getByTestId("s14-total")).toContainText("Native · 9 decimals");
+      await expect(scope.getByTestId("s14-repeat")).toContainText("Repeats payment 1. Both count.");
+      await expect(scope.getByTestId("s14-repeat")).toContainText("0.246913578 SOL");
+      for (const [index, line] of vector.payments.entries()) {
+        const row = payment(scope, index + 1);
+        await expect(row).toContainText(line.amount + " SOL");
+        await expect(row.getByTestId("s14-key")).toHaveText(line.recipient);
+      }
+      await expect(scope).toContainText("0.0037 SOL");
+      await fits(scope);
+      await onScreen(review ? page.getByTestId("s14-hold") : create);
+      expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+      expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+    }
+    await page.getByTestId("s14-hold").focus();
+    await page.keyboard.down("Space");
+    try { await page.waitForURL("**/proposals/1"); }
+    finally { await page.keyboard.up("Space"); }
+    expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+    expect(await siteReplies(page)).toEqual({ results: [{ status: "submitted", index: "1" }], declines: 0 });
+    const { actions } = await checkSent(page, await bank(page), "vault.create", vector.v0.compactSha256);
+    expect(actions.map(a => a.kind === "transfer" && [a.to, a.amount])).toEqual(vector.payments.map(p => [p.recipient, p.amount]));
+  });
+
+  test("website review separates native payments from checked token amounts and per-account deposits", async ({ page, isMobile }) => {
+    await page.emulateMedia({ colorScheme: isMobile ? "light" : "dark", reducedMotion: "reduce" });
+    const { message, source, targets } = mixedPayments(appVault, "legacy");
+    const wire = new VersionedTransaction(message).serialize();
+    await openApp(page, { request: { ...appRequest, transaction: toBase64(wire) } });
+    if (isMobile) await page.setViewportSize({ width: 320, height: 720 });
+    const create = page.getByTestId("s14-create");
+    await expect(create).toBeEnabled();
+    for (const review of [false, true]) {
+      const scope = review ? page.getByRole("dialog") : page.getByTestId("s14");
+      if (review) {
+        await create.click();
+        await expect(page.getByTestId("s14-hold")).toBeEnabled();
+      }
+      await expect(scope).toContainText(appRequest.origin);
+      await expect(scope).toContainText(appVault);
+      await expect(scope.getByTestId("s14-total")).toHaveCount(2);
+      await expect(scope.getByTestId("s14-total").first()).toContainText("0.123456789 SOL");
+      const token = scope.getByTestId("s14-total").last();
+      await expect(token).toContainText("4.000001 USDC");
+      await expect(token).toContainText(mint);
+      await expect(token).toContainText("SPL Token · 6 decimals");
+      await expect(scope.getByTestId("s14-repeat")).toContainText("Same recipient as payment 2");
+      await expect(scope.getByTestId("s14-repeat")).toContainText("1.000002 USDC");
+      for (const [index, amount] of ["1.000001", "2.999999", "0.000001"].entries()) {
+        const item = payment(scope, index + 2);
+        await expect(item).toContainText(amount + " USDC");
+        await expect(item).toContainText("6 decimals");
+        for (const value of [source, targets[index % 2]!, index === 1 ? second : first, mint]) {
+          await expect(item).toContainText(value);
+        }
+      }
+      await expect(scope.getByTestId("s14-deposit")).toHaveCount(2);
+      await expect(scope.getByTestId("s14-deposit").last()).toContainText("0.00203928 SOL");
+      await expect(scope.getByTestId("s14-changes")).toContainText("0.00407856 SOL for account rent");
+      await expect(scope).toContainText("0.0037 SOL");
+      await fits(scope);
+      await onScreen(review ? page.getByTestId("s14-hold") : create);
+    }
+    await page.getByTestId("s14-hold").focus();
+    await page.keyboard.down("Space");
+    try { await page.waitForURL("**/proposals/1"); }
+    finally { await page.keyboard.up("Space"); }
+    expect(await siteReplies(page)).toEqual({ results: [{ status: "submitted", index: "1" }], declines: 0 });
+    const { actions } = await checkSent(page, await bank(page), "vault.create", reviewedHash(appVault, wire), 1);
+    expect(actions.map(a => a.kind)).toEqual(["transfer", "token.account.create", "transfer", "token.account.create", "transfer", "transfer"]);
+  });
+
+  test("pasted legacy payments show the measured rent through review and create exactly one proposal", async ({ page }) => {
+    await open(page);
+    await bank(page);
+    await page.evaluate(owner => {
+      const { rpc } = [...(window as unknown as Controls).__opensquadronBanks.values()][0]!;
+      const simulate = rpc.simulate;
+      rpc.simulate = async (tx, options) => {
+        const result = await simulate(tx, options);
+        const [account, proposal] = result.accounts ?? [];
+        if (account?.owner === owner && proposal?.owner === owner) account.lamports = "4200000";
+        return result;
+      };
+    }, SQUADS_PROGRAM_ID);
+    await paste(page, vector.legacy.transaction);
+    await expect(page.getByTestId("s14-preview-rent")).toContainText("0.0059 SOL");
+    const create = page.getByRole("button", { name: "Review proposal", exact: true });
+    await create.press("Enter");
+    const sheet = page.getByTestId("s14-sign");
+    await expect(sheet).toContainText("0.0059 SOL");
+    await expect(sheet.getByTestId("s14-total")).toContainText(vector.total + " SOL");
+    await expect(sheet.getByTestId("s14-review-origin")).toHaveCount(0);
+    expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+    const confirm = sheet.getByTestId("s14-hold");
+    await expect(confirm).toBeEnabled();
+    await confirm.focus();
+    await expect(confirm).toBeFocused();
+    await page.keyboard.down("Space");
+    try { await page.waitForURL("**/proposals/1", { timeout: 12_000 }); }
+    finally { await page.keyboard.up("Space"); }
+    expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+    const { actions } = await checkSent(page, await bank(page), "vault.create", vector.legacy.compactSha256);
+    expect(actions.map(a => a.kind === "transfer" && [a.to, a.amount])).toEqual(vector.payments.map(p => [p.recipient, p.amount]));
+  });
+
+  test("pasting a legacy transaction keeps one proposal and checks a late change at a later recipient", async ({ page }) => {
+    await open(page);
+    await paste(page, toBase58(Buffer.from(vector.legacy.transaction, "base64")));
+    const create = page.getByTestId("s14-create");
+    await expect(create).toBeEnabled();
+    await expect(page.getByTestId("s14-totals")).toContainText("4 payments · 3 recipients");
+    await expect(page.getByTestId("s14-total")).toContainText(vector.total + " SOL");
+    await expect(page.getByTestId("s14-app-origin")).toHaveCount(0);
+    await create.click();
+    await page.evaluate(() => { (window as unknown as Controls).__sendWallet.next = "delay"; });
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-wallet")).toBeVisible();
+    await page.mouse.up();
+    await changeBeforeRelease(page, "recipient account", vector.payments[2]!.recipient);
+    await expect(page.getByTestId("s14-sign-stopped")).toBeVisible();
+    expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
+  });
+
+  test("a new token account redirected while the wallet is open blocks the whole request and its callback", async ({ page }) => {
+    const { message, targets } = mixedPayments(appVault);
+    await openApp(page, { request: { ...appRequest, transaction: toBase64(new VersionedTransaction(message).serialize()) } });
+    await page.getByTestId("s14-create").click();
+    await page.evaluate(() => { (window as unknown as Controls).__sendWallet.next = "delay"; });
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-wallet")).toBeVisible();
+    await page.mouse.up();
+    await page.evaluate(target => {
+      const { rpc } = [...(window as unknown as Controls).__opensquadronBanks.values()][0]!;
+      const simulate = rpc.simulate;
+      rpc.simulate = async (tx, options) => {
+        const result = await simulate(tx, options);
+        const entry = result.accounts?.find(a => a?.address === target);
+        if (entry) {
+          const data = Uint8Array.from(atob(entry.dataB64), c => c.charCodeAt(0));
+          data[32] = data[32]! ^ 1;
+          entry.dataB64 = btoa(String.fromCharCode(...data));
+        }
+        return result;
+      };
+      (window as unknown as Controls).__sendWallet.release?.();
+    }, targets[1]!);
+    await expect(page.getByTestId("s14-sign-stopped")).toBeVisible();
+    expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+  });
+
+  test("unverified owners are visible without connecting, and two packets together never become a review", async ({ page }) => {
+    const { message } = mixedPayments(appVault);
+    await openApp(page, { request: { ...appRequest, transaction: toBase64(new VersionedTransaction(message).serialize()) }, wallet: false });
+    await expect(page.getByTestId("s14-totals")).toContainText("Owners unverified");
+    await expect(payment(page, 2)).toContainText("Recipient owner unverified");
+    await expect(page.getByTestId("s14-preview-rent")).toContainText("—");
+    await expect(page.getByTestId("s14-create")).toHaveCount(0);
+    const wire = Buffer.from(site.transaction, "base64");
+    await page.evaluate(data => window.__s14Site!.replace?.(data), { ...site, transaction: toBase64(Buffer.concat([wire, wire])) });
+    await expect(page.getByTestId("s14-app-invalid")).toBeVisible();
+    await expect(page.getByTestId("s14-totals")).toHaveCount(0);
+    await page.getByTestId("s14-decline").click();
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 1 });
+  });
+});
 
 test.describe("app requests", () => {
   test("the complete origin and vault stay visible through a human proposal-only review", async ({ page }) => {

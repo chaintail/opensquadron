@@ -2,7 +2,8 @@ import { describe } from "@opensquadron/decode";
 import type { SimulationCheck } from "@opensquadron/contracts";
 import { compare, fromRaw, subtract, sum } from "@opensquadron/risk";
 import { Glyph, NBSP, keepUnits, shortKey } from "@opensquadron/ui-web";
-import { verifiedSymbol } from "../../data/live/tokens.ts";
+import { accountDeposit, assetLabel, paymentSummary } from "./payments.ts";
+import type { Payment } from "./payments.ts";
 import { FLAG_TITLES } from "../proposals/words.ts";
 import type { Analysis, PlannedImport } from "./plan.ts";
 import { WORDS } from "./words.ts";
@@ -16,37 +17,84 @@ export function FullKey({ label, address }: { label: string; address: string }) 
   );
 }
 
-export function Actions({ analysis, planned, signatures }: { analysis: Analysis; planned?: PlannedImport; signatures: number }) {
+function PaymentDetails({ payment, check }: { payment: Payment; check?: SimulationCheck }) {
+  const { action, total, recipient, repeated, sameOwner, sameAccount, ownerSubtotal } = payment;
+  const token = total.mint !== "SOL";
+  const deposit = recipient?.createsAccount && !sameAccount && check ? accountDeposit(check, action.to) : null;
   return (
     <>
+      <span className="im-lines os-t-caption">{total.program} · {total.decimals} decimals</span>
+      {(repeated || sameOwner || sameAccount) && (
+        <span className="im-repeat os-t-caption" data-testid="s14-repeat">
+          {repeated ? `Repeats payment ${repeated}. Both count.` : sameOwner
+            ? `Same recipient as payment ${sameOwner}.` : `Same account as payment ${sameAccount}.`}
+          {ownerSubtotal && <> Recipient total {ownerSubtotal}{NBSP}{total.label}.</>}
+        </span>
+      )}
+      {token ? (
+        <>
+          {recipient ? <FullKey label="Recipient owner" address={recipient.owner} />
+            : <span className="os-t-caption im-lines">Recipient owner unverified</span>}
+          <FullKey label={recipient?.createsAccount ? "New recipient token account" : "Recipient token account"} address={action.to} />
+          {deposit && <span className="im-lines os-t-caption" data-testid="s14-deposit">Account rent {deposit}{NBSP}SOL from the vault</span>}
+          <FullKey label={total.label === "unverified token" ? "Unverified token mint" : "Token mint"} address={total.mint} />
+          <FullKey label="Source token account" address={action.from} />
+        </>
+      ) : <FullKey label="Recipient" address={action.to} />}
+    </>
+  );
+}
+
+export function Actions({ analysis, planned, signatures, check, tooLarge }: {
+  analysis: Analysis; planned?: PlannedImport; signatures: number; check?: SimulationCheck; tooLarge?: boolean;
+}) {
+  const { byAction, totals, ownerCount, duplicates } = paymentSummary(analysis, planned?.recipients);
+  const complete = !!planned && check?.scope === "innerAsVault" && check.verdict === "confirmed";
+  return (
+    <>
+      {byAction.size > 1 && !analysis.restriction && (
+        <section className="im-totals" aria-label="Payment totals" data-testid="s14-totals">
+          <h3 className="os-t-label">{byAction.size} payments · {ownerCount === null ? "Owners unverified"
+            : ownerCount === 1 ? "1 recipient" : `${ownerCount} recipients`}</h3>
+          <p className="os-t-caption im-lines">{tooLarge ? "Requested amounts only. These payments won’t fit one proposal." : complete
+            ? "One proposal for all payments. The vault pays only on execution."
+            : "Requested amounts only. Account checks and simulation are incomplete."}</p>
+          <ul>
+            {totals.map(total => (
+              <li key={total.id} data-testid="s14-total">
+                <strong className="os-t-heading">{total.amount}{NBSP}{total.label}</strong>
+                <span className="os-t-caption im-lines">{total.program} · {total.decimals} decimals</span>
+                {total.mint !== "SOL" && <bdi dir="ltr" className="os-t-mono-small im-key">{total.mint}</bdi>}
+              </li>
+            ))}
+          </ul>
+          {duplicates > 0 && <p className="im-repeat os-t-caption">The request repeats a payment. The total includes every copy.</p>}
+        </section>
+      )}
       <ol className="im-actions">
         {analysis.actions.map((action, i) => {
-          const token = action.kind === "transfer" && action.asset.mint !== "SOL";
-          const symbol = token ? verifiedSymbol(action.asset.mint, action.asset.decimals) : undefined;
-          const description = describe(symbol && action.kind === "transfer" ? { ...action, asset: { ...action.asset, symbol } } : action);
-          const dest = action.kind === "transfer" ? planned?.recipients.find((r) => r.account === action.to) : undefined;
+          const payment = byAction.get(i);
+          const description = describe(action.kind === "transfer"
+            ? { ...action, asset: { ...action.asset, symbol: assetLabel(action.asset.mint, action.asset.decimals) } }
+            : action);
           const hidden = action.kind === "memo" && /[\p{Cf}\p{Cc}]/u.test(action.detail);
           return (
-            <li key={i} className="im-action" data-testid="s14-action">
-              <span className="im-n os-t-mono-small" aria-hidden>{i + 1}</span>
+            <li key={i} className="im-action" data-testid="s14-action" data-payment={payment?.number}>
+              {payment ? <span className="im-n os-t-mono-small" aria-label={`Payment ${payment.number}`}>{payment.number}</span>
+                : <Glyph name={action.kind === "memo" ? "doc" : action.kind === "token.account.create" ? "plus" : "bang"} />}
               <div className="im-actionbody">
-                <b className="os-t-label">{hidden ? "Unreadable memo" : keepUnits(description.title)}</b>
-                {action.kind === "transfer" ? (
-                  <>
-                    {token && <>
-                      <FullKey label={symbol ? "Token mint" : "Unverified token mint"} address={action.asset.mint} />
-                      <FullKey label="Source token account" address={action.from} />
-                      {dest && <FullKey label="Recipient" address={dest.owner} />}
-                    </>}
-                    <FullKey label={token ? dest?.createsAccount ? "New recipient token account" : "Recipient token account" : "Recipient"} address={action.to} />
-                  </>
-                ) : !hidden && description.lines.filter((line) => !description.title.includes(line)).map((line, index) =>
-                  <bdi key={index} className="im-lines os-t-caption">{keepUnits(line)}</bdi>)}
+                <b className="os-t-label"><bdi>{hidden ? "Unreadable memo" : keepUnits(description.title)}</bdi></b>
+                {payment ? <PaymentDetails payment={payment} check={check} /> :
+                  !hidden && description.lines.filter((line) => !description.title.includes(line)).map((line, index) =>
+                    <bdi key={index} className="im-lines os-t-caption">{keepUnits(line)}</bdi>)}
               </div>
             </li>
           );
         })}
       </ol>
+      {complete && totals.some(t => t.mint !== "SOL") && (
+        <p className="im-aside os-t-caption">A token account’s owner can change. Check the owner again before execution.</p>
+      )}
       {analysis.flags.map((flag, i) => (
         <p key={i} className={`im-flag im-flag--${flag.severity} os-t-label`} data-testid={`s14-flag-${flag.code}`}>
           <Glyph name={flag.severity === "danger" ? "x" : "bang"} />{FLAG_TITLES[flag.code]}
@@ -70,13 +118,14 @@ export function VaultChanges({ planned, check }: { planned: PlannedImport; check
       <b className="os-t-label">If executed</b>
       {check.diffs.filter((d) => d.account === vault || sources.includes(d.account)).map((d) => {
         const { mint, decimals } = d.asset;
-        const label = verifiedSymbol(mint, decimals) ?? shortKey(mint);
+        const label = assetLabel(mint, decimals);
         const after = fromRaw(d.after, decimals);
         const debit = subtract(fromRaw(d.before, decimals), after);
         const rent = mint === "SOL" ? subtract(debit, solSent) : "0";
         return (
           <div key={d.account} className="im-delta os-t-caption">
             <span>−{debit}{NBSP}{label}</span>
+            {mint !== "SOL" && <bdi dir="ltr" className="os-t-mono-small im-key">{mint}</bdi>}
             <span>{after}{NBSP}{label} left in {mint === "SOL" ? "vault" : shortKey(d.account)}</span>
             {compare(rent, "0") > 0 && <span>Includes {rent}{NBSP}SOL for account rent</span>}
           </div>

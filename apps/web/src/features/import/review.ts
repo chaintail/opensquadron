@@ -77,14 +77,14 @@ export function restrictionFor(instructions: readonly Ix[], actions: readonly De
 type Account = (address: Address) => AccountInfo | null;
 type Transfer = Extract<DecodedAction, { kind: "transfer" }>;
 
-function accountOwner(info: AccountInfo, program: string, mint: string): Address | null {
+export function accountOwner(info: AccountInfo, program: string, mint: string): Address | null {
   const data = fromB64(info.dataB64);
   if (info.owner !== program || info.executable || data.length !== 165 || data[108] !== 1 ||
       new PublicKey(data.subarray(0, 32)).toBase58() !== mint) return null;
   return new PublicKey(data.subarray(32, 64)).toBase58();
 }
 
-function systemDestination(account: AccountInfo | null) {
+export function systemDestination(account: AccountInfo | null) {
   return !account || (account.owner === SYSTEM && !account.executable && account.dataB64 === "");
 }
 
