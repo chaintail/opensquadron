@@ -5,8 +5,27 @@ import { RECIPIENT, TREASURER } from "./check/constants.ts";
 import { createBank } from "./dev/bank.ts";
 import { planTransfer, prepareCreate, toTransaction, verifiedReply, verifiedSubmission } from "./engine.ts";
 import { forgetSubmission, readSubmission, rememberSubmission, submissionKey } from "./pending.ts";
+import { readSubmission as readReceipt, submissionKey as receiptKey } from "./receipt.ts";
 
 const key = submissionKey("Mainnet", TREASURER);
+
+test("the read-only receipt path shares Send's parser and only checks the requested storage key", () => {
+  assert.equal(readReceipt, readSubmission);
+  assert.equal(receiptKey, submissionKey);
+  const record = { signature: "1".repeat(63) + "2", index: "18446744073709551615", lastValidBlockHeight: 1 };
+  const reads: string[] = [];
+  const store = (value: string | null) => ({
+    getItem(k: string) { reads.push(k); return value; },
+    setItem() { assert.fail("reader must not store"); },
+    removeItem() { assert.fail("reader must not remove"); },
+  });
+  const legacy = store(JSON.stringify(record));
+  assert.deepEqual(readReceipt(key, { current: store(null), legacy }), { kind: "pending", receipt: record });
+  assert.deepEqual(reads, [key, key]);
+  reads.length = 0;
+  assert.deepEqual(readReceipt(key, { current: store("invalid"), legacy }), { kind: "invalid" });
+  assert.deepEqual(reads, [key]);
+});
 
 function memory() {
   const data = new Map<string, string>();
