@@ -6,6 +6,19 @@ Each hook returns a TanStack `UseQueryResult`: check `isPending`, `isError`,
 and `isSuccess` before reading `data`. An optional second argument,
 `{ enabled: false }`, waits for a selection or a dependent read.
 
+Roster screens use `useAvailableSquadrons({ owner })` with the active watch
+or wallet identity, or null when disconnected. Preserve `unavailable` rows
+separately. A reported `search` describes the member positions checked and
+any independent direct-address or member failure. Only `next` determines
+whether the action should retry a failed search or continue deeper.
+
+Call `advance()` from that explicit action and show `progress` while
+`searching`. A failed page leaves earlier matches visible. `cancelSearch()`
+stops the current page. After extension, `refetch()` rechecks known addresses
+and `restartSearch()` starts over at the first position. Results stay scoped
+to the provider and identity in the current query client. Ordinary
+`useSquadrons()` keeps its strict contract and receives no partial callback.
+
 The app chooses one stable `DataProvider` instance at startup. Mount
 `DataProviderRoot` inside its existing `QueryClientProvider`:
 

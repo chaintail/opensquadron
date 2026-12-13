@@ -9,6 +9,9 @@ import type { ProposalHistoryProgress } from "@opensquadron/squads";
 import { historyPage, combineHistory, ledgerLifetime, readRoster, readDecisions, readAccountBalances, readVenueAccounts } from "./windows.ts";
 import { dataQueryOptions } from "./query.ts";
 import { readActivityGroup, readActivityRange } from "./range.ts";
+import { nextSearch } from "./roster.ts";
+import type { RosterOwner, RosterResult } from "./roster.ts";
+import type { MemberQueryWindow } from "@opensquadron/squads";
 
 const ProviderContext = createContext<DataProvider | null>(null);
 
@@ -160,15 +163,60 @@ export function useActivityLedger(
 }
 
 /** Retain successful rows even if a second treasury is unreadable. Show the unavailable set alongside them. */
-export function useAvailableSquadrons(options: DataHookOptions = {}) {
+export function useAvailableSquadrons(options: DataHookOptions & { owner?: RosterOwner | null } = {}) {
   const provider = useContext(ProviderContext);
   if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const client = useQueryClient();
+  const owner = options.owner ? { mode: options.owner.mode, key: options.owner.key } : options.owner;
+  const scope = owner === undefined ? {} : { expected: owner };
+  const queryKey = [...dataQueryOptions(provider, "useSquadrons", {}).queryKey, "available", scope] as const;
+  const current = () => client.getQueryData<RosterResult>(queryKey);
   const query = useQuery({
-    queryKey: [...dataQueryOptions(provider, "useSquadrons", {}).queryKey, "available"] as const,
-    queryFn: ({ signal }) => readRoster(provider, signal),
+    queryKey,
+    queryFn: ({ signal }) => {
+      const previous = current();
+      return readRoster(provider, signal, previous?.expanded ? { ...scope, previous } : scope);
+    },
     enabled: options.enabled,
   });
-  return { ...query, data: query.data?.rows, unavailable: query.data?.unavailable ?? [] };
+  const [meter, setMeter] = useState<{ previous: RosterResult; window: MemberQueryWindow }>();
+  // A separate disabled observer deduplicates an explicit action across the
+  // roster and its open sheet. No focus, timer or retry may load another page.
+  const actionKey = [...queryKey, "member-search"] as const;
+  const action = useQuery({
+    queryKey: actionKey, enabled: false, retry: false, gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const previous = current();
+      if (!previous || !nextSearch(previous.search)) return null;
+      setMeter(undefined);
+      const result = await readRoster(provider, signal, {
+        ...scope, previous, advance: true, progress: window => setMeter({ previous, window }),
+      });
+      signal.throwIfAborted();
+      // A membership or provider refresh may have superseded this page.
+      if (current() === previous && client.getQueryState(queryKey)?.fetchStatus === "idle") {
+        client.setQueryData(queryKey, result);
+      }
+      return null;
+    },
+  });
+  const search = query.data?.search;
+  const next = nextSearch(search);
+  const session = useMemo(() => ({ active: false }), [client, provider, owner?.mode, owner?.key, options.enabled]);
+  useLayoutEffect(() => {
+    session.active = true;
+    return () => { session.active = false; };
+  }, [session]);
+  const advance = () => {
+    if (!session.active || options.enabled === false || !next || query.isFetching || action.isFetching || current() !== query.data) return;
+    void action.refetch({ cancelRefetch: false });
+  };
+  const cancelSearch = () => client.cancelQueries({ queryKey: actionKey, exact: true });
+  const restartSearch = () => client.resetQueries({ queryKey });
+  const progress = action.isFetching && meter && meter.previous === query.data ? meter.window : undefined;
+  return { ...query, data: query.data?.rows, unavailable: query.data?.unavailable ?? [], search, next, advance,
+    cancelSearch, restartSearch, progress, searching: action.isFetching, searchError: action.error,
+    expanded: !!query.data?.expanded, isFetching: query.isFetching || action.isFetching };
 }
 
 export const useSquadrons = (params: DataHookParams<"useSquadrons"> = {}, options?: DataHookOptions) => useData("useSquadrons", params, options);
