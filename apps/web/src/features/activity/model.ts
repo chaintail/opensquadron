@@ -7,6 +7,7 @@
  * not carry stays null: nothing here guesses a price, an amount or a signature.
  */
 import type { Address, AssetRef, DecodedAction, Exact, Member, PricePoint, ProposalStatus, ProposalView, Settlement, Sig, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
+import { actionKind, breakdown, composite, compositeTitle, mainActions, matchesDetail, type ActionDetail } from "./actionDetails.ts";
 import { assetName } from "../../data/market/prices.ts";
 import { proposalDescription } from "../proposals/model.ts";
 import { paymentReview } from "../proposals/payments.ts";
@@ -30,21 +31,10 @@ export function leadAction(p: Pick<ProposalView, "actions">): DecodedAction | un
 export function kindOf(p: ProposalView): Kind {
   if (p.kind === "batch") return "batch";
   if (p.kind === "config") return "settings";
-  switch (leadAction(p)?.kind) {
-    case "transfer":
-      return "send";
-    case "swap":
-      return "swap";
-    case "perp.open":
-    case "perp.close":
-    case "perp.collateral":
-    case "perp.account":
-      return "hedge";
-    case "config":
-      return "settings";
-    default:
-      return "other";
-  }
+  const kinds = new Set(mainActions(p).map(actionKind));
+  if (kinds.size > 1) return "other";
+  const first = mainActions(p)[0] ?? leadAction(p);
+  return first ? actionKind(first) : "other";
 }
 
 // ---- money moved ----
@@ -161,6 +151,10 @@ export interface PaymentLine {
 export interface ActivityRow {
   /** In transaction order, including each occurrence of a repeated destination. */
   payments?: PaymentLine[];
+  /** Only the public record, never the raw message, memo or token symbols. */
+  actionDetails?: ActionDetail[];
+  actionKinds?: Kind[];
+  composite?: boolean;
   repeatedDestination?: boolean;
   index: string;
   /** When the proposal executed, from the chain's own status time. */
@@ -194,11 +188,12 @@ export interface RowInputs {
 }
 
 export function isKeeper(p: ProposalView): boolean {
-  return p.kind !== "batch" && p.actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
+  return p.kind !== "batch" && !composite(p) && p.actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
 }
 
 export function titleOf(p: ProposalView): string {
   if (p.kind === "batch") return "Batch #" + p.index;
+  if (composite(p)) return compositeTitle(p);
   const a = leadAction(p);
   return paymentReview(p.actions)?.heading ?? (a ? proposalDescription(a).title : `#${p.index}`);
 }
@@ -209,20 +204,24 @@ export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
   const batch = p.kind === "batch";
   const lead = batch ? undefined : leadAction(p);
   const payments = batch ? null : paymentReview(p.actions);
-  const moved = payments ? payments.total : movedBy(lead);
+  const mixed = !batch && composite(p);
+  const details = mixed || (payments && !payments.total) ? breakdown(p, input.snapshot) : null;
+  const moved = mixed ? details?.deposit ?? null : payments ? payments.total : movedBy(lead);
   const worth = usdAt(moved, p.statusAt, input.prices);
-  const who = batch ? { text: "Separate items" } : payments && payments.destinations > 1
+  const who = batch ? { text: "Separate items" }
+    : mixed ? { text: details?.who ?? "See individual actions" } : payments && payments.destinations > 1
     ? { text: payments.destinations + (payments.lines.every(a => a.asset.mint === "SOL") ? " addresses"
       : payments.lines.every(a => a.asset.mint !== "SOL") ? " token accounts" : " destinations") }
     : counterpartyOf(payments?.lines[0] ?? lead, input.contacts, input.snapshot);
-  const settlement = batch ? undefined : input.settlements[p.index];
+  const settlement = batch || mixed ? undefined : input.settlements[p.index];
   const symbol = moved ? assetName(moved.asset) : null;
   const vault = p.vaultIndex === undefined ? undefined : input.snapshot.vaults.find((v) => v.index === p.vaultIndex);
   return {
     index: p.index,
     at: p.statusAt,
     kind: kindOf(p),
-    title: titleOf(p),
+    title: details?.deposit ? (p.actions.length === 3 ? "Phoenix collateral deposit" : "Phoenix collateral deposit and order") : titleOf(p),
+    ...(details && { actionDetails: details.entries, actionKinds: details.kinds, composite: mixed }),
     vaultIndex: p.vaultIndex ?? null,
     vaultLabel: p.vaultIndex === undefined ? null : (vault?.name ?? W.vault(p.vaultIndex)),
     ...(payments && {
@@ -252,7 +251,7 @@ export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
 export function mintsOf(proposals: readonly ProposalView[]): string[] {
   const out: string[] = [];
   for (const p of proposals) {
-    if (p.kind === "batch") continue;
+    if (p.kind === "batch" || composite(p)) continue;
     const payments = paymentReview(p.actions);
     const moved = payments ? payments.total : movedBy(leadAction(p));
     if (moved && !out.includes(moved.asset.mint)) out.push(moved.asset.mint);
@@ -297,9 +296,10 @@ export function applyFilters(rows: readonly ActivityRow[], f: Filters): Activity
   const needle = f.search?.trim() ?? "";
   const lower = needle.toLowerCase();
   return rows.filter((r) => {
-    if ((f.kind !== "all" && r.kind !== f.kind) || (f.vault !== "all" && r.vaultIndex !== f.vault)) return false;
+    if ((f.kind !== "all" && r.kind !== f.kind && !r.actionKinds?.includes(f.kind)) || (f.vault !== "all" && r.vaultIndex !== f.vault)) return false;
     if (!needle) return true;
     if (/^#\d+$/.test(needle)) return r.index === needle.slice(1);
+    if (r.actionDetails && matchesDetail(r.actionDetails, needle)) return true;
     if (r.index === needle || r.amount === needle || r.payments?.some(p => p.amount === needle)) return true;
     if (/^\d{1,31}$/.test(needle)) return false;
     if (r.payments?.some(p => p.mint.includes(needle) || p.from.includes(needle) || p.to.includes(needle)

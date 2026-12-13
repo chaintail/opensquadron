@@ -22,6 +22,44 @@ label, vault, asset, amount, usd, usd_price_at, fill_signature`. `export.test.ts
 the fixture squadron to its executed proposals row for row, with a reader that does not share code
 with the writer.
 
+## Proposals with multiple actions
+
+A row still represents one executed proposal. Expand **View actions in order** to read
+terms in decoded order. For example, a SOL order with 5 USDC of collateral
+and a BTC order with 7.000001 USDC remain separate. Searching for either
+market finds that row. Mixed categories use `kind=other` and match the filter
+for each included category. Proposal execution does not establish a fill,
+settlement, fee, realized profit or net vault movement.
+
+The regular and range reports append `action_details` when at least one
+executed proposal has multiple substantive actions or a transfer list
+without a verified principal total. Both CSV files carry a JSON array
+encoded in one cell. In regular JSON the same column contains the same JSON
+text as in CSV. In range JSON the field is an array. Other rows in those
+files have a blank cell or JSON null. Files without detailed rows keep
+their original columns. The separate Payments CSV is unchanged.
+
+Each entry has a one-based string `position` in the decoded action list and
+a `kind`. A position order identifies the venue, market, side and account.
+`notional_usd`, `size_base` and `limit_price` are order terms. The `settle`
+field describes the requested settlement mode. `collateral` is a separate
+token quantity. Swaps keep `input` and `minimum_output` apart. Amounts are
+decimal strings with `mint`, `asset`, `decimals` and an exact integer
+`raw_amount` where representable. Missing or unverified terms use null.
+Setup, budget and memo markers preserve order without including memo text.
+Unknown programs can be identified by their address. The detail array
+never includes raw instructions or private labels, even on a named export.
+
+For composites, the primary amount, asset, historical dollar value, price
+time and fill signature stay blank unless supported independently. The
+verified transfer total rules below still apply. For a Phoenix conversion
+followed by a matching collateral deposit, the stored message must confirm
+the canonical sequence, vault, trader, amount and any linked order. The
+same principal then appears once in the amount column. The two detail
+entries have `stage` values of `conversion` and `deposit`. Adding these
+would double-count the same money. This interpretation uses existing
+proposal evidence without fetching any additional transaction or price.
+
 ## Choosing what to share
 
 Downloads leave local names out by default. Amounts, public keys and on-chain

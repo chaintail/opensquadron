@@ -2,6 +2,7 @@ import { Button, Glyph, ToneTag, shortKey } from "@opensquadron/ui-web";
 import type { UnixMs } from "@opensquadron/contracts";
 import { Link } from "../../app/index.ts";
 import type { ActivityRow } from "./model.ts";
+import { ActionDetails } from "./ActionDetails.tsx";
 import { W } from "./words.ts";
 
 /** Time of day in the reader's zone, "14:02". The day sits in the header above the row. */
@@ -58,7 +59,7 @@ export function ActivityRowView({
       <span className="s15-row__amount os-t-body">
         {row.kind === "batch" ? (
           <span className="os-t-caption" data-testid={t("amount")}>See items</span>
-        ) : row.payments && row.amount === null ? (
+        ) : row.actionDetails && row.amount === null ? (
           <span className="os-t-caption" data-testid={t("amount")}>See details</span>
         ) : (
           <span data-testid={t("amount")} role={row.amountText === null ? "img" : undefined} aria-label={row.amountText === null ? W.noAmount : undefined}>
@@ -110,6 +111,7 @@ export function ActivityRowView({
           </button>
         </span>
       </div>
+      {row.actionDetails && <ActionDetails entries={row.actionDetails} index={row.index} />}
     </li>
   );
 }
