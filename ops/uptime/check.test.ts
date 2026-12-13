@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
-import { alert, observe, targets } from "./check.ts";
-import { request, type Transport } from "./http.ts";
+import { alert, entryPoints, observe, targets } from "./check.ts";
+import { request, sha, type Transport } from "./http.ts";
 
 const app = "https://app.invalid";
 const config = { app, api: "http://127.0.0.1:27461", landing: "https://home.invalid", apiVersion: "0.1.0" };
@@ -45,6 +45,78 @@ test("all eight surfaces use bounded anonymous reads with independent outcomes",
   assert.match(report.checks.entry!.digest!, /^[a-f0-9]{64}$/);
   assert.equal(alert(report).event, "healthy");
   assert.ok(!JSON.stringify(report).includes("app.invalid"));
+});
+
+// Two production Vite entry sets, plus the earlier single-stylesheet shell above.
+const initial = ["/assets/rolldown-runtime-DoHqwKmD.js", "/assets/buffer-DriGCbOK.js",
+  "/assets/tokens-B7XAPUCZ.js", "/assets/preload-helper-DdBB-4Xk.js"];
+const secondSheet = "/assets/tokens-DH83cbdY.css";
+function splitShell(entry: string, style: string) {
+  return shell.replace("index-_A1", entry).replace("index-B2", style)
+    + initial.map(path => `<link rel="modulepreload" crossorigin href="${path}">`).join("\n")
+    + `<link rel="stylesheet" crossorigin href="${secondSheet}">`;
+}
+const split = splitShell("index-CC-QY5H0", "index-CTKOliSv");
+function assets(html: string, replacePath?: string, alternate?: () => Response): Transport {
+  return async (url, init) => {
+    assert.equal(init.credentials, "omit");
+    assert.equal(init.redirect, "manual");
+    assert.equal(new URL(url).origin, app);
+    const path = new URL(url).pathname;
+    if (path === "/") return plain(html, "text/html");
+    if (path === replacePath) return alternate!();
+    if (path.startsWith("/assets/")) return plain("/* " + path + " */", path.endsWith(".css") ? "text/css" : "text/javascript");
+    return reply(url);
+  };
+}
+
+test("both complete build entry sets bind every stylesheet and JavaScript preload in document order", async () => {
+  for (const [executable, sheet] of [["index-GaAHTwB7", "index-i1TJU-Uv"], ["index-CC-QY5H0", "index-CTKOliSv"]] as const) {
+    const page = splitShell(executable, sheet);
+    const paths = entryPoints(page);
+    assert.deepEqual(paths, { entry: "/assets/" + executable + ".js", boot: "/boot.js",
+      style: "/assets/" + sheet + ".css", style2: secondSheet,
+      preload1: initial[0], preload2: initial[1], preload3: initial[2], preload4: initial[3] });
+    const report = await observe({ app }, assets(page));
+    assert.equal(report.ok, true);
+    for (const [name, path] of Object.entries(paths)) {
+      if (name !== "boot") assert.equal(report.checks[name]?.digest, sha("/* " + path + " */"));
+    }
+  }
+});
+
+test("a missing second stylesheet or module fails independently and substitutions change its digest", async () => {
+  for (const [name, path] of [["style2", secondSheet], ["preload3", initial[2]!]] as const) {
+    const offline = await observe({ app }, assets(split, path, () => new Response(null, { status: 404 })));
+    assert.equal(offline.ok, false);
+    assert.equal(offline.checks[name]?.code, "http-error");
+    assert.equal(offline.checks.entry?.ok, true);
+    const changed = await observe({ app }, assets(split, path,
+      () => plain("/* changed */", name === "style2" ? "text/css" : "text/javascript")));
+    assert.equal(changed.checks[name]?.digest, sha("/* changed */"));
+    assert.notEqual(changed.checks[name]?.digest, sha("/* " + path + " */"));
+  }
+});
+
+test("unsupported paths, duplicate tags, ambiguous attributes or excessive fan-out send no asset request", async () => {
+  for (const page of [
+    split.replace(secondSheet, "//other.invalid/main.css"),
+    split.replace(initial[1]!, "/assets/../bad.js"),
+    split.replace(initial[1]!, initial[0]!),
+    split.replace(initial[0]!, "/assets/pay.js?proof=x"),
+    split.replace("modulepreload", "stylesheet modulepreload"),
+    split.replace("stylesheet", "stylesheet\" href=\"https://other.invalid/a.css"),
+    split + '<script src="/other.js"></script>',
+    split + Array.from({ length: 5 }, (_, i) => `<link rel="modulepreload" href="/assets/${i}.js">`).join(""),
+  ]) {
+    const seen: string[] = [];
+    const report = await observe({ app }, async (url, init) => {
+      seen.push(url);
+      return assets(page)(url, init);
+    });
+    assert.equal(report.checks.client?.ok, false);
+    assert.equal(seen.length, 3);
+  }
 });
 
 test("credentials, insecure origins, aliases, base paths and unknown fields fail before any read", async () => {

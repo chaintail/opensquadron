@@ -38,6 +38,48 @@ test("recording compares the full source revision, tree and exact local file con
   } finally { rmSync(dir, { force: true, recursive: true }); }
 });
 
+test("every secondary stylesheet and module preload must be present, pinned and served unchanged", async t => {
+  const { change, after } = await rehearsal(now);
+  const { build, files } = release("candidate", change.candidate.apiVersion);
+  files["/index.html"] += '<link rel="modulepreload" href="/assets/vendor.js"><link rel="stylesheet" href="/assets/tokens.css">';
+  files["/assets/vendor.js"] = "module()";
+  files["/assets/tokens.css"] = ":root{color:green}";
+  const dir = dist(files);
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const record = () => recordBuild(build, dir, sourceFor(build));
+  const candidate = record();
+  const pinned = plan({ ...change, candidate });
+  const post = () => assess(pinned, after, "postflight", now);
+  for (const [name, digest] of Object.entries(candidate.assets)) {
+    after.uptime.checks[name] = { ...after.uptime.checks.entry!, digest };
+  }
+  assert.equal(post().ok, true);
+  for (const [name, file] of [["style2", "assets/tokens.css"], ["preload1", "assets/vendor.js"]] as const) {
+    const finding = after.uptime.checks[name]!;
+    assert.equal(finding.digest, sha(files["/" + file]!));
+    delete after.uptime.checks[name];
+    assert.throws(post, /incomplete-uptime/);
+    after.uptime.checks[name] = { ...finding, digest: sha("wrong") };
+    assert.throws(post, /wrong-assets/);
+    after.uptime.checks[name] = finding;
+    unlinkSync(join(dir, file));
+    assert.throws(record, /ENOENT/);
+    writeFileSync(join(dir, file), files["/" + file]!);
+  }
+  after.uptime.checks.preload2 = after.uptime.checks.preload1!;
+  assert.throws(post, /wrong-assets/);
+});
+
+test("a manifest cannot skip a numbered entry or reuse an image with a different startup set", async () => {
+  const { change } = await rehearsal(now);
+  for (const invalid of ["style3", "preload0", "preload2", "unknown"]) {
+    const candidate = { ...change.candidate, assets: { ...change.candidate.assets, [invalid]: sha("extra") } };
+    assert.throws(() => plan({ ...change, candidate }), /asset-digests/);
+  }
+  const previous = { ...change.previous, web: change.candidate.web, assets: { ...change.candidate.assets, style2: sha("extra") } };
+  assert.throws(() => plan({ ...change, previous }), /image-content-conflict/);
+});
+
 test("abbreviated or dirty sources and divergent earlier trees block preflight", async () => {
   const { change, before, run } = await rehearsal(now);
   assert.throws(() => source(change.candidate.commit.slice(0, 8), run), /source-revision/);

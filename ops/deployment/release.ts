@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { entryPoints, targets, type Targets } from "../uptime/check.ts";
+import { entryPoints, startupNames, targets, type Targets } from "../uptime/check.ts";
 import { check, decode, Fault, json, readConfig, record, sha } from "../uptime/http.ts";
 
 type Dict = Record<string, unknown>;
@@ -9,7 +9,6 @@ export const digest = (value: unknown): value is string => typeof value === "str
 const revision = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
 const image = (value: unknown): value is string => typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value);
 const positive = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
-const entries = ["client", "entry", "style", "boot"] as const;
 export const minute = 60_000;
 
 export interface Build {
@@ -22,7 +21,7 @@ export interface Build {
 export interface Manifest extends Build {
   schema: "release/1";
   tree: string;
-  assets: Record<typeof entries[number], string>;
+  assets: Record<string, string>;
 }
 export interface Plan {
   schema: "change/1";
@@ -48,7 +47,10 @@ function manifest(value: unknown): Manifest {
   const build = buildSpec(value);
   check(record(value) && value.schema === "release/1" && revision(value.tree) && record(value.assets), "manifest");
   const assets = value.assets;
-  check(entries.every(key => digest(assets[key])), "asset-digests");
+  const keys = Object.keys(assets);
+  const names = ["client", ...startupNames(keys.filter(k => k.startsWith("style")).length,
+    keys.filter(k => k.startsWith("preload")).length)];
+  check(keys.length === names.length && names.every(key => digest(assets[key])), "asset-digests");
   return { ...build, schema: value.schema, tree: value.tree, assets: assets as Manifest["assets"] };
 }
 
@@ -60,7 +62,8 @@ export function plan(value: unknown): Plan {
   check(candidate.commit !== previous.commit && (candidate.web !== previous.web || candidate.server !== previous.server)
     && candidate.web !== previous.server && candidate.server !== previous.web, "indistinguishable-releases");
   if (candidate.web === previous.web) {
-    check(entries.every(k => candidate.assets[k] === previous.assets[k]), "image-content-conflict");
+    check(Object.keys(candidate.assets).length === Object.keys(previous.assets).length
+      && Object.keys(candidate.assets).every(k => candidate.assets[k] === previous.assets[k]), "image-content-conflict");
   }
   if (candidate.server === previous.server) check(candidate.apiVersion === previous.apiVersion, "image-content-conflict");
   const expected = targets(value.targets);
@@ -107,17 +110,15 @@ export function recordBuild(config: unknown, directory: string, run: Git = git):
   const build = buildSpec(config);
   const tree = source(build.commit, run);
   const html = bounded(join(directory, "index.html"), 512 * 1024);
-  const { entry, style, boot } = entryPoints(decode(html));
-  function asset(path: string, maxBytes: number) {
-    const bytes = bounded(join(directory, path), maxBytes);
+  const assets: Record<string, string> = { client: sha(html) };
+  for (const [name, path] of Object.entries(entryPoints(decode(html)))) {
+    const bytes = bounded(join(directory, path), name === "boot" || name.startsWith("style") ? 1024 ** 2 : 8 * 1024 ** 2);
     const text = decode(bytes);
     check(!/^\s*</.test(text) && /\S/.test(text)
-      && (path !== boot || text.includes("opensquadron.settings.v1")), "invalid-asset");
-    return sha(bytes);
+      && (name !== "boot" || text.includes("opensquadron.settings.v1")), "invalid-asset");
+    assets[name] = sha(bytes);
   }
-  return { schema: "release/1", ...build, tree, assets: {
-    client: sha(html), entry: asset(entry, 8 * 1024 ** 2), style: asset(style, 1024 ** 2), boot: asset(boot, 1024 ** 2),
-  } };
+  return { schema: "release/1", ...build, tree, assets };
 }
 
 export function recoveryEvidence(backup: unknown, verified: unknown, recipient: string, now: number) {
@@ -139,12 +140,14 @@ export function serving(health: unknown, expected: Manifest, origins: Targets, n
   check(fresh(health.observedAt, now, 5 * minute) && health.observedAt >= since, "uptime-age");
   const checks = health.checks;
   const extra = [origins.landing && "landing", origins.api && "api"].filter(Boolean) as string[];
+  const entries = Object.keys(expected.assets);
   for (const name of new Set(["web", "proxy", ...entries, ...extra, ...Object.keys(checks)])) {
     const finding = checks[name];
     check(record(finding) && finding.ok === true && finding.code === "ok", "incomplete-uptime");
     if (name === "proxy" || name === "api") {
       check(finding.apiVersionHash === sha(expected.apiVersion), "wrong-api");
     }
+    if (name.startsWith("style") || name.startsWith("preload")) check(entries.includes(name), "wrong-assets");
   }
   for (const name of entries) {
     const finding = checks[name] as Dict;

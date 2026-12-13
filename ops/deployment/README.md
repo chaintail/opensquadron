@@ -20,7 +20,9 @@ Run from the clean working checkout containing this tool, with output files outs
 node ops/deployment/release.ts record build.json "$EXTRACTED_WEB_ROOT" > candidate.json
 ```
 
-Use the final web image's extracted `/srv` as the artifact directory. The recorder binds the clean checkout's Git tree to the declared build and hashes the exact index, startup script, main module and stylesheet. Keep the build system's matching provenance and test receipts. Image IDs are supplied observations. The tool neither proves how those images were built nor checks every lazy-loaded asset. A tag, an API version or a short Git SHA is insufficient.
+Use the final web image's extracted `/srv` as the artifact directory. The recorder binds the clean checkout's Git tree to the declared build. It hashes the exact index, startup script, main module, every initial stylesheet and each module preload. Keep the build system's matching provenance and test receipts. Image IDs are supplied observations. The tool neither proves how those images were built nor checks every lazy-loaded asset. A tag, an API version or a short Git SHA is insufficient.
+
+The `style`, `style2` and later stylesheet entries and the `preload1`, `preload2` and later module entries follow document order. Use the same release and uptime tools at every stage. A single-sheet manifest remains valid for a single-sheet build without preloads. Re-record both manifests from their original artifacts if earlier tools omitted startup files. A missing or additional file must block certification.
 
 ## Pin the proposed change
 

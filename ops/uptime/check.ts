@@ -46,18 +46,52 @@ function health(value: unknown, version?: string) {
   return { notes, apiVersionHash: sha(value.version) };
 }
 
-export function entryPoints(page: string) {
-  // Restrict follow-up reads to this build's three same-origin entry files.
-  const scripts = page.match(/<script\b[^>]*>/gi) ?? [];
-  const styles = (page.match(/<link\b[^>]*>/gi) ?? []).filter(t => /\srel=["']stylesheet["']/i.test(t));
-  const modules = scripts.filter(t => /\stype=["']module["']/i.test(t));
+/** Stable receipt names in document order. Bound the number of requests a page can induce. */
+export function startupNames(styles: number, preloads: number) {
+  check(Number.isInteger(styles) && styles >= 1 && styles <= 8
+    && Number.isInteger(preloads) && preloads >= 0 && preloads <= 8, "client-shell");
+  return ["entry", "boot", "style", ...Array.from({ length: styles - 1 }, (_, i) => "style" + (i + 2)),
+    ...Array.from({ length: preloads }, (_, i) => "preload" + (i + 1))];
+}
+
+// Accept the build's quoted attributes and boolean flags. Do not guess which duplicate URL a browser would use.
+function attributes(tag: string) {
+  check(tag.length <= 2048, "client-shell");
+  const attrs = new Map<string, string>();
+  const attr = /\s+([a-z][\w:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/iy;
+  attr.lastIndex = tag.match(/^<\w+/)![0].length;
+  while (!/^\s*\/?>$/.test(tag.slice(attr.lastIndex))) {
+    const token = attr.exec(tag);
+    check(token && !attrs.has(token[1]!.toLowerCase()), "client-shell");
+    attrs.set(token[1]!.toLowerCase(), token[2] ?? token[3] ?? "");
+  }
+  return attrs;
+}
+
+export function entryPoints(page: string): Record<string, string> {
+  const scriptTags = page.match(/<script\b[^>]*>/gi) ?? [];
+  const links = page.match(/<link\b[^>]*>/gi) ?? [];
+  check(scriptTags.length === 2 && links.length <= 24, "client-shell");
+  const scripts = scriptTags.map(attributes);
+  const styles: string[] = [], preloads: string[] = [];
+  for (const link of links) {
+    const attrs = attributes(link);
+    const rel = attrs.get("rel")?.toLowerCase().trim();
+    if (rel === "stylesheet") styles.push(attrs.get("href") ?? "");
+    else if (rel === "modulepreload") preloads.push(attrs.get("href") ?? "");
+    else check(rel === "icon" || rel === "manifest" || rel === "apple-touch-icon", "client-shell");
+  }
+  const modules = scripts.filter(t => t.get("type")?.toLowerCase() === "module");
   check(/<title>\s*OpenSquadron\s*<\/title>/i.test(page) && /<div\b[^>]*\sid=["']root["']/.test(page)
-    && !/<base\b/i.test(page) && scripts.some(t => /\ssrc=["']\/boot\.js["']/.test(t))
-    && modules.length === 1 && styles.length === 1, "client-shell");
-  const entry = modules[0]!.match(/\ssrc=["'](\/assets\/[A-Za-z0-9_-]+\.js)["']/)?.[1];
-  const style = styles[0]!.match(/\shref=["'](\/assets\/[A-Za-z0-9_-]+\.css)["']/)?.[1];
-  check(entry && style, "client-path");
-  return { entry, style, boot: "/boot.js" };
+    && !/<base\b/i.test(page) && modules.length === 1
+    && scripts.some(t => !t.has("type") && t.get("src") === "/boot.js"), "client-shell");
+  const names = startupNames(styles.length, preloads.length);
+  const entry = modules[0]!.get("src") ?? "";
+  const paths = [entry, "/boot.js", ...styles, ...preloads];
+  check(new Set(paths).size === paths.length
+    && [entry, ...preloads].every(path => /^\/assets\/[A-Za-z0-9_-]+\.js$/.test(path))
+    && styles.every(path => /^\/assets\/[A-Za-z0-9_-]+\.css$/.test(path)), "client-path");
+  return Object.fromEntries(names.map((name, i) => [name, paths[i]!]));
 }
 
 type Details = { notes?: string[]; apiVersionHash?: string; digest?: string };
@@ -91,7 +125,7 @@ export async function observe(value: unknown, fetcher: Transport = fetch, signal
     });
     if (!paths) return;
     await Promise.all(Object.entries(paths).map(([name, path]) => measure(name, async () => {
-      const bytes = await request(config.app + path, name === "style" ? "style" : "script", options);
+      const bytes = await request(config.app + path, name.startsWith("style") ? "style" : "script", options);
       const text = decode(bytes);
       check(!/^\s*</.test(text) && /\S/.test(text)
         && (name !== "boot" || text.includes("opensquadron.settings.v1")), "client-asset");
