@@ -3,7 +3,9 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { TOOL_NAMES } from "@opensquadron/contracts/agentic";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { DecodedAction } from "@opensquadron/contracts";
+import { ProposalCardSchema, ProposalListResultSchema, TOOL_NAMES } from "@opensquadron/contracts/agentic";
 import { LOCAL_TOKEN_ENV, LocalUsageError, parseLocalArgs } from "./index.ts";
 import { checkBearer, createLocalHost, startLocalHttp } from "./host.ts";
 import { runLocal } from "./run.ts";
@@ -170,4 +172,78 @@ test("the stored squadron data answers each read tool with contract-valid output
   await assert.rejects(handlers.simulate_hedge({ multisig, symbol: "SOL", targetHedgePct: "99" }, context), /no stored simulation/);
   const hedge = await handlers.simulate_hedge({ multisig, symbol: "SOL", targetHedgePct: "36.40" }, context);
   assert.equal(hedge.structuredContent.hedge?.after.inBand, true);
+});
+
+test("stdio and loopback agree on every stored transfer, mixed action and repeated token account", async t => {
+  const saved = structuredClone(data);
+  const original = saved.proposalCards[0]!;
+  const row = saved.proposals.find(p => p.index === original.index)!;
+  const from = "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg";
+  const a = "C4PRXFV6Gf5mytVZb6RoeLsG8CjcFWzR2EJ3dvwPTUJH";
+  const b = "6Dwuwdbjz2TcKMqnHiNMRD7DRekyPkBAsXDwaNSvu85F";
+  const mint = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+  const first = { kind: "transfer" as const, amount: "100.00", asset: { mint, decimals: 6, symbol: "Bogus" }, from, to: a };
+  const second = { ...first, amount: "0.000001", to: b };
+  const sol = { ...first, asset: { mint: "SOL", decimals: 9 }, amount: "0.000000001", to: b };
+  const setup = { kind: "token.account.create" as const, detail: "Account setup, not evidence of ownership" };
+  const memo = { kind: "memo" as const, detail: "Only one destination" };
+  const cases: DecodedAction[][] = [
+    [setup, first, memo, second], [first, { ...second, to: a }], [first, sol], [sol],
+    [sol, { kind: "unknown", accounts: [], programId: a, dataHex: "ff" }],
+  ];
+  saved.proposals = cases.map((actions, i) => ({ ...row, index: String(i + 1), stale: i === 4, actions }));
+  saved.proposalCards = saved.proposals.map(({ index, actions }) => ({ ...original, index, actions }));
+
+  const localHost = createLocalHost({
+    handlers: createStoredHandlers(saved), member: defaultMember(saved),
+    members: async m => m === multisig ? saved.snapshot.members.map(s => s.key) : [],
+  });
+  const http = await startLocalHttp({ host: localHost, token, bindHost: "127.0.0.1", port: 0 });
+  t.after(() => http.close());
+  // The public CLI loads immutable examples. Feed the same synthetic dataset
+  // to a child using the real stdio transport, with no fixture switch in the CLI.
+  const program = `
+    import { createLocalHost, serveLocalStdio } from "${new URL("./host.ts", import.meta.url).href}";
+    import { createStoredHandlers, defaultMember } from "${new URL("./source.ts", import.meta.url).href}";
+    const data = JSON.parse(process.argv[1]);
+    await serveLocalStdio(createLocalHost({
+      member: defaultMember(data), handlers: createStoredHandlers(data),
+      members: async m => m === data.snapshot.multisig ? data.snapshot.members.map(s => s.key) : [],
+    }));
+  `;
+  const transports = [
+    new StdioClientTransport({ command: process.execPath, args: ["--input-type=module", "-e", program, JSON.stringify(saved)], stderr: "ignore" }),
+    new StreamableHTTPClientTransport(new URL(http.url), { requestInit: { headers: { Authorization: "Bearer " + token } } }),
+  ];
+  for (const transport of transports) {
+    const client = new Client({ name: "proposal-read-test", version: "1" });
+    try {
+      await client.connect(transport);
+      const list = await client.callTool({ name: "list_proposals", arguments: { multisig } });
+      assert.match(JSON.stringify(list.content), /Offline example/);
+      const { proposals } = ProposalListResultSchema.parse(list.structuredContent);
+      const title = (index: string) => proposals.find(p => p.index === index)!.title;
+      assert.match(title("1"), /^2 transfers to 2 token accounts · 100\.000001 USDC total/);
+      assert.match(title("2"), /2 transfers to 1 token account.*more than once/);
+      assert.match(title("3"), /100\.00 USDC, 0\.000000001 SOL/);
+      assert.doesNotMatch(title("3"), /total/);
+      assert.match(title("4"), /^Send 0\.000000001 SOL to /);
+      assert.match(title("5"), /^Stale · 1 transfer to 1 address and 1 other action/);
+      assert.doesNotMatch(JSON.stringify(proposals), /Bogus|Only one destination|evidence of ownership/);
+      for (const { index, actions } of saved.proposals) {
+        const result = await client.callTool({ name: "analyze_proposal", arguments: { multisig, index } });
+        const card = ProposalCardSchema.parse(result.structuredContent);
+        const text = result.content as { text: string }[];
+        assert.match(text[0]!.text, /Offline example/);
+        assert.equal(text[1]!.text, title(index).replace(/^Stale · /, ""));
+        assert.doesNotMatch(JSON.stringify(result), /Bogus/);
+        assert.deepEqual(card.actions.map(a => a.kind), actions.map(a => a.kind));
+        const amounts = (all: DecodedAction[]) => all.flatMap(a => a.kind === "transfer" ? [[a.amount, a.asset.mint, a.from, a.to]] : []);
+        assert.deepEqual(amounts(card.actions), amounts(actions));
+      }
+    } finally {
+      await client.close();
+    }
+  }
+  assert.equal(first.asset.symbol, "Bogus");
 });

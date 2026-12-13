@@ -54,3 +54,6 @@ export class HostToolRefusal extends Error {
     return typeof reason === "string" && Object.hasOwn(refusalText, reason) ? refusalText[reason] : null;
   }
 }
+
+export { displayAction } from './payments.ts';
+export { proposalTitle } from './proposal.ts';

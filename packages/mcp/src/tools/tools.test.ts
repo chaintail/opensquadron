@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { compileToolContract, TOOL_NAMES } from '@opensquadron/contracts/agentic';
+import { compileToolContract, ProposalCardSchema, TOOL_NAMES } from '@opensquadron/contracts/agentic';
 import type { DraftCard, DraftMeta, McpPrincipal, ToolIO, ToolName } from '@opensquadron/contracts/agentic';
 import { HostToolRefusal } from './index.ts';
 import type { ToolHandlers } from './index.ts';
@@ -225,4 +225,30 @@ test('only the fixed product refusal vocabulary can reach a tool result', async 
       assert.doesNotMatch(JSON.stringify(result), /private diagnostic/);
     }
   }, { handlers: service });
+});
+
+test('proposal analysis presents the full payment before the action list and preserves exact strings and mints', async () => {
+  const asset = { mint: multisig, decimals: 6, symbol: 'Pretend dollars' };
+  const transfer = { kind: 'transfer' as const, asset, from: proposal.creator, to: multisig, amount: '2.000001' };
+  const target = handlers();
+  target.analyze_proposal = async () => ({ structuredContent: {
+    ...proposal, actions: [{ kind: 'memo', detail: 'Just one' }, transfer, { ...transfer, amount: '7.00' }],
+  } });
+  await connected(async client => {
+    const result = await client.callTool({ name: 'analyze_proposal', arguments: { ...inputs.analyze_proposal } });
+    assert.ok(!result.isError);
+    const text = result.content as { type: 'text'; text: string }[];
+    assert.match(text[0]!.text, /2 transfers to 1 token account/);
+    assert.match(text[0]!.text, /9\.000001 mint/);
+    assert.match(text[0]!.text, /more than once/);
+    assert.doesNotMatch(JSON.stringify(result), /Pretend dollars/);
+    assert.ok(text[0]!.text.includes(multisig));
+    const parsed = ProposalCardSchema.parse(JSON.parse(text.at(-1)!.text));
+    assert.deepEqual(parsed, result.structuredContent);
+    const [, first, second] = parsed.actions;
+    assert.ok(first?.kind === 'transfer' && second?.kind === 'transfer');
+    assert.equal(first.amount, '2.000001');
+    assert.equal(second.amount, '7.00');
+    assert.equal(first.asset.mint, multisig);
+  }, { handlers: target, presentation: 'mcp-app' });
 });

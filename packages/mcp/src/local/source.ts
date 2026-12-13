@@ -13,7 +13,7 @@ import { PerpPositionSchema, ProposalViewSchema, SquadronSnapshotSchema } from "
 import type { Address, PerpPosition, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import { PolicySchema, ProposalCardSchema, RiskCardSchema, TreasuryCardSchema, worstVerdict } from "@opensquadron/contracts/agentic";
 import type { Policy, ProposalCard, RiskCard, ToolName, TreasuryCard } from "@opensquadron/contracts/agentic";
-import { describe } from "@opensquadron/decode";
+import { displayAction, proposalTitle } from "../tools/index.ts";
 import { compare } from "@opensquadron/risk";
 import type { ToolHandlers } from "../tools/index.ts";
 import type { LocalRecording } from "../tools/server.ts";
@@ -144,7 +144,7 @@ export function createStoredHandlers(data: LocalSquadronData): ToolHandlers {
         .toSorted((a, b) => b.statusAt - a.statusAt)
         .slice(0, limit ?? 20)
         .map(p => {
-          const title = p.actions[0] ? describe(p.actions[0]).title : p.kind === "batch" ? "Batch proposal" : "Proposal not decoded";
+          const title = proposalTitle(p.actions, p.kind);
           return {
             index: p.index, status: p.status, kind: p.kind, title: p.stale ? "Stale · " + title : title,
             creator: p.creator, byAgent: data.snapshot.members.some(m => m.key === p.creator && m.kind === "agent"),
@@ -157,7 +157,9 @@ export function createStoredHandlers(data: LocalSquadronData): ToolHandlers {
       same(multisig);
       const card = data.proposalCards.find(c => c.index === index);
       if (!card) throw new Error("This proposal has no stored analysis");
-      return { structuredContent: structuredClone(card) };
+      const copy = structuredClone(card);
+      copy.actions = copy.actions.map(displayAction);
+      return { structuredContent: copy };
     },
     async get_policies({ multisig }) {
       same(multisig);

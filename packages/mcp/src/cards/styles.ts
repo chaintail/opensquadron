@@ -10,7 +10,6 @@ export const CARD_CSS = `
 :root{--card-max-width:var(--layout-card-max-width,760px);--card-bar-height:8px}
 *,*::before,*::after{box-sizing:border-box}
 html{background:transparent;color:var(--color-text-primary);font-family:var(--font-sans);-webkit-text-size-adjust:100%;text-size-adjust:100%}
-html[data-theme=dark]{color-scheme:dark}
 body{margin:0;background:transparent}
 .card{display:flex;flex-direction:column;gap:var(--spacing-3);max-width:var(--card-max-width);margin:0 auto;padding:var(--layout-card-padding);background:var(--color-surface-raised);border:var(--stroke-hairline) solid var(--color-line-subtle);border-radius:var(--radius-md);color:var(--color-text-primary);font-variant-numeric:var(--font-numeric)}
 h1,h2{margin:0;font:inherit}
@@ -95,6 +94,17 @@ ul,dl,dd{margin:0;padding:0;list-style:none}
 .vnum-pass{color:var(--color-verdict-pass)}
 .lines{display:grid;gap:var(--spacing-1)}
 .line{overflow-wrap:anywhere}
+.card-proposal .col-a .block,.payments{width:100%;min-width:0}
+.payments{display:flex;flex-direction:column;gap:var(--spacing-2);overflow-wrap:anywhere}
+.payment-total,.payment-keys{display:grid;gap:var(--spacing-1)}
+.payment-list{list-style:none;padding:0;margin:0}
+.payment,.payment-other{border-top:var(--stroke-hairline) solid var(--color-line-subtle)}
+.payment summary{cursor:pointer;min-height:var(--layout-control-height-small);padding-block:var(--spacing-2)}
+.payment-to,.payment-keys,.supporting summary{color:var(--color-text-secondary)}
+.payment-keys,.payment-other{padding-block:var(--spacing-2)}
+.payment-to{margin-inline-start:var(--spacing-1)}
+.payment-keys{user-select:text}
+.payment summary::marker{color:var(--color-text-secondary)}
 .line-more{color:var(--color-text-secondary)}
 .flags{display:grid;gap:var(--spacing-1)}
 .flag{display:flex;align-items:center;gap:var(--spacing-2)}

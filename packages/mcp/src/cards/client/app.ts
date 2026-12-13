@@ -34,6 +34,11 @@ export interface Host {
 
 let frame: Host | undefined;
 
+/** The host speaks light/dark, while the shared tokens use day/night. */
+export function cardTheme(theme?: string): "day" | "night" {
+  return theme === "dark" ? "night" : "day";
+}
+
 function host(): Host {
   return ((window as unknown as { openai?: Host }).openai ?? frame ?? {}) as Host;
 }
@@ -140,7 +145,7 @@ function boot(): void {
   const render = (): void => {
     const d = readData();
     const theme = host().theme;
-    document.documentElement.setAttribute("data-theme", theme === "dark" ? "dark" : "light");
+    document.documentElement.setAttribute("data-theme", cardTheme(theme));
     if (!d) {
       root.replaceChildren();
       report();
