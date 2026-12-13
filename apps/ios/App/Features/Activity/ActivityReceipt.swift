@@ -19,6 +19,11 @@ struct ActivityReceipt: View {
                     ReviewKey("Address checked", entry.address)
                 }
                 if let detail = feed.details[entry.id] {
+                    if !entry.failed {
+                        ForEach(Array(detail.paymentGroups.enumerated()), id: \.offset) { _, group in
+                            payments(ActivityPaymentList(operation: group.operation, summary: group.summary))
+                        }
+                    }
                     actors(detail)
                     balances(detail)
                 } else if let issue {
@@ -48,6 +53,27 @@ struct ActivityReceipt: View {
             }
         }
         .tint(TreasuryStyle.accent)
+    }
+
+    private func payments(_ list: ActivityPaymentList) -> some View {
+        Section {
+            if let total = list.total {
+                ReviewKey("Payment total", total)
+            }
+            ForEach(Array(list.payments.enumerated()), id: \.offset) { index, item in
+                VStack(alignment: .leading, spacing: TreasuryStyle.gap) {
+                    Text("\(index + 1) · \(item.amount)").font(.headline.monospacedDigit())
+                        .fixedSize(horizontal: false, vertical: true)
+                    ReviewKey(item.mint == "SOL" ? "Destination" : "Destination token account", item.destination)
+                    ReviewKey("Source", item.source)
+                    if item.mint != "SOL" { ReviewKey("Mint · \(item.decimals) decimals", item.mint) }
+                }
+                .padding(.vertical, 4)
+            }
+            ForEach(list.notes, id: \.self) { note in
+                Label(note, systemImage: "info.circle").font(.subheadline)
+            }
+        } header: { Text(list.title) } footer: { Text(list.explanation) }
     }
 
     @ViewBuilder private func actors(_ record: ActivityDetail) -> some View {
