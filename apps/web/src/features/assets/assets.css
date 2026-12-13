@@ -834,3 +834,55 @@ a.s06-vrow:active {
   color: var(--color-text-primary);
   padding: var(--spacing-3);
 }
+
+.s06-vault-tools {
+  display: flex;
+  gap: var(--spacing-2);
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+.s06-vault-tools > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+  min-height: var(--layout-touch-target-ios);
+}
+.s06-find, .s06-find-field, .s06-find-address {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--spacing-3);
+}
+.s06-find-field, .s06-find-address {
+  gap: var(--spacing-2);
+}
+.s06-find input, .s06-find-address {
+  box-sizing: border-box;
+  width: 100%;
+  color: var(--color-text-primary);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-3);
+  background: var(--color-surface-inset);
+  border: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.s06-find input {
+  font: inherit;
+  min-height: var(--layout-touch-target-ios);
+  font-size: max(1rem, 1em);
+}
+.s06-find input:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-you-base);
+}
+.s06-find p {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+.s06-find bdi { overflow-wrap: anywhere; user-select: all; }
+.s06-find [role="alert"] { color: var(--color-verdict-stop); }
+
+.s06-vault-tools:has(.s06-vault-notice) { flex-wrap: wrap; }
+.s06-vault-notice {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
