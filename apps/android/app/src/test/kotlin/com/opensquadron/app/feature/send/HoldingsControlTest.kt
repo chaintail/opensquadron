@@ -1,5 +1,6 @@
 package com.opensquadron.app.feature.send
 
+import com.opensquadron.app.feature.assets.SourceState
 import kotlin.test.*
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -19,7 +20,10 @@ class HoldingsControlTest {
         val source = send.assets.single { it.mint == USDC }
         assertEquals("4000000", source.raw)
         assertFalse(source.frozen)
-        assertTrue(send.missing)
+        assertFalse(send.missing)
+        val parts = send.sources.getValue(USDC)
+        assertEquals(SourceState.Available, parts.state)
+        assertEquals("8000000", parts.frozenSeparate.toString())
         assertFailsWith<SendStop> { parseAmount("4.000001", source) }
         val draft = formDraft(f.scope, source, "2", f.recipient.value, "")
         val state = f.rpc.transferState(draft, send.minSlot)
@@ -37,7 +41,8 @@ class HoldingsControlTest {
         assertFalse(total.frozen)
         val send = f.send(vault)
         assertTrue(send.assets.none { it.mint == USDC })
-        assertTrue(send.missing)
+        assertFalse(send.missing)
+        assertEquals(SourceState.Missing, send.sources.getValue(USDC).state)
     }
 
     private fun Collection<HoldingsFixture.Read>.takeLastPair() = toList().takeLast(2)

@@ -69,8 +69,9 @@ internal class TransferFixture(
     val createKey: String? = null,
     repeatedRequest: String? = null,
     mixedRequest: String? = null,
+    private val tokenBalance: Long = 9_007_199_254_740_993L,
 ) : TransferRpc, TransferWallet, TransferSubmitter, TransferJournal {
-    private val signer = WalletTestData.keyPair(311)
+    private val signer by lazy { WalletTestData.keyPair(311) }
     override val pair = endpoints
     val scope = SendScope(createKey?.let { Address(CreateBuilder.multisigAddress(it)) } ?: multisig,
         0, vectorActor ?: Address(signer.address), pair)
@@ -84,7 +85,6 @@ internal class TransferFixture(
     private val token = asset as? TransferAsset.Token
     private val sol = if (vectorActor == null) 20_000_000_000L else 9_007_199_274_740_993L
     private val payerSol = 1_000_000_000L
-    private val tokenBalance = 9_007_199_254_740_993L
     private val rent = p.payments.count { it.createRecipientAccount } * 2_039_280L
     private val fee = 5000L
     val holding = if (token == null) Holding(0, "SOL", sol.toString(), 9)

@@ -26,12 +26,12 @@ internal class HoldingsFixture(
     val decimals: Int = 6,
     val vaultIndex: Int = 0,
     native: Long = 2_000_000_000L,
+    val creator: Address = Address("4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB"),
 ) {
     data class Row(val owner: String, val bytes: ByteArray, val lamports: Long = 1, val executable: Boolean = false)
     data class Read(val host: String, val keys: List<String>, val floor: Long?)
     val pair = EndpointPair("https://rpc-a.test/private-a", "https://rpc-b.test/private-b")
     val multisig = Address("AnU2hKQpXUxTmkUWVSPv88ugWrNfdhTSC5nGKhegWoB4")
-    val creator = Address("4swvkSyeCo58WLqjtGFmofANYVMjnuAuTY4vfLgRRDPB")
     val recipient = Address("Dw3csjtS1PbDCrcpApnodqe36gdPsBSNNCo8ig9PdA2A")
     val scope = SendScope(multisig, vaultIndex, creator, pair)
     val vault = scope.vault.value
@@ -111,6 +111,9 @@ internal class HoldingsFixture(
     suspend fun identity() = assertIs<IdentityRead.Verified>(readSquadronIdentity(multisig, pair, transport)).identity
     suspend fun read() = VaultReader(pair, transport).read(multisig, listOf(vaultIndex), 11_000)
     suspend fun vaults() = assertIs<BalanceRead.Verified>(read())
+    suspend fun readAssets() = VaultReader(pair, transport).readAssets(multisig, listOf(vaultIndex), 11_000)
+    suspend fun assets() = assertIs<BalanceRead.Verified>(readAssets())
+    suspend fun balances() = loadSendBalances(scope, transport)
     suspend fun send(found: BalanceRead.Verified): SendBalances {
         rpc.mainnet()
         return spendableAccounts(scope, found, rpc)
