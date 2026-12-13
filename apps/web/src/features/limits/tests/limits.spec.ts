@@ -290,3 +290,48 @@ test("long raw values, vault addresses and custom mints stay inside narrowed vie
   await page.getByTestId("s31-destinations").fill(NEW_KEY);
   await layout();
 });
+
+test("a paused registered agent stays out of the direct spender list", async ({ page }) => {
+  let reads = 0;
+  await page.addInitScript(() => localStorage.setItem("opensquadron.settings.v1", JSON.stringify({
+    version: 1, network: "mainnet-beta", rpcPrimary: null, rpcSecondary: null,
+    serverUrl: location.origin, explorer: "solscan",
+  })));
+  await page.route("**/v1/squadrons/*/agent", route => {
+    reads++;
+    return route.fulfill({ json: { key: TREASURER, label: "Test agent", multisig: MULTISIG, state: "paused",
+      mode: "rule", provider: "none", duties: ["watch"], createdAt: 123, rentLamports: "3000000", proposalsCreated: 3 } });
+  });
+  await open(page);
+  await page.getByTestId("s31-add").click();
+  await expect(page.getByTestId(`s31-member-${DIRECTOR}`)).toBeEnabled();
+  await expect(page.getByTestId(`s31-member-${TREASURER}`)).toHaveCount(0);
+  expect(reads).toBeGreaterThan(0);
+  await expect(page.getByTestId(`s31-member-${AGENT}`)).toHaveCount(0);
+  await expect(page.getByTestId("s31-member-note")).toContainText("agents");
+  await page.getByTestId("s31-amount").fill("0.001");
+  await page.getByTestId(`s31-member-${DIRECTOR}`).check();
+  await page.getByTestId("s31-destinations").fill(NEW_KEY);
+  await expect(page.getByTestId("s31-review")).toBeEnabled();
+  expect(await signed(page)).toBe(0);
+});
+
+test("an offline directory requires explicit controller checks and allows revocation", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("opensquadron.settings.v1", JSON.stringify({
+    version: 1, network: "mainnet-beta", serverUrl: location.origin,
+  })));
+  await page.route("**/v1/squadrons/*/agent", route => route.fulfill({ status: 502, json: {} }));
+  await open(page);
+  await expect(page.getByTestId("s31-remove-0")).toBeEnabled();
+  await page.getByTestId("s31-add").click();
+  await page.getByTestId("s31-amount").fill("0.01");
+  await page.getByTestId("s31-destinations").fill(NEW_KEY);
+  await page.getByTestId(`s31-member-${DIRECTOR}`).check();
+  await expect(page.getByTestId("s31-review")).toBeDisabled();
+  await page.getByRole("button", { name: "I verified who controls this key" }).click();
+  await expect(page.getByTestId("s31-review")).toBeEnabled();
+  await page.getByTestId(`s31-member-${TREASURER}`).check();
+  await expect(page.getByTestId("s31-review")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "I verified who controls these keys" })).toBeVisible();
+  expect(await signed(page)).toBe(0);
+});
