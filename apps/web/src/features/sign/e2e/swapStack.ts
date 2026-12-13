@@ -47,6 +47,12 @@ async function open(): Promise<SignStack> {
     next.accountKeys[2] = signer;
     f.setMessage(next);
   }
-  Object.assign(window, { storedCheck: { sent: f.sent, state: f.state, changeRecipient } });
+  const storedCheck = { sent: f.sent, statusReads: 0, state: f.state, changeRecipient };
+  const decide = f.engine.decideSignature!;
+  f.engine.decideSignature = (...args) => {
+    storedCheck.statusReads++;
+    return decide(...args);
+  };
+  Object.assign(window, { storedCheck });
   return { engine: f.engine, provider: createFixtureProvider(data), relocate: { from, to: f.multisig } };
 }

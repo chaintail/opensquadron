@@ -192,7 +192,7 @@ async function decideSignature(
   engine: SignEngine,
   signature: Sig,
   lastValidBlockHeight: number,
-  options?: { signedB64?: string },
+  options?: { signedB64?: string; signal?: AbortSignal },
 ): Promise<SignatureDecision> {
   if (engine.decideSignature) {
     return options ? engine.decideSignature(signature, lastValidBlockHeight, options) : engine.decideSignature(signature, lastValidBlockHeight);
@@ -243,6 +243,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   let holdingLock = false;
   let memoryOnlyOptIn = false;
   let alive = true;
+  const statusController = new AbortController();
   let recheckTimer: ReturnType<typeof setTimeout> | undefined;
 
   function clearRecheckTimer(): void {
@@ -291,8 +292,21 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   }
 
   async function applyOutcome(entry: PendingEntry, promise: Promise<SettlementOutcome>, gen: number): Promise<void> {
-    const outcome = await promise;
+    let outcome = await promise;
+    if (entry.active === promise) entry.active = undefined;
     if (!alive || gen !== generation) return;
+    // Only an open controller for this receipt may retire it. A second sheet
+    // joining the same in-flight check can still display its verified result.
+    if (outcome.kind !== "undecided" && !entry.settled) {
+      if (!store.matchesReceipt(entry)) {
+        outcome = { kind: "undecided", message: RECEIPT_CHANGED };
+      } else {
+        store.clear(entry, outcome.kind, now());
+        entry.settled = true;
+        if (outcome.kind === "confirmed" || outcome.kind === "failed") onSettled?.();
+      }
+    }
+    if (outcome.kind === "undecided") entry.message = outcome.message;
     const otherSigner = otherSignerFor(entry);
     switch (outcome.kind) {
       case "preflightRefused":
@@ -398,62 +412,52 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     }
   }
 
-  function startDecide(entry: PendingEntry, eng: SignEngine): Promise<SettlementOutcome> {
-    const promise: Promise<SettlementOutcome> = (async () => {
-      const decision = await decideSignature(eng, entry.signature, entry.lastValidBlockHeight);
-      if (decision.state === "confirmed") {
-        store.clear(entry, "confirmed", now());
-        onSettled?.();
-        return { kind: "confirmed", status: decision.status };
-      }
-      if (decision.state === "failed") {
-        store.clear(entry, "failed", now());
-        onSettled?.();
-        return { kind: "failed", status: decision.status };
-      }
-      if (decision.state === "expired") {
-        store.clear(entry, "expired", now());
-        return { kind: "expired" };
-      }
-      entry.active = undefined;
-      entry.message = decision.message;
-      return { kind: "undecided", message: decision.message };
-    })();
-    entry.active = promise;
-    return promise;
-  }
+  const RECEIPT_CHANGED = "The saved receipt changed or is unavailable. Check site storage and reopen the proposal status.";
+  const NETWORK_PENDING = "Couldn’t verify the network. Check both providers in Settings, then check this signature again.";
+  const STATUS_PENDING = "Couldn’t verify this signature. Check its status again before trying another transaction.";
 
-  function startBroadcastAndDecide(entry: PendingEntry, eng: SignEngine, signedB64: string): Promise<SettlementOutcome> {
+  /** Recovery only reads a signature. Only a newly authorized send may resubmit
+   * its identical verified bytes during the bounded confirmation loop. */
+  function startDecide(entry: PendingEntry, eng: SignEngine, signedB64?: string): Promise<SettlementOutcome> {
     const promise: Promise<SettlementOutcome> = (async () => {
-      try {
-        const returnedSig = await eng.send(signedB64);
-        // Never trust an unrelated signature returned by an RPC; always decide the verified signature.
-        void returnedSig;
-      } catch (e) {
-        if (isDefinitePreflightRefusal(e)) {
-          store.clear(entry, "preflightRefused", now());
-          return { kind: "preflightRefused", message: plain(e) };
+      if (!store.matchesReceipt(entry)) return { kind: "undecided", message: RECEIPT_CHANGED };
+      if (signedB64 !== undefined) {
+        let refused: string | undefined;
+        try {
+          // An RPC response cannot replace the signature the wallet actually signed.
+          await eng.send(signedB64);
+        } catch (e) {
+          if (isDefinitePreflightRefusal(e)) refused = plain(e);
+          // A timeout or ambiguous response still needs a status lookup.
         }
-        // Ambiguous send failure (timeout, network error, HTTP 5xx, AlreadyProcessed): never say "Not sent".
+        // A provider can change clusters during the initial send.
+        if (options.recovery) {
+          try { await options.recovery.verify(); }
+          catch { return { kind: "undecided", message: NETWORK_PENDING }; }
+        }
+        if (!alive || !store.matchesReceipt(entry)) return { kind: "undecided", message: RECEIPT_CHANGED };
+        if (refused !== undefined) return { kind: "preflightRefused", message: refused };
       }
-      const decision = await decideSignature(eng, entry.signature, entry.lastValidBlockHeight, { signedB64 });
-      if (decision.state === "confirmed") {
-        store.clear(entry, "confirmed", now());
-        onSettled?.();
-        return { kind: "confirmed", status: decision.status };
+      let decision: SignatureDecision;
+      try {
+        decision = await decideSignature(eng, entry.signature, entry.lastValidBlockHeight,
+          { ...(signedB64 !== undefined ? { signedB64 } : {}), signal: statusController.signal });
+      } catch { return { kind: "undecided", message: STATUS_PENDING }; }
+      if (decision.state === "undecided") return { kind: "undecided", message: decision.message };
+      if (decision.state !== "expired") {
+        const status = decision.status;
+        if (status.signature !== entry.signature ||
+            (status.confirmationStatus !== "confirmed" && status.confirmationStatus !== "finalized") ||
+            (decision.state === "confirmed" ? status.err !== null : !status.err)) {
+          return { kind: "undecided", message: STATUS_PENDING };
+        }
       }
-      if (decision.state === "failed") {
-        store.clear(entry, "failed", now());
-        onSettled?.();
-        return { kind: "failed", status: decision.status };
+      // Height, failure and success are meaningful only on the original network.
+      if (options.recovery) {
+        try { await options.recovery.verify(); }
+        catch { return { kind: "undecided", message: NETWORK_PENDING }; }
       }
-      if (decision.state === "expired") {
-        store.clear(entry, "expired", now());
-        return { kind: "expired" };
-      }
-      entry.active = undefined;
-      entry.message = decision.message;
-      return { kind: "undecided", message: decision.message };
+      return decision.state === "expired" ? { kind: "expired" } : { kind: decision.state, status: decision.status };
     })();
     entry.active = promise;
     return promise;
@@ -698,10 +702,10 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               store.discardUnsent(entry);
               return { kind: "checkPending", entry: lockedLookup.entry };
             }
-            if (!await verifyRecovery(gen)) return { kind: "none" };
             const stable = await proposalCurrent(entry.read, stillOwned);
+            if (!await verifyRecovery(gen)) return { kind: "none" };
             if (!alive || gen !== generation) return { kind: "none" };
-            if (!stable) {
+            if (!stable || !stillOwned()) {
               store.discardUnsent(entry);
               entry.unsentSignedB64 = undefined;
               reviewChanged(entry.read);
@@ -756,7 +760,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
       if (lockResult.value.kind === "broadcast") {
         const { entry: readyEntry, signedB64: rawB64, read } = lockResult.value;
         setPhase({ p: "sending", read, signature: readyEntry.signature });
-        const promise = startBroadcastAndDecide(readyEntry, engine, rawB64);
+        const promise = startDecide(readyEntry, engine, rawB64);
         await applyOutcome(readyEntry, promise, gen);
       }
     } finally {
@@ -958,7 +962,20 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             if (!trading) {
               const stable = await proposalCurrent(read, stillOwned);
               if (!alive || gen !== generation) return { kind: "none" };
-              if (!stable || options.beforeWallet && !options.beforeWallet(read)) {
+              // Swap review already verifies both providers in validateSwap.
+              if (stable && options.recovery) {
+                try { await options.recovery.verify(); }
+                catch {
+                  if (alive && gen === generation) {
+                    ready = null;
+                    setPhase({ p: "failed", read, word: "Not sent",
+                      message: "Couldn’t verify the network. Check both providers in Settings and review the proposal again." });
+                  }
+                  return { kind: "none" };
+                }
+              }
+              if (!alive || gen !== generation) return { kind: "none" };
+              if (!stable || !stillOwned() || options.beforeWallet && !options.beforeWallet(read)) {
                 reviewChanged(read);
                 return { kind: "none" };
               }
@@ -1037,7 +1054,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
       if (lockResult.value.kind === "broadcast") {
         const { entry, signedB64, read } = lockResult.value;
         setPhase({ p: "sending", read, signature: entry.signature });
-        const promise = startBroadcastAndDecide(entry, engine, signedB64);
+        const promise = startDecide(entry, engine, signedB64);
         await applyOutcome(entry, promise, gen);
       }
     } finally {
@@ -1093,6 +1110,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
 
   function dispose(): void {
     alive = false;
+    statusController.abort();
     generation++;
     clearRecheckTimer();
     if (watched && typeof window !== "undefined" && typeof window.removeEventListener === "function") {

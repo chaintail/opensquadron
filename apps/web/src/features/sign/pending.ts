@@ -90,6 +90,8 @@ export interface PendingEntry {
   read?: SigningRead;
   /** Present while the broadcast or dual-endpoint status check is actively running in this tab. */
   active?: Promise<SettlementOutcome>;
+  /** A second sheet joining this exact in-memory decision must not clear a later receipt. */
+  settled?: boolean;
   /** Last status message when undecided. */
   message?: string;
   /** True when this entry was successfully persisted to browser storage. */
@@ -846,8 +848,9 @@ export class PendingStore {
 
     if (diskHit) {
       if (memHit && sameEntryIdentity(memHit, diskHit)) {
-        if (memHit.network !== diskHit.network) {
-          return { status: "corrupt", reason: "The saved network changed.", storageMode };
+        if (memHit.network !== diskHit.network || memHit.lastValidBlockHeight !== diskHit.lastValidBlockHeight ||
+            memHit.createdAt !== diskHit.createdAt) {
+          return { status: "corrupt", reason: "The saved network or receipt details changed.", storageMode };
         }
         memHit.persisted = true;
         return { status: "found", entry: memHit, storageMode };
@@ -963,6 +966,29 @@ export class PendingStore {
         this.#memory.splice(i, 1);
       }
     }
+  }
+
+  /** Confirm the exact receipt again on both sides of a status check. Older tabs
+   * can keep just one copy of a combined vote and execution. Never retire a
+   * replacement, a changed height or a different network under the same key. */
+  matchesReceipt(entry: PendingEntry): boolean {
+    if (!this.#memory.includes(entry)) return false;
+    const storage = this.#getStorage();
+    if (!storage) return !entry.persisted;
+    try {
+      let found = false;
+      for (const target of targetsForEntry(entry)) {
+        const parsed = parseBucketInternal(storage.getItem(target.pendingKey), target.scope);
+        if (parsed.status === "corrupt") return false;
+        for (const record of parsed.records) {
+          if (!entryConflicts(record, entry.multisig, entry.index, entry.action, entry.signer)) continue;
+          if (!sameEntryIdentity(record, entry) || record.network !== entry.network ||
+              record.lastValidBlockHeight !== entry.lastValidBlockHeight || record.createdAt !== entry.createdAt) return false;
+          found = true;
+        }
+      }
+      return found || !entry.persisted;
+    } catch { return false; }
   }
 
   /**

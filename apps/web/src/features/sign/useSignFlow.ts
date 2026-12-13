@@ -2,7 +2,7 @@
  * React binding for the S11 signing flow (`flow.ts`). Keeps the sheet's states in place across
  * checking, ready/blocked, wallet, sending, unsettled, and settled outcomes.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createSignFlowController } from "./flow.ts";
 import type { FlowInput, Phase, SignFlowController, SignTransaction } from "./flow.ts";
 
@@ -19,7 +19,7 @@ export function useSignFlow({ engine, recovery, multisig, index, action, signer,
   settled.current = onSettled;
   const controller = useRef<SignFlowController | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const ctrl = createSignFlowController({
       engine,
       ...(recovery ? { recovery } : {}),
