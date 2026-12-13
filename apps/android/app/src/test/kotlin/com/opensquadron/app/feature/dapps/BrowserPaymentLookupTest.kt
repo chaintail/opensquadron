@@ -58,17 +58,20 @@ class BrowserPaymentLookupTest {
             assertEquals(frame.getValue("lookupCompactSha256").jsonPrimitive.content,
                 TransferProposal.sha256Hex(MessageCodec.compact(compressed)))
             if (variant == "mixed") {
-                val issue = assertFailsWith<BrowserRefusal> {
-                    BrowserTransfer.parse(packet, site.vault, site.bank.scope.creator, site.snapshot) { error("mixed") }
+                val mixed = PairedPayments.mixed()
+                val transfer = BrowserTransfer.parse(packet, mixed.vault, mixed.bank.scope.creator, mixed.snapshot) { keys ->
+                    keys.map { mixed.bank.rows[it] }
                 }
-                assertEquals(BrowserIssue.Mixed, issue.issue)
+                assertEquals(mixed.bank.p, transfer.proposal)
+                assertEquals(expected, transfer.lookups?.positions)
+                assertEquals(0, mixed.bank.walletCalls)
             }
         }
         assertEquals(0, site.bank.walletCalls)
     }
 
     @Test fun allPairedRowsAreRecheckedBeforeAuthorizationAfterWalletAndNeverNeededForExecution() = runBlocking<Unit> {
-        for (site in listOf(PairedPayments.sol(), PairedPayments.spl())) {
+        for (site in listOf(PairedPayments.sol(), PairedPayments.spl(), PairedPayments.mixed())) {
             site.offer()
             val bank = site.bank
             val pair = site.rpc as PaymentPair

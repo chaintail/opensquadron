@@ -137,11 +137,11 @@ class BrowserPaymentsTest {
         assertEquals(0, bank.walletCalls)
     }
 
-    @Test fun mixedAssetsProgramsOverLimitTrailingSetupAndOtherInstructionsStopBeforeLookup() = runBlocking<Unit> {
+    @Test fun conflictingMintProgramsOverLimitTrailingSetupAndOtherInstructionsStopBeforeLookup() = runBlocking<Unit> {
         val sol = f.proposal().innerInstructions().single()
         val token = f.proposal(f.token()).innerInstructions().single()
         val second = f.proposal(f.token(program = CreateBuilder.TOKEN_2022_PROGRAM)).innerInstructions().single()
-        val other = f.proposal(f.token().copy(mint = f.key(83))).innerInstructions().single()
+        val differentPrecision = f.proposal(f.token().copy(decimals = 5)).innerInstructions().single()
         val setup = f.proposal(f.token(true)).innerInstructions().first()
         suspend fun rejected(ix: List<TransactionInstruction>, issue: BrowserIssue) {
             val failure = assertFailsWith<BrowserRefusal> {
@@ -149,10 +149,9 @@ class BrowserPaymentsTest {
             }
             assertEquals(issue, failure.issue)
         }
-        rejected(listOf(sol, token), BrowserIssue.Mixed)
-        rejected(listOf(token, sol), BrowserIssue.Mixed)
+        rejected(listOf(sol, token, second), BrowserIssue.Mixed)
         rejected(listOf(token, second), BrowserIssue.Mixed)
-        rejected(listOf(token, other), BrowserIssue.Mixed)
+        rejected(listOf(token, differentPrecision), BrowserIssue.Mixed)
         rejected(List(5) { sol }, BrowserIssue.TooMany)
         rejected(listOf(token, setup), BrowserIssue.Associated)
         rejected(listOf(setup, setup, token), BrowserIssue.Associated)
