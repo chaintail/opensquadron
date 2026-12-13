@@ -221,10 +221,7 @@ function PaymentFields({
 export function SendScreen() {
   const { multisig = "" } = useParams();
   const { settings } = useSettings();
-  const assetsPath = `/s/${encodeURIComponent(multisig)}/assets`;
-  const wallet = useMemo(() => <IdentityControl />, []);
-  usePushedScreen({ title: WORDS.send, back: assetsPath, backLabel: "Assets", trailing: wallet });
-  return <SendEntry key={multisig} multisig={multisig} assetsPath={assetsPath}
+  return <SendEntry key={multisig} multisig={multisig}
     network={settings.network === "devnet" ? "Devnet" : "Mainnet"} />;
 }
 
@@ -233,7 +230,7 @@ type Handoff =
   | { step: "preview"; hash: string; search: string; network: string; draft: DraftCheck }
   | { step: "copied"; terms: TransferTerms; network: string };
 
-function SendEntry({ multisig, assetsPath, network }: { multisig: string; assetsPath: string; network: string }) {
+function SendEntry({ multisig, network }: { multisig: string; network: string }) {
   const { pathname, search, hash } = useLocation();
   // Capture one arrival. A later URL edit must never replace a recipient or revive a stale draft.
   const [handoff, setHandoff] = useState<Handoff>(() => hash || hasDraftQuery(search)
@@ -251,26 +248,42 @@ function SendEntry({ multisig, assetsPath, network }: { multisig: string; assets
     navigate(pathname, { replace: true });
   };
   const fresh = () => finish();
+  const draft = handoff.step === "copied" ? handoff.terms : null;
+  const selection = changed ? null : draft
+    ? { vaultIndex: draft.vaultIndex, mint: draft.mint, recipient: draft.to, source: undefined }
+    : handoff.step === "ordinary" ? sendSelection(search, network === "Devnet" ? "devnet" : "mainnet-beta") : null;
+
+  // Reuse the form's read. Back may carry a known source, never other link or draft terms.
+  const squadron = useSquadron({ multisig }, { enabled: !!selection });
+  const index = !draft && new URLSearchParams(search).has("vault") ? selection?.vaultIndex : undefined;
+  const assetsPath = useMemo(() => {
+    const base = `/s/${encodeURIComponent(multisig)}/assets`;
+    if (index === undefined || squadron.isError || squadron.data?.multisig !== multisig) return base;
+    const matches = squadron.data.vaults.filter(v => v.index === index);
+    if (matches.length !== 1) return base;
+    try { return matches[0]!.address === vaultPda(multisig, index) ? `${base}?vault=${index}` : base; }
+    catch { return base; }
+  }, [multisig, index, squadron.isError, squadron.data]);
+  const wallet = useMemo(() => <IdentityControl />, []);
+  usePushedScreen({ title: WORDS.send, back: assetsPath, backLabel: "Assets", trailing: wallet });
   if (changed || handoff.step === "changed") return <DraftStop problem={changedDraft} fresh={fresh} />;
   if (handoff.step === "preview") return "problem" in handoff.draft ?
     <DraftStop problem={handoff.draft.problem} fresh={fresh} /> :
     <DraftPreview draft={handoff.draft} hash={hash} path={pathname} network={network} copy={finish} fresh={fresh} />;
 
-  const draft = handoff.step === "copied" ? handoff.terms : null;
-  const selection = draft ? { vaultIndex: draft.vaultIndex, mint: draft.mint, recipient: draft.to, source: undefined }
-    : sendSelection(search, network === "Devnet" ? "devnet" : "mainnet-beta");
   if (!selection) return (
     <section className="s07-note s07-note--stop" role="alert" data-testid="s07-invalid-selection">
       <p>This link contains an invalid or repeated recipient, vault or token, or a source for another network. Choose the details again in Assets.</p>
       <Link to={assetsPath} className="os-btn os-btn--secondary">{ADDED.openAssets}</Link>
     </section>
   );
-  return <TransferForm key={JSON.stringify([multisig, selection, network, handoff.step])} multisig={multisig} assetsPath={assetsPath}
+  return <TransferForm key={JSON.stringify([multisig, selection, network, handoff.step])} multisig={multisig} assetsPath={assetsPath} squadron={squadron}
     vaultIndex={selection.vaultIndex} initialMint={selection.mint} initialRecipient={selection.recipient ?? ""} network={network}
     initialSource={selection.source} draft={draft} fresh={fresh} />;
 }
 
-function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSource, initialRecipient, network, draft, fresh }: {
+function TransferForm({ multisig, assetsPath, squadron, vaultIndex, initialMint, initialSource, initialRecipient, network, draft, fresh }: {
+  squadron: ReturnType<typeof useSquadron>;
   multisig: string; assetsPath: string; vaultIndex: number; initialMint: string | null; initialRecipient: string; network: string;
   initialSource: string | undefined; draft: TransferTerms | null; fresh: () => void;
 }) {
@@ -279,7 +292,6 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
   const wallet = useWallet();
   const openIdentity = useOpenIdentity();
   const openConnection = useOpenConnection();
-  const squadron = useSquadron({ multisig });
   const balances = useAccountBalances({ multisig, vaultIndex });
   const key = identity.mode === "wallet" ? identity.key : null;
   const { rows: sources, multiple, groups } = useMemo(() => transferSources(balances.data ?? [], vaultIndex), [balances.data, vaultIndex]);
@@ -644,7 +656,7 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialSo
           {empty ? <p className="os-t-caption">Receive funds into {vault} first.</p> : rows.length > 0 ?
             <Button small onClick={() => setPickAsset(true)}>{ADDED.pickAsset}</Button> : null}
           {!empty && <Button small onClick={retry} testId="s07-source-refresh">Refresh balances</Button>}
-          <Link to={vaultAddress ? `${assetsPath}?vault=${vaultIndex}` : assetsPath} className="os-btn os-btn--small os-btn--secondary">{ADDED.openAssets}</Link>
+          <Link to={assetsPath} className="os-btn os-btn--small os-btn--secondary">{ADDED.openAssets}</Link>
         </div>
       ) : null}
       {!missing && !loading && !failed && blocked.some(other => other.accounts > 1) ? (
