@@ -56,6 +56,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
     fail: false, wrongMint: false, moreRent: false, wrongRoute: false, expired: false, bankSlot: SLOT,
     sourceChanged: false, requestedAmount: "",
     requestedLimits: [] as (string | null)[], rejectLimit: -1, replaceLimit: -1,
+    onRead: undefined as ((request: "quote" | "status") => void) | undefined,
   };
   const account = (owner: Address, lamports: bigint, data = new Uint8Array(0), executable = false) => ({
     owner, executable, data: [Buffer.from(data).toString("base64"), "base64"], lamports: lamports.toString(), rentEpoch: 0,
@@ -123,6 +124,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
           address.searchParams.get("inputMint") !== original.inputMint ||
           address.searchParams.get("outputMint") !== original.outputMint) throw new Error("Unexpected request");
       state.quotes++;
+      state.onRead?.("quote");
       state.requestedLimits.push(address.searchParams.get("slippageBps"));
       slippage = Number(address.searchParams.get("slippageBps"));
       if (state.rejectLimit === slippage) return new Response("Unsupported limit", { status: 400 });
@@ -184,6 +186,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
         }
         case "getSignatureStatuses": {
           state.statusReads++;
+          state.onRead?.("status");
           return response({ context, value: params[0].map(value => value === state.signature ?
             { slot: state.bankSlot, confirmations: 2, confirmationStatus: "confirmed",
               err: state.splitStatus && address.origin === ENDPOINTS[1] ? "InstructionError" : null } : null) });

@@ -11,6 +11,7 @@ import { installTransferWallet, verifiedPayer } from "../../send/check/signingWa
 import type { WalletControl } from "../../send/check/fakeWallet.ts";
 import { walletInit } from "../../send/check/fakeWallet.ts";
 import { CREATOR, fixture } from "./fixture.ts";
+import { packet } from "./siteFixture.ts";
 import { pendingKey } from "../submission.ts";
 
 declare global {
@@ -64,6 +65,102 @@ async function hold(page: Page) {
 async function noHandoff(page: Page) {
   expect(await page.evaluate(() => [window.__walletSigned ?? 0, window.swapFixture.sent])).toEqual([0, 0]);
 }
+
+const walletCounts = (page: Page) => page.evaluate(() => {
+  const { calls, responses } = (window as unknown as { __sendWallet: WalletControl }).__sendWallet;
+  return { calls, responses, sent: window.swapFixture.sent };
+});
+
+async function siteReview(page: Page) {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  const { request: { multisig, transaction, vaultIndex, vaultAddress } } = await packet({ routed: true });
+  await installTransferWallet(page);
+  await page.addInitScript(request => {
+    window.__s14Site = { request, mismatch: false, results: [], declines: 0 };
+    localStorage.setItem("opensquadron.wallet.v1", JSON.stringify("Solflare"));
+  }, { multisig, transaction, vaultIndex, vaultAddress, origin: "https://request.example" });
+  await openFixture(page, "/src/features/import/check/harness.html?case=app-swap", "site-swap");
+  await page.getByRole("button", { name: "Check route" }).click();
+  await page.getByRole("button", { name: "Review proposal" }).click();
+  await expect(page.getByTestId("swap-review")).toContainText("https://request.example");
+}
+
+for (const source of ["swap", "site swap"] as const) {
+  test("wallet cycle retires a held " + source + " until a new review", async ({ page }) => {
+    if (source === "site swap") await siteReview(page);
+    else { await open(page, "signed"); await review(page); }
+    const button = page.getByTestId("swap-hold");
+    await expect(button).toBeEnabled();
+    await button.focus();
+    await page.keyboard.down("Space");
+    try {
+      await page.evaluate(() => (window as unknown as { __sendWallet: WalletControl }).__sendWallet.cycle());
+      await expect(button).toHaveCount(0);
+    } finally { await page.keyboard.up("Space"); }
+    await expect(page.getByTestId("swap-review").getByRole("alert")).toContainText("wallet changed");
+    await noHandoff(page);
+    if (source === "site swap") expect(await page.evaluate(() => window.__s14Site!.results)).toEqual([]);
+    await page.getByRole("button", { name: "Back to swap" }).press("Enter");
+    await expect(page.getByTestId("swap-review")).toHaveCount(0);
+    const reopen = page.getByRole("button", { name: "Review proposal" });
+    await expect(reopen).toBeEnabled();
+    await reopen.press("Enter");
+    await expect(button).toBeEnabled();
+    await page.evaluate(() => (window as unknown as { __sendWallet: WalletControl }).__sendWallet.unchanged());
+    await hold(page);
+    await expect(page).toHaveURL(/\/proposals\/1$/);
+    expect(await walletCounts(page)).toEqual({ calls: 1, responses: 1, sent: 1 });
+    if (source === "site swap") expect(await page.evaluate(() => window.__s14Site!.results)).toEqual([{ status: "submitted", index: "1" }]);
+  });
+}
+
+for (const stage of ["initial recheck", "wallet prompt", "final recheck"] as const) {
+  test("wallet cycle during " + stage + " blocks release", async ({ page }) => {
+    await open(page, "signed");
+    await review(page);
+    await page.evaluate(stage => {
+      const wallet = (window as unknown as { __sendWallet: WalletControl }).__sendWallet;
+      if (stage === "wallet prompt") wallet.next = "delay";
+      else window.swapFixture.onRead = request => {
+        if (request === "quote" && window.swapFixture.quotes === (stage === "initial recheck" ? 2 : 3)) wallet.cycle();
+      };
+    }, stage);
+    await hold(page);
+    if (stage === "wallet prompt") {
+      await page.waitForFunction(() => !!(window as unknown as { __sendWallet: WalletControl }).__sendWallet.release);
+      await page.evaluate(() => {
+        const wallet = (window as unknown as { __sendWallet: WalletControl }).__sendWallet;
+        wallet.cycle();
+        wallet.release!();
+      });
+    }
+    await page.waitForFunction(() => window.swapFixture.sent || document.querySelector('[data-testid="swap-review"] [role=alert]'));
+    const count = stage === "initial recheck" ? 0 : 1;
+    expect(await walletCounts(page)).toEqual({ calls: count, responses: count, sent: 0 });
+    await expect(page.getByTestId("swap-review").getByRole("alert")).toContainText("wallet changed");
+    expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("opensquadron.swap.pending.")))).toEqual([]);
+  });
+}
+
+test("wallet cycle after submission keeps an uncertain receipt for read-only recovery", async ({ page }) => {
+  await open(page, "signed");
+  await review(page);
+  await page.evaluate(() => {
+    window.swapFixture.splitStatus = true;
+    window.swapFixture.onRead = request => {
+      if (request === "status" && window.swapFixture.statusReads === 1)
+        (window as unknown as { __sendWallet: WalletControl }).__sendWallet.cycle();
+    };
+  });
+  await hold(page);
+  await expect(page.getByTestId("swap-review")).toHaveCount(0);
+  await expect(page.getByText("Proposal #1 is awaiting confirmation.")).toBeVisible();
+  expect(await walletCounts(page)).toEqual({ calls: 1, responses: 1, sent: 1 });
+  await page.evaluate(() => { window.swapFixture.splitStatus = false; });
+  await page.getByRole("button", { name: "Check status" }).press("Enter");
+  await expect(page).toHaveURL(/\/proposals\/1$/);
+  expect(await walletCounts(page)).toEqual({ calls: 1, responses: 1, sent: 1 });
+});
 
 test("the displayed proposal decodes to the requested swap and its floor", async ({ page }, info) => {
   await open(page, "default", true, info.project.name === "phone" ? "night" : "day");

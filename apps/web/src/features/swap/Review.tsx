@@ -4,6 +4,7 @@ import { describe } from "@opensquadron/decode";
 import { fromRaw } from "@opensquadron/risk";
 import { Button, Sheet } from "@opensquadron/ui-web";
 import { shortAddress } from "../../app/address.ts";
+import { useReviewSigner } from "../../app/reviewSigner.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { VerdictChip } from "../intel/parts.tsx";
 import type { Market } from "./hooks.ts";
@@ -31,9 +32,12 @@ interface Props {
 }
 
 type Phase = "preparing" | "ready" | "checking" | "wallet" | "confirming" | "error";
+const SESSION_ENDED = "Your connected wallet changed. Go back and review the swap again.";
 
 export function ReviewSheet({ device, creator, quote, active, checks, now, close, pending, created, unconfirmed }: Props) {
   const wallet = useWallet();
+  // Both Swap and site requests mount this sheet once per explicit review.
+  const signer = useReviewSigner();
   const [review, setReview] = useState<Review>();
   const [phase, setPhase] = useState<Phase>("preparing");
   const [error, setError] = useState("");
@@ -50,7 +54,8 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
   useLayoutEffect(() => { if (!active) setSuperseded(true); }, [active]);
   const changed = superseded || !active || checks.blocked || frozen.quote !== quote || frozen.creator !== creator || frozen.device !== device ||
     frozen.marketKey !== checks.key || wallet.publicKey?.toBase58() !== creator;
-  const invalid = quote.site && !siteCurrent(quote.site) ? "The site request ended. Ask for a new request." : changed ? CHANGED : seconds <= 0 ? EXPIRED : "";
+  const invalid = quote.site && !siteCurrent(quote.site) ? "The site request ended. Ask for a new request."
+    : !signer.current() ? SESSION_ENDED : changed ? CHANGED : seconds <= 0 ? EXPIRED : "";
   const mustRead = checks.verdict === "stop";
   const canHold = !invalid && (!mustRead || ack === checks.key);
   const eligible = useRef(false);
@@ -76,14 +81,14 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
   }, [frozen]);
 
   async function confirm() {
-    if (ongoing.current || !review || !canHold || !wallet.signTransaction || phase !== "ready") return;
+    if (ongoing.current || !review || !canHold || !signer.signTransaction || !signer.current() || phase !== "ready") return;
     ongoing.current = true;
     setPhase("checking");
+    let submitted: Pending | undefined;
     try {
-      let submitted: Pending | undefined;
       const index = await submit({
-        device, review, sign: wallet.signTransaction, policy: checks.policyIdentity,
-        current: () => live.current && eligible.current && wallet.wallet?.adapter.publicKey?.toBase58() === creator,
+        device, review, sign: signer.signTransaction, policy: checks.policyIdentity,
+        current: () => signer.current() && eligible.current && wallet.wallet?.adapter.publicKey?.toBase58() === creator,
         onWallet: () => setPhase("wallet"),
         onPending: record => { submitted = record; pending?.(record); setPhase("confirming"); },
       });
@@ -94,7 +99,7 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
     } catch (reason) {
       if (!live.current) return;
       pending?.(null);
-      setError(problem(reason));
+      setError(!submitted && !signer.current() ? SESSION_ENDED : problem(reason));
       setPhase("error");
     }
   }
