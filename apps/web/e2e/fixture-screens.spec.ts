@@ -80,7 +80,7 @@ test.describe("fixture user flows", () => {
       await tabs.getByRole("link", { name: label }).click();
       await expect(tabs.getByRole("link", { name: label })).toHaveAttribute("aria-current", "page");
       await expect(page).toHaveURL(new RegExp(base + "/agents/" + label.toLowerCase() + "$"));
-      await expect(card.getByRole("link", { name: "Connection settings" })).toHaveAttribute("href", "/settings");
+      await expect(card.getByRole("link", { name: "Connection settings" })).toHaveAttribute("href", "/settings?help=server");
       await expect(page.getByTestId("s22-sign-in")).toHaveCount(0);
       await assertNoHorizontalOverflow(page);
     }
@@ -294,7 +294,13 @@ test.describe("fixture user flows", () => {
     await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/policy`);
     await expect(page.getByTestId("s23-error")).toContainText("Choose a policy service in Settings");
     await expect(page.getByTestId("s23-retry")).toBeVisible();
+    await expect(page.getByTestId("s23-setup")).toHaveAttribute("href", "/settings?help=server");
     for (const id of ["s23-empty", "s23-edit", "s23-sign"]) await expect(page.getByTestId(id)).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+    await page.getByTestId("s23-setup").click();
+    await expect(page.getByTestId("s02-help-server")).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("s02-help-server")).toContainText("No server set");
+    expect(await walletSignedCount(page)).toBe(0);
     await assertNoHorizontalOverflow(page);
     harness.assertClean();
   });
@@ -332,6 +338,7 @@ test.describe("fixture user flows", () => {
       await expect(page.getByTestId("s23-empty")).toBeVisible();
       if (custom) {
         await expect(page.getByTestId("s23-why")).toContainText("Member sign-in is off for custom servers");
+        await expect(page.getByTestId("s23-setup")).toHaveAttribute("href", "/settings?help=server");
         await expect(page.getByTestId("s23-edit")).toHaveCount(0);
         await expect(page.getByTestId("s23-sign")).toHaveCount(0);
       } else {
