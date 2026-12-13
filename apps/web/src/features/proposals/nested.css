@@ -1,0 +1,49 @@
+.pd-vote, .pd-vote-body, .pd-vote-body :is(ol, li, details[open], details div), .pd-vote-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pd-vote-page { max-width: 46rem; width: 100%; margin-inline: auto; gap: var(--spacing-3); }
+.pd-vote-page > header { color: var(--color-you-text); }
+.pd-vote { padding: var(--spacing-3) var(--spacing-4); }
+.pd-vote-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+.pd-vote :is(p, h2, h3, h4, ol) { margin: 0; }
+.pd-vote :is(h3, h4, strong) { color: var(--color-text-primary); }
+.pd-vote :is(p, li, summary) { color: var(--color-text-secondary); }
+.pd-vote p.pd-vote-rent {
+  padding: var(--spacing-2);
+  border-radius: var(--radius-sm);
+  background: var(--color-verdict-review-wash);
+  color: var(--color-text-primary);
+}
+/* Reserve the copy button's outer touch area inside even a 320px panel. */
+.pd-vote .os-key__text { min-width: 0; }
+.pd-vote .os-key .os-copy { width: 44px; height: 44px; margin: 0; }
+.pd-vote .os-key .os-copy::after { inset: 0; }
+.pd-vote-body ol { list-style: none; padding: 0; }
+.pd-vote-body li {
+  border-inline-start: 2px solid var(--color-you-base);
+  padding: var(--spacing-1) var(--spacing-3);
+  justify-items: start;
+  gap: var(--spacing-1);
+}
+.pd-vote summary { display: list-item; align-content: center; cursor: pointer; }
+.pd-vote details code { display: block; overflow-wrap: anywhere; }
+.pd-vote :is(summary, .os-btn) { min-height: 44px; }
+.pd-vote :is(summary, a):focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--spacing-1);
+}
+.pd-vote-body > a { justify-self: start; text-decoration: none; }
+@media (max-width: 420px) {
+  .pd-vote { padding: var(--spacing-3); }
+  .pd-vote-body li { padding-inline: var(--spacing-2) 0; }
+}

@@ -26,6 +26,7 @@ import { unlockTime } from "./timing.ts";
 import { paymentReview } from "./payments.ts";
 import { keepNames, proposalTitle, UnlockChip } from "./Strip.tsx";
 import { ActionLines, Flags, RawIx } from "./ActionFacts.tsx";
+import { NestedVote } from "./NestedVote.tsx";
 import { BatchVote } from "./BatchVote.tsx";
 import { BatchWalkthrough } from "./BatchWalkthrough.tsx";
 import { W } from "./words.ts";
@@ -259,9 +260,9 @@ export function DetailSkeleton() {
   );
 }
 
-export function ProposalDetail({ multisig, index, viewer, walletName, listHref, showBack, listRow, refreshList }: {
+export function ProposalDetail({ multisig, index, viewer, walletName, listHref, showBack, listRow, refreshList, readOnly = false }: {
   multisig: string; index: string; viewer: Viewer; walletName: string | null; listHref: string; showBack: boolean;
-  listRow?: ProposalView | undefined; refreshList?: () => Promise<unknown>;
+  readOnly?: boolean; listRow?: ProposalView | undefined; refreshList?: () => Promise<unknown>;
 }) {
   const squad = useSquadron({ multisig });
   const prop = useProposal({ multisig, index });
@@ -326,7 +327,7 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
   const batch = p.kind === "batch";
   const retry = () => Promise.all([prop.refetch(), squad.refetch(), (changed || batch) && refreshList?.()]);
   const previous = failed || prop.isStale || !p.read.match;
-  const link = batch || failed || !p.read.match ? null : proposalLink({ network: settings.network, multisig, index, snapshot, proposal: p });
+  const link = readOnly || batch || failed || !p.read.match ? null : proposalLink({ network: settings.network, multisig, index, snapshot, proposal: p });
   const needs = needsYou(p, snapshot, viewer, now);
   const reference = !isFinished(p) && perp ? quote(perpReference(perp, markets.data ?? [])) : null;
   const mark = reference && !markets.isError && !outdated(reference, Date.now(), 60_000) ? reference.value : undefined;
@@ -348,8 +349,10 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
       </>}
       {isFinished(p) && !batch ? null : <Flags p={p} />}
       {batch ? !failed && <BatchWalkthrough proposal={p} refreshing={prop.isFetching || squad.isFetching} onRefresh={retry}
-        vote={<BatchVote p={p} snapshot={snapshot} viewer={viewer}
+        vote={!readOnly && <BatchVote p={p} snapshot={snapshot} viewer={viewer}
           expired={previous || squad.isStale || prop.isPaused || squad.isPaused} />} /> : <>
+        {!readOnly && !failed && !prop.isFetching && !squad.isFetching && !prop.isPaused && !squad.isPaused &&
+          <NestedVote p={p} snapshot={snapshot} />}
         <Changes p={p} snapshot={snapshot} mark={mark} />
         <DetailPanels order={DETAIL_PANEL_ORDER} input={{ proposal: p }} />
         <Instructions p={p} />
@@ -357,7 +360,7 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
       <Approvals p={p} snapshot={snapshot} viewer={viewer} needs={needs} />
       <ReadFrom p={p} />
       {!batch && !failed && <Button tone="secondary" className="pd-refresh" small onClick={retry} disabled={prop.isFetching || squad.isFetching}>Refresh proposal</Button>}
-      {!batch && !failed && <Dock p={p} snapshot={snapshot} viewer={viewer} walletName={walletName} now={now} checkedAt={prop.dataUpdatedAt} previous={previous} refresh={retry} />}
+      {!readOnly && !batch && !failed && <Dock p={p} snapshot={snapshot} viewer={viewer} walletName={walletName} now={now} checkedAt={prop.dataUpdatedAt} previous={previous} refresh={retry} />}
     </article>
   );
 }
