@@ -29,6 +29,26 @@ node -p "require('node:path').resolve('packages/mcp/src/local/cli.ts')"
 
 Use `node` as the command. Enter two separate arguments, the full path printed above and `--stdio`. Save the connection and let the client start the process. No token is needed. Closing the connection stops the reader.
 
+### Use Claude Code
+
+Run the offline setup above first. In the same repository, register a private connection for this project. Use a different name if you already have a connection called `opensquadron-demo`.
+
+```sh
+reader="$(node -p "require('node:path').resolve('packages/mcp/src/local/cli.ts')")"
+claude mcp add --transport stdio --scope local opensquadron-demo -- node "$reader" --stdio
+claude mcp get opensquadron-demo
+```
+
+Look for **Connected**. In a Claude Code session in this project, use `/mcp` to inspect the connection. Try “Use opensquadron-demo to list the saved squadron, then explain proposal 6.” Check that the answer identifies a recorded example. The settings stay local to the current project. The reader uses no wallet or hosted token. Review what your assistant will receive before connecting it to a data source.
+
+To remove just this example, run the following from the same directory.
+
+```sh
+claude mcp remove --scope local opensquadron-demo
+```
+
+If setup fails, confirm that the client can find Node 24 and that the printed reader path belongs to this checkout. Re-register after moving the repository. The [Claude Code MCP guide](https://code.claude.com/docs/en/mcp) covers connection scopes and server status.
+
 ### Start a local listener
 
 For **Streamable HTTP**, use an assistant running on this computer that accepts a bearer token. Open a foreground terminal and run the command from **AI apps → Local preview**.
@@ -54,6 +74,8 @@ Other proposal analyses and hedge targets are unavailable offline. The cards sho
 
 ## Pair with your wallet
 
+For ChatGPT, see the [connection checklist](../../docs/gates/mcp1.md) for setup, expected tools, example prompts and card checks. For another OAuth client with Streamable HTTP, use the same verified server address and complete the authorization in your browser.
+
 Use a trusted assistant that supports remote Streamable HTTP, dynamic OAuth client registration and the authorization code flow with PKCE S256. Your wallet must support signing messages through Wallet Standard.
 
 1. In OpenSquadron, open **AI apps → With wallet**. Copy the **Server address** ending in `/mcp`. Add it as a server in your assistant and start connecting.
@@ -66,6 +88,17 @@ Use a trusted assistant that supports remote Streamable HTTP, dynamic OAuth clie
 **Propose** (`write`) requires an active agent with permission only to initiate proposals. A host that supports agent submission can send an eligible draft to that agent after you confirm it. If this permission is unavailable, reconnect requesting Read alone. Signing in creates no proposal. Members vote and execute separately.
 
 If there is no verified server address, check the server in **Settings** with your operator. Local preview and RPC access remain available. For self-hosting, see [server configuration](../../apps/server/src/core/README.md#connected-apps) and [wallet authorization](../../apps/server/src/mcp-host/auth/README.md).
+
+### Who controls each key?
+
+| Credential | Where it belongs | What it does |
+| --- | --- | --- |
+| Member wallet | Your wallet app | Signs the scoped sign-in message and, separately, any on-chain action you review. |
+| Hosted grant | The connected OAuth client | Lets the app call permitted tools for the selected squadron while access remains valid. |
+| Agent key | Operator-managed key store | Proposes for an enrolled squadron when authorized. Give it **Initiate** only. Member votes and execution stay separate. |
+| Local listener token | The local client’s bearer token setting | Reads the listener’s example data. Closing that listener ends the connection. |
+
+Keep wallet recovery phrases, agent secrets and bearer tokens out of chat. A member sign-in does not enroll an agent. A local reader needs no hosted agent. On the standard hosted server, a draft opens a wallet review. Inspect the named squadron, vault, exact amounts, recipients, expiry and simulation before proceeding. If the link has expired, request a new draft and review it again.
 
 ### End hosted access
 
