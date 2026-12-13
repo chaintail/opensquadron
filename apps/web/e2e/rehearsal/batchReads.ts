@@ -1,6 +1,6 @@
 /** Only loopback GETs for the app and read-only JSON-RPC to the two sandbox listeners may pass. */
 import assert from "node:assert/strict";
-import { type BrowserContext } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { SQUADS } from "@opensquadron/testkit";
 import { installFixtureWallet } from "../support/wallet.ts";
 import type { BatchLedger } from "./batchLedger.ts";
@@ -17,7 +17,8 @@ function keys(request: Request): string[] {
   return [];
 }
 
-export async function observeBatch(context: BrowserContext, app: string, chain: RehearsalChainFixture, ledger: BatchLedger) {
+export async function observeBatch(context: BrowserContext, app: string, chain: RehearsalChainFixture, ledger: BatchLedger,
+  installWallet?: (page: Page) => Promise<void>) {
   const { hostname, origin, protocol } = new URL(app);
   const { endpoints, svm } = chain;
   assert(protocol === "http:" && ["localhost", "127.0.0.1"].includes(hostname));
@@ -26,7 +27,7 @@ export async function observeBatch(context: BrowserContext, app: string, chain: 
   const tracked = [ledger.proposal, ledger.parent, ...ledger.items.map(item => item.address)];
   const names = tracked.map(key => key.toBase58());
   const sources = endpoints.map(() => ({ proposal: 0, progress: [] as number[], children: new Set<number>(), missing: 0, reads: 0 }));
-  const journal = { sources, refreshes: 0, missing: 0, errors: 0, forbidden: 0, walletAttempts: 0 };
+  const journal = { sources, refreshes: 0, missing: 0, disagree: false, errors: 0, forbidden: 0, walletAttempts: 0 };
   await context.routeWebSocket("**/*", socket => socket.close());
   await context.route("**/*", async route => {
     const req = route.request();
@@ -62,7 +63,14 @@ export async function observeBatch(context: BrowserContext, app: string, chain: 
         assert(wire && wire.owner === SQUADS.program.toBase58() && !wire.executable);
         assert(wire.data[1] === "base64" && svm.getAccount(tracked[index]!)!.data.toString("base64") === wire.data[0]);
         if (index === 0) source.proposal++;
-        else if (index === 1) source.progress.push(Buffer.from(wire.data[0], "base64").readUInt32LE(87));
+        else if (index === 1) {
+          const bytes = Buffer.from(wire.data[0], "base64");
+          source.progress.push(bytes.readUInt32LE(87));
+          if (journal.disagree && source === sources[1]) {
+            bytes.writeUInt32LE(bytes.readUInt32LE(87) + 1, 87);
+            wire.data[0] = bytes.toString("base64");
+          }
+        }
         else if (journal.missing === index - 1) {
           source.missing++;
           if (Array.isArray(result.value)) result.value[i] = null;
@@ -89,14 +97,20 @@ export async function observeBatch(context: BrowserContext, app: string, chain: 
       }
     }, true);
   });
-  await page.exposeFunction("__batchAttempt", () => { journal.walletAttempts++; });
-  // Only the public address enters the browser. Count rejected prompts as well as successful ones.
-  const wallet = { name: "Preview member", address: chain.voter1.publicKey.toBase58() };
-  await page.addInitScript({ content: `(${installFixtureWallet.toString()})(${JSON.stringify(wallet)});
-    Object.defineProperty(window.__e2eWallet, "reject", { get() { window.__batchAttempt(); return true; } });` });
-  // Keep Date.now fixed at the ledger's second while native timers still run. A slow test host
-  // must not turn a stale immediate refresh into a passing test by expiring the display cache.
-  await page.clock.setFixedTime(Number(svm.getClock().unixTimestamp) * 1000);
+  const time = Number(svm.getClock().unixTimestamp) * 1000;
+  if (installWallet) {
+    await installWallet(page);
+    await page.clock.install({ time });
+  } else {
+    await page.exposeFunction("__batchAttempt", () => { journal.walletAttempts++; });
+    // Only the public address enters the browser. Count rejected prompts as well as successful ones.
+    const wallet = { name: "Preview member", address: chain.voter1.publicKey.toBase58() };
+    await page.addInitScript({ content: `(${installFixtureWallet.toString()})(${JSON.stringify(wallet)});
+      Object.defineProperty(window.__e2eWallet, "reject", { get() { window.__batchAttempt(); return true; } });` });
+    // Keep Date.now fixed at the ledger's second while native timers still run. A slow test host
+    // must not turn a stale immediate refresh into a passing test by expiring the display cache.
+    await page.clock.setFixedTime(time);
+  }
   const report = () => console.log("batch", JSON.stringify({
     ...journal, sources: sources.map(s => ({ ...s, children: [...s.children].sort() })),
   }));

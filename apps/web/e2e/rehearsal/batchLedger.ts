@@ -27,7 +27,7 @@ function succeeded(result: TransactionResult) {
 }
 
 /** Independently derive each address, then compare against the SDK and actual account bytes. */
-export async function createBatch(chain: RehearsalChainFixture) {
+export async function createBatch(chain: RehearsalChainFixture, phase: "active" | "approved" = "approved") {
   const { svm, squad, voter1, voter2 } = chain;
   const { multisigPda, vaultPda } = squad;
   const { idx, transactionPda, proposalPda } = nextTxPda(squad);
@@ -113,7 +113,8 @@ export async function createBatch(chain: RehearsalChainFixture) {
     }
     return checkFunds(executed);
   }
-  function checkProposal(status: "Draft" | "Active" | "Approved" | "Executed" | "Cancelled", votes: number, cancellations = 0) {
+  function checkProposal(status: "Draft" | "Active" | "Approved" | "Executed" | "Cancelled" | "Rejected",
+    votes: number, cancellations = 0) {
     const raw = bytes(proposal);
     assert(raw.subarray(0, 8).equals(Buffer.from(sqds.accounts.proposalDiscriminator)));
     const [p] = Proposal.deserialize(raw);
@@ -125,7 +126,7 @@ export async function createBatch(chain: RehearsalChainFixture) {
     assert.deepEqual(p.approved.map(k => k.toBase58()).sort(), expected);
     const cancelling = [creator, voter2.publicKey].slice(0, cancellations).map(k => k.toBase58()).sort();
     assert.deepEqual(p.cancelled.map(k => k.toBase58()).sort(), cancelling);
-    assert.equal(p.rejected.length, 0);
+    assert.deepEqual(p.rejected.map(k => k.toBase58()), status === "Rejected" ? [creator.toBase58()] : []);
     const encoded = p.serialize()[0];
     assert(raw.subarray(0, encoded.length).equals(encoded));
   }
@@ -158,46 +159,82 @@ export async function createBatch(chain: RehearsalChainFixture) {
   }
   succeeded(submit("activate", instructions.proposalActivate({ multisigPda, transactionIndex: idx, member: creator })));
   checkProposal("Active", 0);
-  succeeded(approve(svm, squad, idx, voter1));
-  checkProposal("Active", 1);
-  checkBatch(items.length, 0);
-  succeeded(approve(svm, squad, idx, voter2));
+  if (phase === "approved") {
+    succeeded(approve(svm, squad, idx, voter1));
+    checkProposal("Active", 1);
+    checkBatch(items.length, 0);
+    succeeded(approve(svm, squad, idx, voter2));
+  }
   const approvedAt = svm.getClock().unixTimestamp;
   let executed = 0;
   let cancellations = 0;
+  let rejected = false;
   function check() {
-    const status = cancellations === 2 ? "Cancelled" : executed === items.length ? "Executed" : "Approved";
-    checkProposal(status, 2, cancellations);
+    const status = phase === "active" ? (rejected ? "Rejected" : "Active")
+      : cancellations === 2 ? "Cancelled" : executed === items.length ? "Executed" : "Approved";
+    checkProposal(status, phase === "active" ? 0 : 2, cancellations);
     const funds = checkBatch(items.length, executed);
     return { status, executed, ...funds, parentHash: digest(bytes(parent)), childHashes: [...hashes] };
   }
-  async function execute(ordinal: number) {
+  function checkLandedVote(vote: "reject" | "cancel") {
+    if (vote === "reject") {
+      assert(phase === "active" && !rejected);
+      rejected = true;
+    } else {
+      assert(phase === "approved" && cancellations < 2);
+      cancellations++;
+    }
+    return check();
+  }
+  async function execution(ordinal: number, member = creator) {
     const { instruction, lookupTableAccounts } = await instructions.batchExecuteTransaction({
       connection: shimConnection(svm) as Connection, multisigPda,
-      member: creator, batchIndex: idx, transactionIndex: ordinal,
+      member, batchIndex: idx, transactionIndex: ordinal,
     });
     assert.equal(lookupTableAccounts.length, 0);
-    return submit("execute " + ordinal, instruction);
+    return instruction;
   }
-  const approved = check();
-  advance(svm, { secs: 59n });
-  const early = await execute(1);
-  assert(!early.ok && /TimeLockNotReleased|0x1785/.test(code(early)), code(early));
-  assert.deepEqual(check(), approved);
-  advance(svm, { secs: 1n });
-  const wrong = await execute(2);
-  assert(!wrong.ok && /ConstraintSeeds|InvalidTransactionIndex|0x7d6|0x1779/.test(code(wrong)), code(wrong));
-  assert.deepEqual(check(), approved);
+  async function execute(ordinal: number) {
+    return submit("execute " + ordinal, await execution(ordinal));
+  }
+  if (phase === "approved") {
+    const approved = check();
+    advance(svm, { secs: 59n });
+    const early = await execute(1);
+    assert(!early.ok && /TimeLockNotReleased|0x1785/.test(code(early)), code(early));
+    assert.deepEqual(check(), approved);
+    advance(svm, { secs: 1n });
+    const wrong = await execute(2);
+    assert(!wrong.ok && /ConstraintSeeds|InvalidTransactionIndex|0x7d6|0x1779/.test(code(wrong)), code(wrong));
+    assert.deepEqual(check(), approved);
+  }
 
+  function settled(result: TransactionResult) {
+    succeeded(result);
+    assert.equal(result.calls.filter(c => c.parent === program && c.program === system && c.depth === 2 && c.ok).length, 1);
+    executed++;
+    return check();
+  }
+  /** A separate executor acts while the member is reviewing. Preserve slot and blockhash so
+   * only the changed parent bytes can distinguish this vote from the original review. */
+  async function prepareConcurrentExecution() {
+    const ordinal = executed + 1;
+    const next = await execution(ordinal, voter2.publicKey);
+    return () => {
+      assert(ordinal === executed + 1 && check().status === "Approved");
+      const hash = svm.latestBlockhash();
+      const slot = svm.getClock().slot;
+      const state = settled(sendV0(svm, voter2, [voter2], [next], "concurrent execution"));
+      assert.equal(svm.latestBlockhash(), hash);
+      assert.equal(svm.getClock().slot, slot);
+      return state;
+    };
+  }
   async function advanceTo(target: number) {
     assert(Number.isSafeInteger(target) && target >= executed && target <= items.length);
     while (executed < target) {
       if (!executed) assert.equal(svm.getClock().unixTimestamp - approvedAt, 60n);
-      const result = await execute(executed + 1);
-      succeeded(result);
-      assert.equal(result.calls.filter(c => c.parent === program && c.program === system && c.depth === 2 && c.ok).length, 1);
-      executed++;
-      check();
+      settled(await execute(executed + 1));
     }
     return check();
   }
@@ -215,7 +252,7 @@ export async function createBatch(chain: RehearsalChainFixture) {
     assert(!blocked.ok && /InvalidProposalStatus|0x1778/.test(code(blocked)), code(blocked));
     return check();
   }
-  return { idx, parent, proposal, items, check, advanceTo, cancelRemaining };
+  return { idx, parent, proposal, items, check, advanceTo, cancelRemaining, prepareConcurrentExecution, checkLandedVote };
 }
 
 export type BatchLedger = Awaited<ReturnType<typeof createBatch>>;
