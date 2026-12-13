@@ -95,6 +95,18 @@ class TreasuryScreensTest {
         assertTrue(selection.isEmpty())
     }
 
+    @Test fun homeQueueIncludesBothPaymentsAndTheLastLamport() {
+        val web = com.opensquadron.app.feature.sign.WebPayments("sol")
+        val row = f.proposals[5].copy(actions = web.actions)
+        val result = com.opensquadron.app.data.api.RepositoryResult.Success(listOf(row))
+        render(reads = f.reads.copy(proposals = result))
+        compose.onNodeWithText("Send to 2 addresses", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("2.001000001\u00A0SOL total", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("s05-needs-row-6").performClick()
+        compose.onNodeWithText("1. 0.000000001 SOL to account", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("2. 2.001 SOL to account", useUnmergedTree = true).assertExists()
+    }
+
     @Test
     fun phoneShowsActionAndValueAndNavigatesToAssets() {
         render()

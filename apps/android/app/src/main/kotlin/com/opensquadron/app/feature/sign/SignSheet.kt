@@ -188,10 +188,13 @@ private fun ReviewTransaction(
     KeyText(summary.multisig.value, full = true)
     HorizontalDivider()
     Heading(summary.summaryTitle)
+    val payments = paymentReview(review.proposal.actions)
     summary.amountDisplay?.let {
+        if (payments?.heading != null) Note("Transfer total")
         Text(it, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
     }
     summary.fromDisplay?.let { Note(it) }
+    payments?.notes?.forEach { Note(it) }
     DecodedInstructions(summary.actions)
     if (summary.txKind == ProposalViewKind.V_config) {
         Message("This proposal changes squadron settings. Check each permission and threshold before signing.")

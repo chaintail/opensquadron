@@ -7,7 +7,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -32,7 +35,9 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import opensquadron.chaincore.decode.core.Programs
+import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.tx.create.TransferAsset
+import opensquadron.chaincore.tx.create.TransferLine
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -106,6 +111,87 @@ class TransferScreensTest {
         compose.onNodeWithText("Raw amount · 1000000", useUnmergedTree = true).assertExists()
         compose.onNode(hasContentDescription("Hold to propose 1 USDC to ${t.p.recipient}")).assertExists()
         assertEquals(0, t.walletCalls)
+    }
+
+    @Test fun phoneAddsContactFlagsDuplicateAndReviewsEveryLineBeforeEditing() {
+        val pair = TransferFixture(amount = "1", extra = listOf(TransferLine(otherPayee(2), "2001000000")))
+        val workflow = pair.workflow()
+        assertNull(book.save("Second recipient", Address(otherPayee(2))))
+        render(dark = true, scale = 1.25f) {
+            SendScreen(pair.scope, workflow, book, nav, ShellRegistry.features) {
+                SendBalances(listOf(pair.holding), pair.hash.slot, false)
+            }
+        }
+        fun tag(name: String) = compose.onNodeWithTag("s07-$name")
+        awaitTag("s07-amount")
+        tag("amount").performScrollTo().performTextReplacement("0.000000001")
+        tag("recipient").performScrollTo().performTextReplacement(pair.p.recipient)
+        tag("add-recipient").performScrollTo().performClick()
+        tag("amount-2").performScrollTo().performTextReplacement("2.001")
+        tag("recipient-2").performScrollTo().performTextReplacement(pair.p.recipient)
+        tag("duplicate-2").assertExists()
+        tag("preview").performScrollTo().performClick()
+        tag("input-problem").assertExists()
+        assertEquals(0, pair.simulations)
+        tag("address-book-2").performScrollTo().performClick()
+        val picker = "pick-${otherPayee(2)}"
+        // Material's modal sheet is a separate window. Drive its accessible button directly.
+        tag(picker).performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("s07-$picker").fetchSemanticsNodes().isEmpty() }
+        tag("recipient").assertTextContains(pair.p.recipient)
+        tag("recipient-2").assertTextContains(otherPayee(2))
+        tag("input-problem").assertDoesNotExist()
+        tag("duplicate-2").assertDoesNotExist()
+        tag("total").assertTextContains("2.001000001 SOL total")
+        pair.now = SystemClock.elapsedRealtime()
+        tag("preview").performScrollTo().performClick()
+        awaitTag("s07-review")
+        tag("line-1").performScrollTo().assertIsDisplayed().assertTextContains("1. 0.000000001 SOL")
+        tag("line-2").performScrollTo().assertIsDisplayed().assertTextContains("2. 2.001 SOL")
+        tag("payee-2").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Second recipient").assertExists()
+        compose.onNode(hasContentDescription("Hold to propose 2.001000001 SOL to 2 recipients")).assertExists()
+        tag("edit").performScrollTo().performClick()
+        tag("create").assertDoesNotExist()
+        tag("amount-2").performScrollTo().performTextReplacement("1")
+        tag("total").assertTextContains("1.000000001 SOL total")
+        tag("remove-1").performScrollTo().performClick()
+        tag("amount").assertTextContains("1")
+        tag("recipient").assertTextContains(otherPayee(2))
+        tag("total").assertDoesNotExist()
+        assertEquals(0, pair.walletCalls)
+    }
+
+    @Test fun phoneConfirmsTwoTokenAccountsInOneHoldAndSavesOneReceipt() {
+        val pair = TransferFixture(TransferAsset.Token(USDC, 6, Programs.TOKEN, true), "100000000",
+            extra = listOf(TransferLine(otherPayee(2), "1")))
+        val workflow = pair.workflow()
+        render {
+            SendScreen(pair.scope, workflow, book, nav, ShellRegistry.features) {
+                SendBalances(listOf(pair.holding), pair.hash.slot, false)
+            }
+        }
+        fun tag(name: String) = compose.onNodeWithTag("s07-$name")
+        awaitTag("s07-amount")
+        tag("amount").performScrollTo().performTextReplacement("100")
+        tag("recipient").performScrollTo().performTextReplacement(pair.p.recipient)
+        tag("add-recipient").performScrollTo().performClick()
+        tag("amount-2").performScrollTo().performTextReplacement("0.000001")
+        tag("recipient-2").performScrollTo().performTextReplacement(otherPayee(2))
+        pair.now = SystemClock.elapsedRealtime()
+        tag("preview").performScrollTo().performClick()
+        awaitTag("s07-review")
+        tag("token").performScrollTo().assertIsDisplayed()
+        tag("token-2").performScrollTo().assertIsDisplayed()
+        tag("ata-rent").performScrollTo().assertIsDisplayed()
+        assertEquals(0, pair.walletCalls)
+        val hold = compose.onNode(hasContentDescription("Hold to propose 100.000001 USDC to 2 recipients"))
+        hold.performScrollTo().performSemanticsAction(SemanticsActions.OnLongClick)
+        awaitTag("s07-receipt-ata-rent")
+        assertEquals(1, pair.walletCalls)
+        assertEquals(1, pair.sent)
+        tag("create").assertDoesNotExist()
+        compose.onNodeWithText("Recipient 2 · 0.000001 USDC").assertExists()
     }
 
     @Test fun contactsRejectHiddenNamesAndNeverChangeKeysThroughRename() {

@@ -123,6 +123,75 @@ class TransferProposalTest {
         assertTrue(tx.squadsInstructions == listOf("vault_transaction_create", "proposal_create"))
     }
 
+    private fun nextLine(n: Int, amountRaw: String = "1", setup: Boolean = false) = TransferLine(
+        SquadsPda.vault(transfer.multisig, n).pubkey, amountRaw, setup,
+    )
+
+    @Test
+    fun multiplePaymentsAreFrozenAndAnyChangedLineInvalidatesTheWholeReview() {
+        val editable = mutableListOf(nextLine(1, "2001000000"))
+        val proposal = transfer.copy(amountRaw = "1", additional = AdditionalPayments(editable))
+        editable.clear()
+        assertEquals("2001000001", proposal.totalRaw)
+        assertEquals(listOf(proposal.recipient, nextLine(1).recipient), proposal.destinations)
+        assertEquals(2, proposal.innerInstructions().size)
+        val envelope = TransferEnvelope(proposal, blockhash, 100)
+        val prepared = envelope.prepared()
+        assertEquals(listOf("vault_transaction_create", "proposal_create"), prepared.squadsInstructions)
+        assertContentEquals(proposal.transaction(blockhash).wire,
+            envelope.checkedWire(prepared, proposal.creator, proposal.intent()))
+        for (changed in listOf(nextLine(1, "2001000001"), nextLine(2, "2001000000"))) {
+            val altered = proposal.copy(additional = AdditionalPayments(listOf(changed)))
+            assertNotEquals(proposal.intent(), altered.intent())
+            assertNull(envelope.checkedWire(TransferEnvelope(altered, blockhash, 100).prepared(),
+                proposal.creator, proposal.intent()))
+        }
+    }
+
+    @Test
+    fun measureMaximumMemoAndFourNewRecipientAccountsInsideOnePacket() {
+        for (asset in listOf(TransferAsset.Sol, token, token.copy(program = CreateBuilder.TOKEN_2022_PROGRAM))) {
+            val setup = asset is TransferAsset.Token
+            val extra = AdditionalPayments((1..3).map { nextLine(it, setup = setup) })
+            val proposal = transfer.copy(amountRaw = "100000000", asset = asset, additional = extra,
+                memo = "m".repeat(TransferProposal.MAX_MEMO_BYTES))
+            val calls = proposal.innerInstructions()
+            assertEquals(if (setup) 8 else 4, calls.size)
+            assertEquals(4, proposal.destinations.distinct().size)
+            val outer = proposal.transaction(blockhash)
+            val inner = SolanaWire.v0(proposal.creator, blockhash, calls)
+            assertEquals(listOf(proposal.creator), outer.requiredSigners)
+            assertTrue(outer.wire.size <= 1232 && inner.wire.size <= 1232)
+            assertEquals("100000003", proposal.totalRaw)
+            println("PAYMENT_PACKET ${outer.wire.size} ${inner.wire.size}")
+            if (asset is TransferAsset.Token) {
+                proposal.payments.forEachIndexed { i, line ->
+                    assertEquals(asset.associatedAddress(line.recipient), calls[2 * i + 1].accounts[2].pubkey)
+                    assertEquals(line.recipient, calls[2 * i].accounts[2].pubkey)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun rejectExtraDuplicateOwnVaultOverflowsAndAliasedTokenAccounts() {
+        assertFailsWith<IllegalArgumentException> { AdditionalPayments(emptyList()) }
+        assertFailsWith<IllegalArgumentException> { AdditionalPayments((1..4).map { nextLine(it) }) }
+        assertFailsWith<IllegalArgumentException> { TransferLine(transfer.recipient, "0") }
+        assertFailsWith<IllegalArgumentException> { TransferLine(transfer.recipient, "01") }
+        fun extra(vararg items: TransferLine) = AdditionalPayments(items.toList())
+        val usdc = transfer.copy(asset = token)
+        for (key in listOf(transfer.recipient, transfer.vault, transfer.transactionAddress, usdc.destination,
+            usdc.source, token.mint)) {
+            assertFailsWith<IllegalArgumentException> { usdc.copy(additional = extra(TransferLine(key, "1"))) }
+        }
+        assertFailsWith<IllegalArgumentException> { transfer.copy(additional = extra(nextLine(1), nextLine(1))) }
+        assertFailsWith<IllegalArgumentException> { transfer.copy(additional = extra(nextLine(1, setup = true))) }
+        assertFailsWith<IllegalArgumentException> {
+            transfer.copy(amountRaw = "18446744073709551615", additional = extra(nextLine(1)))
+        }
+    }
+
     @Test
     fun invalidAmountsReservedKeysAndInvisibleMemosStopBeforeCompilation() {
         for (raw in listOf("0", "-1", "01", "1.0", "1e3", "18446744073709551616")) {

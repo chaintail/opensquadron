@@ -1,6 +1,8 @@
 package com.opensquadron.app.feature.proposals
 
 import com.opensquadron.app.feature.sign.SignRules
+import com.opensquadron.app.feature.sign.paymentReview
+import com.opensquadron.app.feature.sign.paymentUnit
 import com.opensquadron.app.ui.kit.Fmt
 import opensquadron.chaincore.model.*
 import java.time.Instant
@@ -10,7 +12,8 @@ import java.time.format.DateTimeFormatter
 internal fun ProposalView.kindLabel(): String = when (kind) {
     ProposalViewKind.V_config -> "Settings"
     ProposalViewKind.V_batch -> "Batch"
-    ProposalViewKind.V_vault -> when (SignRules.mainAction(actions)) {
+    ProposalViewKind.V_vault -> if ((paymentReview(actions)?.otherActions ?: 0) > 0) "Mixed actions"
+    else when (SignRules.mainAction(actions)) {
         is DecodedActionTransfer -> "Send"
         is DecodedActionSwap -> "Swap"
         is DecodedActionPerpOpen -> "Open position"
@@ -63,7 +66,7 @@ internal fun ProposalView.age(now: Long): String {
     return if (ms < 86_400_000L) Fmt.age(ms) else day(now)
 }
 
-internal fun AssetRef.unit() = symbol?.takeIf { it.isNotBlank() } ?: Fmt.shortKey(mint.value)
+internal fun AssetRef.unit() = paymentUnit()
 
 internal fun RiskCode.explain(): String = when (this) {
     RiskCode.V_VAULT_TAKEOVER -> "The vault could change hands"

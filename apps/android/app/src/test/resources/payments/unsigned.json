@@ -1,0 +1,138 @@
+{
+  "examples": {
+    "sol": {
+      "accounts": [
+        {
+          "address": "2G8of7MVKUrFsMTFS1vJjzk4DfmcPmyxMqj2h5inTJ25",
+          "dataB64": "4HR5ukShT+wxhRGyocgY/F5vJAy/IfoFGBr62SK1fd0t1NeZlJ5kfAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgA8AAAAAAAAAAAAAAAAAAAAAAAAAAD/AgAAAMlt/BHsgo1SCoUgEeSjukrtuUpTvCDmbGhBHeesc0nTB1j6iiuYZi5M5rXQIgMt7+4pvJ3IilA1pFdlqf955CfjBg==",
+          "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf"
+        }
+      ],
+      "asset": {
+        "decimals": 9,
+        "mint": "SOL"
+      },
+      "blockhash": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+      "creator": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "hash": "4cfad0ac2298815ec36ca2f99c616fda24c4bafbe1ebc6dfdd4631f5ceded833",
+      "index": "1",
+      "innerB64": "AQECBBRsxS4MinsfJHVMXC6a3buqUGyQoHrlTRWmrTfuTYD8Z1IFXCCz6dh0Zlbd9zhVUH+Hq22HUj5Mdqf6NglqmetY+oormGYuTOa10CIDLe/uKbydyIpQNaRXZan/eeQn4wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgMCAAEMAAIAAAABAAAAAAAAAAMCAAIMAAIAAABA1kR3AAAAAAA=",
+      "lines": [
+        {
+          "amount": "0.000000001",
+          "createsAccount": false,
+          "destination": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+          "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+          "source": "2NjMMS6Fov7AgdYeieXK7EGu5Vz2H3HGcLUUqsyEksgP"
+        },
+        {
+          "amount": "2.001",
+          "createsAccount": false,
+          "destination": "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58",
+          "recipient": "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58",
+          "source": "2NjMMS6Fov7AgdYeieXK7EGu5Vz2H3HGcLUUqsyEksgP"
+        }
+      ],
+      "memo": "Team · Q4",
+      "multisig": "2G8of7MVKUrFsMTFS1vJjzk4DfmcPmyxMqj2h5inTJ25",
+      "vaultIndex": 1
+    },
+    "spl": {
+      "accounts": [
+        {
+          "address": "2G8of7MVKUrFsMTFS1vJjzk4DfmcPmyxMqj2h5inTJ25",
+          "dataB64": "4HR5ukShT+wxhRGyocgY/F5vJAy/IfoFGBr62SK1fd0t1NeZlJ5kfAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgA8AAAAAAAAAAAAAAAAAAAAAAAAAAD/AgAAAMlt/BHsgo1SCoUgEeSjukrtuUpTvCDmbGhBHeesc0nTB1j6iiuYZi5M5rXQIgMt7+4pvJ3IilA1pFdlqf955CfjBg==",
+          "owner": "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf"
+        },
+        {
+          "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+          "dataB64": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==",
+          "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "address": "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg",
+          "dataB64": "xvp6877brTo9ZfNqq8l0MbG75MLS9uDkfKYCA0UvXWEUbMUuDIp7HyR1TFwumt27qlBskKB65U0Vpq037k2A/ID99tgCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "address": "6Dwuwdbjz2TcKMqnHiNMRD7DRekyPkBAsXDwaNSvu85F",
+          "dataB64": "xvp6877brTo9ZfNqq8l0MbG75MLS9uDkfKYCA0UvXWFY+oormGYuTOa10CIDLe/uKbydyIpQNaRXZan/eeQn4xQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "owner": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        }
+      ],
+      "asset": {
+        "decimals": 6,
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+      },
+      "blockhash": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+      "creator": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "hash": "58fdade8c4ff916e26a951e9c4abd39de939d4ff3a0ab5215eeb19af7819775f",
+      "index": "1",
+      "innerB64": "AQEDCRRsxS4MinsfJHVMXC6a3buqUGyQoHrlTRWmrTfuTYD8pE6m8rrPvwd4hRNztRqOh7QmFFjX/ZOHHJzaeQ8OGyY7bbzCon9EXTMuGQ5nSnBxeOKYCZ9w/QnHVoQcFQosr02bfpMaEnEhVZ+y8ORi4cqcecH/JsawYKw90ZdSsqHCjJclj04kifG7PRApFI4NgwtaE5na/xCEBI572Nvp+FlnUgVcILPp2HRmVt33OFVQf4erbYdSPkx2p/o2CWqZ68b6evO+2606PWXzaqvJdDGxu+TC0vbg5HymAgNFL11hAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG3fbh12Whk9nL4UbO63msHLSF7V9bN5E6jPWFfv8AqQMEBgABBQYHCAEAAQgEAgYBAAoADADh9QUAAAAABggEAgYDAAoADAEAAAAAAAAABgA=",
+      "lines": [
+        {
+          "amount": "100",
+          "createsAccount": true,
+          "destination": "C4PRXFV6Gf5mytVZb6RoeLsG8CjcFWzR2EJ3dvwPTUJH",
+          "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+          "source": "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg"
+        },
+        {
+          "amount": "0.000001",
+          "createsAccount": false,
+          "destination": "6Dwuwdbjz2TcKMqnHiNMRD7DRekyPkBAsXDwaNSvu85F",
+          "recipient": "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58",
+          "source": "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg"
+        }
+      ],
+      "memo": "Team · Q4",
+      "multisig": "2G8of7MVKUrFsMTFS1vJjzk4DfmcPmyxMqj2h5inTJ25",
+      "vaultIndex": 1
+    },
+    "spl-new": {
+      "asset": {
+        "decimals": 6,
+        "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+      },
+      "blockhash": "4wBqpZM9xaSheZzJSMawUKKwhdpChKbZ5eu5ky4Vigw",
+      "creator": "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+      "hash": "6ecd414768120f12b2d68769566f88f2ae7c444f213f56a98a28c91a039949b3",
+      "index": "1",
+      "innerB64": "AQEFDhRsxS4MinsfJHVMXC6a3buqUGyQoHrlTRWmrTfuTYD8pE6m8rrPvwd4hRNztRqOh7QmFFjX/ZOHHJzaeQ8OGyY7bbzCon9EXTMuGQ5nSnBxeOKYCZ9w/QnHVoQcFQosr4Te2/LWjBoQFh/i0Io132ah/G6zNF+9AOX94vkjkP8odTk0hzFpaP9FvwtRdt1Fkx+WdB5Mbhb0yw5LFMkjhMWIibCG7XQtKTP8Hz5j4YKQ1lZd+2LxDMvSum2w2zkr8oyXJY9OJInxuz0QKRSODYMLWhOZ2v8QhASOe9jb6fhZZ1IFXCCz6dh0Zlbd9zhVUH+Hq22HUj5Mdqf6NglqmevG+nrzvtutOj1l82qryXQxsbvkwtL24OR8pgIDRS9dYQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKnhpdoZb/WOio/9523on+cIgtV1xP8BP3gQANHZ9HvuG4kZMNaNhs6BDE/+eKOgho8PtQHAubb9AcwBQH0O7Ve4+ajStt36CMfkR20zrdfkOdEt+US6mlFN8nxt4jueFNgIBgYAAQcICQoBAAEKBAIIAQAKAAxAQg8AAAAAAAYGBgADCwgJCgEAAQoEAggDAAoADICEHgAAAAAABgYGAAQMCAkKAQABCgQCCAQACgAMwMYtAAAAAAAGBgYABQ0ICQoBAAEKBAIIBQAKAAwACT0AAAAAAAYA",
+      "lines": [
+        {
+          "amount": "1",
+          "createsAccount": true,
+          "destination": "C4PRXFV6Gf5mytVZb6RoeLsG8CjcFWzR2EJ3dvwPTUJH",
+          "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+          "source": "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg"
+        },
+        {
+          "amount": "2",
+          "createsAccount": true,
+          "destination": "9wfv1KVULuUNFbxtqj5RgFsHpMN13QoMdKuo7D7xczVd",
+          "recipient": "GBqQuz79reG49DWR474E8edCgR3vCvG4MEVUv9TukFBg",
+          "source": "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg"
+        },
+        {
+          "amount": "3",
+          "createsAccount": true,
+          "destination": "8tbJ1K6tcFvB2cwZvGwNRSG9BYxUw8to8aJBSqB8sdjr",
+          "recipient": "AEB8ju1a6KBTtLenw8G4EMJbsy5RcoYEoZbrJhMKaX6P",
+          "source": "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg"
+        },
+        {
+          "amount": "4",
+          "createsAccount": true,
+          "destination": "ABzDmtLqwfEHNtDQxdgToUc8yVwF2G3xTcsLva1EJne5",
+          "recipient": "HoZpqTizMcgrkgCDaYqwYgep8NTVXWu2H2UeuPiyvHHH",
+          "source": "4zz7B3AhfCsejj53f77Muq3BHQ9dUcGW7fyfWTB6iiXg"
+        }
+      ],
+      "memo": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "multisig": "2G8of7MVKUrFsMTFS1vJjzk4DfmcPmyxMqj2h5inTJ25",
+      "vaultIndex": 1
+    }
+  },
+  "sdkFixtureSha256": "e3f327ef30ac2ae276d31b8f04cf24be9674bf4b34616e701c19174b89af20cf"
+}

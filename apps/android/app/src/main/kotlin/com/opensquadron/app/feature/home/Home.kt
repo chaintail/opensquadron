@@ -24,6 +24,8 @@ import com.opensquadron.app.feature.assets.BalanceRead
 import com.opensquadron.app.feature.assets.Holding
 import com.opensquadron.app.feature.links.AppLink
 import com.opensquadron.app.feature.links.AppLinks
+import com.opensquadron.app.feature.sign.SignRules
+import com.opensquadron.app.feature.sign.paymentReview
 import com.opensquadron.app.feature.squadrons.Heading
 import com.opensquadron.app.feature.squadrons.Message
 import com.opensquadron.app.feature.squadrons.NavRow
@@ -44,7 +46,9 @@ import com.opensquadron.app.ui.kit.TagTone
 import com.opensquadron.app.ui.kit.ToneTag
 import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.FindingVerdict
+import opensquadron.chaincore.model.ProposalStatus
 import opensquadron.chaincore.model.ProposalView
+import opensquadron.chaincore.model.ProposalViewKind
 import opensquadron.chaincore.model.Severity
 import opensquadron.chaincore.model.SquadronOverview
 
@@ -214,12 +218,14 @@ private fun ProposalSummary(proposal: ProposalView, priority: Attention, route: 
     val index = proposal.index.value
     var details by remember(index) { mutableStateOf(false) }
     val status = proposal.status.name.removePrefix("V_").replaceFirstChar { it.uppercase() }
+    val payments = remember(proposal) { paymentReview(proposal.actions) }
+    val liveApproval = proposal.status == ProposalStatus.V_approved && proposal.kind != ProposalViewKind.V_config
     val label = when (priority) {
         Attention.Vote -> "Review vote"
         Attention.Execute -> "Review execution"
         Attention.Waiting -> "Waiting for unlock"
         Attention.Voted -> "Vote recorded"
-        Attention.Watch -> if (proposal.stale) "Stale" else status
+        Attention.Watch -> if (proposal.stale && !liveApproval) "Stale" else status
     }
     val tone = when {
         proposal.stale || proposal.flags.any { it.severity == Severity.V_danger } -> TagTone.Stop
@@ -236,12 +242,23 @@ private fun ProposalSummary(proposal: ProposalView, priority: Attention, route: 
             Text("#$index", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
             ToneTag(tone, label)
         }
+        payments?.heading?.let { heading ->
+            Text(heading, style = MaterialTheme.typography.titleMedium)
+            SignRules.amountOf(proposal.actions)?.let { Note("$it total") }
+            if (payments.needsCare) Note(payments.notes.first())
+        }
         Note("$target · ${proposal.approved.size} of ${proposal.threshold} approvals")
+        if (liveApproval && proposal.stale) Note("Approved under earlier settings. This can still execute.")
+        if (liveApproval && proposal.cancelled.isNotEmpty()) Note("A vote to cancel does not pause execution.")
         if (proposal.flags.isNotEmpty()) {
             Text("Review ${proposal.flags.size} risk " + if (proposal.flags.size == 1) "flag" else "flags")
         }
         if (details) {
-            Note("$status · ${proposal.rejected.size} rejected · ${proposal.cancelled.size} cancelled")
+            Note("$status · ${proposal.rejected.size} rejected · ${proposal.cancelled.size} votes to cancel")
+            payments?.lines?.forEachIndexed { i, line ->
+                Note("${i + 1}. ${line.amount.value} ${line.asset.symbol} to account")
+                com.opensquadron.app.ui.kit.KeyText(line.to.value, full = true)
+            }
             Note("Created by ${Fmt.shortKey(proposal.creator.value)}")
             proposal.memo?.let { Note("Memo · ${readableLabel(it, 120)}") }
             proposal.flags.forEach { flag -> Note(flag.code.name.removePrefix("V_").replace('_', ' ')) }

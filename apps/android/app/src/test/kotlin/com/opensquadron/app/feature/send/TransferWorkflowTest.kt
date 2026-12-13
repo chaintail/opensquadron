@@ -51,7 +51,7 @@ class TransferWorkflowTest {
 
     @Test fun solAndTokenUseExactProposalAndSimulationBeforeRelease() = runBlocking<Unit> {
         for (asset in listOf(TransferAsset.Sol, usdc, usdc.copy(createRecipientAccount = false),
-            usdc.copy(program = Programs.TOKEN_2022))) {
+            usdc.copy(mint = BLOCK, program = Programs.TOKEN_2022))) {
             val f = TransferFixture(asset, memo = "July invoice")
             val workflow = f.workflow()
             val review = workflow.preview(f.draft, 0)

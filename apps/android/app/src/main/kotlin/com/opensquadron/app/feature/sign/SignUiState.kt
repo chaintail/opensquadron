@@ -11,7 +11,6 @@ import opensquadron.chaincore.model.DecodedActionPerpClose
 import opensquadron.chaincore.model.DecodedActionPerpCollateral
 import opensquadron.chaincore.model.DecodedActionPerpOpen
 import opensquadron.chaincore.model.DecodedActionSwap
-import opensquadron.chaincore.model.DecodedActionTransfer
 import opensquadron.chaincore.model.DecodedActionUnknown
 import opensquadron.chaincore.model.PreparedTxPurpose
 import opensquadron.chaincore.model.ProposalStatus
@@ -680,6 +679,7 @@ object SignRules {
         projection: ProposalView? = null,
     ): Boolean {
         if (action == SignFlowAction.Reject || action == SignFlowAction.Cancel) return false
+        if (paymentReview(snapshot.proposal.actions)?.needsCare == true) return true
         val combinedFlags = mergedFlags(snapshot.proposal.flags, projection?.flags)
         if (combinedFlags.any { it.severity == Severity.V_danger || it.code == RiskCode.V_AGENT_CONFIG_PROPOSAL }) {
             return true
@@ -706,9 +706,10 @@ object SignRules {
         actions.firstOrNull { it.kind !in SETUP_KINDS } ?: actions.firstOrNull()
 
     fun summaryOf(actions: List<DecodedAction>, renderer: WordingRenderer = WordingRenderer()): String {
+        paymentReview(actions)?.heading?.let { return it }
         val main = mainAction(actions) ?: return "No actions"
         val more = actions.count { it !== main && it.kind !in QUIET_KINDS }
-        val title = renderer.describe(main).title
+        val title = renderer.describe(main.forDisplay()).title
         return if (more == 0) title else "$title, and $more more ${if (more == 1) "action" else "actions"}"
     }
 
@@ -730,9 +731,13 @@ object SignRules {
     }
 
     fun amountOf(actions: List<DecodedAction>): String? {
+        val payments = paymentReview(actions)
+        if (payments != null) {
+            val total = payments.totalExact ?: return null
+            return formatAssetAmount(total, payments.lines.first().asset)
+        }
         val main = mainAction(actions) ?: return null
         return when (main) {
-            is DecodedActionTransfer -> formatAssetAmount(main.amount.value, main.asset)
             is DecodedActionSwap -> formatAssetAmount(main.sellAmount.value, main.sell)
             is DecodedActionPerpOpen -> formatPerpAmount(main.market, main.side, main.sizeBase?.value, main.sizeUsd?.value)
             is DecodedActionPerpClose -> formatPerpAmount(main.market, main.side, main.sizeBase?.value, main.sizeUsd?.value)
@@ -749,7 +754,10 @@ object SignRules {
         renderer: WordingRenderer = WordingRenderer(),
     ): DecodedProposalSummary {
         val view = snapshot.proposal
-        val renderedActions = view.actions.map { action -> RenderedAction(action, renderer.describe(action)) }
+        val renderedActions = view.actions.map { original ->
+            val action = original.forDisplay()
+            RenderedAction(action, renderer.describe(action))
+        }
         val executableAt = view.executableAt
         val executableAtLocalMs = if (view.status == ProposalStatus.V_approved && executableAt != null) {
             snapshot.localTimeFor(executableAt)

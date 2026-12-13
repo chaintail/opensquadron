@@ -4,13 +4,17 @@ import android.content.Context
 import com.opensquadron.app.wallet.SOLANA_MAINNET
 import java.math.BigInteger
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import opensquadron.chaincore.model.Sig
 import opensquadron.chaincore.rpc.Base58
+import opensquadron.chaincore.tx.create.AdditionalPayments
 import opensquadron.chaincore.tx.create.TransferAsset
+import opensquadron.chaincore.tx.create.TransferLine
 import opensquadron.chaincore.tx.create.TransferProposal
 
 /**
@@ -46,6 +50,16 @@ internal data class PendingTransfer(
                 put("decimals", asset.decimals)
                 put("create", asset.createRecipientAccount)
             }
+            // Leave the original single-recipient receipt byte-for-byte compatible.
+            proposal.additional?.let { more ->
+                put("additional", buildJsonArray {
+                    for (line in more.lines) add(buildJsonObject {
+                        put("recipient", line.recipient)
+                        put("amount", line.amountRaw)
+                        put("create", line.createRecipientAccount)
+                    })
+                })
+            }
             put("expires", expires)
             put("minSlot", minSlot)
             put("fee", cost.fee.toString())
@@ -64,9 +78,15 @@ internal data class PendingTransfer(
             require(field("cluster") == SOLANA_MAINNET && field("multisig") == multisig)
             val asset = if ("mint" in row) TransferAsset.Token(field("mint"), field("decimals").toInt(),
                 field("program"), field("create").toBooleanStrict()) else TransferAsset.Sol
+            val additional = row["additional"]?.jsonArray?.map { value ->
+                val line = value.jsonObject
+                TransferLine(line.getValue("recipient").jsonPrimitive.content,
+                    line.getValue("amount").jsonPrimitive.content,
+                    line.getValue("create").jsonPrimitive.content.toBooleanStrict())
+            }?.let(::AdditionalPayments)
             val record = PendingTransfer(
                 TransferProposal(multisig, field("index"), field("vault").toInt(), field("creator"), field("recipient"),
-                    asset, field("amount")),
+                    asset, field("amount"), additional = additional),
                 field("expires").toLong(), field("minSlot").toLong(),
                 ProposalCost(BigInteger(field("fee")), BigInteger(field("rent")), BigInteger(field("tokenRent"))),
                 row["signature"]?.let { Sig(it.jsonPrimitive.content) },
