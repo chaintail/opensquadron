@@ -60,7 +60,17 @@ node tools/gates/mcp1/hosted.mjs "$RELEASE_DIRECTORY" "$MANIFEST_SHA256"
 
 The check reads the address from **AI apps** in the built web client. The MCP TypeScript SDK discovers the local API, registers a public client and requests Read using Streamable HTTP, OAuth and PKCE. A disposable Wallet Standard identity signs only exact local sign-in messages. The test uses a one-run TLS certificate, a separate callback origin and in-memory SQLite. RPC, membership, balances and decoded history are synthetic. There is no broadcast step.
 
-The check covers wallet refusal, cancellation during signing, the read grant, permission limits and recovery. It fetches both card resources over MCP and checks the rendered amounts, status, approval count and links inside sandboxed iframes. It also checks the web member session, OAuth renewal and deliberate removal with a controlled clock. Shared evidence should contain only the check names, build digest and result. Keep browser traces off.
+The check covers wallet refusal, cancellation during sign-in, the Read grant, permission limits and recovery. It fetches the treasury, proposal and draft cards over MCP and checks amounts, status and links inside sandboxed iframes at 320, 390 and 640 pixels.
+
+With Read, the hosted client may ask for a draft. Follow the review link from the card in the local web app.
+
+- A transfer opens with the exact amount, destination, vault and memo. Choosing **Use these details** copies the fields into Send. The check inspects the unsigned transfer and proposal simulations against the local bank. It stops at the hold button.
+- A swap opens with the requested slippage limit. The check covers 0.45%, 0% and the 0.50% default. Only an explicit choice to use the details starts the quote request. The local interceptor verifies its terms and refuses it. This does not test a live market or an executable route.
+- Leaving the squadron or using another wallet prevents a new transfer proposal. The check verifies unsupported memos and slippage limits are refused without returning a draft.
+
+The check also covers member-session expiry, OAuth renewal and removal using a controlled clock. **Remove** ends access to private reads and new drafts. A link already shared contains the proposed terms and can still preview them until its original five-minute deadline. Removing access cannot erase copies. A link is editable and grants no authority. Verify the terms and current membership in the app before proceeding.
+
+Keep traces off and leave raw links, tokens, wallet messages and private values out of shared evidence. The test requires zero transaction prompts and zero submissions.
 
 ChatGPT workspace access, public HTTPS routing, real wallet prompts and card rendering inside ChatGPT still need the interactive checklist above.
 

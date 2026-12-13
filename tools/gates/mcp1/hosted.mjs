@@ -9,6 +9,7 @@ import { ProposalCardSchema, TreasuryCardSchema, TOOL_NAMES } from '@opensquadro
 import { loopback, multisig, index } from './loopback.mjs';
 import { consentPage, identity, layout, manage, openMember, privateStorage, restrictBrowser } from './browser.mjs';
 import { renderCard } from './card.mjs';
+import { afterRemoval, beforeRemoval, drafts } from './drafts.mjs';
 
 let phase = 'setup';
 function pass(label) { console.log('ok', label); }
@@ -208,6 +209,8 @@ async function check(browser, fixture, who) {
   const app = await approve(page, fixture, who, remote);
   try {
     await results(browser, app, fixture, remote);
+    const env = { app, browser, context, fixture, remote, stats, who, pass, stage: label => { phase = label; } };
+    await drafts(env);
     phase = 'member login';
     await manage(web, fixture, remote.id, who, stats, 'sign-out');
     assert.equal(fixture.grants(), 1);
@@ -227,11 +230,14 @@ async function check(browser, fixture, who) {
     assert.ok(remote.tokens.access_token !== first.access_token && remote.tokens.refresh_token !== first.refresh_token);
     assert.equal(remote.tokens.scope, 'read');
     pass('expired 15-minute access token refreshes through the SDK with rotated credentials and unchanged scope');
+    phase = 'draft immediately before removal';
+    const shared = await beforeRemoval(env);
     phase = 'disconnect';
     await manage(web, fixture, remote.id, who, stats, 'remove');
     assert.equal(stats.tokens.size, 3);
     assert.equal(who.proofs.length, 4);
     pass('fresh member session, short press retained access, deliberate keyboard removal, web sign-out');
+    await afterRemoval(env, shared);
     phase = 'reconnect';
     const next = await remote.start();
     assert.deepEqual(fixture.exchanges.slice(2), [['refresh_token', 400]]);
@@ -256,8 +262,11 @@ async function check(browser, fixture, who) {
     const privateValues = [...remote.secrets, ...stats.tokens, ...who.proofs];
     for (const tab of [web, page]) await privateStorage(tab, privateValues);
     assert.equal(stats.rejected, 0);
+    assert.equal(who.attempts.transaction, 0);
+    fixture.chain.unchanged();
+    pass('zero wallet transaction requests, zero submissions, no change to either balance or the proposal counter');
     pass('no credential or proof in browser storage or active URLs, no external connections or page errors');
-  } finally { await app.close(); }
+  } finally { await app.close(); await context.close(); }
 }
 
 const [path, digest] = process.argv.slice(2);
@@ -276,7 +285,7 @@ try {
   });
 } catch (error) {
   // Raw assertion output and browser logs can include OAuth URLs, codes or proofs.
-  const lines = error.stack?.match(/(?:hosted|browser|card|loopback)\.mjs:\d+:\d+/g) ?? [];
+  const lines = error.stack?.match(/(?:hosted|browser|card|loopback|drafts|ledger)\.mjs:\d+:\d+/g) ?? [];
   console.error('not ok', phase, error.name, ...lines);
   process.exitCode = 1;
 }

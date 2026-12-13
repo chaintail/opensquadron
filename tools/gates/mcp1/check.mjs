@@ -47,6 +47,11 @@ async function check(transport, publicSquadron) {
       const proposal = ProposalCardSchema.parse(await read('analyze_proposal', { multisig, index: '6' }));
       assert.equal(proposal.index, '6');
       await read('simulate_hedge', { multisig, symbol: 'SOL', targetHedgePct: '36.4' });
+      const denied = await client.callTool({ name: 'draft_transfer',
+        arguments: { multisig, mint: 'SOL', amount: '0.125000001', to: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU' } });
+      assert.ok(denied.isError && !denied.structuredContent && !denied._meta);
+      assert.match(JSON.stringify(denied.content), /read-only/);
+      console.log('ok offline draft refused without an actionable link');
     }
     return { tools: tools.length, modelVisible: visible.length, observedAt: card.observedAt, treasuryHash: digest(card), card };
   } finally { await client.close(); }
