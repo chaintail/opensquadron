@@ -8,7 +8,7 @@
  * value for a field in place and ends in a member's message signature (sign.tsx).
  */
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { UnixMs } from "@opensquadron/contracts";
 import type { Policy as PolicyDoc, PolicyEvaluation } from "@opensquadron/contracts/agentic";
@@ -110,22 +110,27 @@ function AssetPrice({ held, price, now }: { held: Held; price: unknown; now: Uni
   return <PriceRow now={at} line={priceLine(held, price, pools.isError ? [] : pools.data ?? [], at)} />;
 }
 
-function PricesUsed({ held, loading, now }: { held: Held[]; loading: boolean; now: UnixMs }) {
+function PricesUsed({ held, loading, pending, failed, now }: {
+  held: Held[]; loading: boolean; pending: boolean; failed: boolean; now: UnixMs;
+}) {
   const prices = usePrices({ mints: held.map((h) => h.mint) }, { enabled: held.length > 0 });
-  const wait = loading || (held.length > 0 && prices.isPending);
+  const paused = held.length > 0 && prices.fetchStatus === "paused";
+  const wait = loading || pending || (held.length > 0 && prices.isPending && !paused);
   return (
-    <div className={wait ? "pl-prices is-skel" : "pl-prices"} data-testid="s23-prices" aria-busy={wait || undefined}>
+    <div className={wait ? "pl-prices is-skel" : "pl-prices"} data-testid="s23-prices">
       <h3 className="os-t-placard pl-prices__head">{W.pricesUsed}</h3>
-      <ul className="pl-prices__list">
+      {wait && !loading ? <span className="os-sr" role="status">{W.loadingPrices}</span> : null}
+      {(failed || paused) && !wait ? <p className="os-t-caption">{W.holdingsUnavailable}</p> : null}
+      <ul className="pl-prices__list" aria-label={W.pricesUsed} aria-busy={(wait && !loading) || undefined}>
         {wait
           ? [0, 1].map((i) => (
-              <li className="pl-price" key={i}>
+              <li className="pl-price" key={i} aria-hidden="true">
                 <span className="pl-price__head">
-                  <span className="os-t-label pl-sk">SOL</span>
-                  <span className="os-t-body pl-sk">$000.00</span>
-                  <span className="os-src pl-sk">Coingecko 12 s</span>
+                  <span className="os-t-label pl-sk">&nbsp;</span>
+                  <span className="os-t-body pl-sk">&nbsp;</span>
+                  <span className="os-src pl-sk">&nbsp;</span>
                 </span>
-                <span className="pl-price__pool os-t-caption pl-sk">Pool $4,210,000</span>
+                <span className="pl-price__pool os-t-caption pl-sk">&nbsp;</span>
               </li>
             ))
           : held.map((h) => <AssetPrice key={h.mint} held={h} now={now}
@@ -157,7 +162,9 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
   const overviewQ = useOverview({ multisig });
   const snapshot = squadronQ.data;
   const policyQ = usePolicyState(service, multisig, snapshot);
-  const state = policyQ.isSuccess && !squadronQ.isError ? policyQ.data : undefined;
+  const paused = squadronQ.fetchStatus === "paused" || policyQ.fetchStatus === "paused" ||
+    (!!policyQ.data?.active && riskQ.fetchStatus === "paused");
+  const state = policyQ.isSuccess && !squadronQ.isError && !paused ? policyQ.data : undefined;
   const policy = state?.active ?? undefined;
   const pending = state?.pending;
   const key = identity.mode === "wallet" ? identity.key : null;
@@ -187,10 +194,12 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
   const labels = useMemo(() => displayAssets(overviewQ.data?.balances ?? []), [overviewQ.data]);
   const assets = useMemo(() => Object.fromEntries([...labels].filter(([, a]) => a.decimals >= 0)), [labels]);
   const empty = state?.active === null;
-  const failed = policyQ.isError || squadronQ.isError || (!!policy && !evals && !riskQ.isPending);
+  const failed = paused || policyQ.isError || squadronQ.isError || (!!policy && !evals && !riskQ.isPending);
   const loading = !failed && (!state || (!empty && !evals));
   const skeleton = loading;
   const retry = () => {
+    // Retry replaces its button. Move focus before that change, never after an async read.
+    if (failed) root.current?.querySelector("h1")?.focus();
     if (snapshot) void policyQ.refetch();
     for (const q of [squadronQ, riskQ, overviewQ]) if (q.isError) void q.refetch();
   };
@@ -290,15 +299,34 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
+  // Keep the status outside the busy region and the heading mounted through retries.
+  const screen = (body: ReactNode, controls?: ReactNode) => <>
+    {skeleton ? <span role="status" className="os-sr">{W.loading}</span> : null}
+    <div className="s23" data-testid="s23" role="region" aria-label={W.title}
+      data-mode={editing ? "edit" : "view"} ref={root} aria-busy={skeleton || undefined}>
+      <KitStyles />
+      <header className="pl-head">
+        <h1 className="os-t-title pl-title" tabIndex={-1}>{W.title}</h1>
+        {!failed && policy ? (
+          <span className="pl-head__version os-t-mono" data-testid="s23-version">
+            {W.versionShort(policy.version)}
+          </span>
+        ) : skeleton ? (
+          <span className="pl-head__version os-t-mono pl-sk" aria-hidden="true">&nbsp;&nbsp;</span>
+        ) : null}
+        {controls}
+      </header>
+      {body}
+    </div>
+  </>;
+
   if (failed) {
     const problem = policyQ.error;
-    const fallback = problem instanceof PolicyUnavailable ? (problem.notOffered ? W.notOffered : W.unavailable)
+    const fallback = paused ? W.offline : problem instanceof PolicyUnavailable ? (problem.notOffered ? W.notOffered : W.unavailable)
       : problem instanceof PolicyProblem ? problem.message : W.readError;
     const setup = squadronQ.isError && !service.pair.ok ? "rpc"
       : policyQ.isError && !service.configured ? "server" : undefined;
-    return <div className="s23" data-testid="s23">
-      <KitStyles />
-      <header className="pl-head"><h1 className="os-t-title pl-title">{W.title}</h1></header>
+    return screen(<>
       <ErrorRow onRetry={retry} fallback={fallback} setup={setup} />
       {!state && policyQ.data?.active && riskQ.data && snapshot ? (
         <Group title={"Last verified rules · v" + policyQ.data.active.version} testId="s23-previous">
@@ -308,7 +336,7 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
       ) : null}
       {state && pending ? <PendingCard pending={pending} active={state.active} now={now} wallet={key} suspended={suspended} /> : null}
       {policy && version ? <><VersionCard model={version} /><RuleComparison body={policy} previous={null} /></> : null}
-    </div>;
+    </>);
   }
 
   const reviewButton = eligible ? (
@@ -338,24 +366,7 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
   const dockStyle = { "--pl-lift": `${lift}px` } as CSSProperties;
   const showDock = !desktop && actions !== null && !skeleton;
 
-  return (
-    <div className="s23" data-testid="s23" data-mode={editing ? "edit" : "view"} ref={root} aria-busy={skeleton || undefined}>
-      <KitStyles />
-      <header className="pl-head">
-        <h1 className="os-t-title pl-title">{W.title}</h1>
-        {policy ? (
-          <span className="pl-head__version os-t-mono" data-testid="s23-version">
-            {W.versionShort(policy.version)}
-          </span>
-        ) : skeleton ? (
-          <span className="pl-head__version os-t-mono pl-sk">v0</span>
-        ) : null}
-        <div className="pl-head__actions">
-          {exportButton}
-          {desktop ? actions : null}
-        </div>
-      </header>
-
+  return screen(<>
       {why ? <WhyNoEdit text={why.text} action={why.action} /> : null}
       {suspended ? <ErrorRow onRetry={retry} fallback={status?.state === "waitingForSignatures"
         ? "This version is suspended. The current threshold requires a new policy."
@@ -386,7 +397,7 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
       {!empty ? (
         <>
           <Summary breaches={breaches} checkedAt={skeleton ? null : checkedAt} loading={skeleton} {...(breaches > 0 && !skeleton ? { onJump: jump } : {})} />
-          <div className={skeleton ? "pl-grid is-skel" : "pl-grid"}>
+          <div className={skeleton ? "pl-grid is-skel" : "pl-grid"} aria-hidden={skeleton || undefined} inert={skeleton}>
             <div className="pl-main">
               <Group title={W.groupPolicy} testId="s23-group-policy">
                 <ul className="os-card pl-rules">
@@ -396,7 +407,8 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
                     rows.map((r) => <RuleRowView key={r.key} row={r} changed={changed.has(r.key)} />)
                   )}
                 </ul>
-                <PricesUsed held={held} loading={skeleton} now={now} />
+                <PricesUsed held={held} loading={skeleton} pending={overviewQ.isPending && overviewQ.fetchStatus !== "paused"}
+                  failed={overviewQ.isError || overviewQ.fetchStatus === "paused"} now={now} />
                 <Attribution />
               </Group>
               <Group title={W.groupOnChain} testId="s23-group-onchain">
@@ -435,6 +447,8 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
         />
       ) : null}
       {toast ? <Toast text={toast} onGone={() => setToast(null)} /> : null}
-    </div>
-  );
+  </>, <div className="pl-head__actions">
+    {exportButton}
+    {desktop ? actions : null}
+  </div>);
 }

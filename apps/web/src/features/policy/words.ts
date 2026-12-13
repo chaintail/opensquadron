@@ -12,6 +12,10 @@ export const ATTRIBUTION = {
 
 export const W = {
   title: "Policy",
+  loading: "Loading policy rules…",
+  offline: "Offline. Reconnect to check the policy.",
+  loadingPrices: "Loading prices…",
+  holdingsUnavailable: "Couldn’t refresh the assets used for pricing.",
   edit: "Edit policy",
   export: "Export JSON",
   cancel: "Cancel",

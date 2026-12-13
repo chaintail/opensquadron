@@ -645,6 +645,11 @@
 }
 
 /* ---------- skeleton: the real parts with their words hidden ---------- */
+.pl-prices.is-skel .pl-price__head > :first-child { width: 3ch; }
+.pl-prices.is-skel .pl-price__head > :nth-child(2) { width: 7ch; }
+.pl-prices.is-skel .pl-price__head > :last-child { width: 12ch; }
+.pl-prices.is-skel .pl-price__pool { width: 14ch; }
+.pl-prices.is-skel .pl-sk,
 .s23[aria-busy="true"] :is(.pl-sk, .pl-rule__name, .pl-rule__cur, .pl-rule__lim, .pl-summary__text, .pl-summary__at, .pl-version h2, .pl-version__list dd, .pl-price__head > *, .pl-price__pool, .pl-prices .os-src) {
   color: transparent !important;
   background: var(--color-surface-sunken);
