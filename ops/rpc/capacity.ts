@@ -58,6 +58,8 @@ const suites = {
   "temporary-8": ["prices"],
   "delayed-8": ["prices"],
   "lag-8": ["behind", "aligned"],
+  "stop-1001": ["firstPage", "stopped", "restarted"],
+  "restart-1001": ["opened", "idleRead", "refused", "retried", "interrupted", "returned", "resumed"],
   "revisit-1001": ["direct", "initial", "recent", "reused", "reloaded", "reread", "later", "laterRead",
     "explicit", "changed", "changedRead", "expired", "expiredRead", "group", "groupRead"],
   "noindex-1001": ["unindexed", "earlier"],
@@ -141,7 +143,8 @@ export function report(dir: string, pin: string, files: number) {
       const window = summarize(rows.slice(0, 6));
       assert.ok(window.http <= data.rateLimitMax && !total.withheld && rows[5]!.ms < data.rateLimitWindowMs);
       for (const i of [3, 7]) {
-        assert.equal(rows[i]!.transactions + rows[i]!.secondaryTransactions, 0);
+        const r = rows[i]!;
+        assert.equal(r.primary + r.auxiliary + r.secondary + r.prices, 0);
       }
       for (const i of [8, 10, 12, 14]) assert.ok(rows[i]!.transactions >= 950 && rows[i]!.secondaryTransactions >= 950);
       results[key] = {
@@ -151,6 +154,26 @@ export function report(dir: string, pin: string, files: number) {
         laterReturn: summarize([rows[6]!]), laterFull: summarize([rows[7]!]),
         explicit: summarize([rows[8]!]), changed: summarize(rows.slice(9, 11)),
         expired: summarize(rows.slice(11, 13)), group: summarize(rows.slice(13)),
+      };
+    } else if (scenario === "stop") {
+      const [first, stopped, restarted] = rows as [Phase, Phase, Phase];
+      assert.ok(!total.withheld && stopped.secondaryTransactions > 0 && stopped.secondaryTransactions < data.size);
+      assert.ok(restarted.transactions >= 950 && restarted.secondaryTransactions >= 950);
+      results[key] = {
+        opened: summarize([first]), stopped: summarize([stopped]), beforeStop: stopped.secondaryTransactions,
+        restarted: summarize([restarted]),
+      };
+    } else if (scenario === "restart") {
+      const [opened, idle, failed, retried, interrupted, returned, resumed] = rows as
+        [Phase, Phase, Phase, Phase, Phase, Phase, Phase];
+      assert.ok(!total.withheld && failed.lagged > 0 && !failed.secondaryTransactions);
+      assert.ok(idle.ms - opened.ms > 60_000 && retried.ms - failed.ms > 60_000);
+      for (const row of [idle, retried, resumed]) assert.ok(row.transactions >= 950 && row.secondaryTransactions >= 950);
+      assert.ok(interrupted.transactions > 0 && interrupted.secondaryTransactions > 0 &&
+        interrupted.secondaryTransactions < data.size && returned.transactions);
+      results[key] = {
+        idle: summarize([idle]), refused: summarize([failed]), lagged: failed.lagged,
+        retried: summarize([retried]), interrupted: summarize([interrupted]), resumed: summarize([returned, resumed]),
       };
     } else if (scenario === "lag") {
       assert.ok(rows[0]!.lagged >= 2 && rows[1]!.lagged === 0);
