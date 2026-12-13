@@ -28,7 +28,7 @@ import { policyKey, usePolicyState, useRunHash, useService } from "./usePolicy.t
 import type { Service } from "./usePolicy.ts";
 import { DEFAULT_POLICY, bodyOf, breachCount, draftFrom, exportName, exportText, memberLabel, onChainRows, policyRows, validateDraft } from "./model.ts";
 import type { Draft, RuleRow } from "./model.ts";
-import { Attribution, ErrorRow, Group, PriceRow, RuleRowView, Summary, Toast, VersionCard, WhyNoEdit } from "./parts.tsx";
+import { Attribution, ErrorRow, SetupLink, Group, PriceRow, RuleRowView, Summary, Toast, VersionCard, WhyNoEdit } from "./parts.tsx";
 import type { VersionModel } from "./parts.tsx";
 import { EditRows } from "./EditRows.tsx";
 import { SignSheet } from "./sign.tsx";
@@ -294,10 +294,12 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
     const problem = policyQ.error;
     const fallback = problem instanceof PolicyUnavailable ? (problem.notOffered ? W.notOffered : W.unavailable)
       : problem instanceof PolicyProblem ? problem.message : W.readError;
+    const setup = squadronQ.isError && !service.pair.ok ? "rpc"
+      : policyQ.isError && !service.configured ? "server" : undefined;
     return <div className="s23" data-testid="s23">
       <KitStyles />
       <header className="pl-head"><h1 className="os-t-title pl-title">{W.title}</h1></header>
-      <ErrorRow onRetry={retry} fallback={fallback} />
+      <ErrorRow onRetry={retry} fallback={fallback} setup={setup} />
       {!state && policyQ.data?.active && riskQ.data && snapshot ? (
         <Group title={"Last verified rules · v" + policyQ.data.active.version} testId="s23-previous">
           <ul className="os-card pl-rules">{policyRows(policyQ.data.active, []).map(row =>
@@ -328,9 +330,9 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
   const why = loading || editing || !snapshot ? null
     : !canSign ? { text: W.watchOnly, action: <Button small onClick={openIdentity} testId="s23-connect">{W.connect}</Button> }
     : !member ? { text: W.membersOnly }
-    : session.state === "off" ? { text: memberUnavailable(session.reason) }
+    : session.state === "off" ? { text: memberUnavailable(session.reason), action: <SetupLink topic="server" /> }
     : session.state === "unsupported" ? { text: W.noMessageSigning }
-    : !service.pair.ok ? { text: "Choose two independent RPC providers in Settings to sign a policy." }
+    : !service.pair.ok ? { text: "Choose two independent RPC providers in Settings to sign a policy.", action: <SetupLink topic="rpc" /> }
     : null;
 
   const dockStyle = { "--pl-lift": `${lift}px` } as CSSProperties;
