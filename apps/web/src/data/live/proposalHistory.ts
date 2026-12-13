@@ -1,6 +1,6 @@
 import type { AccountInfo, Address, ProposalView, Rpc, U64 } from "@opensquadron/contracts";
 import { accountFilters, decodeMultisig, decodeSquadsAccount, loadProposalHistory, loadProposals, ProposalHistoryLimitError, proposalPda,
-  requireAddress, SQUADS_PROGRAM_ID } from "@opensquadron/squads";
+  requireAddress, SQUADS_PROGRAM_ID, type ProposalRangeEvidence } from "@opensquadron/squads";
 import type { DataReadContext } from "../api/provider.ts";
 import { LiveDataError, unavailable } from "./errors.ts";
 
@@ -88,12 +88,31 @@ async function windowRows(scope: Scope, top: bigint, slot: number, hints: Entry[
   return { rows, next: bottom > 1n ? String(bottom) : null };
 }
 
+function strictRead(scope: Scope) {
+  return { signal: scope.context.signal, maxAccountsPerRead: scope.maxKeys ?? 10, concurrency: scope.maxKeys === 100 ? 1 : 3 };
+}
+
+/** A bounded request always walks exact proposal PDAs, even far above the full scan limit.
+ * Retain the private coverage report until the provider has decoded all returned rows. */
+export async function readArchiveRange(scope: Scope, range: NonNullable<DataReadContext["archiveRange"]>) {
+  const { from, to, highest } = range;
+  const evidence: ProposalRangeEvidence[] = [];
+  const rows = await loadProposalHistory(scope.rpc, scope.multisig, {
+    ...strictRead(scope), mode: { from, to }, expectedTransactionIndex: highest, maxScan: 500,
+    maxViews: scope.maxPages ? Math.min(500, scope.maxPages * PAGE) : 500,
+    onRangeVerified: proof => evidence.push(proof),
+  });
+  const proof = evidence[0];
+  if (!proof || evidence.length !== 1) throw new LiveDataError("INVALID_DATA", "Incomplete proposal range verification");
+  return { rows, proof };
+}
+
 export async function readHistory(scope: Scope, mode: Mode): Promise<ProposalView[]> {
   const { multisig, rpc, context: { signal, history }, maxPages } = scope;
   const browse = mode === "browse" || mode === "recent";
   const progress = mode === "complete" ? scope.context.archiveProgress : undefined;
   signal.throwIfAborted();
-  const common = { signal, maxAccountsPerRead: scope.maxKeys ?? 10, concurrency: scope.maxKeys === 100 ? 1 : 3 };
+  const common = strictRead(scope);
   if (typeof mode === "object") {
     if (mode.index === "0") throw new LiveDataError("NOT_FOUND", "Proposal not found");
     return loadProposalHistory(rpc, multisig, { ...common, mode });

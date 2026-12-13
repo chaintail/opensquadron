@@ -1,6 +1,6 @@
 // Initialize the browser globals before any module that imports Squads decoders.
 import "./runtime.ts";
-import { EXACT_HISTORY_LIMIT, isPending, readHistory, type ProposalIndex } from "./proposalHistory.ts";
+import { EXACT_HISTORY_LIMIT, isPending, readArchiveRange, readHistory, type ProposalIndex } from "./proposalHistory.ts";
 import { readBatchReview } from "./batchReview.ts";
 import { readVaults } from "./vaultReads.ts";
 import { projectionRequest } from "./projection.ts";
@@ -157,9 +157,15 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
   const agentKeys = options.agentKeys ? [...options.agentKeys] : undefined;
 
   function readers(context: DataReadContext, name: DataHookName): DataReaders {
-    // A person refreshing a proposal, vote or batch needs a new observation on both legs,
+    const range = context.archiveRange;
+    if (range !== undefined && (name !== "useProposals" || !range || typeof range.report !== "function" ||
+        Object.keys(context).some(key => key !== "signal" && key !== "archiveRange") ||
+        Object.keys(range).some(key => !["from", "to", "highest", "report"].includes(key)))) {
+      throw new LiveDataError("INVALID_DATA", "A proposal range must be checked on its own");
+    }
+    // A person refreshing a proposal, vote, batch or range needs a new observation on both legs,
     // including the same-origin relay. Keep sharing for ordinary summaries and list browsing.
-    const projectionReads = !context.decisionsOnly && name !== "useProposal" && name !== "useIntel" && name !== "useSettlement";
+    const projectionReads = !range && !context.decisionsOnly && name !== "useProposal" && name !== "useIntel" && name !== "useSettlement";
     const { signal } = context;
     const customFetch = options.fetch;
     const transport: typeof fetch = customFetch && customFetch !== globalThis.fetch
@@ -269,16 +275,29 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       }
       return { rows: await decisions(multisig), pendingScope: undefined };
     }
-    function proposals(multisig: Address): Promise<ProposalView[]> {
+    async function decodeRows(rows: ProposalView[]) {
+      const result: ProposalView[] = [];
+      for (const value of rows) {
+        signal.throwIfAborted();
+        result.push(await decode(value));
+      }
+      return result;
+    }
+    async function proposals(multisig: Address): Promise<ProposalView[]> {
+      if (range) {
+        AddressSchema.parse(multisig);
+        const { report } = range;
+        const { rows, proof } = await readArchiveRange({ multisig, rpc, maxKeys, context, maxPages }, range);
+        const result = await decodeRows(rows);
+        signal.throwIfAborted();
+        report(proof);
+        signal.throwIfAborted();
+        return result;
+      }
       return once("proposals:" + multisig, async () => {
         const rows = context.decisionsOnly ? await decisions(multisig)
           : await readHistory({ multisig, rpc: proposalRpc, maxKeys, context, maxPages, listingPair }, context.history ? "browse" : "complete");
-        const result: ProposalView[] = [];
-        for (const value of rows) {
-          signal.throwIfAborted();
-          result.push(await decode(value));
-        }
-        return result;
+        return decodeRows(rows);
       });
     }
     async function proposal(multisig: Address, index: U64) {

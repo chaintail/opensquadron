@@ -3,10 +3,11 @@ import { test } from "node:test";
 import { accounts } from "@sqds/multisig";
 import { shareReads } from "@opensquadron/solana";
 import { decodeSquadsAccount, proposalPda } from "@opensquadron/squads";
+import { readActivityRange } from "../api/range.ts";
 import { createLiveProvider } from "./provider.ts";
 import { context, LIVE_INDEX as index, LIVE_MULTISIG as multisig, testSource } from "./testsupport/source.ts";
 
-test("explicit proposal refresh sees the next vote immediately, even with display sharing enabled", async t => {
+for (const mode of ["proposal", "range"] as const) test(`explicit ${mode} refresh sees the next vote immediately, even with display sharing enabled`, async t => {
   const source = testSource();
   const origin = "https://app.example";
   const old = Object.getOwnPropertyDescriptor(globalThis, "location");
@@ -39,13 +40,15 @@ test("explicit proposal refresh sees the next vote immediately, even with displa
   };
   const provider = createLiveProvider({ ...source.options, rpc: undefined, serverUrl: origin, rpcEndpoints: [primary, secondary], fetch });
   shareReads();
-  const read = () => provider.read("useProposal", { multisig, index }, context());
+  const read = () => mode === "proposal" ? provider.read("useProposal", { multisig, index }, context())
+    : readActivityRange(provider, { multisig, from: index, to: index, highest: index }, context().signal).then(rows => rows[0]!);
   assert.equal((await read()).status, "approved");
   const info = source.store.get(address)!;
   const current = decodeSquadsAccount(info, "Proposal");
   const cancelled = accounts.Proposal.fromArgs({ ...current, status: { __kind: "Cancelled", timestamp: 1796385590 } });
   info.dataB64 = cancelled.serialize()[0].toString("base64");
   assert.equal((await read()).status, "cancelled");
-  assert.deepEqual(evidence, [primary, secondary, primary, secondary]);
+  // Ranges read each header first, then re-check it with its transaction.
+  assert.deepEqual(evidence, Array.from({ length: mode === "proposal" ? 2 : 4 }, () => [primary, secondary]).flat());
   assert.ok(marks.every(mark => mark === null));
 });
