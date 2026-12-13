@@ -98,6 +98,7 @@ internal fun ReviewScreen(
                     },
                     intel = intel,
                     agent = desk,
+                    selectedSquadron = session.active,
                 )
             }
         }
@@ -115,6 +116,7 @@ internal fun ReviewContent(
     sign: (SignFlowAction) -> Unit,
     intel: IntelController? = null,
     agent: AgentDesk? = null,
+    selectedSquadron: Address? = null,
 ) {
     val snapshot = review.snapshot
     val view = review.proposal
@@ -126,10 +128,8 @@ internal fun ReviewContent(
     val findings = intel?.checks?.rows
     val input = remember(review, findings) { DetailPanelInput(review.projection, findings) }
     val panels = remember { detailPanels<DetailPanelInput>() }
-    val link = remember(review.target) {
-        val app = AppLink.Proposal(view.multisig, view.index)
-        runCatching { app.httpsUri() }.getOrElse { app.appUri }
-    }
+    val link = remember(review.target) { AppLink.Proposal(view.multisig, view.index) }
+    var sharing by remember(link, member) { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         LazyColumn(
@@ -140,11 +140,15 @@ internal fun ReviewContent(
             item {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Note("Squadron", Modifier.weight(1f))
-                    Text("Copy link", style = MaterialTheme.typography.labelMedium)
-                    CopyButton(link)
+                    TextButton(onClick = { sharing = true }, modifier = Modifier.testTag("review-share")) {
+                        Text("Share")
+                    }
                     TextButton(onClick = refresh, enabled = !checking) { Text("Refresh") }
                 }
                 KeyText(view.multisig.value, Modifier.testTag("review-squadron"), full = true)
+                if (selectedSquadron != null && selectedSquadron != view.multisig) {
+                    Note("This proposal belongs to a different squadron.", Modifier.testTag("review-other-squadron"))
+                }
                 if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             item {
@@ -211,6 +215,7 @@ internal fun ReviewContent(
         }
         if (agent != null) AgentSheet(agent, now, connect)
         DecisionDock(review, member, now, checking, connect, sign, intel)
+        if (sharing) ProposalShare(link) { sharing = false }
     }
 }
 
