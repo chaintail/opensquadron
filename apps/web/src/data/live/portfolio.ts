@@ -89,12 +89,20 @@ export function treasuryValue({ snapshot, balances, positions, now }: PortfolioI
   return value;
 }
 
+/** A fresh squadron needs no SOL quote to show how to fund it. Require the native
+ * zero row for every vault and no other holdings, venue accounts or positions. */
+function isUnfunded({ balances, positions, snapshot }: PortfolioInput): boolean {
+  return positions.length === 0 && snapshot.vaults.length > 0 && balances.length === snapshot.vaults.length &&
+    snapshot.vaults.every(v => balances.some(b => b.holder === "vault" && b.owner === v.address && b.vaultIndex === v.index &&
+      b.asset.mint === "SOL" && b.asset.decimals === 9 && b.amount === "0" && (b.valueUsd === undefined || b.valueUsd === "0")));
+}
+
 export function portfolio(input: PortfolioInput, treasury?: TreasuryProjection): { overview: SquadronOverview; risk: RiskReport } {
   const { snapshot, positions, pendingCount, now, monthlySpendUsd } = input;
   // A listed asset (SOL, a verified token) or venue equity without a fresh price means a price or venue
   // read is down and NAV would be materially wrong, so the read stops. An unlisted token without a
   // price (a long-tail mint) is shown without a dollar value and left out of NAV.
-  if (input.balances.some(b => !isValued(b, now) && (b.holder !== "vault" || verifiedToken(b.asset.mint) !== undefined))) {
+  if (!isUnfunded(input) && input.balances.some(b => !isValued(b, now) && (b.holder !== "vault" || verifiedToken(b.asset.mint) !== undefined))) {
     unavailable("Fresh prices are required to value every listed balance");
   }
   const balances = input.balances.filter(b => isValued(b, input.now));
