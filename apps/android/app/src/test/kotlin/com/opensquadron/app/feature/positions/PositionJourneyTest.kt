@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -21,6 +22,7 @@ import com.opensquadron.app.shell.ShellNavigator
 import com.opensquadron.app.shell.theme.OsTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import opensquadron.chaincore.model.U64
 import org.junit.Rule
@@ -94,8 +96,10 @@ class PositionJourneyTest {
         await("preview")
         tag("create").assertDoesNotExist()
         compose.onNodeWithText("25%").performScrollTo().performClick()
-        compose.onNodeWithText("−0.5×").performScrollTo().performClick()
-        compose.onNodeWithText("1.5×").performScrollTo().assertIsDisplayed()
+        tag("ratio").performScrollTo().assertIsDisplayed().assertTextEquals("25%")
+        compose.onNode(hasContentDescription("Decrease target leverage by 0.5 times")).performScrollTo().performClick()
+        val control = tag("target-leverage").performScrollTo().assertIsDisplayed().assertTextEquals("1.5×")
+        assertTrue(control.fetchSemanticsNode().boundsInRoot.width >= 144f) // 72dp at xhdpi
         assertEquals(0, f.calls)
     }
 
