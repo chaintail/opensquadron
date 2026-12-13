@@ -196,7 +196,12 @@ function SwapForm({ multisig, search, initial, reset }: {
       <span>From a swap draft. You can edit these details.</span>
       <Button small onClick={reset}>Start fresh</Button>
     </div>}
-    {issue && <p role="alert" className="swap-notice">{issue}</p>}
+    {issue && <section role="alert" className="swap-notice" data-testid="swap-recovery-error">
+      <p>{issue}</p>
+      <a className="os-btn os-btn--secondary" href={`/s/${encodeURIComponent(multisig)}/proposals?tab=active`}
+        target="_blank" rel="noopener noreferrer">Open proposals in a new tab</a>
+      <Button onClick={refreshReceipt}>Read receipt again</Button>
+    </section>}
     {receipt && device && <section className="swap-notice" role="status">
       <strong>Proposal #{receipt.index} is awaiting confirmation.</strong>
       <p className="os-t-caption">{receipt.signature}</p>

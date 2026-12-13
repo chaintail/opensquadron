@@ -29,8 +29,8 @@ export function swapReceipt(key: string): Recovery {
 }
 
 export function receiptIssue(state: Recovery): string {
-  if (state.kind === "invalid") return "This device has an unreadable swap receipt. Check the proposal history before clearing site data.";
-  if (state.kind === "unavailable") return "Allow site storage to keep a receipt before proposing a swap.";
+  if (state.kind === "invalid") return "This device has an unreadable swap receipt. Check active and past proposals and wallet activity before proposing again.";
+  if (state.kind === "unavailable") return "Allow site storage and read the receipt again. Check for an earlier proposal before swapping.";
   return "";
 }
 

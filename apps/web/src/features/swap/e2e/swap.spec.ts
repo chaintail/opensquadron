@@ -460,15 +460,45 @@ test("a provider on another network leaves a cross-tab receipt available for a l
   await noHandoff(page);
 });
 
-test("an unreadable swap receipt stays intact and blocks another review", async ({ page }) => {
+test("an unreadable swap receipt stays intact and blocks another review", async ({ page, context }) => {
   await open(page);
   await amount(page);
   const action = page.getByRole("button", { name: "Review proposal" });
   await expect(action).toBeVisible();
   const key = await otherTab(page, "{");
-  await expect(page.getByText(/unreadable swap receipt/)).toBeVisible();
+  const { multisig, vault } = fixture();
+  const other = pendingKey(multisig, vault);
+  const raw = JSON.stringify(savedSwap);
+  await page.evaluate(({ key, other, raw }) => {
+    localStorage.setItem(other, raw);
+    sessionStorage.setItem(key, raw);
+  }, { key, other, raw });
+  const group = page.getByTestId("swap-recovery-error");
+  await expect(group).toContainText("unreadable swap receipt");
+  await expect(group).not.toContainText(/clear|reset|erase/i);
+  const link = group.getByRole("link", { name: "Open proposals in a new tab" });
+  const path = "/s/" + multisig + "/proposals?tab=active";
+  await expect(link).toHaveAttribute("href", path);
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  const url = new URL(path, page.url()).href;
+  await context.route(url, route => route.fulfill({ contentType: "text/html", body: "<title>Proposal list</title>" }));
+  const opened = page.waitForEvent("popup");
+  await link.focus();
+  await page.keyboard.press("Enter");
+  const tab = await opened;
+  await expect(tab).toHaveURL(url);
+  expect(await tab.evaluate(key => [window.opener, document.referrer, sessionStorage.getItem(key)], key)).toEqual([null, "", null]);
+  await tab.close();
+  await group.getByRole("button", { name: "Read receipt again" }).click();
+  await expect(group).toBeVisible();
   await expect(action).toHaveCount(0);
-  expect(await page.evaluate(k => localStorage.getItem(k), key)).toBe("{");
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("2");
+  expect(await page.evaluate(({ key, other }) => [
+    localStorage.getItem(key), localStorage.getItem(other), sessionStorage.getItem(key),
+    window.swapFixture.statusReads, (window as unknown as { __sendWallet: WalletControl }).__sendWallet.calls,
+    document.documentElement.scrollWidth <= innerWidth,
+  ], { key, other })).toEqual(["{", raw, raw, 0, 0, true]);
   await noHandoff(page);
 });
 
