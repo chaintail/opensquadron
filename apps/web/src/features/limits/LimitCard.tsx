@@ -1,23 +1,33 @@
-import type { SpendingLimitView, SquadronSnapshot } from "@opensquadron/contracts";
-import { Button, Glyph, shortKey } from "@opensquadron/ui-web";
+import { Button, Glyph } from "@opensquadron/ui-web";
 import { amountText } from "../members/model.ts";
 import { W } from "../members/words.ts";
 import { windowNote } from "./model.ts";
+import type { AccessRow, Viewer } from "./access.ts";
 
 function KeyLine({ children }: { children: string }) {
-  return <span className="s31-key os-t-mono-small">{children}</span>;
+  return <span dir="ltr" className="s31-key os-t-mono-small">{children}</span>;
+}
+
+function KeyName({ party, viewer, searching }: {
+  party: AccessRow["recipients"][number]; viewer: Viewer | null; searching: boolean;
+}) {
+  return <>
+    {party.name && <span className="s31-alias os-t-caption">Label <bdi className="os-t-label">{party.name}</bdi></span>}
+    {viewer?.key === party.key ? <strong className="s31-match">{viewer.watch ? "Watching" : "My wallet"}</strong>
+      : searching && party.matched ? <strong className="s31-match">Match</strong> : null}
+    <KeyLine>{party.key}</KeyLine>
+  </>;
 }
 
 /** The program only rolls a window forward when somebody spends. Avoid projecting today's balance. */
-export function LimitCard({ item, index, snapshot, names, onRemove }: {
-  item: SpendingLimitView;
-  index: number;
-  snapshot: SquadronSnapshot;
-  names: ReadonlyMap<string, string>;
+export function LimitCard({ row, vault, viewer, searching, onRemove }: {
+  row: AccessRow;
+  vault: string | undefined;
+  viewer: Viewer | null;
+  searching: boolean;
   onRemove: (() => void) | null;
 }) {
-  const vault = snapshot.vaults.find((v) => v.index === item.vaultIndex);
-  const spenders = item.members.map((key) => ({ key, member: snapshot.members.find((m) => m.key === key) }));
+  const { item, index, spenders, recipients } = row;
   const cap = amountText(item.mint, item.amount);
   const raw = BigInt(item.amount);
   const left = BigInt(item.remaining);
@@ -27,7 +37,7 @@ export function LimitCard({ item, index, snapshot, names, onRemove }: {
     <article className="os-card s31-limit" data-testid={`s31-limit-${index}`}>
       <div className="sx-row">
         <p className="s31-vault os-t-label"><Glyph name="cube" />Vault {item.vaultIndex}</p>
-        <span className="os-t-caption">{W.per[item.period]}</span>
+        <span className="os-t-caption">{spenders.length > 1 ? "Shared cap" : "Cap"} · {W.per[item.period]}</span>
       </div>
       <h2 className="s31-amount">{cap}</h2>
       <div className="s31-meter">
@@ -36,35 +46,39 @@ export function LimitCard({ item, index, snapshot, names, onRemove }: {
           <span>Recorded remaining</span>
           <strong>{amountText(item.mint, item.remaining)}</strong>
         </div>
-        {item.period !== "oneTime" ? <p className="os-t-caption">The recorded amount resets on the next use after each window.</p>
-          : left === 0n ? <p className="os-t-caption">This one-time cap is exhausted.</p> : null}
+        {item.period !== "oneTime" ? <p className="os-t-caption">The record only resets on use in a new period. Check the period and vault funds separately.</p>
+          : left === 0n ? <p className="os-t-caption">This one-time cap is exhausted.</p>
+          : <p className="os-t-caption">The vault may hold less than the remaining cap.</p>}
       </div>
       <dl className="s31-facts os-t-body-small">
-        <dt>Can spend</dt>
-        <dd>{spenders.map(({ key, member }) => (
-          <div key={key}>
-            <b>{names.get(key) || shortKey(key)}</b>
-            {!member ? <span className="s31-risk">Outside this multisig</span> : member.kind === "agent" ? <span className="s31-risk">Agent can spend</span> : null}
+        <dt>Spenders</dt>
+        <dd data-testid={`s31-spenders-${index}`}>{spenders.map(party => (
+          <div key={party.key}>
+            <KeyName party={party} viewer={viewer} searching={searching} />
+            {party.outside && <span className="s31-risk">Outside this multisig</span>}
+            {party.agent && <span className="s31-risk">Known agent key</span>}
           </div>
-        ))}</dd>
-        <dt>Can pay</dt>
-        <dd>{item.destinations.length ? item.destinations.map((key) => <div key={key}>{names.get(key) || shortKey(key)}</div>) : <b className="s31-risk">Any address</b>}</dd>
+        ))}{!spenders.length && "No spending keys listed"}</dd>
+        <dt>Recipients</dt>
+        <dd data-testid={`s31-recipients-${index}`}>{recipients.length ? recipients.map(party => (
+          <div key={party.key}><KeyName party={party} viewer={viewer} searching={searching} /></div>
+        )) : <b className="s31-risk">Any address</b>}</dd>
       </dl>
       <div className="s31-card-foot">
+        <p className="s31-reference os-t-caption">Limit account<span data-testid={`s31-address-${index}`}><KeyLine>{item.address}</KeyLine></span></p>
         <details data-testid={`s31-keys-${index}`}>
           <summary className="os-t-label">Limit details</summary>
           <div className="s31-details os-t-body-small">
             <p>{windowNote(item.period)}</p>
-            <p>Limit account<KeyLine>{item.address}</KeyLine></p>
-            {vault ? <p>Vault {item.vaultIndex}<KeyLine>{vault.address}</KeyLine></p> : null}
+            {vault ? <p>Vault {item.vaultIndex}<KeyLine>{vault}</KeyLine></p> : null}
             <p>{item.mint === "SOL" ? "Native SOL" : "Token mint"}{item.mint !== "SOL" ? <KeyLine>{item.mint}</KeyLine> : null}</p>
             <p>{item.amount} {item.mint === "SOL" ? "lamports" : "base units"} per cap</p>
-            <p>Spending keys{item.members.map((key) => <KeyLine key={key}>{key}</KeyLine>)}</p>
-            {item.destinations.length ? <p>Recipient addresses{item.destinations.map((key) => <KeyLine key={key}>{key}</KeyLine>)}</p> : null}
           </div>
         </details>
-        {onRemove ? <Button tone="line" small onClick={onRemove} testId={`s31-remove-${index}`} aria-label={`Review removal of ${cap} from vault ${item.vaultIndex}`}>Review removal</Button> : null}
+        {onRemove ? <Button tone="line" small onClick={onRemove} testId={`s31-remove-${index}`}
+          aria-label={`Review removal of ${cap} limit on Vault ${item.vaultIndex}, account ${item.address}`}>Review removal</Button> : null}
       </div>
+      {onRemove && <p className="os-t-caption">Once approved and executed, removal ends this limit for all its spenders. Membership stays the same.</p>}
     </article>
   );
 }
