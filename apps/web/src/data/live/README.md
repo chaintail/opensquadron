@@ -77,12 +77,21 @@ A mismatch is an error. Provider and Query caches are read projections; signing 
 a fresh device-side read and its own simulation and hold-to-confirm gates.
 
 SQ-01's `innerMessageB64` uses the SDK's compact message encoding. Vault messages decode locally
-with verified lookup tables and token metadata. Config action decoding awaits DEC-02, and batch
-expansion needs a reader integration;
-their views retain the chain receipts and an explicit danger flag. No simulation is inferred.
-Proposal history is read newest first in pages of fifty, up to `maxProposalPages` (default twenty).
-Exceeding that bound or SQ-01's fallback scan bound raises an error instead of claiming a complete
-count. Closed accounts are absent. Individual proposal indexes remain exact integer strings.
+with verified lookup tables and token metadata. Config actions decode against a fresh squadron
+snapshot. The batch view retains the chain receipts and an explicit warning. No simulation is inferred.
+
+A strict history read includes every discovered proposal. The optional `maxProposalPages` setting
+limits strict archive reads in groups of fifty, including the whole last page. Browsing reads at
+most fifty rows per page and checks up to fifty additional open candidates on the first page.
+The dashboard only fetches its first window. The activity and proposal lists share earlier pages
+without refreshing the dashboard archive. Closed accounts can leave empty windows, so follow the
+exact integer cursor even when there are no items. Detail links use the exact proposal address.
+
+Decision reads check pending candidates and re-read apparently terminal headers from the RPC pair.
+Missing or mismatched evidence must not turn failures into a zero count. An approved vault or batch
+proposal can survive a settings change. An approved stale config change cannot execute.
+If an endpoint cannot list accounts, complete scans stop with an error after 1,000 successive gaps
+or a scan of 10,000 indexes with more remaining. Browsing and exact links are still available.
 
 Valuation first uses injected market data or the server's public `/v1/market` routes, then fills
 missing or stale prices through keyless Jupiter and verified Pyth reads. Source, age, stale state
