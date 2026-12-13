@@ -111,6 +111,16 @@ public final class SolanaRpcClient: Sendable {
     ) async throws -> VerifiedReadResult {
         try await checkedAccounts(
             addresses, commitment: commitment, minContextSlot: minContextSlot, market: false, programHeaders: false
+        ).result
+    }
+
+    /// Byte equality alone does not mean a newly extended lookup index is
+    /// active at both banks. Retain the older context for activation checks.
+    func websiteAccounts(
+        _ addresses: [String], minimum: UInt64
+    ) async throws -> (result: VerifiedReadResult, oldestSlot: UInt64) {
+        try await checkedAccounts(
+            addresses, commitment: .confirmed, minContextSlot: minimum, market: false, programHeaders: false
         )
     }
 
@@ -121,13 +131,13 @@ public final class SolanaRpcClient: Sendable {
     ) async throws -> VerifiedReadResult {
         try await checkedAccounts(
             addresses, commitment: .confirmed, minContextSlot: minContextSlot, market: true, programHeaders: programHeaders
-        )
+        ).result
     }
 
     private func checkedAccounts(
         _ addresses: [String], commitment: Commitment?, minContextSlot: UInt64?,
         market: Bool, programHeaders: Bool
-    ) async throws -> VerifiedReadResult {
+    ) async throws -> (result: VerifiedReadResult, oldestSlot: UInt64) {
         guard !addresses.isEmpty && addresses.count <= 100 else {
             throw RpcError.invalidArgument("Verification requires 1 to 100 accounts in one snapshot")
         }
@@ -191,7 +201,7 @@ public final class SolanaRpcClient: Sendable {
         guard gap <= Self.maxVerificationSlotGap else {
             throw RpcError.protocolViolation("Verification slot gap exceeds \(Self.maxVerificationSlotGap)")
         }
-        return VerifiedReadResult(accounts: firstBatch, read: read)
+        return (VerifiedReadResult(accounts: firstBatch, read: read), min(firstSlot, secondSlot))
     }
 
     /// Reads the Clock sysvar from both independent endpoints under the Clock agreement rule

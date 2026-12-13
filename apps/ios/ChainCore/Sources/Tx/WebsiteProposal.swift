@@ -52,6 +52,13 @@ extension WebsiteRequest {
             guard result.snapshot.tables == tables else { throw WebsiteRequestError.lookup }
             reviewed = result.proposal
             trade = result
+        case .payments(let summary):
+            reviewed = try await VaultProposalComposer(rpc: rpc).prepareWebsitePayments(self)
+            guard reviewed.websitePayments?.summary == summary else { throw WebsiteRequestError.changed }
+            trade = nil
+            // Resolve website ALTs against both providers. A payment list fits
+            // inline, so its stored message never depends on a mutable table.
+            tables = []
         case .transfer:
             let request = VaultProposalRequest(
                 multisig: multisig, creator: creator, vaultIndex: vaultIndex, instructions: instructions
