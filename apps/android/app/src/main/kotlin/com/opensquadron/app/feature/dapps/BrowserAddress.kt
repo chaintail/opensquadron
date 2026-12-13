@@ -18,7 +18,7 @@ internal enum class BrowserIssue(val description: String) {
     TooMany("This request has more than four payments. Ask the site for a smaller request."),
     Associated("Each token payment must use the recipient’s associated account. Include setup once, just before its first payment, only if missing."),
     Swap("This Jupiter route, asset, amount or slippage couldn’t be verified. Start a new swap to choose the details yourself."),
-    Lookup("A lookup table is missing, still changing or used by an unsupported request. Ask the site for a new route."),
+    Lookup("An address table is missing, changing or disagrees across providers. Ask the site for a new request."),
     Signed("Only unsigned transactions can become proposals."),
     Network("Choose Solana Mainnet for this vault."),
     Busy("Finish the current request first."),
