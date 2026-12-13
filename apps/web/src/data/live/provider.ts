@@ -1,3 +1,4 @@
+import { readVaults } from "./vaultReads.ts";
 import { projectionRequest } from "./projection.ts";
 import "./runtime.ts";
 import {
@@ -38,6 +39,8 @@ export interface LiveProviderOptions extends LiveMarketOptions {
   /** Imported addresses; discovery can replace this supplier once its gate is settled. */
   squadrons: readonly Address[] | ((context: DataReadContext) => Promise<Address[]>);
   vaultIndexes?: number[];
+  /** Browser-local discovery hints. Addresses are always derived from the chain-read multisig. */
+  vaultIndexesBySquadron?: (multisig: Address) => readonly number[];
   agentKeys?: Address[];
   now?: () => number;
   maxProposalPages?: number;
@@ -178,7 +181,13 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     }
     function snapshot(multisig: Address) {
       AddressSchema.parse(multisig);
-      return once(`snapshot:${multisig}`, () => loadSquadron(rpc, multisig, { vaultIndexes, agentKeys }));
+      return once(`snapshot:${multisig}`, () => {
+        const extra = options.vaultIndexesBySquadron?.(multisig) ?? [];
+        if (extra.some(index => !Number.isInteger(index) || index < 0 || index > 255)) {
+          throw new LiveDataError("INVALID_DATA", "Invalid vault index");
+        }
+        return loadSquadron(rpc, multisig, { vaultIndexes: [...new Set([...(vaultIndexes ?? []), ...extra])], agentKeys });
+      });
     }
     async function decode(proposal: ProposalView): Promise<ProposalView> {
       if (proposal.kind === "config") {
@@ -244,7 +253,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       return once(`positions:${multisig}`, async () => {
         const s = await snapshot(multisig);
         const times = new Map<Address, PositionTime>();
-        const rows = (await Promise.all(s.vaults.flatMap(vault => options.venues.list().map(async venue => {
+        const rows = (await readVaults(s.vaults, vault => Promise.all(options.venues.list().map(async venue => {
           const c = { rpc, now: clock() };
           const read = venue.positionsWithEvidence
             ? await venue.positionsWithEvidence(c, vault.address)
@@ -260,12 +269,12 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
             times.set(account, { observedAt, ...(sourceAt === undefined ? {} : { sourceAt }) });
           }
           return positions;
-        })))).flat();
+        })), signal)).flat(2);
         return { rows, times };
       });
     }
     function balances(multisig: Address, vaultIndex?: number) {
-      return once(`balances:${multisig}:${vaultIndex}`, async () => vaultBalances(await snapshot(multisig), rpc, listing, market, vaultIndex, clock));
+      return once(`balances:${multisig}:${vaultIndex}`, async () => vaultBalances(await snapshot(multisig), rpc, listing, market, vaultIndex, clock, signal));
     }
     async function projection(multisig: Address, monthlySpendUsd?: string) {
       if (monthlySpendUsd !== undefined) ExactSchema.parse(monthlySpendUsd);

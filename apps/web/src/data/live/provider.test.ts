@@ -510,3 +510,20 @@ test("FIX-S20: one venue's failed market read leaves the other venues' markets",
     venues: createVenueRegistry({ venues: [down, broken], readGateFile: async () => null }) });
   await assert.rejects(none.read("useVenueMarkets", {}, context()), /Jupiter read failed/);
 });
+
+test("an imported vault with no spending limit is included by index in every new read", async () => {
+  let additional = [7, 255, 7];
+  const source = testSource({ vaultIndexes: [0], vaultIndexesBySquadron: (multisig: string) => {
+    assert.equal(multisig, LIVE_MULTISIG);
+    return additional;
+  } });
+  const vault = (index: number) => squads.getVaultPda({ multisigPda: new PublicKey(LIVE_MULTISIG), index })[0].toBase58();
+  const read = () => source.provider.read("useSquadron", liveParams.useSquadron, context());
+  assert.deepEqual((await read()).vaults, [0, 7, 255].map(index => ({ address: vault(index), index })));
+  source.store.set(vault(7), { ...source.store.get(LIVE_VAULT)!, address: vault(7), lamports: "9000017" });
+  const rows = await source.provider.read("useBalances", { multisig: LIVE_MULTISIG, vaultIndex: 7 }, context());
+  assert.equal(rows.find(row => row.owner === vault(7) && row.asset.mint === "SOL")?.amount, "9000017");
+  additional = [];
+  assert.deepEqual((await read()).vaults.map(v => v.index), [0]);
+  await assert.rejects(source.provider.read("useBalances", { multisig: LIVE_MULTISIG, vaultIndex: 7 }, context()), { code: "NOT_FOUND" });
+});
