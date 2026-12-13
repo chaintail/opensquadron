@@ -2,7 +2,18 @@
 
 Open **Apps** in a squadron and check the vault number and address. Sharing the address reveals public balances and activity. Only a member with **Propose** permission can create a proposal. Review the decoded instructions, amounts, recipients and simulation in OpenSquadron before confirming with your member wallet. Voting and execution are separate.
 
-**If a site reports an error after confirmation, check Proposals first.** A site expecting a signature can show an error even when a proposal exists. Check pending status in OpenSquadron before deciding whether to try again.
+## If the website reports an error
+
+**Pause before retrying.** A site expecting a signature can show an error even when a proposal exists. If the site got no reply, the outcome is unknown. Check OpenSquadron with the same member wallet, mainnet squadron and vault. You don’t need to connect the site again.
+
+- **Desktop companion** — Go back to **Apps** in the original OpenSquadron tab. If the site is still connected, choose **Disconnect** there. Keep your member wallet connected. **Open proposal #…** opens the proposal that was created. For an unconfirmed request, choose **Check payment in Import** or **Check swap status**, then **Check status**.
+- **Android on Seeker** — Use **End visit** to return to **Apps**. Choose **View proposal** to check and open the exact proposal. If confirmation is pending, choose **Check Send** or **Check Swap**. Tap **Check status** if it’s still pending. If verification fails, use **View proposals**.
+
+Compare the vault, recipients, amounts and swap terms. Check votes and execution separately. A pending number is only a reference for checking. Even confirmed proposal creation doesn’t mean a payment or swap went through.
+
+Apps can show the latest result for up to 15 minutes from submission, even after site access ends. It can disappear sooner if you change wallets, squadrons or vaults, reload or close the desktop tab, or Android stops the app. **Dismiss** on desktop and **Hide** on Android remove a reminder. Disconnecting ends site access. None of these actions cancels a proposal.
+
+**If the result is missing or your version is older**, look for a saved submission in **Import transaction** or **Swap** on desktop, or **Send** or **Swap** on Android. A saved record can outlast the reminder and may belong to another request. Check the details before relying on it. Review **Proposals** and your member wallet’s activity too. If you still can’t tell what happened, avoid submitting again.
 
 ## Which path works?
 
@@ -45,7 +56,7 @@ For the widest compatibility, send a single SOL transfer or a checked transfer b
 | Review surface | Payment limits in one request |
 | --- | --- |
 | Desktop companion or web import | SOL and checked token transfers can appear together. The review groups totals by mint and precision and shows each account and owner. Use a base SPL or Token-2022 mint. A canonical associated token account may carry `ImmutableOwner`. Matching associated token account creation and plain-text memos are supported. The transaction and proposal size checks determine how many payments fit. |
-| Android Apps | On builds with multi-payment review, one to four SOL payments or one to four checked payments using the same mint and token program. Use canonical associated accounts. For a missing recipient account, place one six-account idempotent creation paid by the vault immediately before its first payment. Omit setup for an existing account. Use one to eight instructions. No memos or mixed assets. |
+| Android Apps | One to four ordered payments. SOL and checked token transfers can appear together. Older builds may require a single payment or a single asset. Use canonical associated accounts for the vault and recipients. For a missing recipient account, place one six-account idempotent creation paid by the vault immediately before its first payment. Omit setup for an existing account. Use one to eight instructions. No memos. |
 | iPhone Apps | On builds with multi-payment review, one to four ordered payments. SOL and checked token transfers can appear together. Use canonical associated accounts for the vault and recipients, one to eight instructions, and static read-only program addresses. No memos. Choose **Verify and review** and check every repeated payment. |
 
 A request for several transfers still takes one call with one transaction. A site that makes separate signing calls cannot combine them into one proposal.
@@ -95,12 +106,18 @@ export const onConnect = wallet => connectVault(wallet)
 export const onDisconnect = wallet => disconnectVault(wallet)
 
 export async function onReview(wallet, account, unsignedBytes) {
-  const { status, index } = await requestProposal(wallet, account, unsignedBytes)
-  return status === "pending" ? `Check proposal #${index}` : `Proposal #${index} created`
+  try {
+    const { status, index } = await requestProposal(wallet, account, unsignedBytes)
+    return status === "pending"
+      ? `Creation unconfirmed. Check request #${index} in OpenSquadron Apps.`
+      : `Proposal #${index} created. Check votes and execution in OpenSquadron.`
+  } catch {
+    return "No receipt. Check Apps in OpenSquadron before trying again."
+  }
 }
 ```
 
-Pass a serialized `Uint8Array`. The adapter calls `opensquadron:proposeTransaction` once. Desktop returns a one-element array containing `{ status, index }`. Mobile returns one object with an additional `proposal` address. The adapter exposes the two shared fields. Keep `index` as a decimal string. `submitted` means proposal creation was confirmed. `pending` means confirmation remains uncertain. Neither proves execution or payment. Catch rejection and direct the user to proposal history. Never retry automatically or fall back to signing.
+Pass a serialized `Uint8Array`. The adapter calls `opensquadron:proposeTransaction` once. Desktop returns a one-element array containing `{ status, index }`. Mobile returns one object with an additional `proposal` address. The adapter exposes the two shared fields. Keep `index` as a decimal string. `submitted` means proposal creation was confirmed. `pending` means confirmation remains uncertain. Neither proves execution or payment. If the reply is missing or invalid, [direct the member to Apps](#if-the-website-reports-an-error) to check the outcome. Never retry automatically or fall back to signing.
 
 ### Reproduce without a wallet or live website
 

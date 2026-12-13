@@ -95,9 +95,9 @@ function mount() {
       const { status, index } = await requestProposal(wallet, account, packet)
       message = status === "submitted"
         ? `Proposal #${index} created. Members still need to vote and execute.`
-        : `Proposal #${index} is pending. Check confirmation in OpenSquadron.`
+        : `Creation unconfirmed. Check request #${index} in OpenSquadron Apps.`
     } catch {
-      message = "No receipt. Check Proposals in OpenSquadron before trying again."
+      message = "No receipt. Check Apps in OpenSquadron before trying again."
     } finally {
       busy = false
       render()

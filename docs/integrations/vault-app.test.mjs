@@ -74,7 +74,7 @@ test("ambiguous, missing or malformed receipts never prompt a second request or 
         },
       },
     } }
-    await assert.rejects(requestProposal(wallet, account, Uint8Array.of(1)), /proposal history/)
+    await assert.rejects(requestProposal(wallet, account, Uint8Array.of(1)), /Unrecognized receipt\. Check Apps in OpenSquadron before trying again\./)
     assert.equal(calls, 1)
   }
 })
