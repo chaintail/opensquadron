@@ -180,6 +180,9 @@ test("a public preview keeps setup visible and proof lists every fixture explore
   await open(page, "/", { scenario: { list: "one" } });
   await expect(page.getByTestId("landing-welcome")).toBeVisible();
   await expect(page.getByTestId("landing-hero")).toContainText("Featured squadron");
+  const count = createFixtureData().overview.pendingCount;
+  await expect(page.getByTestId("landing-proposals")).toHaveText(`${count} pending proposal${count === 1 ? "" : "s"}`);
+  await expect(page.getByTestId("landing-hero")).not.toContainText("last 50");
   await expect(page.getByTestId("landing-nav")).toHaveAttribute("aria-label", "$16,587.43");
   await layout(page);
   await enter(page, "proof", "/proof", "proof");
@@ -197,6 +200,49 @@ test("a public preview keeps setup visible and proof lists every fixture explore
   for (const url of urls) expect(url).toMatch(/^https:\/\/[^/]+\/tx\/[1-9A-HJ-NP-Za-km-z]{80,90}/);
 });
 
+test("a public window with no recent decisions keeps older proposals discoverable without signing", async ({ page }) => {
+  await open(page, "/", { scenario: { list: "one", recent: true } });
+  await expect(page.getByTestId("landing-example")).toBeVisible();
+  const hero = page.getByTestId("landing-hero");
+  await expect(hero).toContainText("Featured squadron");
+  await expect(page.getByTestId("landing-watch-only")).toHaveText("Watch only");
+  const proposals = page.getByTestId("landing-proposals");
+  await expect(proposals).toHaveAccessibleName("View proposals");
+  await expect(proposals).toHaveAccessibleDescription("None pending in the last 50 transactions. Older proposals may still be open.");
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expectReadable(hero);
+  }
+  await enter(page, "proposals", `/s/${FIXTURE_MULTISIG}/proposals`, "s09");
+});
+
+test("a saved watch-only treasury qualifies a nonzero window and hides it on a failed refresh", async ({ page }) => {
+  const book = addSquadron(emptyBook(), SECOND_MULTISIG);
+  await open(page, "/", { scenario: { list: "empty", recent: true }, storage: { [BOOK_KEY]: serializeBook(book) }, clock: true });
+  await page.clock.runFor(2_000);
+  const hero = page.getByTestId("landing-hero");
+  const proposals = page.getByTestId("landing-proposals");
+  const description = "1 pending in the last 50 transactions. Older proposals may still be open.";
+  await expect(page.getByTestId("landing-watch-only")).toHaveText("Watch only");
+  await expect(proposals).toHaveAccessibleDescription(description);
+  await expect(proposals).toHaveText("View proposals");
+  await expect(proposals).toHaveAttribute("href", `/s/${SECOND_MULTISIG}/proposals`);
+  await page.evaluate(() => { window.__scenario!.failReads = true; });
+  await page.clock.fastForward(20_000);
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await page.clock.runFor(10_000);
+  const stale = page.getByTestId("landing-stale");
+  await expect(stale).toHaveRole("alert");
+  await expect(stale).toBeVisible();
+  await expect(hero).not.toContainText(/pending|last 50/);
+  await expect(proposals).toHaveAccessibleDescription("");
+  await page.evaluate(() => { window.__scenario!.failReads = false; });
+  await stale.getByRole("button", { name: "Try again" }).click();
+  await page.clock.runFor(2_000);
+  await expect(stale).toHaveCount(0);
+  await expect(proposals).toHaveAccessibleDescription(description);
+});
+
 test("a failed refresh labels retained values and can recover without switching squadron", async ({ page }) => {
   await open(page, "/", { clock: true, storage });
   await page.clock.runFor(2_000);
@@ -208,6 +254,7 @@ test("a failed refresh labels retained values and can recover without switching 
   await page.clock.runFor(10_000);
   const stale = page.getByTestId("landing-stale");
   await expect(stale).toContainText("Showing the last available values.");
+  await expect(page.getByTestId("landing-proposals")).toHaveText("View proposals");
   await expect(amount).toHaveAttribute("aria-label", "$16,587.43");
   await layout(page);
   await page.evaluate(() => void (window.__scenario!.failReads = false));
@@ -215,6 +262,7 @@ test("a failed refresh labels retained values and can recover without switching 
   await page.clock.runFor(2_000);
   await expect(stale).toHaveCount(0);
   await expect(amount).toHaveAttribute("aria-label", "$16,587.43");
+  await expect(page.getByTestId("landing-proposals")).toHaveText(/pending proposal/);
 });
 
 test("a saved address with no available overview never borrows fixture values", async ({ page }) => {
@@ -222,6 +270,7 @@ test("a saved address with no available overview never borrows fixture values", 
   const book = renameSquadron(addSquadron(emptyBook(), unknown), unknown, "R".repeat(40));
   await open(page, "/", { storage: { [BOOK_KEY]: serializeBook(book) } });
   await expect(page.getByTestId("landing-error")).toContainText("Couldn’t load treasury data.");
+  await expect(page.getByTestId("landing-proposals")).toHaveCount(0);
   await expect(page.getByTestId("landing-nav")).toHaveCount(0);
   await expect(page.getByTestId("landing-overview")).toHaveAttribute("href", `/s/${unknown}`);
   await layout(page);

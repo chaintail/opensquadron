@@ -22,6 +22,9 @@ export type NotifyCase = "ok" | "refusesTest" | "never" | "error" | "off" | "ref
 
 export interface Scenario {
   list: ListCase;
+  /** The live provider could check only the 50 newest transaction indexes. */
+  recent?: boolean;
+  health?: "error" | "pass" | "stop";
   notify?: NotifyCase;
 }
 
@@ -53,12 +56,13 @@ export function createScenarioProvider(scenario: Scenario): DataProvider {
     return client;
   });
 
+  const scope = scenario.recent ? { pendingScope: "recent" as const } : {};
   const first: SquadronListItem = {
     multisig: FIXTURE_MULTISIG, name: "Halyard Treasury", threshold: data.snapshot.threshold, memberCount: data.snapshot.members.length,
-    navUsd: data.overview.navUsd, pendingCount: 0, health: "ok",
+    navUsd: data.overview.navUsd, pendingCount: 0, health: "ok", ...scope,
   };
   const second: SquadronListItem = {
-    multisig: SECOND_MULTISIG, name: "Reserve Crew", threshold: 2, memberCount: 3, navUsd: "4210.55", pendingCount: 1, health: "warn",
+    multisig: SECOND_MULTISIG, name: "Reserve Crew", threshold: 2, memberCount: 3, navUsd: "4210.55", pendingCount: 1, health: "warn", ...scope,
   };
 
   return {
@@ -88,10 +92,17 @@ export function createScenarioProvider(scenario: Scenario): DataProvider {
         return list as DataHookResult<N>;
       }
       const multisig = (params as { multisig?: string }).multisig;
+      if (name === "useHealth" && scenario.health) {
+        if (scenario.health === "error") throw new Error("Health unavailable");
+        return [{ check: "health", verdict: scenario.health, title: "Check", inputs: {}, sources: [] }] as DataHookResult<N>;
+      }
+      if (name === "useOverview" && scenario.recent && multisig === FIXTURE_MULTISIG) {
+        return { ...data.overview, pendingCount: first.pendingCount, ...scope } as DataHookResult<N>;
+      }
       if (multisig === SECOND_MULTISIG) {
         const snapshot = { ...data.snapshot, multisig: SECOND_MULTISIG, threshold: 2, members: [...data.snapshot.members, data.snapshot.members[0]!].slice(0, 3), vaults: data.snapshot.vaults.slice(0, 1) };
         if (name === "useSquadron") return snapshot as DataHookResult<N>;
-        if (name === "useOverview") return { ...data.overview, snapshot, navUsd: "4210.55", pendingCount: 1 } as DataHookResult<N>;
+        if (name === "useOverview") return { ...data.overview, snapshot, navUsd: "4210.55", pendingCount: second.pendingCount, ...scope } as DataHookResult<N>;
         if (name === "useHealth") return [{ check: "health", verdict: "review", title: "Check", inputs: {}, sources: [] }] as DataHookResult<N>;
       }
       return base.read(name, params, context);

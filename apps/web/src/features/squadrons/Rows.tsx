@@ -2,13 +2,14 @@
 import { useEffect } from "react";
 import { ToneTag, usd } from "@opensquadron/ui-web";
 import type { SquadronListItem } from "@opensquadron/contracts";
-import { Link } from "../../app/index.ts";
+import { Link, readFailure } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useHealth, useOverview } from "../../data/api/index.ts";
 import { isEndpointBehindError } from "../../data/live/errors.ts";
 import { useBehindRecheck } from "../../data/live/useBehindRecheck.ts";
 import { Chevron, Dots, HealthDot, MoreButton } from "../connect/bridge/ui.tsx";
 import type { PendingCreated } from "./book.ts";
+import { recentPendingSummary } from "./pendingSummary.ts";
 import { classifyExtraRow } from "./state.ts";
 import "./squadrons.css";
 
@@ -26,23 +27,29 @@ export interface RowModel {
   threshold: number;
   navUsd: string | undefined;
   pendingCount: number;
+  recentPending: string | undefined;
   health: "ok" | "warn" | "danger" | "idle";
+  healthIssue?: string | undefined;
   stale?: boolean;
 }
 
-export function toRowModel(item: SquadronListItem, given: string | undefined): RowModel {
+export function toRowModel(item: SquadronListItem, given: string | undefined, stale: boolean): RowModel {
   return {
     multisig: item.multisig,
     name: given ?? item.name,
     threshold: item.threshold,
     navUsd: item.navUsd,
     pendingCount: item.pendingCount,
+    recentPending: recentPendingSummary(item),
     health: item.health === "info" ? "idle" : item.health,
+    stale,
   };
 }
 
 export function RowBody({ row, current }: { row: RowModel; current: boolean }) {
   const unnamed = row.name === undefined;
+  // A known warning is useful even on a partial read. A clean bill of health requires all checks.
+  const health = row.health === "ok" && (row.stale || row.healthIssue || row.recentPending) ? "idle" : row.health;
   return (
     <>
       <span className="ob-tile os-t-mono-small" aria-hidden="true">{initials(row.name, row.multisig)}</span>
@@ -59,15 +66,19 @@ export function RowBody({ row, current }: { row: RowModel; current: boolean }) {
           {row.stale ? <span>Stale</span> : null}
           {row.navUsd !== undefined ? <span>{usd(row.navUsd, "halfEven")}</span> : null}
         </span>
+        {row.recentPending && !row.stale ? (
+          <span className="os-t-caption os-muted" data-testid={`s03-row-${row.multisig}-scope`}>{row.recentPending}</span>
+        ) : null}
+        {row.healthIssue ? <span className="os-t-caption os-muted">{row.healthIssue}</span> : null}
       </span>
       <span className="ob-end">
-        {row.pendingCount > 0 ? (
+        {!row.stale && !row.recentPending && row.pendingCount > 0 ? (
           <span className="ob-badge os-t-mono-small" aria-label={`${row.pendingCount} pending`} data-testid={`s03-row-${row.multisig}-pending`}>
             {row.pendingCount}
             <span className="ob-badge__word">{"\u00a0pending"}</span>
           </span>
         ) : null}
-        <HealthDot health={row.health} testId={`s03-row-${row.multisig}-health`} />
+        <HealthDot health={health} testId={`s03-row-${row.multisig}-health`} />
         <Chevron />
       </span>
     </>
@@ -99,7 +110,8 @@ export function ExtraRow(props: {
   const { multisig, given, current, pending = null, onConfirmed } = props;
   const overview = useOverview({ multisig });
   const health = useHealth({ multisig });
-  const snap = overview.data?.snapshot.multisig === multisig ? overview.data.snapshot : undefined;
+  const data = overview.data?.snapshot.multisig === multisig ? overview.data : undefined;
+  const snap = data?.snapshot;
   const state = classifyExtraRow({ hasSnap: Boolean(snap), isError: overview.isError, error: overview.error, pending });
   const healthBehind = health.isError && isEndpointBehindError(health.error);
   useBehindRecheck(state.autoRecheck || healthBehind, () => {
@@ -111,7 +123,12 @@ export function ExtraRow(props: {
   useEffect(() => {
     if (snap && pending) onConfirmed?.(multisig);
   }, [snap, pending, onConfirmed, multisig]);
-  if (!snap) {
+  const findings = health.data ?? [];
+  const warning = findings.some((f) => f.verdict === "stop") ? "danger" : findings.some((f) => f.verdict === "review") ? "warn" : undefined;
+  const healthIssue = readFailure(health).failed || (health.isSuccess && !findings.length)
+    ? (findings.length ? "Health check stale" : "Health unavailable")
+    : undefined;
+  if (!data) {
     const checking = state.kind === "confirming" || state.kind === "checking";
     return (
       <li
@@ -132,17 +149,18 @@ export function ExtraRow(props: {
                 <span>Loading overview…</span>
               ) : <span>Overview unavailable</span>}
             </span>
+            {healthIssue ? <span className="os-t-caption os-muted">{healthIssue}</span> : null}
           </span>
-          <span className="ob-end">{checking ? <Dots /> : <HealthDot health="idle" />}</span>
+          <span className="ob-end">{checking && !warning ? <Dots /> : <HealthDot health={warning ?? "idle"} />}</span>
         </Link>
         {props.onMenu ? <MoreButton label={`More for ${given ?? shortAddress(multisig)}`} onClick={() => props.onMenu?.(multisig)} testId={`s03-row-${multisig}-more`} /> : null}
       </li>
     );
   }
-  const worst = (health.data ?? []).some((f) => f.verdict === "stop") ? "danger" : (health.data ?? []).some((f) => f.verdict === "review") ? "warn" : "ok";
   const row: RowModel = {
-    multisig, name: given, threshold: snap.threshold,
-    navUsd: overview.data?.navUsd, pendingCount: overview.data?.pendingCount ?? 0, health: !health.data?.length || health.isError ? "idle" : worst, stale: overview.isError,
+    multisig, name: given, threshold: data.snapshot.threshold, navUsd: data.navUsd,
+    pendingCount: data.pendingCount, recentPending: recentPendingSummary(data), stale: readFailure(overview).failed,
+    health: warning ?? (findings.length ? "ok" : "idle"), healthIssue,
   };
   return <Row row={row} current={current} {...(props.archived ? { archived: true } : {})} onOpen={props.onOpen} {...(props.onMenu ? { onMenu: props.onMenu } : {})} />;
 }

@@ -5,6 +5,7 @@ import { Link, ReadErrorText, readWait, shortAddress, useIdentity, useStickyPara
 import { useAvailableSquadrons, useOverview } from "../../data/api/index.ts";
 import { PRICE_FRESH_MS } from "../../data/market/prices.ts";
 import { SavedCreation } from "../squadrons/SavedCreation.tsx";
+import { recentPendingSummary } from "../squadrons/pendingSummary.ts";
 import { UnavailableSquadrons } from "../squadrons/UnavailableSquadrons.tsx";
 import { useBook } from "../squadrons/useBook.ts";
 import { readLinks } from "./links.ts";
@@ -148,6 +149,7 @@ function Treasury({ target }: { target: HomeTarget }) {
   const overview = useOverview({ multisig });
   const failure = readWait(overview);
   const data = overview.data?.snapshot.multisig === multisig ? overview.data : undefined;
+  const recent = data && !failure.failed ? recentPendingSummary(data) : undefined;
   const watchOnly = identity.mode !== "wallet" || (data && !data.snapshot.members.some((member) => member.key === identity.key));
   const Title = kind === "featured" ? "h2" : "h1";
   const short = shortAddress(multisig);
@@ -174,13 +176,17 @@ function Treasury({ target }: { target: HomeTarget }) {
         <p role="status" className="os-t-body os-muted">Loading treasury…</p>
       ) : null}
       {data ? <Summary data={data} /> : null}
+      {recent ? (
+        <p className="os-t-body-small os-muted" id="lp-pending-scope">{recent}. Older proposals may still be open.</p>
+      ) : null}
       <div className="lp-actions">
         <Link to={`/s/${multisig}`} className={`os-btn os-btn--${kind === "featured" ? "line" : "primary"}`} data-testid="landing-overview">
           Open overview <Glyph name="right" />
         </Link>
         {data ? (
-          <Link to={`/s/${multisig}/proposals`} className="os-btn os-btn--quiet" data-testid="landing-proposals">
-            {data.pendingCount === 0 ? "View proposals" : `${data.pendingCount} pending proposal${data.pendingCount === 1 ? "" : "s"}`}
+          <Link to={`/s/${multisig}/proposals`} className="os-btn os-btn--quiet" data-testid="landing-proposals"
+            aria-describedby={recent ? "lp-pending-scope" : undefined}>
+            {failure.failed || recent || data.pendingCount === 0 ? "View proposals" : `${data.pendingCount} pending proposal${data.pendingCount === 1 ? "" : "s"}`}
           </Link>
         ) : null}
       </div>
