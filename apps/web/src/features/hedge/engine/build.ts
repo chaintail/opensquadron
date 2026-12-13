@@ -143,13 +143,14 @@ export function decodeVaultMessage(bytes: Uint8Array): DecodedAction[] {
 }
 
 /** The open the quote asks for, as the decoder must read it back. */
-export function matchesQuote(action: DecodedAction | undefined, quote: PerpQuote): action is PerpOpen {
+export function matchesQuote(action: DecodedAction | undefined, quote: PerpQuote, vault: Address): action is PerpOpen {
   if (!action || action.kind !== "perp.open") return false;
   const r = quote.request;
   if (action.venue !== quote.venue || action.market !== r.symbol || action.side !== r.side) return false;
   if (compare(action.limitPrice, quote.limitPrice) !== 0) return false;
   // A Phoenix order carries its size in base lots and no collateral; the deposit is its own step.
-  if (quote.venue === "phoenix") return action.sizeBase !== undefined && compare(action.sizeBase, quote.sizeBase) === 0;
+  if (quote.venue === "phoenix") return action.account === phoenixTraderAddress(vault, 0, 0) && action.settle === "sync" &&
+    !action.collateral && !action.counterparty && action.sizeBase !== undefined && compare(action.sizeBase, quote.sizeBase) === 0;
   return action.sizeUsd !== undefined && compare(action.sizeUsd, r.notionalUsd) === 0 &&
     action.collateral !== undefined && compare(action.collateral.amount, r.collateralUsd) === 0;
 }
@@ -228,7 +229,7 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
       if (!matchesDeposit(plan.actions, shortfall, vault)) {
         throw new PrepareError({ kind: "mismatch", message: "the venue plan does not match the planned deposit" });
       }
-    } else if (plan.actions.length !== 1 || !matchesQuote(plan.actions[0], quote)) {
+    } else if (plan.actions.length !== 1 || !matchesQuote(plan.actions[0], quote, vault)) {
       throw new PrepareError({ kind: "mismatch", message: "the venue plan does not match the planned open" });
     }
     const builders = createSquadsWriteBuilders(rpc, rebuild);
@@ -250,7 +251,7 @@ export async function prepareHedgeProposal(input: PrepareInput): Promise<Prepare
       action = actions[2] as PerpDeposit;
     } else {
       const open = actions[0];
-      if (actions.length !== 1 || !matchesQuote(open, quote)) {
+      if (actions.length !== 1 || !matchesQuote(open, quote, vault)) {
         throw new PrepareError({ kind: "mismatch", message: "the checked bytes do not decode to the planned open" });
       }
       action = open;

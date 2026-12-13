@@ -5,6 +5,13 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { createVenueRegistry } from "@opensquadron/venues";
+import { startupGateInputs } from "../../app/startupGates.ts";
+import { venueAdapters } from "../../app/venueAdapters.ts";
+import { registrationRow, venueRows } from "./venues.ts";
+import { registrationState, registerPhoenixVault } from "./engine/onboard.ts";
+import { settings } from "./fixtures/network.ts";
 import type { AccountInfo, DecodedAction, HedgeRequest, PerpQuote, Rpc } from "@opensquadron/contracts";
 import { createSquadsWriteBuilders } from "@opensquadron/squads";
 import { vaultPda } from "@opensquadron/txcheck";
@@ -28,6 +35,37 @@ const request: HedgeRequest = { symbol: "SOL", side: "short", notionalUsd: "6", 
 
 const funded = () => makeTraderAccount({ address: phoenixTraderAddress(VAULT, 0, 0), authority: VAULT, collateralQuoteLots: 50_000_000n });
 const empty = () => makeTraderAccount({ address: phoenixTraderAddress(VAULT, 0, 0), authority: VAULT, collateralQuoteLots: 0n });
+const restricted = () => makeTraderAccount({ address: phoenixTraderAddress(VAULT, 0, 0), authority: VAULT, collateralQuoteLots: 0n, flags: 0 });
+
+test("the production registry requires trading proof and a matching finalized trader before offering any action", async () => {
+  const files = startupGateInputs(key => readFileSync(new URL(`../../../../../${key}`, import.meta.url), "utf8"));
+  for (const trader of [null, restricted(), funded()]) {
+    const rpc = chainWith(trader);
+    const ctx = { rpc, now: NOW };
+    const state = await registrationState(rpc, VAULT);
+    for (const proof of [false, true]) {
+      const registry = createVenueRegistry({ venues: venueAdapters(), readGateFile: async key => proof ? files[key] ?? null : null });
+      const status = await registry.status(ctx, "phoenix", VAULT);
+      const markets = await registry.get("phoenix")!.markets(ctx);
+      const row = venueRows(markets, { phoenix: status }, "phoenix").find(r => r.venue === "phoenix")!;
+      const checked = registrationRow(row, state, false);
+      assert.equal(checked.word, !proof ? "unverified" : state === "ready" ? "ready" : state === "restricted" ? "updateAccess" : "needsSetup");
+      assert.equal(checked.selected, proof && state === "ready");
+      assert.equal(registrationRow(row, state, true).word, "unread");
+    }
+  }
+});
+
+test("an access update cannot turn into a paid registration or vice versa after review", async () => {
+  for (const expected of ["missing", "restricted"] as const) {
+    const rpc = chainWith(expected === "missing" ? restricted() : null);
+    await assert.rejects(registerPhoenixVault({
+      settings, rpc, expected, multisig: MULTISIG, vault: VAULT, feePayer: creator,
+      fetch: async () => assert.fail("no Phoenix request"),
+      signTransaction: async () => assert.fail("no wallet request"),
+    }), /changed/);
+  }
+});
 
 async function phoenixQuoteFor(rpc: Rpc): Promise<PerpQuote> {
   return phoenixQuote({ rpc, now: NOW }, request);
@@ -56,7 +94,7 @@ test("a Phoenix trader holding the collateral gets one order: checked, and decod
   const actions = carried(prepared);
   assert.equal(actions.length, 1);
   const a = actions[0];
-  if (!matchesQuote(a, quote)) return assert.fail("the carried order does not match the quote");
+  if (!matchesQuote(a, quote, VAULT)) return assert.fail("the carried order does not match the quote");
   assert.deepEqual([a.venue, a.side, a.sizeBase], ["phoenix", "short", quote.sizeBase]);
   assert.match(prepared.description.title, /Phoenix/);
 });
@@ -105,10 +143,13 @@ test("a Phoenix order matches its quote by base size and limit, at any number of
   const fields = { kind: "perp.open", venue: "phoenix", market: "SOL", side: "short", sizeBase: quote.sizeBase,
     limitPrice: `${quote.limitPrice}0000`, settle: "sync", account: phoenixTraderAddress(VAULT, 0, 0) };
   const action = (over: Record<string, string> = {}) => ({ ...fields, ...over }) as DecodedAction;
-  assert.equal(matchesQuote(action(), quote), true);
-  assert.equal(matchesQuote(action(), { ...quote, limitPrice: quote.limitPrice.includes(".") ? quote.limitPrice : `${quote.limitPrice}.0` }), true);
-  assert.equal(matchesQuote(action({ sizeBase: "0.2" }), quote), false);
-  assert.equal(matchesQuote(action({ side: "long" }), quote), false);
+  assert.equal(matchesQuote(action(), quote, VAULT), true);
+  assert.equal(matchesQuote(action(), { ...quote, limitPrice: quote.limitPrice.includes(".") ? quote.limitPrice : `${quote.limitPrice}.0` }, VAULT), true);
+  assert.equal(matchesQuote(action({ sizeBase: "0.2" }), quote, VAULT), false);
+  assert.equal(matchesQuote(action({ side: "long" }), quote, VAULT), false);
+  assert.equal(matchesQuote(action({ settle: "keeper" }), quote, VAULT), false);
+  assert.equal(matchesQuote(action({ account: creator }), quote, VAULT), false);
+  assert.equal(matchesQuote(action(), quote, creator), false);
 });
 
 test("the approve and execute screens read a stored Phoenix order and deposit without an unknown-program warning", async () => {

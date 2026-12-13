@@ -34,7 +34,8 @@ export const DEFAULT_VENUE: VenueId = "jupiter";
 /** Short names inside sentences ("Open a short SOL position on Phoenix"). */
 export const VENUE_SHORT: Record<VenueId, string> = { jupiter: "Jupiter", phoenix: "Phoenix", percolator: "Percolator" };
 
-export type StatusWord = "ready" | "needsSetup" | "dataOnly" | "noClosePath" | "notInApp" | "marketsClosed" | "unread" | "registered";
+export type StatusWord = "ready" | "needsSetup" | "updateAccess" | "dataOnly" | "noClosePath" | "notInApp" | "marketsClosed" |
+  "unread" | "registered" | "unverified" | "disagreement" | "paused";
 
 /**
  * An adapter folds a failed read into its reasons (venue-phoenix `status`, venue-jupiter `status`): an RPC
@@ -49,7 +50,10 @@ const NOT_REGISTERED = /: venue adapter is not registered$/;
  * Reasons a member clears by registering the vault with the venue: Phoenix's own status
  * (packages/venue-phoenix builders.ts `status`) and the registry's onboarding line (packages/venues registry.ts).
  */
-const ONBOARDING_REASONS = new Set(["Vault Phoenix trader account is not onboarded", "Vault onboarding is required"]);
+const MISSING = "Vault Phoenix trader account is not onboarded";
+const RESTRICTED = "Vault Phoenix trader account lacks required trading capabilities";
+const ONBOARDING = "Vault onboarding is required";
+const ONBOARDING_REASONS = new Set([MISSING, ONBOARDING]);
 
 /**
  * Ready only when the registry says tradable. A venue that cannot close never looks ready. A venue the
@@ -59,7 +63,7 @@ export function statusWord(s: VenueStatus): StatusWord {
   if (s.reasons.some((r) => NOT_REGISTERED.test(r))) return "notInApp";
   // Percolator's own status: every market the app reads is settled (exact reason from the package).
   if (s.reasons.includes(PERCOLATOR_MARKETS_CLOSED)) return "marketsClosed";
-  if (s.tradable && s.closePath) return "ready";
+  if (s.ok && s.tradable && s.closePath) return "ready";
   if (s.reasons.some((r) => READ_FAILED.test(r))) return "unread";
   if (s.ok && s.closePath && s.onboarded === false && s.reasons.length > 0 && s.reasons.every((r) => ONBOARDING_REASONS.has(r))) return "needsSetup";
   if (!s.closePath && s.onboarded !== false) return "noClosePath";
@@ -69,6 +73,10 @@ export function statusWord(s: VenueStatus): StatusWord {
 /** The reason under a status word. Venue facts come from mainnet proof (proof/ven07.json, proof/gates/p1.json). */
 export function statusText(word: StatusWord, venue?: VenueId): { text: string; why: string | null } {
   if (word === "registered") return { text: "Registered", why: "Vault 0 is set up. The SOL market is unavailable." };
+  if (word === "unverified") return { text: "Trading unavailable", why: "This build lacks verified Phoenix trading support. Check for an updated app." };
+  if (word === "disagreement") return { text: "Check account", why: "The Phoenix account checks disagree. Refresh before continuing." };
+  if (word === "paused") return { text: "Unavailable", why: "Check the SOL market and close availability before setting up Phoenix." };
+  if (word === "updateAccess") return { text: "Access required", why: "Vault 0 already has a Phoenix trader. Its trading permissions need an update." };
   if (word === "ready") return { text: W.ready, why: null };
   if (word === "notInApp") return { text: W.notInApp, why: W.whyNotInApp };
   if (word === "unread") return { text: W.unread, why: W.whyUnread };
@@ -111,10 +119,10 @@ export interface VenueRow {
   selected: boolean;
 }
 
-/** The SOL market of a venue, or its first market when it lists no SOL market. */
+/** Never display BTC or ETH terms in a SOL planning row when the SOL book is missing. */
 export function marketFor(markets: readonly PerpMarket[], venue: VenueId): PerpMarket | null {
   const own = markets.filter((m) => m.venue === venue);
-  return own.find((m) => m.symbol === "SOL") ?? own[0] ?? null;
+  return own.find((m) => m.symbol === "SOL") ?? (PLANNABLE.includes(venue) ? null : own[0] ?? null);
 }
 
 /** `unread`: venues whose status or market read failed; they say so instead of a status from missing data. */
@@ -125,7 +133,7 @@ export function venueRows(
     const status = statuses[venue] ?? null;
     const word = unread.includes(venue) ? "unread" : status ? statusWord(status) : null;
     const market = marketFor(markets, venue);
-    const choosable = PLANNABLE.includes(venue) && word === "ready" && market !== null && market.symbol === "SOL" && market.active;
+    const choosable = PLANNABLE.includes(venue) && word === "ready" && market !== null && market.symbol === "SOL" && market.active && !market.mark.stale;
     return {
       venue, name: VENUE_NAMES[venue], market, status, word,
       experimental: VENUE_CAPABILITIES[venue].maturity === "experimental",
@@ -135,11 +143,24 @@ export function venueRows(
   });
 }
 
-/** Only the device's finalized account read can offer setup. A market outage must never
- * turn a registered trader into a prompt to pay for registration again. */
+/** Require agreement between the finalized account and the current vault-scoped registry.
+ * A missing trade proof, market outage or cached data after a read error cannot authorize setup. */
 export function registrationRow(row: VenueRow, state: "ready" | "missing" | "restricted" | undefined, failed: boolean): VenueRow {
   if (row.venue !== "phoenix") return row;
-  const word = state === "ready" ? (row.choosable ? "ready" : "registered") :
-    state ? "needsSetup" : failed ? "unread" : null;
+  const { status, market } = row;
+  const resolve = (): StatusWord | null => {
+    if (failed || row.word === "unread") return "unread";
+    if (row.word === "notInApp") return row.word;
+    if (status?.reasons.some(r => r.startsWith("G-X1b "))) return "unverified";
+    if (!status || !state) return null;
+    if (!status.ok || !status.closePath || !market?.active || market.symbol !== "SOL" || market.mark.stale)
+      return state === "ready" ? "registered" : "paused";
+    if (state === "ready") return row.choosable && status.onboarded === true ? "ready" : "disagreement";
+    const expected = state === "restricted" ? RESTRICTED : MISSING;
+    if (status.tradable || status.onboarded !== false || !status.reasons.includes(expected) ||
+        !status.reasons.every(r => r === expected || r === ONBOARDING)) return "disagreement";
+    return state === "restricted" ? "updateAccess" : "needsSetup";
+  };
+  const word = resolve();
   return { ...row, word, choosable: word === "ready", selected: row.selected && word === "ready" };
 }
