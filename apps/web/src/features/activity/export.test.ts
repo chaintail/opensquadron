@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { describe } from "@opensquadron/decode";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { COLUMNS, fileName, toCsv, toJson } from "./export.ts";
+import { COLUMNS, PAYMENT_COLUMNS, fileName, paymentRecords, paymentsCsv, toCsv, toJson } from "./export.ts";
 import { activityRows, contactsOf, leadAction } from "./model.ts";
 import type { PriceBook } from "./model.ts";
 
@@ -124,4 +124,34 @@ test("spreadsheet protections include token symbols and indented text without ch
     assert.equal(csv.split("'" + risky).length - 1, 5);
     assert.equal(JSON.parse(toJson(data.snapshot.multisig, rows)).rows[0].label, risky);
   }
+});
+
+test("a payments export preserves exact transfers, duplicate destinations and untrusted text", () => {
+  const base = data.proposals.find(p => p.index === "2")!;
+  const transfer = base.actions.find(a => a.kind === "transfer")!;
+  const second = { ...transfer, asset: { mint: USDC, decimals: 6, symbol: "=FORGED" }, amount: "100.000001" };
+  const row = activityRows([{ ...base, status: "executed", actions: [
+    { ...transfer, amount: "0.000000001" }, second, second,
+  ] }], { ...inputs, labels: { "2": "=PAYMENT()" } })[0]!;
+  assert.equal(row.amount, null);
+  assert.equal(row.usd, null);
+  const payments = paymentRecords([row]);
+  assert.deepEqual(payments.map(p => [p.payment, p.asset, p.amount, p.raw_amount, p.account_type]), [
+    ["1", "SOL", "0.000000001", "1", "address"],
+    ["2", "USDC", "100.000001", "100000001", "token account"],
+    ["3", "USDC", "100.000001", "100000001", "token account"],
+  ]);
+  assert.equal(payments[1]!.from, transfer.from);
+  assert.equal(payments[1]!.to, transfer.to);
+  assert.equal(payments[1]!.mint, USDC);
+  const lines = parseCsv(paymentsCsv([row]));
+  assert.deepEqual(lines[0], [...PAYMENT_COLUMNS]);
+  assert.equal(lines.length, 4);
+  assert.equal(lines[1]![PAYMENT_COLUMNS.indexOf("label")], "'=PAYMENT()");
+  const json = JSON.parse(toJson(data.snapshot.multisig, [row]));
+  assert.deepEqual(json.payments, payments);
+  assert.equal(json.rows.length, 1);
+  assert.equal(json.rows[0].amount, null);
+  const fractional = { ...row.payments![0]!, amount: "0.0000000001" };
+  assert.equal(paymentRecords([{ ...row, payments: [fractional] }])[0]!.raw_amount, null);
 });

@@ -61,3 +61,17 @@ The browser checks cover both widths and every state; captures go to `$SHOTS`, b
   bridged here and in S11.
 - Specs: an S15 file with the words and targets named above.
 - WEB-22: the address book key and shape this screen reads are unchecked against that task.
+
+## Reconciling payments
+
+The regular CSV keeps one row per executed proposal. The Payments CSV lists one
+row per transfer, in proposal execution order and then instruction order. It
+keeps every repeated payment and any current search or vault filters. JSON also
+includes a payments list whenever the selected results contain transfers.
+
+A proposal total requires one source, one asset, matching precision and no
+other balance-changing instructions. Each payment still has its exact decimal
+amount and the raw integer when it can be represented exactly. SOL uses
+lamports. Token transfers show the actual source and destination token accounts.
+The app does not infer a wallet owner from a memo or an address book. Network
+fees and account rent are separate from the amounts sent.

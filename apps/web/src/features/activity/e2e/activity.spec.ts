@@ -26,6 +26,7 @@ interface Steer {
   delayMs?: number;
   down?: boolean;
   empty?: boolean;
+  payments?: boolean;
   noPrices?: boolean;
   noCollector?: boolean;
 }
@@ -611,4 +612,34 @@ test.describe("states", () => {
     const file = await download(page, "s15-export-csv");
     expect(parseCsv(file.text)[2]!.slice(8, 11)).toEqual(["250", "", ""]);
   });
+});
+
+test("all payment lines are searchable and exported in order, with a total only for matching units", async ({ page }, info) => {
+  if (phone(info)) await page.setViewportSize({ width: 320, height: 720 });
+  await boot(page, { steer: { payments: true } });
+  await open(page);
+  await ready(page);
+  await expect(page.getByTestId("s15-row-2-amount")).toHaveText("2.000000001 SOL");
+  await expect(page.getByTestId("s15-row-2-title")).toHaveText("Send to 2 addresses");
+  await expect(page.getByTestId("s15-row-14")).toContainText("Repeated destination");
+  await expect(page.getByTestId("s15-row-15-amount")).toHaveText("See details");
+  await expect(page.getByTestId("s15-row-15")).not.toContainText("FORGED");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+  await page.getByTestId("s15-find").click();
+  const input = page.getByTestId("s15-search");
+  await input.fill("6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58");
+  for (const i of ["2", "14", "15"]) await expect(page.getByTestId("s15-row-" + i)).toBeVisible();
+  await input.fill("0.000000001");
+  await expect(page.getByTestId("s15-row-14")).toHaveCount(0);
+  const detail = await download(page, "s15-export-payments");
+  expect(detail.name).toMatch(/opensquadron-payments-.*[.]csv$/);
+  expect(detail.text.trim().split("\n")).toHaveLength(5);
+  expect(detail.text).toContain(",0.000000001,1");
+  expect(detail.text).not.toContain("FORGED");
+  const json = JSON.parse((await download(page, "s15-export-json")).text);
+  expect(json.rows).toHaveLength(2);
+  expect(json.payments.map((p: { raw_amount: string }) => p.raw_amount)).toEqual(["1", "2000000000", "1", "2000000"]);
+  await input.fill("#1");
+  await expect(page.getByTestId("s15-export-payments")).toHaveCount(0);
+  expect(await signed(page)).toBe(0);
 });

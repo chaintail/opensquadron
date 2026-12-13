@@ -56,9 +56,14 @@ export function ActivityRowView({
         </Link>
       )}
       <span className="s15-row__amount os-t-body">
-        <span data-testid={t("amount")} role={row.amountText === null ? "img" : undefined} aria-label={row.amountText === null ? W.noAmount : undefined}>
-          {row.amountText ?? "—"}
-        </span>
+        {row.payments && row.amount === null ? (
+          <span className="os-t-caption" data-testid={t("amount")}>See details</span>
+        ) : (
+          <span data-testid={t("amount")} role={row.amountText === null ? "img" : undefined} aria-label={row.amountText === null ? W.noAmount : undefined}>
+            {row.amountText ?? "—"}
+          </span>
+        )}
+        {row.repeatedDestination ? <span className="s15-row__basis os-t-caption">Repeated destination</span> : null}
         {row.amountText && (row.kind === "hedge" || row.kind === "swap") ? (
           <span className="s15-row__basis os-t-caption" data-testid={t("basis")}>{row.kind === "hedge" ? "Collateral" : "Sold"}</span>
         ) : null}

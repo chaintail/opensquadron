@@ -7,7 +7,9 @@
  * not carry stays null: nothing here guesses a price, an amount or a signature.
  */
 import type { Address, AssetRef, DecodedAction, Exact, Member, PricePoint, ProposalStatus, ProposalView, Settlement, Sig, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
-import { describe } from "@opensquadron/decode";
+import { assetName } from "../../data/market/prices.ts";
+import { proposalDescription } from "../proposals/model.ts";
+import { paymentReview } from "../proposals/payments.ts";
 import { multiply, quantize } from "@opensquadron/risk";
 import { shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
 import { KIND_FILTERS, KIND_WORD, VENUE_WORDS, W } from "./words.ts";
@@ -98,7 +100,7 @@ export function counterpartyOf(a: DecodedAction | undefined, contacts: readonly 
   if (!a) return { text: W.noCounterparty };
   switch (a.kind) {
     case "transfer":
-      return { text: named(a.to), address: a.to };
+      return { text: a.asset.mint === "SOL" ? named(a.to) : "Token account " + shortKey(a.to), address: a.to };
     case "swap":
       return { text: a.route };
     case "perp.open":
@@ -145,7 +147,20 @@ export function usdAt(moved: Moved | null, at: UnixMs, book: PriceBook): { usd: 
 
 // ---- rows ----
 
+export interface PaymentLine {
+  from: Address;
+  to: Address;
+  amount: Exact;
+  mint: Address;
+  decimals: number;
+  asset: string;
+  contact?: string;
+}
+
 export interface ActivityRow {
+  /** In transaction order, including each occurrence of a repeated destination. */
+  payments?: PaymentLine[];
+  repeatedDestination?: boolean;
   index: string;
   /** When the proposal executed, from the chain's own status time. */
   at: UnixMs;
@@ -183,16 +198,20 @@ export function isKeeper(p: ProposalView): boolean {
 
 export function titleOf(p: ProposalView): string {
   const a = leadAction(p);
-  return a ? describe(a).title : `#${p.index}`;
+  return paymentReview(p.actions)?.heading ?? (a ? proposalDescription(a).title : `#${p.index}`);
 }
 
 export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
   const lead = leadAction(p);
-  const moved = movedBy(lead);
+  const payments = paymentReview(p.actions);
+  const moved = payments ? payments.total : movedBy(lead);
   const worth = usdAt(moved, p.statusAt, input.prices);
-  const who = counterpartyOf(lead, input.contacts, input.snapshot);
+  const who = payments && payments.destinations > 1
+    ? { text: payments.destinations + (payments.lines.every(a => a.asset.mint === "SOL") ? " addresses"
+      : payments.lines.every(a => a.asset.mint !== "SOL") ? " token accounts" : " destinations") }
+    : counterpartyOf(payments?.lines[0] ?? lead, input.contacts, input.snapshot);
   const settlement = input.settlements[p.index];
-  const symbol = moved ? (moved.asset.symbol ?? (moved.asset.mint === "SOL" ? "SOL" : shortKey(moved.asset.mint))) : null;
+  const symbol = moved ? assetName(moved.asset) : null;
   const vault = p.vaultIndex === undefined ? undefined : input.snapshot.vaults.find((v) => v.index === p.vaultIndex);
   return {
     index: p.index,
@@ -201,12 +220,20 @@ export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
     title: titleOf(p),
     vaultIndex: p.vaultIndex ?? null,
     vaultLabel: p.vaultIndex === undefined ? null : (vault?.name ?? W.vault(p.vaultIndex)),
+    ...(payments && {
+      payments: payments.lines.map(a => ({
+        from: a.from, to: a.to, amount: a.amount, mint: a.asset.mint, decimals: a.asset.decimals, asset: assetName(a.asset),
+        ...(a.asset.mint === "SOL" && { contact: counterpartyOf(a, input.contacts, input.snapshot).text }),
+      })),
+      repeatedDestination: payments.repeated,
+    }),
     counterparty: who.text,
     ...(who.address === undefined ? {} : { counterpartyAddress: who.address }),
     asset: symbol,
     mint: moved ? moved.asset.mint : null,
     amount: moved ? moved.amount : null,
-    amountText: moved && symbol ? tokenAmount(moved.amount, symbol, moved.asset.decimals, "halfEven") : null,
+    amountText: payments ? payments.total?.display ?? null
+      : moved && symbol ? tokenAmount(moved.amount, symbol, moved.asset.decimals, "halfEven") : null,
     usd: worth ? worth.usd : null,
     usdText: worth ? usd(worth.usd, "halfEven") : null,
     priceAt: worth ? worth.priceAt : null,
@@ -220,7 +247,8 @@ export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
 export function mintsOf(proposals: readonly ProposalView[]): string[] {
   const out: string[] = [];
   for (const p of proposals) {
-    const moved = movedBy(leadAction(p));
+    const payments = paymentReview(p.actions);
+    const moved = payments ? payments.total : movedBy(leadAction(p));
     if (moved && !out.includes(moved.asset.mint)) out.push(moved.asset.mint);
   }
   return out;
@@ -251,7 +279,11 @@ export function applyFilters(rows: readonly ActivityRow[], f: Filters): Activity
   return rows.filter((r) => {
     if ((f.kind !== "all" && r.kind !== f.kind) || (f.vault !== "all" && r.vaultIndex !== f.vault)) return false;
     if (!needle) return true;
-    if (/^#?\d+$/.test(needle)) return r.index === needle.replace(/^#/, "");
+    if (/^#\d+$/.test(needle)) return r.index === needle.slice(1);
+    if (r.index === needle || r.amount === needle || r.payments?.some(p => p.amount === needle)) return true;
+    if (/^\d{1,31}$/.test(needle)) return false;
+    if (r.payments?.some(p => p.mint.includes(needle) || p.from.includes(needle) || p.to.includes(needle)
+      || p.asset.toLowerCase().includes(lower) || p.contact?.toLowerCase().includes(lower))) return true;
     // Public keys and signatures are case-sensitive. Names and personal labels are not.
     if ([r.mint, r.counterpartyAddress, r.fillSignature].some((v) => v?.includes(needle))) return true;
     return [r.kind, r.title, r.label, r.vaultLabel, r.asset, r.counterparty]
