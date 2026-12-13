@@ -4,11 +4,13 @@ import snapshot from "@opensquadron/contracts/fixtures/core/snapshot.json" with 
 import { connectWallet, go, open, smallTargets } from "../../features/connect/e2e/harness/open.ts";
 import { walletScript } from "../../features/connect/e2e/harness/wallet.ts";
 import { decodeBase58, shortAddress } from "../address.ts";
+import { BOOK_KEY, LEGACY_BOOK_KEY, bookKey } from "../../features/squadrons/storedBook.ts";
+import { STORAGE_KEY } from "../settings.ts";
 
 const id = snapshot.multisig;
 const second = "4Nd1mBQtrMJVYVfKGmTKgSdVSLX5oiGYJs6uHCsLC6dQ";
 const root = "/s/" + id;
-const names = { "opensquadron.squadrons.v1": JSON.stringify({ names: { [id]: "Operations", [second]: "Reserves" } }) };
+const names = { [BOOK_KEY]: JSON.stringify({ names: { [id]: "Operations", [second]: "Reserves" } }) };
 const pair = {
   "opensquadron.settings.v1": JSON.stringify({
     version: 1, network: "mainnet-beta", explorer: "solscan", pinned: [], serverUrl: "",
@@ -19,6 +21,34 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: "Quick find" });
 const box = (page: Page) => dialog(page).getByRole("combobox");
 const selected = (page: Page) => dialog(page).getByRole("option", { selected: true });
 const mobile = (page: Page) => page.viewportSize()!.width < 1100;
+
+test("the shell and Quick find only use the active network's current name @compact", async ({ page }) => {
+  const dev = bookKey("devnet");
+  const label = (value: string) => JSON.stringify({ version: 1, added: [id], names: { [id]: value } });
+  const replace = (key: string, value: string) => page.evaluate(({ key, value }) => {
+    localStorage.setItem(key, value);
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: "untrusted" }));
+  }, { key, value });
+  await open(page, root, { storage: { ...names, [LEGACY_BOOK_KEY]: label("Old unscoped alias"), [dev]: label("Practice") } });
+  const current = page.getByTestId(mobile(page) ? "shell-squadron-phone" : "shell-squadron");
+  await expect(current).toHaveAccessibleName(/^Operations/);
+  await replace(STORAGE_KEY, JSON.stringify({ network: "devnet" }));
+  await expect(current).toHaveAccessibleName(/^Practice/);
+  await replace(dev, label("Dev reserve"));
+  await expect(current).toHaveAccessibleName(/^Dev reserve/);
+  await replace(BOOK_KEY, label("Personal"));
+  await expect(current).toHaveAccessibleName(/^Dev reserve/);
+  await invoke(page);
+  await expect(dialog(page)).toContainText("Dev reserve");
+  await expect(dialog(page)).not.toContainText("Old unscoped alias");
+  await expect(dialog(page)).not.toContainText("Personal");
+  await page.keyboard.press("Escape");
+  await go(page, root);
+  await replace(STORAGE_KEY, JSON.stringify({ network: "mainnet-beta" }));
+  await expect(current).toHaveAccessibleName(/^Personal/);
+  await replace(BOOK_KEY, "bad");
+  await expect(current).toHaveAccessibleName(new RegExp("^" + shortAddress(id)));
+});
 
 async function invoke(page: Page) {
   if (mobile(page) && new URL(page.url()).pathname !== "/more") await page.getByTestId("tab-more").click();
@@ -251,7 +281,7 @@ test("a long squadron name leaves room for settings and the identity at the desk
   await page.setViewportSize({ width: 1100, height: 720 });
   const long = "Treasury income and expenses for headquarters " + "A".repeat(48);
   await open(page, root + "/members", { storage: {
-    "opensquadron.squadrons.v1": JSON.stringify({ names: { [id]: long } }),
+    [BOOK_KEY]: JSON.stringify({ names: { [id]: long } }),
     "opensquadron.watch.v1": snapshot.members[0]!.key,
   } });
   await expect(page.getByTestId("shell-find")).toBeVisible();

@@ -2,6 +2,33 @@ import { expect, test } from "@playwright/test";
 import { tokens } from "@opensquadron/ui-tokens";
 import { FIXTURE_MULTISIG } from "../../data/fixture/index.ts";
 import { open } from "../../features/connect/e2e/harness/open.ts";
+import { STORAGE_KEY } from "../settings.ts";
+import { LEGACY_BOOK_KEY, bookKey } from "../../features/squadrons/storedBook.ts";
+
+test("a watched key follows the selected network and never imports a local roster @compact", async ({ page }) => {
+  const legacy = JSON.stringify({ version: 1, current: FIXTURE_MULTISIG, names: { [FIXTURE_MULTISIG]: "Earlier name" } });
+  await open(page, "/watch", { storage: {
+    "opensquadron.watch.v1": FIXTURE_MULTISIG,
+    [LEGACY_BOOK_KEY]: legacy,
+  } });
+  const watch = page.getByRole("region", { name: "Watched squadron" });
+  const link = watch.getByRole("link", { name: FIXTURE_MULTISIG, exact: true });
+  await expect(watch.getByRole("heading", { name: "Squadron on Mainnet" })).toBeVisible();
+  await expect(link).toHaveAttribute("href", "https://solscan.io/account/" + FIXTURE_MULTISIG);
+  await page.evaluate(key => {
+    localStorage.setItem(key, JSON.stringify({ network: "devnet" }));
+    window.dispatchEvent(new StorageEvent("storage", { key }));
+  }, STORAGE_KEY);
+  await expect(watch.getByRole("heading", { name: "Squadron on Devnet" })).toBeVisible();
+  await expect(watch.getByTestId("squadron-threshold")).toHaveText("2 of 3 voters must approve");
+  await expect(watch.getByRole("heading", { name: "Members (4)" })).toBeVisible();
+  await expect(watch.getByTestId("squadron-members").getByRole("listitem")).toHaveCount(4);
+  await expect(link).toHaveAttribute("href", "https://solscan.io/account/" + FIXTURE_MULTISIG + "?cluster=devnet");
+  await expect(watch).not.toContainText("Earlier name");
+  for (const key of [bookKey("mainnet-beta"), bookKey("devnet")]) {
+    expect(await page.evaluate(k => localStorage.getItem(k), key)).toBeNull();
+  }
+});
 
 test("watched addresses have full size explorer targets and wrap within their rows @compact", async ({ page }) => {
   await open(page, "/watch");

@@ -76,9 +76,9 @@ async function inspectWatch(page: Page, members: string[]) {
   const region = main.getByRole("region", { name: "Watched squadron", exact: true });
   const identity = page.getByRole("button", { name: /Watch only/ });
   check(await main.getByRole("heading", { level: 1 }).isVisible() &&
-    await region.getByRole("heading", { level: 2, name: "Squadron", exact: true }).isVisible() &&
-    await region.getByRole("heading", { level: 3, name: "Members", exact: true }).isVisible(),
-    `${width} px named watch region and heading order`);
+    await region.getByRole("heading", { level: 2, name: "Squadron on Mainnet", exact: true }).isVisible() &&
+    await region.getByRole("heading", { level: 3, name: `Members (${members.length})`, exact: true }).isVisible(),
+    `${width} px watch region, selected network, total membership and heading order`);
   const links = region.getByRole("link");
   const names = [multisig, ...members];
   check(await links.count() === names.length && (await Promise.all(names.map(name =>
@@ -208,15 +208,26 @@ try {
   await page.getByRole("button", { name: "Watch", exact: true }).click();
   await page.getByTestId("squadron-threshold").waitFor({ timeout: 90_000 });
   await Promise.all(pending);
-  let expected = { threshold: control.snapshot.threshold, members: control.snapshot.members.map(member => member.key) };
+  let expected = {
+    threshold: control.snapshot.threshold,
+    voters: control.snapshot.members.filter(member => member.vote).length,
+    members: control.snapshot.members.map(member => member.key),
+  };
   if (live) {
     check(reads.size === 2, "mainnet account received from both independent hosts");
     const [a, b] = [...reads.values()];
     check(a!.dataB64 === b!.dataB64 && a!.owner === b!.owner, "mainnet account bytes match");
     const decoded = decodeMultisig(a!);
-    expected = { threshold: decoded.threshold, members: decoded.members.map(member => member.key.toBase58()) };
+    expected = {
+      threshold: decoded.threshold,
+      voters: decoded.members.filter(member => (member.permissions.mask & 2) !== 0).length,
+      members: decoded.members.map(member => member.key.toBase58()),
+    };
   }
-  check((await page.getByTestId("squadron-threshold").textContent()) === `Threshold: ${expected.threshold} of ${expected.members.length}`, "threshold matches chain account");
+  const quorum = `${expected.threshold} of ${expected.voters} ${expected.voters === 1 ? "voter" : "voters"} must approve`;
+  check((await page.getByTestId("squadron-threshold").textContent()) === quorum, "threshold and eligible voters match chain account");
+  check(await page.getByRole("region", { name: "Watched squadron" })
+    .getByRole("heading", { name: "Squadron on Mainnet", exact: true }).isVisible(), "watch names the selected network");
   const displayed = await page.getByTestId("squadron-members").locator("a").allTextContents();
   check(JSON.stringify(displayed) === JSON.stringify(expected.members), "all members match chain account");
   check((await page.getByTestId("identity-button").textContent())!.includes("Watch only"), "watch mode without a wallet");
