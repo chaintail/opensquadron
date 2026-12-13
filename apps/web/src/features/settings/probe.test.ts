@@ -74,3 +74,25 @@ test("long hosts are cut in the middle and short ones are kept", () => {
   assert.equal(slotText(318204551), "318,204,551");
   assert.equal(slotText(12), "12");
 });
+
+test("HTTP access refused stays distinct and never displays provider details", async () => {
+  for (const status of [401, 403, 408, 500]) {
+    let read = false;
+    const probe = await probeEndpoint("https://a.example?key=secret", async () => ({
+      ok: false, status, json: async () => { read = true; return "secret"; },
+    }));
+    assert.deepEqual(probe, status === 401 || status === 403 ? { ok: false, denied: true } : { ok: false });
+    assert.equal(read, false);
+  }
+});
+
+test("a canceled test never blames the provider for a late response", async () => {
+  for (const status of [401, 403, 429]) {
+    const abort = new AbortController();
+    const probe = await probeEndpoint("https://a.example", async () => {
+      abort.abort();
+      return { ok: false, status, json: async () => null };
+    }, { signal: abort.signal });
+    assert.deepEqual(probe, { ok: false });
+  }
+});

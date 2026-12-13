@@ -32,6 +32,9 @@ function useProbe<T>() {
 }
 
 function failure(which: Which, probe: Probe) {
+  if (!probe.ok && probe.denied) {
+    return `Endpoint ${which} refused access. Check your access settings or use a provider that accepts browser requests.`;
+  }
   return !probe.ok && probe.limited
     ? `Endpoint ${which} is rate limited. Wait a moment or switch providers.`
     : `Endpoint ${which} didn’t return account data. Check the URL and your connection.`;
@@ -126,7 +129,8 @@ function Outcome({ probes }: { probes: PairProbes }) {
       failure(verdict.which, probes[verdict.which - 1]!);
   return <>
     <Line tone="stop" testId="s02-rpc-result" live>
-      {help.limited ? help.status + ". Wait before testing again." : message}
+      {help.denied ? help.status + ". " + help.detail :
+        help.limited ? help.status + ". Wait before testing again." : message}
     </Line>
     <Link replace className="s02-rpc-help os-btn os-btn--quiet" to="/settings?help=rpc" data-testid="s02-rpc-help">Get help</Link>
   </>;

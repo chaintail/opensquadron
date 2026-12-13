@@ -80,3 +80,19 @@ test("pair guidance follows the sample check without implying an authorization",
     assert.equal(rpcHelp("Mainnet", pair, [ok, probe]).status, "Providers disagree");
   }
 });
+
+test("refused browser access identifies the correct endpoint and preserves both failures", () => {
+  const denied = { ...failed, denied: true };
+  for (const [a, b, which] of [[denied, ok, 1], [ok, denied, 2], [denied, failed, 1], [limited, denied, 2]] as const) {
+    const help = rpcHelp("Devnet", pair, [a, b]);
+    assert.equal(help.edit, which);
+    assert.equal(help.status, `Endpoint ${which} refused access`);
+    assert.match(help.detail, /browser requests/);
+    assert.match(help.detail, /Devnet/);
+    if (b === failed) assert.match(help.detail, /Endpoint 2 also failed/);
+    if (a === limited) assert.match(help.detail, /Endpoint 1 is rate limited/);
+  }
+  const both = rpcHelp("Mainnet", pair, [denied, denied]);
+  assert.equal(both.status, "Both providers refused access");
+  assert.equal(both.edit, undefined);
+});
