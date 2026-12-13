@@ -53,11 +53,21 @@ internal data class PendingTransfer(
             // Leave the original single-recipient receipt byte-for-byte compatible.
             proposal.additional?.let { more ->
                 more.repeatedRequest?.let { put("repeatedRequest", it) }
+                more.mixedRequest?.let { put("mixedRequest", it) }
                 put("additional", buildJsonArray {
                     for (line in more.lines) add(buildJsonObject {
                         put("recipient", line.recipient)
                         put("amount", line.amountRaw)
                         put("create", line.createRecipientAccount)
+                        when (val unit = line.alternateAsset) {
+                            null -> Unit
+                            TransferAsset.Sol -> put("unit", "SOL")
+                            is TransferAsset.Token -> {
+                                put("unit", unit.mint)
+                                put("decimals", unit.decimals)
+                                put("program", unit.program)
+                            }
+                        }
                     })
                 })
             }
@@ -81,12 +91,21 @@ internal data class PendingTransfer(
                 field("program"), field("create").toBooleanStrict()) else TransferAsset.Sol
             val additional = row["additional"]?.jsonArray?.map { value ->
                 val line = value.jsonObject
+                val unit = when (val mint = line["unit"]?.jsonPrimitive?.content) {
+                    null -> null
+                    "SOL" -> TransferAsset.Sol
+                    else -> TransferAsset.Token(mint, line.getValue("decimals").jsonPrimitive.content.toInt(),
+                        line.getValue("program").jsonPrimitive.content, false)
+                }
                 TransferLine(line.getValue("recipient").jsonPrimitive.content,
                     line.getValue("amount").jsonPrimitive.content,
-                    line.getValue("create").jsonPrimitive.content.toBooleanStrict())
+                    line.getValue("create").jsonPrimitive.content.toBooleanStrict(), unit)
             }?.let { lines ->
-                if ("repeatedRequest" in row) AdditionalPayments.importedRepeats(lines, field("repeatedRequest"))
-                else AdditionalPayments(lines)
+                when {
+                    "mixedRequest" in row -> AdditionalPayments.importedMixed(lines, field("mixedRequest"), "repeatedRequest" in row)
+                    "repeatedRequest" in row -> AdditionalPayments.importedRepeats(lines, field("repeatedRequest"))
+                    else -> AdditionalPayments(lines)
+                }
             }
             val record = PendingTransfer(
                 TransferProposal(multisig, field("index"), field("vault").toInt(), field("creator"), field("recipient"),

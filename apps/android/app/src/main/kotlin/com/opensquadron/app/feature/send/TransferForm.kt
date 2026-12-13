@@ -78,7 +78,9 @@ internal fun parseAmount(text: String, holding: Holding): String {
 
 /** Preserve the immutable site request binding while independently deriving account setup. */
 internal fun AdditionalPayments.withVerifiedLines(lines: List<TransferLine>) =
-    repeatedRequest?.let { AdditionalPayments.importedRepeats(lines, it) } ?: AdditionalPayments(lines)
+    mixedRequest?.let { AdditionalPayments.importedMixed(lines, it, repeatedRequest != null) }
+        ?: repeatedRequest?.let { AdditionalPayments.importedRepeats(lines, it) }
+        ?: AdditionalPayments(lines)
 
 internal data class TransferDraft(
     val scope: SendScope,
@@ -96,15 +98,17 @@ internal data class TransferDraft(
         val recipients = listOf(recipient.value) + additional?.lines.orEmpty().map { it.recipient }
         val repeats = recipients.distinct().size != recipients.size
         ensureTransfer(repeats == (additional?.repeatedRequest != null) && (!repeats || memo == null), DUPLICATE)
+        ensureTransfer(additional?.requestHash == null || memo == null, CHANGED)
         if (lookups != null) {
-            ensureTransfer(memo == null && (!repeats || additional?.repeatedRequest == lookups.requestHash), CHANGED)
+            ensureTransfer(memo == null && (additional?.requestHash == null || additional.requestHash == lookups.requestHash), CHANGED)
         }
         ensureTransfer(recipients.all { address ->
             parseRecipient(address)?.value == address && address != scope.multisig.value &&
                 address != scope.vault.value && address != holding.mint
         }, "Choose a different recipient. Check each address against the source vault and mint.")
         ensureTransfer(additional?.lines.orEmpty().none { it.createRecipientAccount }, CHANGED)
-        ensureTransfer(totalRaw.bitLength() <= 64 && totalRaw <= spendable(holding), INSUFFICIENT)
+        ensureTransfer(totalRaw.bitLength() <= 64 && totalRaw <= spendable(holding),
+            if (additional?.mixedRequest == null) INSUFFICIENT else "The combined payments exceed the available balance for ${holding.mint}.")
         if (memo != null) {
             val bytes = memo.toByteArray(Charsets.UTF_8)
             ensureTransfer(memo.isNotBlank() && memo.trim() == memo && bytes.size <= TransferProposal.MAX_MEMO_BYTES &&
@@ -112,7 +116,9 @@ internal data class TransferDraft(
                 bytes.toString(Charsets.UTF_8) == memo, "Use a short, single-line memo up to 120 bytes.")
         }
     }
-    val totalRaw get() = additional?.lines.orEmpty().fold(BigInteger(amount)) { sum, line -> sum + BigInteger(line.amountRaw) }
+    // The first holding is the manual form's unit. Other imported units have their own paired balances.
+    val totalRaw get() = additional?.lines.orEmpty().filter { it.alternateAsset == null }
+        .fold(BigInteger(amount)) { sum, line -> sum + BigInteger(line.amountRaw) }
     val exact get() = Fmt.rawToExact(totalRaw.toString(), holding.decimals)
     val after get() = Fmt.rawToExact((BigInteger(holding.raw) - totalRaw).toString(), holding.decimals)
     val program get() = if (holding.token2022) CreateBuilder.TOKEN_2022_PROGRAM else CreateBuilder.TOKEN_PROGRAM

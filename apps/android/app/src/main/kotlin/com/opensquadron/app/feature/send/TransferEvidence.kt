@@ -71,9 +71,18 @@ internal data class TransferState(
     val walletBalance get() = accounts[proposal.creator].lamports()
     val newAccounts get() = proposal.payments.count { it.createRecipientAccount }
     val requiresAta get() = newAccounts > 0
+    fun balance(unit: TransferAsset) = accounts.sourceBalance(proposal, unit)
 
     fun checkUnchanged(next: TransferState) {
         ensureTransfer(next.proposal == proposal && next.accounts.slot >= accounts.slot && accounts.sameState(next.accounts), CHANGED)
+    }
+}
+
+private fun Accounts.sourceBalance(proposal: TransferProposal, unit: TransferAsset): BigInteger = when (unit) {
+    TransferAsset.Sol -> this[proposal.vault].lamports()
+    is TransferAsset.Token -> {
+        checkMint(this[unit.mint], unit)
+        checkedToken(this[proposal.sources.getValue(unit)], unit, proposal.vault)
     }
 }
 
@@ -107,11 +116,11 @@ internal suspend fun TransferRpc.transferState(
         base.payments.forEach { add(it.recipient) }
         add(base.transactionAddress)
         add(base.proposalAddress)
-        if (asset is TransferAsset.Token) {
-            add(asset.mint)
-            add(base.source)
-            addAll(base.destinations)
+        base.totals.keys.filterIsInstance<TransferAsset.Token>().forEach { token ->
+            add(token.mint)
+            add(base.sources.getValue(token))
         }
+        addAll(base.destinations)
         draft.lookups?.keys?.forEach { ensureTransfer(add(it), CHANGED) }
     }
     val all = verified(keys.toList(), first?.slot ?: minSlot)
@@ -123,35 +132,37 @@ internal suspend fun TransferRpc.transferState(
         NOT_INITIATOR)
     ensureTransfer(all[base.vault].native(), CHANGED)
     ensureTransfer(all[base.creator] != null && all[base.creator].native(), "The connected wallet needs SOL for fees and rent.")
-    val balance = when (asset) {
-        TransferAsset.Sol -> all[base.vault].lamports()
-        is TransferAsset.Token -> {
-            checkMint(all[asset.mint], asset)
-            checkedToken(all[base.source], asset, base.vault)
+    for ((unit, total) in base.totals) {
+        val balance = all.sourceBalance(base, unit)
+        if (unit == asset) {
+            ensureTransfer(balance.toString() == draft.holding.raw && total == draft.totalRaw, CHANGED)
         }
+        val available = if (unit == TransferAsset.Sol) balance - VAULT_RESERVE else balance
+        val mint = (unit as? TransferAsset.Token)?.mint ?: "SOL"
+        ensureTransfer(total <= available, if (base.mixed)
+            "The combined payments exceed the available balance for $mint." else INSUFFICIENT)
     }
-    ensureTransfer(balance.toString() == draft.holding.raw && draft.totalRaw <= balance, CHANGED)
     val destinations = base.payments.mapIndexed { i, line ->
         ensureTransfer(all[line.recipient].native(),
             "Recipient ${i + 1} is a program account. Use a wallet or vault address.")
         val account = all[base.destinations[i]]
-        val current = when (asset) {
+        val current = when (val unit = base.assets[i]) {
             TransferAsset.Sol -> account.lamports()
-            is TransferAsset.Token -> account?.let { checkedToken(it, asset, line.recipient) } ?: BigInteger.ZERO
+            is TransferAsset.Token -> account?.let { checkedToken(it, unit, line.recipient) } ?: BigInteger.ZERO
         }
         ensureTransfer((current + base.destinationTotal(i)).bitLength() <= 64, "Recipient ${i + 1} can’t hold this amount.")
         current
     }
-    val proposal = if (asset is TransferAsset.Token) {
-        val extra = base.additional?.let { more ->
-            more.withVerifiedLines(more.lines.mapIndexed { i, line ->
-                val key = base.destinations[i + 1]
-                line.copy(createRecipientAccount = all[key] == null && base.destinations.indexOf(key) == i + 1)
-            })
-        }
-        base.copy(asset = asset.copy(createRecipientAccount = all[base.destination] == null), additional = extra)
-    } else base
-    ensureTransfer((expected == null || expected == proposal) && proposal.totalRaw == draft.totalRaw.toString(), CHANGED)
+    fun create(index: Int): Boolean {
+        val key = base.destinations[index]
+        return base.assets[index] is TransferAsset.Token && all[key] == null && base.destinations.indexOf(key) == index
+    }
+    val extra = base.additional?.let { more ->
+        more.withVerifiedLines(more.lines.mapIndexed { i, line -> line.copy(createRecipientAccount = create(i + 1)) })
+    }
+    val firstAsset = if (asset is TransferAsset.Token) asset.copy(createRecipientAccount = create(0)) else asset
+    val proposal = base.copy(asset = firstAsset, additional = extra)
+    ensureTransfer((expected == null || expected == proposal) && proposal.totals == base.totals, CHANGED)
     return TransferState(draft, proposal, roster, all, destinations)
 }
 
@@ -207,54 +218,58 @@ internal fun TransferState.checkProposalSimulation(simulation: Simulated): Pair<
 internal fun TransferState.checkVaultSimulation(simulation: Simulated): BigInteger {
     val p = proposal
     val after = simulation.accounts
-    val total = BigInteger(p.totalRaw)
     ensureTransfer(after[p.vault].native() && after[p.creator].native(), SIMULATION_STOP)
-    val actorDelta = if (p.asset == TransferAsset.Sol) p.payments.filter { it.recipient == p.creator }
-        .sumOf { BigInteger(it.amountRaw) } else BigInteger.ZERO
+    val actorDelta = p.payments.indices.filter { p.assets[it] == TransferAsset.Sol && p.payments[it].recipient == p.creator }
+        .sumOf { BigInteger(p.payments[it].amountRaw) }
     ensureTransfer(simulation.fee.signum() > 0 && after[p.creator].lamports() == walletBalance + actorDelta - simulation.fee,
         SIMULATION_STOP)
-    return when (val asset = p.asset) {
-        TransferAsset.Sol -> {
-            ensureTransfer(after[p.vault].lamports() == nativeBalance - total, SIMULATION_STOP)
-            ensureTransfer(after[p.vault].lamports() >= VAULT_RESERVE, INSUFFICIENT_RENT)
-            p.payments.forEachIndexed { i, line ->
-                val account = after[line.recipient]
-                val fee = if (line.recipient == p.creator) simulation.fee else BigInteger.ZERO
-                val expected = beforeDestinations[i] + p.destinationTotal(i) - fee
-                ensureTransfer(account != null && account.native() && account.lamports() == expected, SIMULATION_STOP)
+    fun unchangedToken(address: String) {
+        val old = accounts[address] ?: throw SendStop(SIMULATION_STOP)
+        val fresh = after[address] ?: throw SendStop(SIMULATION_STOP)
+        val before = old.bytes()
+        val current = fresh.bytes()
+        // Only the balance may change. Wrapped SOL and extension effects need their own accounting.
+        ensureTransfer(old.lamports == fresh.lamports && before.size == current.size &&
+            before.indices.all { it in 64..71 || before[it] == current[it] }, SIMULATION_STOP)
+    }
+
+    // Native transfers and every newly created account debit one shared vault balance.
+    val sentSol = p.totals[TransferAsset.Sol] ?: BigInteger.ZERO
+    for ((unit, total) in p.totals) {
+        if (unit !is TransferAsset.Token) continue
+        val source = p.sources.getValue(unit)
+        ensureTransfer(checkedToken(after[source], unit, p.vault) == balance(unit) - total, SIMULATION_STOP)
+        unchangedToken(source)
+    }
+    var rent = BigInteger.ZERO
+    p.payments.forEachIndexed { i, line ->
+        val key = p.destinations[i]
+        if (p.destinations.indexOf(key) != i) return@forEachIndexed
+        val destination = after[key]
+        val expected = beforeDestinations[i] + p.destinationTotal(i)
+        when (val unit = p.assets[i]) {
+            TransferAsset.Sol -> {
+                val fee = if (key == p.creator) simulation.fee else BigInteger.ZERO
+                ensureTransfer(destination != null && destination.native() && destination.lamports() == expected - fee,
+                    SIMULATION_STOP)
             }
-            BigInteger.ZERO
-        }
-        is TransferAsset.Token -> {
-            fun unchangedAccount(address: String) {
-                val old = accounts[address] ?: throw SendStop(SIMULATION_STOP)
-                val fresh = after[address] ?: throw SendStop(SIMULATION_STOP)
-                val before = old.bytes()
-                val current = fresh.bytes()
-                // Only the token balance field may change on existing accounts.
-                ensureTransfer(old.lamports == fresh.lamports && before.size == current.size &&
-                    before.indices.all { it in 64..71 || before[it] == current[it] }, SIMULATION_STOP)
-            }
-            val sourceAfter = checkedToken(after[p.source], asset, p.vault)
-            ensureTransfer(sourceAfter == BigInteger(draft.holding.raw) - total, SIMULATION_STOP)
-            unchangedAccount(p.source)
-            var rent = BigInteger.ZERO
-            p.payments.forEachIndexed { i, line ->
-                val key = p.destinations[i]
-                if (p.destinations.indexOf(key) != i) return@forEachIndexed
-                val destination = after[key]
-                val received = checkedToken(destination, asset, line.recipient)
-                ensureTransfer(received == beforeDestinations[i] + p.destinationTotal(i), SIMULATION_STOP)
+            is TransferAsset.Token -> {
+                ensureTransfer(checkedToken(destination, unit, line.recipient) == expected, SIMULATION_STOP)
                 if (line.createRecipientAccount) {
                     ensureTransfer(accounts[key] == null && destination.lamports().signum() > 0, SIMULATION_STOP)
+                    // A new ATA cannot arrive with a delegate or a separate close authority.
+                    val bytes = requireNotNull(destination).bytes()
+                    ensureTransfer((72..107).all { bytes[it] == 0.toByte() } &&
+                        (121..164).all { bytes[it] == 0.toByte() }, SIMULATION_STOP)
                     rent += destination.lamports()
-                } else unchangedAccount(key)
+                } else unchangedToken(key)
             }
-            ensureTransfer(nativeBalance - after[p.vault].lamports() == rent, SIMULATION_STOP)
-            if (requiresAta) ensureTransfer(after[p.vault].lamports() >= VAULT_RESERVE, INSUFFICIENT_RENT)
-            rent
         }
     }
+    val remaining = after[p.vault].lamports()
+    ensureTransfer(nativeBalance - remaining == sentSol + rent, SIMULATION_STOP)
+    if (requiresAta || sentSol.signum() > 0) ensureTransfer(remaining >= VAULT_RESERVE, INSUFFICIENT_RENT)
+    return rent
 }
 
 internal suspend fun TransferRpc.simulatedCost(state: TransferState, block: RecentHash): ProposalCost {
@@ -266,7 +281,7 @@ internal suspend fun TransferRpc.simulatedCost(state: TransferState, block: Rece
     } catch (_: IllegalArgumentException) {
         throw SendStop("This proposal can’t fit in a transaction. Shorten the memo or remove a recipient.")
     }
-    val vaultKeys = (listOf(p.vault, p.source, p.creator) + p.destinations).distinct()
+    val vaultKeys = (listOf(p.vault, p.source, p.creator) + p.sources.values + p.destinations).distinct()
     val (a, b) = simulate(inner, vaultKeys, minSlot)
     val rent = state.checkVaultSimulation(a)
     ensureTransfer(state.checkVaultSimulation(b) == rent && a.accounts.sameState(b.accounts), STOP)

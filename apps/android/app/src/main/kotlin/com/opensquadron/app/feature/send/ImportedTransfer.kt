@@ -70,7 +70,7 @@ internal class ImportedTransfer(
     val requestHash = TransferProposal.sha256Hex(requestBytes.copyOf())
 
     init {
-        additional?.repeatedRequest?.let { require(it == requestHash) }
+        additional?.requestHash?.let { require(it == requestHash) }
         require(lookups == null || lookups.requestHash == requestHash)
     }
 

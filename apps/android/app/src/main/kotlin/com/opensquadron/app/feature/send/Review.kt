@@ -45,13 +45,14 @@ import opensquadron.chaincore.model.Address
 import opensquadron.chaincore.model.U64
 import opensquadron.chaincore.rpc.Base58
 import opensquadron.chaincore.rpc.Pda
+import opensquadron.chaincore.tx.create.CreateBuilder
 import opensquadron.chaincore.tx.create.TransferAsset
 import opensquadron.chaincore.tx.create.TransferProposal
 
 internal fun sol(lamports: BigInteger) = Fmt.rawToExact(lamports.toString(), 9) + " SOL"
 
-private fun TransferProposal.amountLabel(raw: String = totalRaw): String {
-    val token = asset as? TransferAsset.Token
+private fun TransferProposal.amountLabel(raw: String = totalRaw, unit: TransferAsset = asset): String {
+    val token = unit as? TransferAsset.Token
     val row = Holding(vaultIndex, token?.mint ?: "SOL", raw, token?.decimals ?: 9)
     return "${row.exact} ${row.name}"
 }
@@ -62,11 +63,33 @@ private fun TransferProposal.lineLabel(index: Int) =
 private fun TransferProposal.repeatedRecipient(index: Int): String? {
     val line = payments[index]
     val previous = payments.take(index)
-    val same = previous.indexOfFirst { it.recipient == line.recipient && it.amountRaw == line.amountRaw }
+    val same = previous.indices.firstOrNull {
+        previous[it].recipient == line.recipient && previous[it].amountRaw == line.amountRaw && assets[it] == assets[index]
+    } ?: -1
     if (same >= 0) return "Same amount and recipient as payment ${same + 1}."
     val owner = previous.indexOfFirst { it.recipient == line.recipient }
     return if (owner >= 0) "Same recipient as payment ${owner + 1}." else null
 }
+
+/** Group only the debits. Every recipient line below keeps the website's original position. */
+@Composable
+private fun MixedTotals(p: TransferProposal) {
+    p.totals.entries.forEachIndexed { i, (unit, raw) ->
+        val token = unit as? TransferAsset.Token
+        if (i > 0) HorizontalDivider()
+        Text(p.amountLabel(raw.toString(), unit), Modifier.testTag("s07-total-${i + 1}"),
+            style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"))
+        Note("Asset ${i + 1} · $raw raw units · ${token?.decimals ?: 9} decimals")
+        if (token != null) {
+            Note(if (token.program == CreateBuilder.TOKEN_2022_PROGRAM) "Token-2022 mint" else "Token mint")
+            KeyText(token.mint, Modifier.testTag("s07-mint-${i + 1}"), full = true)
+            Note("Vault token account")
+            KeyText(p.sources.getValue(unit), Modifier.testTag("s07-source-${i + 1}"), full = true)
+        }
+    }
+}
+
+private fun TransferProposal.mixedCount() = "${payments.size} payments in ${totals.size} assets"
 
 @Composable
 internal fun Review(
@@ -93,6 +116,7 @@ internal fun Review(
     var acknowledged by remember(review, source) { mutableStateOf(false) }
     fun activeRequest() = review.requestActive() && source?.matches(p) != false &&
         source?.lookups === draft.lookups &&
+        (!p.mixed || (source != null && source.requestHash == p.additional?.mixedRequest)) &&
         (repeated == null || (source?.requestHash == repeated && confirmedRepeat != null))
     val active = review.current(elapsed) && activeRequest()
     val token = p.asset as? TransferAsset.Token
@@ -112,12 +136,14 @@ internal fun Review(
     }
     Panel(Modifier.testTag("s07-review")) {
         Note(when {
+            p.mixed -> "${p.mixedCount()} · one proposal"
             repeated != null -> "Total for ${p.payments.size} payments · $recipients " + if (recipients == 1) "recipient" else "recipients"
             multi -> "Total for ${p.payments.size} recipients"
             else -> "Recipient gets on execution"
         })
-        Text(p.amountLabel(), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
-        if (token != null) {
+        if (p.mixed) MixedTotals(p)
+        else Text(p.amountLabel(), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
+        if (!p.mixed && token != null) {
             Note(if (draft.holding.token2022) "Token-2022 mint" else "Token mint")
             KeyText(token.mint, full = true)
         }
@@ -125,17 +151,18 @@ internal fun Review(
             val name = if (i == 0) recipientName else otherNames[line.recipient]
             if (multi) {
                 HorizontalDivider()
-                Text("${i + 1}. ${p.amountLabel(line.amountRaw)}", Modifier.testTag("s07-line-${i + 1}"),
+                Text("${i + 1}. ${p.amountLabel(line.amountRaw, p.assets[i])}", Modifier.testTag("s07-line-${i + 1}"),
                     style = MaterialTheme.typography.titleLarge)
             }
             p.repeatedRecipient(i)?.let { Message(it) }
+            if (p.mixed) Note("Asset ${p.totals.keys.indexOf(p.assets[i]) + 1} · ${line.amountRaw} raw units")
             if (name != null) Text(name, style = MaterialTheme.typography.titleMedium)
             else ToneTag(TagTone.Review, "Unsaved recipient")
             val suffix = if (i == 0) "" else "-${i + 1}"
             KeyText(line.recipient, Modifier.testTag("s07-payee$suffix"), full = true)
             val offCurve = remember(line.recipient) { !Pda.isOnCurve(Base58.address(line.recipient)) }
             if (offCurve) Note("This is an off-curve address. Verify the intended vault or program.")
-            if (token != null) {
+            if (p.assets[i] is TransferAsset.Token) {
                 Note(if (line.createRecipientAccount) "New recipient token account" else "Recipient token account")
                 KeyText(p.destinations[i], Modifier.testTag("s07-token$suffix"), full = true)
             }
@@ -146,14 +173,21 @@ internal fun Review(
         }
     }
     Panel {
-        Heading("Vault ${p.vaultIndex}")
+        Heading(if (p.mixed) "Vault ${p.vaultIndex} · transfer authority" else "Vault ${p.vaultIndex}")
         KeyText(p.vault, full = true)
         Note("Balance after execution", Modifier.testTag("s07-preview-after"))
-        Text("${draft.after} ${draft.holding.name}", style = MaterialTheme.typography.titleLarge)
+        val remaining = state.nativeBalance - (p.totals[TransferAsset.Sol] ?: BigInteger.ZERO) - review.cost.tokenRent
+        if (p.mixed) {
+            p.totals.entries.forEachIndexed { i, (unit, total) ->
+                val after = if (unit == TransferAsset.Sol) remaining else state.balance(unit) - total
+                Text("Asset ${i + 1} · ${p.amountLabel(after.toString(), unit)}",
+                    Modifier.testTag("s07-after-${i + 1}"), style = MaterialTheme.typography.titleMedium)
+            }
+        } else Text("${draft.after} ${draft.holding.name}", style = MaterialTheme.typography.titleLarge)
         if (state.requiresAta) {
             val label = if (state.newAccounts == 1) "New token account rent" else "Rent for ${state.newAccounts} new accounts"
             Fee(label, review.cost.tokenRent, "s07-ata-rent")
-            Note("Paid by the vault on execution. ${sol(state.nativeBalance - review.cost.tokenRent)} remains.")
+            Note("Paid by the vault on execution. ${sol(remaining)} remains.")
         }
         ToneTag(TagTone.Pass, "Simulated as vault", Modifier.testTag("s07-sim-tag"))
         Note("Both providers checked slot ${state.accounts.slot} or later. Execution depends on future balances.")
@@ -177,14 +211,20 @@ internal fun Review(
             KeyText(p.multisig, full = true)
             Note("Proposal account")
             KeyText(p.proposalAddress, full = true)
-            if (token != null) {
-                Note("Vault token account")
-                KeyText(p.source, full = true)
-                Note("Token program")
-                KeyText(token.program, full = true)
+            p.totals.keys.forEachIndexed { i, unit ->
+                if (unit is TransferAsset.Token) {
+                    if (!p.mixed) {
+                        Note("Vault token account")
+                        KeyText(p.source, full = true)
+                    }
+                    Note(if (p.mixed) "Asset ${i + 1} · Token program" else "Token program")
+                    KeyText(unit.program, full = true)
+                }
             }
-            Text("Raw amount · ${p.totalRaw}")
-            if (multi) p.payments.forEachIndexed { i, line -> Note("${p.lineLabel(i)} · ${line.amountRaw} units") }
+            if (!p.mixed) {
+                Text("Raw amount · ${p.totalRaw}")
+                if (multi) p.payments.forEachIndexed { i, line -> Note("${p.lineLabel(i)} · ${line.amountRaw} units") }
+            }
             Note("Vault message SHA-256")
             KeyText(p.intent().payloadHash, full = true)
             source?.let {
@@ -228,6 +268,7 @@ internal fun Review(
         HoldToConfirm(
             verb = HoldVerb.Propose,
             objectName = when {
+                p.mixed -> p.mixedCount()
                 repeated != null -> "${p.amountLabel()} in ${p.payments.size} payments to $recipients " +
                     if (recipients == 1) "recipient" else "recipients"
                 multi -> "${p.amountLabel()} to ${p.payments.size} recipients"
@@ -261,17 +302,21 @@ private fun Record(attempt: PendingTransfer, confirmedSignature: Boolean) {
     val p = attempt.proposal
     Panel {
         Note("Vault ${p.vaultIndex} · Solana mainnet")
-        Text(p.amountLabel(), style = MaterialTheme.typography.titleLarge)
+        if (p.mixed) {
+            Heading(p.mixedCount())
+            KeyText(p.vault, full = true)
+            MixedTotals(p)
+        } else Text(p.amountLabel(), style = MaterialTheme.typography.titleLarge)
         p.payments.forEachIndexed { i, line ->
-            Note(if (p.payments.size == 1) "Recipient" else "${p.lineLabel(i)} · ${p.amountLabel(line.amountRaw)}")
+            Note(if (p.payments.size == 1) "Recipient" else "${p.lineLabel(i)} · ${p.amountLabel(line.amountRaw, p.assets[i])}")
             p.repeatedRecipient(i)?.let { Message(it) }
             KeyText(line.recipient, full = true)
-            if (p.asset is TransferAsset.Token) {
+            if (p.assets[i] is TransferAsset.Token) {
                 Note("Destination token account")
                 KeyText(p.destinations[i], full = true)
             }
         }
-        (p.asset as? TransferAsset.Token)?.let {
+        if (!p.mixed) (p.asset as? TransferAsset.Token)?.let {
             Note("Mint")
             KeyText(it.mint, full = true)
         }
