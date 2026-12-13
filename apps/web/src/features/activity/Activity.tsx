@@ -288,6 +288,20 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   const old = ready && !freshLedger(now, squadron.dataUpdatedAt, proposalAt);
   const verified = complete && !readFailed && !old;
   const canUseLedger = ready && verified && !checking && full.fetchStatus === "idle";
+  const slowRead = complete && !checking && !working && full.dataUpdatedAt - full.requestedAt > FRESH_MS;
+  const lastRenewed = useRef(0);
+  const refreshGroup = squadron.refetch;
+  useEffect(() => {
+    // Backoff can leave an otherwise current full read paired with an expired
+    // group. Refresh that observation once. A change of scope invalidates this
+    // ledger in useActivityLedger, without assigning new dates to any rows.
+    if (!ready || !complete || readFailed || checking || working ||
+        lastRenewed.current === full.requestedAt ||
+        full.dataUpdatedAt - squadron.dataUpdatedAt <= FRESH_MS ||
+        !freshLedger(Date.now(), full.requestedAt, full.requestedAt)) return;
+    lastRenewed.current = full.requestedAt;
+    void refreshGroup({ cancelRefetch: false });
+  }, [ready, complete, readFailed, checking, working, full.requestedAt, full.dataUpdatedAt, squadron.dataUpdatedAt, refreshGroup]);
   // The age chip ticks less often than a click. Recheck at the actual action.
   function readyForAction() {
     if (!canUseLedger) return false;
@@ -416,8 +430,11 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
               inline
             /> : null}
           {browsing && <HistoryControls query={history} screen="s15" onRefresh={retry} />}
+          {slowRead && <p role="status" className="s15-ledger os-t-body-small" data-testid="s15-slow-history">
+            This check took over a minute. You can browse the results. Refresh before exporting or checking rent.
+          </p>}
           {(!complete || working) && <div ref={meter} className="s15-ledger os-t-body-small" data-testid="s15-ledger">
-            {fullError ? <span role="alert">
+            {fullError && !(working && progress) ? <span role="alert">
               <ReadErrorText error={fullFailure.error} retrying={fullFailure.retrying} fallback="Couldn’t verify the full history." />
               {showingLedger ? " Showing the previous read." : ""} Exports and rent checks are paused.
             </span> : working && progress ? (
