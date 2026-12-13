@@ -28,7 +28,7 @@ async function isolated(context: BrowserContext, app: string, chain: RehearsalCh
   const origin = new URL(app);
   expect(["localhost", "127.0.0.1"]).toContain(origin.hostname);
   const rpc = new Set(chain.endpoints);
-  const journal = { hideConfirmation: false, requests: 0, writes: new Set<string>(), hidden: 0, errors: [] as string[] };
+  const journal = { hideConfirmation: false, wrongNetwork: false, mismatches: 0, checks: 0, requests: 0, writes: new Set<string>(), hidden: 0, errors: [] as string[] };
   context.on("page", page => page.on("pageerror", e => journal.errors.push(e.message)));
   await context.route("**/*", async route => {
     const request = route.request();
@@ -38,6 +38,12 @@ async function isolated(context: BrowserContext, app: string, chain: RehearsalCh
     if (request.method() === "POST") {
       const body = request.postDataJSON();
       const methods: string[] = (Array.isArray(body) ? body : [body]).map(item => item.method);
+      if (methods.includes("getSignatureStatuses")) journal.checks++;
+      if (journal.wrongNetwork && target.origin === chain.endpoints[1] && body.method === "getGenesisHash") {
+        journal.mismatches++;
+        return route.fulfill({ json: { jsonrpc: "2.0", id: body.id, result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" },
+          headers: { "access-control-allow-origin": origin.origin } });
+      }
       for (const call of Array.isArray(body) ? body : [body]) {
         if (call.method !== "sendTransaction") continue;
         // Broadcasting identical bytes to both RPCs is one transaction. Record only its digest.
@@ -162,14 +168,31 @@ test("two members can recover a two-recipient proposal and execute exactly once 
       a.hideConfirmation = false;
     });
     const back = await connected(desktop, chain, chain.voter1, "Treasury member");
-    await test.step("Open a new tab and confirm the original signature without resending", async () => {
+    let handoff = "";
+    await test.step("Find the original signature from Overview in a new tab without resending", async () => {
       const { page } = back;
-      await page.goto(send);
+      await page.goto("/s/" + chain.multisig);
+      const resume = page.getByTestId("resume-send");
+      await expect(resume).toContainText("#" + index);
+      await expect(resume).not.toContainText(first.wallet.signedSignatures[0]!);
+      await resume.click();
       const status = page.getByTestId("s07-recovery");
       await expect(status).toContainText("#" + index);
       const record = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "null"), receipt);
       expect(record).toEqual({ index, signature: first.wallet.signedSignatures[0], lastValidBlockHeight: expect.any(Number) });
-      await status.getByRole("button", { name: "Check status" }).click();
+      const check = status.getByRole("button", { name: "Check status" });
+      const previousReads = a.checks;
+      a.wrongNetwork = true;
+      try {
+        await check.click();
+        await expect(status).toContainText("different network");
+        expect(a.mismatches).toBeGreaterThan(0);
+        expect(a.checks).toBe(previousReads);
+        expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "null"), receipt)).toEqual(record);
+        expect(back.wallet.signedSignatures).toHaveLength(0);
+        expect(a.requests).toBe(beforeRecovery);
+      } finally { a.wrongNetwork = false; }
+      await check.click();
       await expect(page).toHaveURL(new URL(detail, baseURL).href);
       await expect(page.getByTestId("s10")).toHaveAttribute("data-status", "active");
       expect(await page.evaluate(key => localStorage.getItem(key), receipt)).toBeNull();
@@ -178,13 +201,32 @@ test("two members can recover a two-recipient proposal and execute exactly once 
       expect(a.writes.size).toBe(1);
       checkUnpaid();
     });
+    await test.step("Share a public review link without a wallet request or any local parameters", async () => {
+      const { page } = back;
+      await page.getByRole("button", { name: "Share proposal", exact: true }).click();
+      const sheet = page.getByRole("dialog", { name: "Share proposal" });
+      await expect(sheet.getByTestId("s10-share-qr")).toBeVisible();
+      handoff = await sheet.getByTestId("s10-share-url").innerText();
+      expect(handoff).toBe("https://app.opensquadron.com" + detail);
+      expect(back.wallet.signedSignatures).toHaveLength(0);
+      await sheet.getByRole("button", { name: "Close" }).click();
+      await expect(sheet).toBeHidden();
+    });
     await test.step("Each member votes once and neither vote moves money", async () => {
       await confirm(back.page, "approve", "Voted to approve");
       const votes = [chain.voter1.publicKey.toBase58()];
       expect(proposal(chain, index)).toEqual({ status: "Active", votes });
       checkUnpaid();
-      await second.page.goto(detail);
+      // Use the second wallet's actual Add sheet. Opening the link must only perform local reads.
+      await second.page.goto("/squadrons");
+      await second.page.getByTestId("s03-add").click();
+      await second.page.getByTestId("s03-add-link").click();
+      await second.page.getByTestId("s03-input").fill(handoff);
+      await second.page.getByTestId("s03-open-proposal").click();
+      await expect(second.page).toHaveURL(new URL(detail, baseURL).href);
       await expect(second.page.getByTestId("s10")).toHaveAttribute("data-status", "active");
+      expect(second.wallet.signedSignatures).toHaveLength(0);
+      expect(b.requests).toBe(0);
       await confirm(second.page, "approve", "Approved");
       votes.push(chain.voter2.publicKey.toBase58());
       expect(proposal(chain, index)).toEqual({ status: "Approved", votes: votes.sort() });
