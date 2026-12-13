@@ -39,17 +39,23 @@ internal data class SwapReceipt(
         transactionIndex = U64(index), vaultIndex = vaultIndex.toLong(), payloadHash = digest)
 }
 
+/** A locally assembled single-signature proposal. No wallet ever receives the vault simulation. */
+internal interface VaultProposalPacket {
+    val receipt: SwapReceipt
+    fun transaction(hash: String): UnsignedTransaction
+}
+
 /** Freeze the reviewed compact message. The wallet never receives the inner swap for signing. */
 internal class SwapProposal(
     val quote: SwapQuote,
     index: String,
     tables: List<AddressLookupTable>,
-) {
+) : VaultProposalPacket {
     private val tables = tables.map { AddressLookupTable(it.key, it.addresses) }
     private val scope = quote.order.scope
     private val message = MessageCodec.compile(scope.vault, quote.instructions(), this.tables)
     private val compact = MessageCodec.compact(message)
-    val receipt = SwapReceipt(scope.multisig.value, index, scope.creator, scope.vaultIndex,
+    override val receipt = SwapReceipt(scope.multisig.value, index, scope.creator, scope.vaultIndex,
         TransferProposal.sha256Hex(compact))
 
     init {
@@ -79,7 +85,7 @@ internal class SwapProposal(
                 "The route is too large to simulate. Choose a single venue.")
         }
 
-    fun transaction(hash: String): UnsignedTransaction {
+    override fun transaction(hash: String): UnsignedTransaction {
         val p = receipt
         val instructions = listOf(
             CreateBuilder.vaultTransactionCreate(p.multisig, p.index, p.creator, reviewed(), p.vaultIndex, tables),
@@ -92,7 +98,7 @@ internal class SwapProposal(
     }
 }
 
-internal class SwapEnvelope(val plan: SwapProposal, block: RecentHash) {
+internal class SwapEnvelope(val plan: VaultProposalPacket, block: RecentHash) {
     val proposal = plan.receipt
     val blockhash = block.hash
     private val expires = block.expires

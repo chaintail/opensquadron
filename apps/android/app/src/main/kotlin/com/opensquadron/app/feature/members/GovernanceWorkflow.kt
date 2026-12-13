@@ -6,6 +6,7 @@ import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.LockState
 import com.opensquadron.app.feature.squadrons.SquadronDirectory
 import com.opensquadron.app.feature.swap.DeviceSwapJournal
+import com.opensquadron.app.feature.swap.POSITION_PENDING
 import com.opensquadron.app.feature.swap.SWAP_PENDING
 import com.opensquadron.app.feature.send.CHANGED
 import com.opensquadron.app.feature.send.DeviceTransferJournal
@@ -72,6 +73,7 @@ internal class GovernanceWorkflow(
     private val pendingSend: (String) -> Boolean = { false },
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val pendingSwap: (String) -> Boolean = { false },
+    private val pendingPosition: (String) -> Boolean = { false },
     private val ownsReceipt: (GovernanceAttempt) -> Boolean = { true },
 ) {
     companion object {
@@ -84,9 +86,11 @@ internal class GovernanceWorkflow(
             }
             val transfers = DeviceTransferJournal(app)
             val swaps = DeviceSwapJournal(app)
+            val positions = DeviceSwapJournal(app, positions = true)
             val directory = SquadronDirectory(app)
             return GovernanceWorkflow(rpc, DeviceGovernanceWallet(app), gateway, DeviceGovernanceJournal(app), active,
                 { transfers.load(it) != null }, pendingSwap = { swaps.load(it) != null },
+                pendingPosition = { positions.load(it) != null },
                 ownsReceipt = { attempt ->
                     val current = directory.session()
                     AppLock.Main.state.value != LockState.Locked && current.member?.value == attempt.creator &&
@@ -102,6 +106,7 @@ internal class GovernanceWorkflow(
         if (order !is SquadronCreation) {
             ensureTransfer(!withContext(Dispatchers.IO) { pendingSend(order.multisig) }, SEND_PENDING)
             ensureTransfer(!withContext(Dispatchers.IO) { pendingSwap(order.multisig) }, SWAP_PENDING)
+            ensureTransfer(!withContext(Dispatchers.IO) { pendingPosition(order.multisig) }, POSITION_PENDING)
         }
         ensureTransfer(active(order), CHANGED)
     }

@@ -26,39 +26,39 @@ import opensquadron.chaincore.tx.create.TransferProposal
 import opensquadron.chaincore.tx.wire.SquadsPda
 
 /** A successful RPC response alone does not prove which proposal occupies the index. */
-internal fun Accounts.matchesSwap(p: SwapReceipt, creating: Boolean): Boolean {
+internal fun Accounts.matchesVaultReceipt(p: SwapReceipt, creating: Boolean, problem: String): Boolean {
     val tx = this[p.transactionAddress]
     val record = this[p.proposalAddress]
-    ensureTransfer(tx != null && record != null && !tx.executable && !record.executable, SWAP_STOP)
+    ensureTransfer(tx != null && record != null && !tx.executable && !record.executable, problem)
     val transaction = SquadsAccounts.decode(tx!!.owner.value, tx.bytes())
     val ballot = SquadsAccounts.decode(record!!.owner.value, record.bytes(), "Proposal") as ProposalAccount
     ensureTransfer(ballot.multisig == p.multisig && ballot.transactionIndex == p.index &&
-        ballot.bump == SquadsPda.proposal(p.multisig, p.index).bump, SWAP_STOP)
+        ballot.bump == SquadsPda.proposal(p.multisig, p.index).bump, problem)
     if (creating) ensureTransfer(ballot.status is StoredProposalStatus.Active && ballot.approved.isEmpty() &&
-        ballot.cancelled.isEmpty() && ballot.rejected.isEmpty(), SWAP_STOP)
+        ballot.cancelled.isEmpty() && ballot.rejected.isEmpty(), problem)
     val bump = SquadsPda.transaction(p.multisig, p.index).bump
     return when (transaction) {
         is ConfigTransactionAccount -> {
             ensureTransfer(transaction.multisig == p.multisig && transaction.index == p.index &&
-                transaction.bump == bump, SWAP_STOP)
+                transaction.bump == bump, problem)
             false
         }
         is VaultTransactionAccount -> {
             ensureTransfer(transaction.multisig == p.multisig && transaction.index == p.index &&
                 transaction.bump == bump && transaction.vaultBump ==
-                SquadsPda.vault(p.multisig, transaction.vaultIndex).bump, SWAP_STOP)
+                SquadsPda.vault(p.multisig, transaction.vaultIndex).bump, problem)
             transaction.creator == p.creator && transaction.vaultIndex == p.vaultIndex &&
                 transaction.ephemeralSignerBumps.isEmpty() &&
                 TransferProposal.sha256Hex(MessageCodec.compact(transaction.message)) == p.digest
         }
-        else -> throw SendStop(SWAP_STOP)
+        else -> throw SendStop(problem)
     }
 }
 
 private fun SwapEvidence.walletCost(result: Simulated): Pair<BigInteger, BigInteger> {
     val after = result.accounts
     val p = proposal.receipt
-    ensureTransfer(after.matchesSwap(p, creating = true), SWAP_STOP)
+    ensureTransfer(after.matchesVaultReceipt(p, creating = true, SWAP_STOP), SWAP_STOP)
     ensureTransfer(multisigAccount(after[p.multisig], p.multisig) == roster.copy(transactionIndex = p.index) &&
         pinned[p.multisig].lamports() == after[p.multisig].lamports(), SWAP_STOP)
     val rent = after[p.transactionAddress].lamports() + after[p.proposalAddress].lamports()
