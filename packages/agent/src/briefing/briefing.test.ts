@@ -39,7 +39,7 @@ import type {
 import type { AgentRunRecord, LlmProvider, Policy, PolicyBody } from "@opensquadron/contracts/agentic";
 import { preparePolicy } from "@opensquadron/policy";
 import { add, calculateRunwayMonths, fromRaw, multiply, subtract } from "@opensquadron/risk";
-import { accountFilters, loadSquadron } from "@opensquadron/squads";
+import { accountFilters, loadProposals, loadSquadron } from "@opensquadron/squads";
 import {
   advance,
   makeSvm,
@@ -355,7 +355,7 @@ test("v1.3 positions use net equityUsd after accrued fees for NAV", async () => 
   });
   // 4200 + 269.605 = 4469.605 -> halfEven to 2 decimals = 4469.60
   assert.equal(rendered.briefing?.nav.navUsd, "4469.60");
-  assert.equal(rendered.sections[3].emptyText, "Nothing waits");
+  assert.equal(rendered.sections[3].emptyText, "No open votes or approvals in this snapshot.");
   assert.equal(rendered.sections[4].emptyText, "No agent runs");
 });
 
@@ -573,6 +573,73 @@ test("changes detect opened, increased, reduced, closed, liquidated, side flip, 
 
   // Stale active proposal is excluded from Pending.
   assert.deepEqual(rendered.briefing!.pending.map((p) => p.transactionIndex), ["5"]);
+});
+
+test("pending decisions keep old vault and batch approvals without applying today's threshold", async () => {
+  const f = loadContractFixtures();
+  const at = 1796385600000;
+  const vault: ProposalView = { ...f.proposals[4]!, stale: true, threshold: 7, executableAt: at + 1 };
+  const batch: ProposalView = { ...f.proposals[1]!, kind: "batch", status: "approved", stale: true };
+  const config: ProposalView = { ...f.proposals[0]!, status: "approved", stale: true };
+  const vote = f.proposals[5]!;
+  const proposals = [vault, batch, config, vote, { ...f.proposals[6]!, stale: true }, f.proposals[7]!, f.proposals[3]!];
+  const base = { multisig: f.snapshot.multisig, snapshot: f.snapshot, at, positions: [], balances: [], runs: [], proposals };
+  const report = await buildBriefing({ ...base, proposalsObservedAt: at });
+  assert.deepEqual(report.briefing!.pending.map(p => [p.transactionIndex, p.status]), [
+    ["2", "approved"], ["5", "approved"], ["6", "active"],
+  ]);
+  const rows = report.sections[3].rows;
+  assert.match(rows[0]!.value, /Approved before a squadron change\. Check current timing/);
+  assert.match(rows[1]!.value, /Approved before a squadron change\. The time lock is still in effect/);
+  assert.doesNotMatch(rows[1]!.value, /of 7|ready to execute/i);
+  assert.match(rows[2]!.value, /1 of 2 votes/);
+  assert.equal(rows[1]!.sources[0]?.stale, false, "an old approval can have fresh evidence");
+  const boundary = await buildBriefing({ ...base, at: at + 1, proposalsObservedAt: at + 1 });
+  assert.match(boundary.sections[3].rows[1]!.value, /time lock has elapsed\. Review execution checks/);
+  const undated = await buildBriefing(base);
+  assert.match(undated.sections[3].rows[1]!.value, /Check current timing/);
+  const stored = renderBriefing(report.briefing!, { proposals: [{ ...vault, status: "executed", memo: "other state" }] });
+  assert.doesNotMatch(stored.sections[3].rows[1]!.value, /other state/);
+  assert.match(stored.sections[3].rows[1]!.value, /Check current timing/);
+});
+
+test("unverified or expired proposal evidence never becomes an empty or complete stored briefing", async () => {
+  const f = loadContractFixtures();
+  const at = 1796385600000;
+  const base = { multisig: f.snapshot.multisig, snapshot: f.snapshot, at, positions: [], balances: [], runs: [],
+    proposalsObservedAt: at, previous: { at: at - 1_000, proposals: [] } };
+  const p = f.proposals[4]!;
+  const q = f.proposals[5]!;
+  for (const proposals of [
+    null, [p, p], [{ ...p, multisig: f.snapshot.createKey }],
+    [{ ...p, read: { ...p.read, match: false } }],
+    [{ ...p, read: { ...p.read, endpoints: [p.read.endpoints[0], p.read.endpoints[0]] as [string, string] } }],
+    [{ ...p, read: { ...p.read, accounts: p.read.accounts.filter(r => r.address !== p.pdas.transaction) } }],
+  ]) {
+    const report = await buildBriefing({ ...base, proposals });
+    assert.equal(report.briefing, null);
+    assert.equal(report.sections[3].status, "missing");
+    assert.equal(report.sections[3].emptyText, undefined);
+    assert.match(report.summary.text, /pending proposals are unavailable/i);
+    assert.equal(report.sections[1].rows.some(row => row.link?.to === "proposal"), false);
+  }
+  const partial = await buildBriefing({ ...base, proposals: [p, { ...q, read: { ...q.read, match: false } }] });
+  assert.equal(partial.briefing, null);
+  assert.deepEqual(partial.sections[3].rows.map(r => r.label), ["Proposal #5"]);
+  const expired = await buildBriefing({ ...base, proposals: [p], proposalsObservedAt: at - 60_001 });
+  assert.equal(expired.briefing, null);
+  assert.match(expired.sections[3].rows[0]!.value, /Check current timing/);
+  assert.equal(expired.sections[3].rows[0]!.sources[0]!.stale, true);
+  const cutoff = await buildBriefing({ ...base, proposals: [p], proposalsObservedAt: at - 60_000 });
+  assert.equal(cutoff.briefing?.pending[0]?.transactionIndex, p.index);
+  const future = await buildBriefing({ ...base, proposals: [p], proposalsObservedAt: at + 1 });
+  assert.equal(future.briefing, null);
+  const draft = await buildBriefing({ ...base, proposals: [f.proposals[7]!] });
+  assert.deepEqual(draft.briefing!.pending, []);
+  const withGaps = renderBriefing(draft.briefing!, { gaps: expired.gaps });
+  assert.equal(withGaps.sections[3].status, "missing");
+  assert.equal(withGaps.sections[3].emptyText, undefined);
+  assert.match(withGaps.summary.text, /pending proposals are unavailable/i);
 });
 
 // ---- Escaping outside text ----
@@ -1156,38 +1223,13 @@ test("runBriefingDuty integrates AGT-02 AgentRunner, FileAuditStore, and FileBri
   solPrice = "165";
   usdcRaw = "55000000000";
 
-  const activeProposal: ProposalView = {
-    multisig: multisigAddr,
-    index: "1",
-    kind: "vault",
-    status: "active",
-    stale: false,
-    statusAt: nowMs - 3_600_000,
-    threshold: 2,
-    rejectCutoff: 2,
-    approved: [],
-    rejected: [],
-    cancelled: [],
-    creator: agent.address,
-    vaultIndex: 0,
-    memo: `agent:${runRecord!.runId}`,
-    actions: [],
-    flags: [],
-    read: {
-      accounts: [{ address: multisigAddr, dataHash: "0".repeat(64), slot: 1 }],
-      endpoints: ["https://primary.test.invalid", "https://secondary.test.invalid"],
-      match: true,
-    },
-    pdas: { transaction: vault0, proposal: vault0 },
-  };
-
   // Briefing 2: diffs against Briefing 1 and reports the real AgentRunner proposal.
   const second = await runBriefingDuty({
     multisig: multisigAddr,
     source,
     market: coingecko,
     policy: () => policy,
-    proposals: () => Promise.resolve([activeProposal]),
+    proposals: () => loadProposals(rpc, multisigAddr, { commitment: "finalized" }),
     auditStore,
     briefingStore,
     now: () => nowMs,
@@ -1275,7 +1317,7 @@ test("duty uses the completed read clock and refuses expired or interrupted base
   const f = loadContractFixtures();
   const multisig = f.snapshot.multisig;
   const at = 1796385600000;
-  for (const scenario of ["ok", "wrong", "expired", "paused", "future", "no proposals response"]) {
+  for (const scenario of ["ok", "wrong", "expired", "paused", "future", "no proposals response", "mismatch"]) {
     const briefingStore = new MemoryBriefingStore();
     let now = at;
     const source: TreasurySource = {
@@ -1304,6 +1346,10 @@ test("duty uses the completed read clock and refuses expired or interrupted base
       multisig, now: () => now, source, market, briefingStore, isPaused: () => scenario === "paused",
       proposals: async () => {
         if (scenario === "no proposals response") throw new Error("request interrupted");
+        if (scenario === "mismatch") {
+          const p = f.proposals[4]!;
+          return [{ ...p, read: { ...p.read, match: false } }];
+        }
         return [];
       },
     });

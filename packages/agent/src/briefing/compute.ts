@@ -10,7 +10,9 @@ import {
   AddressSchema,
   BRIEFING_BLOCKS,
   BriefingSchema,
+  ProposalViewSchema,
 } from "@opensquadron/contracts";
+import { hasDistinctHosts } from "@opensquadron/intel";
 import type {
   Address,
   AssetRef,
@@ -47,6 +49,7 @@ import {
   sum,
   valueBalance,
 } from "@opensquadron/risk";
+import { isAuditableProposal } from "../audit/index.ts";
 import type { NamedLlmProvider } from "../llm/index.ts";
 import { DEFAULT_MAX_AGE_MS, USDC_MINT, assetKey } from "../tools/index.ts";
 import {
@@ -98,6 +101,26 @@ export function briefingIdFromTime(at: UnixMs): string {
   const ss = String(d.getUTCSeconds()).padStart(2, "0");
   return `briefing-${y}-${m}-${day}-${hh}${mm}${ss}Z`;
 }
+
+// The Squads reader verifies the account bytes. Keep evidence bound to this
+// squadron and proposal when a briefing source supplies or enriches a page.
+function proposalsWithEvidence(multisig: Address, rows: readonly ProposalView[]): ProposalView[] {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.index)) duplicates.add(row.index);
+    seen.add(row.index);
+  }
+  return rows.filter(p => {
+    if (!ProposalViewSchema.safeParse(p).success || p.multisig !== multisig || duplicates.has(p.index) ||
+        !p.read.match || !hasDistinctHosts(p.read.endpoints)) return false;
+    const addresses = [multisig, p.pdas.proposal, p.pdas.transaction];
+    return new Set(addresses).size === 3 &&
+      addresses.every(address => p.read.accounts.some(receipt => receipt.address === address));
+  });
+}
+
+const NO_DECISIONS = "No open votes or approvals in this snapshot.";
 
 function oldestAge(sources: readonly FigureProvenance[]): number | null {
   if (sources.length === 0) return null;
@@ -253,12 +276,12 @@ export function writeTemplateSummary(args: TemplateSummaryArgs): BriefingSummary
   if (args.pending === null) {
     parts.push("pending proposals are unavailable");
   } else if (args.pending.length === 0) {
-    parts.push("nothing waits");
+    parts.push("no open votes or approvals in this snapshot");
   } else if (args.pending.length === 1) {
     const p = args.pending[0]!;
-    parts.push(`proposal #${p.transactionIndex} waits (${p.status})`);
+    parts.push(`proposal #${p.transactionIndex} ${p.status === "approved" ? "is approved" : "awaits votes"}`);
   } else {
-    parts.push(`${args.pending.length} proposals wait`);
+    parts.push(`${args.pending.length} decisions appear in this snapshot`);
   }
 
   if (args.agent !== null && args.agent.length > 0) {
@@ -271,8 +294,7 @@ export function writeTemplateSummary(args: TemplateSummaryArgs): BriefingSummary
   }
 
   if (parts.length > 0) {
-    const joined = parts.join("; ");
-    sentences.push(`${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`);
+    for (const part of parts) sentences.push(`${part.charAt(0).toUpperCase()}${part.slice(1)}.`);
   }
 
   return { text: sentences.join(" "), writer: "template" };
@@ -356,6 +378,11 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const snapshot = input.snapshot !== undefined ? input.snapshot : (input.treasury?.snapshot ?? null);
   const rawBalances = input.balances !== undefined ? input.balances : (input.treasury?.balances ?? null);
   const rawPositions = input.positions !== undefined ? input.positions : (input.treasury?.positions ?? null);
+  const proposals = input.proposals == null ? null : proposalsWithEvidence(multisig, input.proposals);
+  const proposalsIncomplete = proposals?.length !== input.proposals?.length;
+  const proposalsOld = input.proposalsObservedAt !== undefined && provenanceFromReading(
+    { source: "chain", observedAt: input.proposalsObservedAt, stale: false }, at, maxAgeMs,
+  ).stale;
   const treasuryObservedAt = input.treasuryObservedAt ?? input.treasury?.observedAt ?? at;
   const slot = snapshot?.slot;
 
@@ -624,8 +651,8 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
       changesMissingReasons.push(reason);
       gaps.push({ section: "changes", source: "positions", reason });
     }
-    if ((input.proposals === null || input.proposals === undefined) && previous.proposals !== undefined) {
-      const reason = "Proposal changes unavailable because proposals source is missing.";
+    if ((!proposals || proposalsIncomplete || proposalsOld) && previous.proposals !== undefined) {
+      const reason = "Proposal changes need a current, verified proposal list.";
       changesMissingReasons.push(reason);
       gaps.push({ section: "changes", source: "proposals", reason });
     }
@@ -797,11 +824,11 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     }
 
     // 2d. Proposal status changes
-    if (input.proposals !== undefined && input.proposals !== null) {
+    if (proposals && !proposalsIncomplete && !proposalsOld) {
       const prevPropMap = previous.proposals !== undefined
         ? new Map(previous.proposals.map((p) => [p.index, p]))
         : null;
-      const changedProps = input.proposals
+      const changedProps = proposals
         .filter((p) => {
           if (prevPropMap !== null) {
             const prev = prevPropMap.get(p.index);
@@ -820,7 +847,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
         };
         changes.push(change);
         const formatted = formatChangeRow(change);
-        const propSlot = p.read.accounts[0]?.slot;
+        const propSlot = p.read.accounts.find(receipt => receipt.address === p.pdas.proposal)?.slot;
         const prov = provenanceFromReading(
           {
             source: "chain",
@@ -939,26 +966,30 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const pendingList: BriefingPending[] = [];
   const pendingRows: RenderedBriefingRow[] = [];
 
-  if (input.proposals === undefined || input.proposals === null) {
-    const reason = "Proposals source is missing.";
+  if (!proposals || proposalsIncomplete || proposalsOld) {
+    const reason = !proposals ? "Proposals source is missing."
+      : proposalsIncomplete ? "Some proposal accounts could not be verified. Refresh to check the full list."
+      : "The proposal list is out of date. Refresh before acting.";
     pendingMissingReasons.push(reason);
     gaps.push({ section: "pending", source: "proposals", reason });
-  } else {
-    const actionable = input.proposals
-      .filter((p): p is ProposalView & { status: "active" | "approved" } => !p.stale && (p.status === "active" || p.status === "approved"))
+  }
+  if (proposals) {
+    // Drafts count toward treasury totals. The briefing lists only votes and approvals.
+    const decisions = proposals
+      .filter(isAuditableProposal)
       .sort((a, b) => {
         if (a.status !== b.status) return a.status === "approved" ? -1 : 1;
         return BigInt(a.index) < BigInt(b.index) ? -1 : BigInt(a.index) > BigInt(b.index) ? 1 : 0;
       });
-    for (const p of actionable) {
+    for (const p of decisions) {
       const item: BriefingPending = {
         transactionIndex: p.index,
         status: p.status,
         link: { to: "proposal", transactionIndex: p.index },
       };
       pendingList.push(item);
-      const formatted = formatPendingRow(item, p);
-      const propSlot = p.read.accounts[0]?.slot;
+      const formatted = formatPendingRow(item, p, proposalsOld || input.proposalsObservedAt === undefined ? undefined : at);
+      const propSlot = p.read.accounts.find(receipt => receipt.address === p.pdas.proposal)?.slot;
       const prov = provenanceFromReading(
         {
           source: "chain",
@@ -979,7 +1010,7 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     status: pendingMissingReasons.length > 0 ? "missing" : pendingRows.length > 0 ? "ok" : "empty",
     missingReasons: pendingMissingReasons,
     rows: pendingRows,
-    ...(pendingMissingReasons.length === 0 && pendingRows.length === 0 ? { emptyText: "Nothing waits" } : {}),
+    ...(pendingMissingReasons.length === 0 && pendingRows.length === 0 ? { emptyText: NO_DECISIONS } : {}),
   };
 
   // ---- 5. Agent ----
@@ -1117,7 +1148,8 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   // ---- Contract Briefing (only when NAV is genuinely computable) ----
 
   const safeRunId = input.runId !== undefined ? escapeOutsideText(input.runId, 64) : undefined;
-  const briefing: Briefing | null = navUsd !== null
+  // The stored contract cannot mark a partial or expired pending list.
+  const briefing: Briefing | null = navUsd !== null && pendingMissingReasons.length === 0
     ? BriefingSchema.parse({
         id,
         multisig: input.multisig,
@@ -1188,7 +1220,8 @@ export function renderBriefing(
   const b = BriefingSchema.parse(rawBriefing);
   const coingeckoUsed = b.nav.priceSources.includes("coingecko");
   const attribution = coingeckoUsed ? (options.attribution ?? COINGECKO_ATTRIBUTION) : undefined;
-  const propByIndex = new Map((options.proposals ?? []).map((p) => [p.index, p]));
+  const propByIndex = new Map(proposalsWithEvidence(b.multisig, options.proposals ?? [])
+    .filter(p => p.statusAt <= b.at && isAuditableProposal(p)).map((p) => [p.index, p]));
 
   const navSources: FigureProvenance[] = b.nav.priceSources.map((source) =>
     provenanceFromReading({ source, observedAt: b.at, stale: false }, b.at, DEFAULT_MAX_AGE_MS),
@@ -1283,6 +1316,7 @@ export function renderBriefing(
     ...(breachRows.length === 0 ? { emptyText: "All rules hold" } : {}),
   };
 
+  const pendingMissingReasons = (options.gaps ?? []).filter(g => g.section === "pending").map(g => escapeOutsideText(g.reason));
   const pendingRows: RenderedBriefingRow[] = b.pending.map((p) => ({
     ...formatPendingRow(p, propByIndex.get(p.transactionIndex)),
     sources: [provenanceFromReading({ source: "chain", observedAt: b.at, stale: false }, b.at, DEFAULT_MAX_AGE_MS)],
@@ -1291,10 +1325,10 @@ export function renderBriefing(
   const pendingSection: RenderedBriefingSection = {
     id: "pending",
     title: BRIEFING_SECTION_TITLES.pending,
-    status: pendingRows.length > 0 ? "ok" : "empty",
-    missingReasons: [],
+    status: pendingMissingReasons.length > 0 ? "missing" : pendingRows.length > 0 ? "ok" : "empty",
+    missingReasons: pendingMissingReasons,
     rows: pendingRows,
-    ...(pendingRows.length === 0 ? { emptyText: "Nothing waits" } : {}),
+    ...(pendingMissingReasons.length === 0 && pendingRows.length === 0 ? { emptyText: NO_DECISIONS } : {}),
   };
 
   const agentRows: RenderedBriefingRow[] = b.agent.map((a) => ({
@@ -1311,7 +1345,7 @@ export function renderBriefing(
     ...(agentRows.length === 0 ? { emptyText: "No agent runs" } : {}),
   };
 
-  const summary: BriefingSummary = b.summary !== null
+  const summary: BriefingSummary = b.summary !== null && pendingMissingReasons.length === 0
     ? { text: sanitizeSummaryText(b.summary.text), writer: b.summary.writer }
     : writeTemplateSummary({
         previousAt: b.previousAt,
@@ -1319,7 +1353,7 @@ export function renderBriefing(
         changeUsd: b.nav.changeUsd,
         runwayMonths: b.nav.runwayMonths,
         breaches: b.breaches,
-        pending: b.pending,
+        pending: pendingMissingReasons.length > 0 ? null : b.pending,
         agent: b.agent,
         gaps: options.gaps ?? [],
       });
