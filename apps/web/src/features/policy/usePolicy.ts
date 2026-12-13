@@ -20,7 +20,7 @@ export function useService() {
   const { settings, pair } = useSettings();
   const service = useMemo(() => ({ host: serverClient(settings.serverUrl), scope: ++nextScope }),
     [settings.network, settings.serverUrl, settings.rpcPrimary, settings.rpcSecondary]);
-  return { ...service, pair, network: settings.network };
+  return { ...service, configured: !!settings.serverUrl, pair, network: settings.network };
 }
 
 export type Service = ReturnType<typeof useService>;

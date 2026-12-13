@@ -298,14 +298,27 @@ export function Switch({ on, label, onChange, testId }: { on: boolean; label: st
 
 // ---------- states ----------
 
-export function ErrorRow({ onRetry, testId = "s23-error", error, fallback = W.readError }: { onRetry: () => void; fallback?: string; testId?: string; error?: unknown }) {
+export function SetupLink({ topic }: { topic: "rpc" | "server" }) {
+  return (
+    <Link className="os-btn os-btn--secondary" to={"/settings?help=" + topic} data-testid="s23-setup">
+      {topic === "rpc" ? "Check providers" : "Server setup"}
+    </Link>
+  );
+}
+
+export function ErrorRow({ onRetry, testId = "s23-error", error, fallback = W.readError, setup }: {
+  onRetry: () => void; fallback?: string; testId?: string; error?: unknown; setup?: "rpc" | "server" | undefined;
+}) {
   return (
     <div className="pl-error" role="alert" data-testid={testId}>
       <Glyph name="bang" />
       <b className="os-t-label"><ReadErrorText error={error} fallback={fallback} /></b>
-      <Button small onClick={onRetry} testId="s23-retry">
-        {W.retry}
-      </Button>
+      <div className="pl-error__actions">
+        {setup && <SetupLink topic={setup} />}
+        <Button small onClick={onRetry} testId="s23-retry">
+          {W.retry}
+        </Button>
+      </div>
     </div>
   );
 }
