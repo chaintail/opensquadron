@@ -1,7 +1,10 @@
+import type { BatchReview } from "./batch.ts";
 import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
 
 export interface DataReadContext {
   signal: AbortSignal;
+  /** A small, independently checked instruction group for the exact batch being reviewed. */
+  batchReview?: { first: number; report(page: BatchReview): void };
   /** All potentially actionable rows, including stale approvals. Never a partial browser window. */
   decisionsOnly?: boolean;
   /** Optional browser projection. Ordinary contract reads must remain complete or fail. */
