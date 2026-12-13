@@ -103,6 +103,7 @@ export function checkRow(f: Finding): CheckRow {
       return row("Simulation", f.verdict === "stop" && /contradict/i.test(f.title) ? "Contradicted" : "Not simulated");
     }
     case "agent.configProposal":
+      if (f.verdict === "review" || (f.verdict === "stop" && i.creatorKind === "unknown")) return row("Proposer role unknown");
       return row("Agent settings change", f.verdict === "pass" ? "No" : "Agent wants a settings change");
     case "endpoint.mismatch":
       return row("Endpoints", f.verdict === "pass" ? "Match" : "Disagree");
