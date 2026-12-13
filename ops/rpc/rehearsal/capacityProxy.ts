@@ -10,7 +10,7 @@ import { READ_METHODS } from "../../../apps/server/src/routes/rpc/index.ts";
 import { injection, type HistoryMode } from "./capacityRoutes/rpc/index.ts";
 import { addresses, capacityLedger, listing, multisig, native, time, type Call } from "./capacityLedger.ts";
 
-export type Fault = "none" | "blocked" | "busy" | "first" | "index" | "disagree" | "transient" | "lag";
+export type Fault = "none" | "blocked" | "busy" | "first" | "index" | "disagree" | "transient" | "lag" | "archiveLag";
 const providers = ["helius", "orbitflare"].map(name => ({ name, url: `https://${name}.invalid/` }));
 function counters() {
   return {
@@ -32,7 +32,7 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
   let counted = { primary: hit(), secondary: hit() };
   let metrics = counters();
   let firstHistory = 0;
-  let hold: { waiting: boolean; pending: PromiseWithResolvers<void> } | undefined;
+  let hold: { side: "primary" | "secondary"; waiting: boolean; pending: PromiseWithResolvers<void> } | undefined;
   let now = time, fault: Fault = "none", inFlight = 0, last = performance.now();
   const activity = () => { last = performance.now(); };
   function note(call: Call, side: keyof typeof seen) {
@@ -77,7 +77,7 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
         }
         // Transaction 500 is outside the newest browsing window. Stop only a
         // strict full read, after the earlier rows could already be displayed.
-        if (hold && addresses(call).some(k => ledger.transactions.get(k) === 500)) {
+        if (hold?.side === "primary" && addresses(call).some(k => ledger.transactions.get(k) === 500)) {
           hold.waiting = true;
           await hold.pending.promise;
         }
@@ -187,17 +187,25 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
           return route.fulfill({ status: 403, headers: cors });
         }
         const floor = (call.params?.[1] as { minContextSlot?: number } | undefined)?.minContextSlot;
-        if (fault === "lag" && call.method === "getMultipleAccounts" && floor && floor > 200) {
+        const stalled = fault === "lag" && floor && floor > 200;
+        const archive = fault === "archiveLag" && addresses(call).some(k => ledger.transactions.has(k));
+        if (call.method === "getMultipleAccounts" && (stalled || archive)) {
           metrics.lagged++;
           return route.fulfill({ headers: cors, json: {
             jsonrpc: "2.0", id: call.id, error: {
-              code: -32016, message: "Minimum context slot has not been reached", data: { contextSlot: floor - 200 },
+              code: -32016, message: "Minimum context slot has not been reached", data: { contextSlot: floor && floor > 200 ? floor - 200 : 390_000_000 },
             },
           } });
         }
         try {
           const json = ledger.answer(call, fault === "disagree");
           note(call, "secondary");
+          // Stall the browser's independent read after capturing its old reply.
+          // The public server can finish every HTTP request before navigation.
+          if (hold?.side === "secondary" && addresses(call).some(k => ledger.transactions.get(k) === 500)) {
+            hold.waiting = true;
+            await hold.pending.promise;
+          }
           return route.fulfill({ json, headers: cors });
         } catch {
           metrics.faults++;
@@ -218,10 +226,10 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
     return {
       ledger, config, seen, close,
       mode(next: Fault) { fault = next; },
-      holdStrictRead() {
+      holdStrictRead(side: "primary" | "secondary" = "primary") {
         assert.ok(!hold);
         const pending = Promise.withResolvers<void>();
-        hold = { waiting: false, pending };
+        hold = { side, waiting: false, pending };
         return {
           waiting: () => hold?.waiting === true,
           release: () => { hold = undefined; pending.resolve(); },

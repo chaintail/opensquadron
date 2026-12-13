@@ -242,6 +242,26 @@ rehearsal("lag", 8, async visit => {
   assert.ok(settled.secondary && !settled.lagged);
 });
 
+async function paused(page: Page) {
+  await held(page);
+  assert.equal(await page.getByTestId("s15-rent-none").count(), 0);
+  assert.equal(await page.locator('[data-testid^="s15-reclaim-"]:enabled').count(), 0);
+}
+
+async function recheck(visit: Visit, testId: "s15-read-all" | "s15-refresh", phase: string, changed: boolean) {
+  const { page, site, record } = visit;
+  const pause = site.holdStrictRead();
+  try {
+    await page.getByTestId(testId).click();
+    await expect.poll(pause.waiting).toBe(true);
+    await paused(page);
+  } finally { pause.release(); }
+  await exportsReady(visit, changed);
+  await expect(page.getByTestId("s15-observed")).toBeVisible();
+  const read = await record(phase);
+  assert.ok(read.transactions >= 950 && read.secondaryTransactions >= 950);
+}
+
 // Compare a direct Activity reload with leaving and returning in the same
 // document. Only primary/secondary observations count as evidence of a read.
 rehearsal("revisit", 1001, async visit => {
@@ -271,7 +291,7 @@ rehearsal("revisit", 1001, async visit => {
   await leaveAndReturn();
   await browse("recent");
   const reuse = await full("reused");
-  assert.equal(reuse.transactions + reuse.secondaryTransactions, 0);
+  assert.equal(reuse.primary + reuse.auxiliary + reuse.secondary + reuse.prices, 0);
   await advance(15_000);
   // The first window and full read may overlap within the projection TTL.
   // Verify all records across those reads in the new document alone.
@@ -290,29 +310,13 @@ rehearsal("revisit", 1001, async visit => {
   await leaveAndReturn();
   await browse("later");
   const later = await full("laterRead");
-  assert.equal(later.transactions + later.secondaryTransactions, 0);
+  assert.equal(later.primary + later.auxiliary + later.secondary + later.prices, 0);
   const elapsed = Math.floor(((await page.evaluate(() => Date.now())) - requestedAt) / 1000);
   assert.ok(elapsed >= 45 && elapsed < 60);
   await expect(page.getByTestId("s15-observed-age")).toContainText(`${elapsed} s`);
 
-  const recheck = async (testId: "s15-read-all" | "s15-refresh", phase: string, changed: boolean) => {
-    const pause = site.holdStrictRead();
-    try {
-      await page.getByTestId(testId).click();
-      await expect.poll(pause.waiting).toBe(true);
-      for (const ext of ["csv", "json"]) {
-        assert.ok(await page.getByTestId(`s15-export-${ext}`).isDisabled());
-      }
-      assert.equal(await page.getByTestId("s15-rent-none").count(), 0);
-      assert.equal(await page.locator('[data-testid^="s15-reclaim-"]:enabled').count(), 0);
-    } finally { pause.release(); }
-    await exportsReady(visit, changed);
-    const read = await record(phase);
-    assert.ok(read.transactions >= 950 && read.secondaryTransactions >= 950);
-  };
-
   await advance(3_000);
-  await recheck("s15-refresh", "explicit", false);
+  await recheck(visit, "s15-refresh", "explicit", false);
 
   // Same highest index. Its status and exact account bytes have changed.
   await advance(20_000);
@@ -320,18 +324,125 @@ rehearsal("revisit", 1001, async visit => {
   await leaveAndReturn();
   await browse("changed");
   await expect(page.getByTestId("s15-row-1001")).toBeVisible();
-  await recheck("s15-read-all", "changedRead", true);
+  await recheck(visit, "s15-read-all", "changedRead", true);
 
   await advance(61_000);
   await leaveAndReturn();
   await browse("expired");
-  await recheck("s15-read-all", "expiredRead", true);
+  await recheck(visit, "s15-read-all", "expiredRead", true);
 
   await advance(20_000);
   site.ledger.changeGroupThreshold();
   await leaveAndReturn();
   await browse("group");
-  await recheck("s15-read-all", "groupRead", true);
+  await recheck(visit, "s15-read-all", "groupRead", true);
+});
+
+rehearsal("stop", 1001, async visit => {
+  const { page, site, record, advance } = visit;
+  await page.goto(home + "/activity");
+  await expect(page.getByTestId("s15-row-1000")).toBeVisible();
+  await paused(page);
+  await record("firstPage");
+
+  const read = page.getByTestId("s15-read-all");
+  const progress = page.getByTestId("s15-history-progress");
+  const stop = page.getByTestId("s15-stop-history");
+  const pause = site.holdStrictRead("secondary");
+  try {
+    await read.click();
+    await expect.poll(pause.waiting).toBe(true);
+    await expect.poll(site.idle).toBe(true);
+    const bar = progress.getByRole("progressbar", { name: "Verifying transactions" });
+    await expect(bar).toHaveAttribute("max", "1001");
+    const n = Number(await bar.getAttribute("value"));
+    assert.ok(Number.isInteger(n) && n > 0 && n < 1001);
+    await expect(progress).toContainText(`${n} of 1,001`);
+    await paused(page);
+    await stop.press("Enter");
+    await expect(read).toBeFocused();
+    await expect(progress).toHaveCount(0);
+    await expect(stop).toHaveCount(0);
+  } finally { pause.release(); }
+  const stopped = await record("stopped");
+  assert.ok(stopped.secondaryTransactions > 0 && stopped.secondaryTransactions < 1001);
+  await expect(page.getByTestId("s15-row-1000")).toBeVisible();
+  await expect(page.getByTestId("s15-row-2")).toHaveCount(0);
+  await expect(page.getByTestId("s15-earlier")).toBeVisible();
+  await paused(page);
+
+  // Allow the display transport's short sharing interval to pass. Neither
+  // cancellation nor its delayed answer can complete this new user request.
+  await advance(5_000);
+  await recheck(visit, "s15-read-all", "restarted", false);
+  await expect(stop).toHaveCount(0);
+  await expect(progress).toHaveCount(0);
+});
+
+rehearsal("restart", 1001, async visit => {
+  const { page, site, record, advance } = visit;
+  const stale = async () => {
+    await advance(61_000);
+    await expect(page.getByTestId("s15-stale")).toBeVisible();
+    await paused(page);
+  };
+  const clearEvidence = () => {
+    for (const end of Object.values(site.seen)) {
+      end.proposals.clear();
+      end.transactions.clear();
+    }
+  };
+  await page.goto(home + "/activity");
+  await expect(page.getByTestId("s15-row-1000")).toBeVisible();
+  await paused(page);
+  await record("opened");
+
+  // Leave the first page open until both group and proposal evidence expire.
+  // One user action must restore a current group and complete history.
+  await stale();
+  clearEvidence();
+  await recheck(visit, "s15-read-all", "idleRead", false);
+
+  // Hold only the verification leg for payloads. The ordinary slot backoff
+  // applies within each application retry, so wait for the final failed read.
+  await stale();
+  site.mode("archiveLag");
+  await page.getByTestId("s15-refresh").click();
+  const alert = page.getByTestId("s15-ledger").getByRole("alert");
+  await expect(alert).toContainText("Showing the previous read. Exports and rent checks are paused.", { timeout: 75_000 });
+  await expect(page.getByTestId("s15-read-all")).toBeEnabled();
+  await expect(page.getByTestId(/^s15-row-[0-9]+$/)).toHaveCount(999);
+  await paused(page);
+  const denied = await record("refused");
+  assert.ok(denied.lagged && denied.secondaryTransactions === 0);
+  // Retry only after the refreshed group itself has expired again.
+  await stale();
+  clearEvidence();
+  site.mode("none");
+  await recheck(visit, "s15-read-all", "retried", false);
+  await expect(alert).toHaveCount(0);
+
+  // Interrupt a successful reply while it is still in flight. Change the
+  // latest status with the same index before a late old reply can be reused.
+  await stale();
+  const pause = site.holdStrictRead("secondary");
+  try {
+    await page.getByTestId("s15-refresh").click();
+    await expect.poll(pause.waiting).toBe(true);
+    await expect.poll(site.idle).toBe(true);
+    await paused(page);
+    await page.locator(`a.os-nav[href="${home}/proposals"]:visible`).first().click();
+    await expect(page.getByTestId("s09-row-1")).toBeVisible();
+    site.ledger.markLatestExecuted();
+  } finally { pause.release(); }
+  await record("interrupted");
+  await advance(20_000);
+  clearEvidence();
+  await page.locator(`a.os-nav[href="${home}/activity"]:visible`).first().click();
+  await expect(page.getByTestId("s15-row-1001")).toBeVisible();
+  await paused(page);
+  await record("returned");
+  await recheck(visit, "s15-read-all", "resumed", true);
 });
 
 for (const scenario of ["keyless", "temporary", "delayed"] as const) {
