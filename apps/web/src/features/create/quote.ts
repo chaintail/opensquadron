@@ -59,12 +59,12 @@ function simulatedAmounts(result: SimulationResult, value: Prepared, balance: st
  * program charge from the payer delta to obtain the network fee without guessing constants.
  */
 export async function quoteCreation(
-  rpc: DeviceRpc, endpoints: readonly [Rpc, Rpc], value: Prepared, previous?: Quote,
+  rpc: DeviceRpc, endpoints: readonly [Rpc, Rpc], value: Prepared, previous?: Quote, minSlot = 0,
 ): Promise<Quote> {
   const payer = value.prepared.feePayer;
   const [first, second] = endpoints;
   if (!first.endpoint || !second.endpoint || first.endpoint === second.endpoint) throw new EndpointMismatchError();
-  const { accounts } = await verifiedRead(rpc, [programConfigPda(), payer, value.multisig], previous?.fee.slot);
+  const { accounts } = await verifiedRead(rpc, [programConfigPda(), payer, value.multisig], Math.max(previous?.fee.slot ?? 0, minSlot));
   const [program, wallet, existing] = accounts;
   if (existing || !program) throw new EndpointMismatchError();
   if (!wallet) throw new CreateStop("unfunded", "Missing fee payer.");

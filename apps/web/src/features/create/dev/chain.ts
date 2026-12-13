@@ -60,6 +60,8 @@ function programConfigData(fee: bigint): Uint8Array {
 export interface CreateBank {
   rpc: DeviceRpc;
   endpoints: readonly [Rpc, Rpc];
+  readonly reads: number;
+  setFee(value: bigint): void;
   /** Transactions handed to `send`, base64, in order. */
   sent: string[];
 }
@@ -85,7 +87,12 @@ function project(txB64: string) {
 export function createBank(o: { creator: Address | null; fee: bigint; confirmDelayMs: number; chain?: string | null; balance?: bigint }): CreateBank {
   const config = programConfigPda();
   const accounts = new Map<Address, { owner: Address; lamports: bigint; data: Uint8Array }>();
-  accounts.set(config, { owner: SQUADS_PROGRAM_ID, lamports: 1_000_000n, data: programConfigData(o.fee) });
+  let fee = o.fee;
+  const setFee = (value: bigint) => {
+    fee = value;
+    accounts.set(config, { owner: SQUADS_PROGRAM_ID, lamports: 1_000_000n, data: programConfigData(fee) });
+  };
+  setFee(fee);
   const balance = o.balance ?? 5_000_000_000n;
   if (o.creator) accounts.set(o.creator, { owner: SYSTEM, lamports: balance, data: new Uint8Array() });
   const sent: string[] = [];
@@ -130,7 +137,7 @@ export function createBank(o: { creator: Address | null; fee: bigint; confirmDel
     getLatestBlockhash: async () => ({ blockhash: base58(Uint8Array.from({ length: 32 }, (_, i) => i + 1)), lastValidBlockHeight: 1_000_000_000, slot: SLOT }),
     simulate: async (tx) => {
       const { info: after, rent } = project(tx);
-      const remainder = balance - o.fee - rent - 10_000n;
+      const remainder = balance - fee - rent - 10_000n;
       if (!o.creator || remainder < 0n) return { err: "InsufficientFundsForRent", logs: [], slot: SLOT };
       return { err: null, logs: [], slot: SLOT, accounts: [{ ...info(o.creator)!, lamports: remainder.toString() }, after] };
     },
@@ -159,7 +166,7 @@ export function createBank(o: { creator: Address | null; fee: bigint; confirmDel
     if (o.chain === "simulationSplit" && result.accounts?.[1]) result.accounts[1].lamports = "777";
     return result;
   } };
-  return { rpc, sent, endpoints: [rpc, other] };
+  return { rpc, sent, endpoints: [rpc, other], get reads() { return reads; }, setFee };
 }
 
 const banks = new Map<string, CreateBank>();

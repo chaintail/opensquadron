@@ -172,9 +172,10 @@ function CreationForm({ changed }: { changed: boolean }) {
     <div className="s04-fee" data-testid="s04-fee" data-state={fee.state}>
       <span className="os-t-label">{WORDS.creationFee}</span>
       <span className="os-t-mono s04-fee__value" data-numeric="">
-        {fee.state === "ready" || fee.state === "stale" ? feeText(fee.fee.sol) : <Skel />}
+        {"fee" in fee ? feeText(fee.fee.sol) : <Skel />}
       </span>
-      <span className="os-t-caption s04-fee__source">{fee.state === "ready" ? WORDS.readFromChain : fee.state === "stale" ? "Last estimate" : fee.state === "loading" ? ADDED.feeLoading : "Unavailable"}</span>
+      <span className="os-t-caption s04-fee__source">{fee.state === "ready" ? WORDS.readFromChain : fee.state === "stale" ? "Last estimate"
+        : fee.state === "refreshing" ? "Checking again…" : fee.state === "loading" ? ADDED.feeLoading : "Unavailable"}</span>
     </div>
   );
 
@@ -403,7 +404,11 @@ function CreationForm({ changed }: { changed: boolean }) {
       </div>
 
       {signing && args !== null && chain.status === "ready" ? (
-        <SignSheet onClose={closeSign} chain={chain} args={args} label={form.name.trim()} onRecorded={setSaved} onCreated={done} />
+        <SignSheet onClose={closeSign} chain={chain} args={args} label={form.name.trim()} onRecorded={setSaved} onCreated={done}
+          estimate={fee} onFeeChange={(refresh) => {
+            setNotice("The creation fee changed. Check the new amount before reviewing again.");
+            if (refresh) retry();
+          }} />
       ) : null}
     </div>
   );

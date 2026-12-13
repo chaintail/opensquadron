@@ -23,6 +23,38 @@ async function checked(bank: ReturnType<typeof createBank>, creator = YOU) {
   return made.value;
 }
 
+test("a missing, regressed or modified ProgramConfig cannot supply the display or a later quote", async () => {
+  const bank = createBank({ creator: YOU, fee: 10_000_000n, confirmDelayMs: 0 });
+  const value = await checked(bank);
+  const estimate = await readCreationFee(bank.rpc);
+  const quote = await quoteCreation(bank.rpc, bank.endpoints, value);
+  await assert.rejects(readCreationFee(bank.rpc, estimate.slot + 1), EndpointMismatchError);
+  await assert.rejects(quoteCreation(bank.rpc, bank.endpoints, value, quote, estimate.slot + 1), EndpointMismatchError);
+  for (const mode of ["missing", "receipt", "mutate", "slot", "duplicate"]) {
+    const rpc = { ...bank.rpc, readVerified: async (...args: Parameters<typeof bank.rpc.readVerified>) => {
+      const next = await bank.rpc.readVerified(...args);
+      if (mode === "missing") next.accounts[0] = null;
+      if (mode === "receipt") next.read.accounts[0]!.dataHash = "0".repeat(64);
+      if (mode === "slot") next.read.accounts[0]!.slot++;
+      if (mode === "duplicate") next.read.endpoints = ["bank:one", "bank:one"];
+      if (mode === "mutate") {
+        const config = next.accounts[0]!;
+        const data = Buffer.from(config.dataB64, "base64");
+        data.writeBigUInt64LE(10_000_001n, 40);
+        config.dataB64 = data.toString("base64");
+      }
+      return next;
+    } };
+    await assert.rejects(readCreationFee(rpc), EndpointMismatchError);
+    await assert.rejects(quoteCreation(rpc, bank.endpoints, value, quote), EndpointMismatchError);
+  }
+  bank.setFee(10_000_001n);
+  await assert.rejects(quoteCreation(bank.rpc, bank.endpoints, value, quote),
+    (error: unknown) => error instanceof CreateStop && error.code === "changed");
+  assert.equal((await readCreationFee(bank.rpc)).lamports, "10000001");
+  assert.equal(bank.sent.length, 0);
+});
+
 test("the wallet and device signatures must both belong to the exact reviewed message", async () => {
   const signer = Keypair.generate();
   const key = signer.publicKey.toBase58();
