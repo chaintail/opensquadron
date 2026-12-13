@@ -221,3 +221,55 @@ test("before a second provider is configured a single test diagnoses access but 
   }
   expect(await page.evaluate(key => localStorage.getItem(key), settingsKey)).toBe(storageState[settingsKey]);
 });
+
+test("an incoming help link returns keyboard focus to its visible settings control", async ({ page }, info) => {
+  await open(page, "/settings?help=server", { storage: storage() });
+  const topic = page.getByTestId("s02-help-server");
+  const trigger = page.getByTestId("s02-help");
+  await expect(topic).toHaveAttribute("aria-expanded", "true");
+  if (info.project.name === "phone") await sheet(page).getByRole("button", { name: "Close", exact: true }).tap();
+  else await page.keyboard.press("Escape");
+  await expect(sheet(page)).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  expect(await trigger.evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })).toBe(true);
+
+  await page.keyboard.press("Enter");
+  await expect(sheet(page)).toBeVisible();
+  await page.getByTestId("s02-help-rpc").press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test("help hands focus to the active editor or destination without a late reset", async ({ page }) => {
+  await open(page, "/settings?help=server", { storage: storage() });
+  await page.getByTestId("s02-help-server-settings").press("Enter");
+  const server = page.getByTestId("s02-server-url");
+  await server.focus();
+  await expect(page.getByTestId("s02-help-sheet")).toBeHidden();
+  await expect(server).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("s02-server-sheet")).toBeHidden();
+
+  await page.getByTestId("s02-help").press("Enter");
+  await page.getByTestId("s02-help-rpc").press("Enter");
+  await page.getByTestId("s02-help-edit").press("Enter");
+  const endpoint = page.getByTestId("s02-edit-url");
+  await endpoint.focus();
+  await expect(page.getByTestId("s02-help-sheet")).toBeHidden();
+  await expect(endpoint).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("s02-edit")).toBeHidden();
+
+  await page.getByTestId("s02-help").press("Enter");
+  await page.getByTestId("s02-help-access").press("Enter");
+  await page.getByTestId("s02-help-connect").press("Enter");
+  await expect(page).toHaveURL(/\/connect$/);
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(page.getByTestId("s01")).toBeVisible();
+  await expect(page.getByRole("main")).toBeFocused();
+});
