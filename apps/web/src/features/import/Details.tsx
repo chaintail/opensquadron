@@ -1,3 +1,4 @@
+import { TOKEN_2022_PROGRAM } from "@opensquadron/solana";
 import { describe } from "@opensquadron/decode";
 import type { SimulationCheck } from "@opensquadron/contracts";
 import { compare, fromRaw, subtract, sum } from "@opensquadron/risk";
@@ -39,6 +40,15 @@ function PaymentDetails({ payment, check }: { payment: Payment; check?: Simulati
           {deposit && <span className="im-lines os-t-caption" data-testid="s14-deposit">Account rent {deposit}{NBSP}SOL from the vault</span>}
           <FullKey label={total.label === "unverified token" ? "Unverified token mint" : "Token mint"} address={total.mint} />
           <FullKey label="Source token account" address={action.from} />
+          {recipient?.token2022 && <>
+            <FullKey label="Transfer authority" address={recipient.token2022.authority} />
+            <FullKey label="Token-2022 program" address={TOKEN_2022_PROGRAM} />
+            <span className="im-lines os-t-caption" data-testid="s14-token-layout">
+              {recipient.token2022.sourceImmutable ? "Source owner is fixed. " : "Source owner can change. "}
+              {recipient.createsAccount ? "The new account will have a fixed owner." : recipient.token2022.destinationImmutable
+                ? "Recipient owner is fixed." : "Recipient owner can change."}
+            </span>
+          </>}
         </>
       ) : <FullKey label="Recipient" address={action.to} />}
     </>
@@ -116,7 +126,7 @@ export function Actions({ analysis, planned, signatures, check, tooLarge, compre
         })}
       </ol>
       {complete && totals.some(t => t.mint !== "SOL") && (
-        <p className="im-aside os-t-caption">A token account’s owner can change. Check the owner again before execution.</p>
+        <p className="im-aside os-t-caption">Check the token accounts and owners again before execution.</p>
       )}
       {analysis.flags.map((flag, i) => (
         <p key={i} className={`im-flag im-flag--${flag.severity} os-t-label`} data-testid={`s14-flag-${flag.code}`}>

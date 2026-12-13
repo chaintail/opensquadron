@@ -20,6 +20,8 @@ import { toBase58, toBase64, transferBytes } from "./transfer.ts";
 import vector from "./site-payments.json" with { type: "json" };
 import lookup from "./site-payments-lookups.json" with { type: "json" };
 import { changeLookup, installLookupBank, lookupCounts } from "./lookupBank.ts";
+import { packedPayment, token2022 } from "./packed.ts";
+import { installTokenBank } from "./tokenBank.ts";
 import { first, second, mint, mixedPayments } from "./payments.ts";
 
 const PAGE = "/src/features/import/check/harness.html";
@@ -368,6 +370,75 @@ test.describe("several payments in one transaction", () => {
     expect(clipped).toEqual([]);
     expect(await scope.evaluate(el => document.documentElement.scrollWidth <= innerWidth && el.scrollWidth <= el.clientWidth + 1)).toBe(true);
   }
+
+  for (const create of [false, true]) test("Token-2022 ImmutableOwner exact website payment " +
+    (create ? "creates its ATA" : "to an existing ATA"), async ({ page, isMobile }) => {
+    if (isMobile && create) await page.setViewportSize({ width: 320, height: 720 });
+    await page.emulateMedia({ colorScheme: create ? "light" : "dark", reducedMotion: "reduce" });
+    const f = packedPayment(appVault, { create, version: create ? "legacy" : "v0" });
+    const state = await installTokenBank(page, f);
+    await openApp(page, { request: { ...appRequest, transaction: f.transaction } });
+    const next = page.getByTestId("s14-create");
+    await expect(next).toBeEnabled();
+    for (const reviewing of [false, true]) {
+      if (reviewing) {
+        await next.press("Enter");
+        await expect(page.getByTestId("s14-hold")).toBeEnabled();
+      }
+      const scope = reviewing ? page.getByRole("dialog") : page.getByTestId("s14");
+      await expect(scope).toContainText(appRequest.origin);
+      const line = payment(scope, 1);
+      for (const term of ["Token-2022", "6 decimals", "9007199254.740993", "unverified token",
+        f.source, f.target, f.mint, f.owner, f.vault, token2022]) await expect(line).toContainText(term);
+      await expect(line.getByTestId("s14-token-layout")).toContainText(create
+        ? "The new account will have a fixed owner." : "Recipient owner is fixed.");
+      if (create) await expect(line.getByTestId("s14-deposit")).toContainText("0.00207408");
+      await fits(scope);
+      await onScreen(reviewing ? page.getByTestId("s14-hold") : next);
+      expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+    }
+    await page.getByTestId("s14-hold").focus();
+    await page.keyboard.down("Space");
+    try { await page.waitForURL("**/proposals/1", { timeout: 15_000 }); }
+    finally { await page.keyboard.up("Space"); }
+    expect(state.reads).toBeGreaterThanOrEqual(6);
+    expect(state.simulated).toBeGreaterThanOrEqual(3);
+    expect(await counts(page)).toEqual({ calls: 1, sends: 1 });
+    const decoded = await checkSent(page, await bank(page), "vault.create",
+      reviewedHash(appVault, Buffer.from(f.transaction, "base64")), 1);
+    expect(decoded.actions.at(-1)).toMatchObject({ kind: "transfer", amount: "9007199254.740993",
+      from: f.source, to: f.target, asset: { mint: f.mint, decimals: 6 } });
+    expect(await siteReplies(page)).toEqual({ results: [{ status: "submitted", index: "1" }], declines: 0 });
+  });
+
+  test("Token-2022 disallows other extensions before opening a wallet", async ({ page }) => {
+    const f = packedPayment(appVault);
+    f.rows.get(f.target)!.data[166] = 2;
+    await installTokenBank(page, f);
+    await openApp(page, { request: { ...appRequest, transaction: f.transaction } });
+    await expect(page.getByTestId("s14-problem")).toContainText("only ImmutableOwner");
+    await expect(page.getByTestId("s14-create")).toBeDisabled();
+    expect(await counts(page)).toEqual({ calls: 0, sends: 0 });
+    await page.getByTestId("s14-decline").click();
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 1 });
+  });
+
+  test("Token-2022 refuses a changed owner layout after wallet confirmation", async ({ page }) => {
+    const f = packedPayment(appVault);
+    await installTokenBank(page, f);
+    await openApp(page, { request: { ...appRequest, transaction: f.transaction } });
+    await page.getByTestId("s14-create").click();
+    await page.evaluate(() => { (window as unknown as Controls).__sendWallet.next = "delay"; });
+    await hold(page, "s14-hold");
+    await expect(page.getByTestId("s14-sign-wallet")).toBeVisible();
+    await page.mouse.up();
+    const to = f.rows.get(f.target)!;
+    to.data = to.data.subarray(0, 165);
+    await page.evaluate(() => (window as unknown as Controls).__sendWallet.release?.());
+    await expect(page.getByTestId("s14-sign-stopped")).toBeVisible();
+    expect(await counts(page)).toEqual({ calls: 1, sends: 0 });
+    expect(await siteReplies(page)).toEqual({ results: [], declines: 0 });
+  });
 
   for (const source of ["website", "paste"] as const) {
     test(`verified lookup payments keep every resolved index and proposal exact for ${source}`, async ({ page, isMobile }) => {
