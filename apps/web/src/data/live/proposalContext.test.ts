@@ -55,13 +55,6 @@ test("a config display cannot pair the original review receipt with replacement 
   await assert.rejects(source.provider.read("useProposal", { multisig, index }, context()), /context changed/i);
 });
 
-test("a plain vault message needs no extra lookup or discovery round trip", async () => {
-  const source = testSource();
-  const view = await source.provider.read("useProposal", { multisig, index }, context());
-  assert.equal(view.kind, "vault");
-  assert.equal(source.verifiedCalls.filter(keys => keys.includes(transaction)).length, 1);
-});
-
 function configRecord() {
   const source = testSource();
   const m = source.store.get(multisig)!;

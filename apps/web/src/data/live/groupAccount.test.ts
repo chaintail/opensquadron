@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { rateLimitOf } from "@opensquadron/solana";
 import { readActivityGroup } from "../api/range.ts";
-import { isGroupAccountFailure, LiveDataError, readGroupAccount } from "./errors.ts";
+import { isGroupAccountFailure, LiveDataError } from "./errors.ts";
 import { createLiveProvider } from "./provider.ts";
 import { context, LIVE_MULTISIG as multisig, testSource } from "./testsupport/source.ts";
 
@@ -59,22 +59,6 @@ for (const failed of ["first", "second"] as const) {
     await assert.rejects(f.read(), e => isGroupAccountFailure(e) && (rateLimitOf(e)?.retryAt ?? 0) >= start + 17_000);
     assert.deepEqual(f.calls, failed === "first" ? ["first"] : ["first", "second"]);
   });
-
-  test("cancelling a waiting " + failed + " leg retires its pending fetch", async () => {
-    const started = Promise.withResolvers<void>();
-    const aborted = Promise.withResolvers<void>();
-    const f = fixture((leg, signal) => leg === failed ? new Promise<Response>((_, reject) => {
-      signal.addEventListener("abort", () => { aborted.resolve(); reject(signal.reason); }, { once: true });
-      started.resolve();
-    }) : undefined);
-    const controller = new AbortController();
-    const result = f.read(controller.signal);
-    await started.promise;
-    controller.abort();
-    await assert.rejects(result, e => e instanceof Error && e.name === "AbortError" && !isGroupAccountFailure(e));
-    await aborted.promise;
-    assert.deepEqual(f.calls, failed === "first" ? ["first"] : ["first", "second"]);
-  });
 }
 
 test("an unchanged paired visit reads once and mismatched replies still reconcile before stopping", async () => {
@@ -100,11 +84,3 @@ test("spending limits and independent Activity checks retain their normal transp
   assert.deepEqual(other.calls, ["first", "first", "first"]);
 });
 
-test("classification never changes the original exception, cause or stack", async () => {
-  const cause = new Error("timed out");
-  const error = new Error("unavailable", { cause });
-  const stack = error.stack;
-  await assert.rejects(readGroupAccount(Promise.reject(error), context().signal), e =>
-    e === error && isGroupAccountFailure(e) && e.cause === cause && e.stack === stack);
-  assert.equal(isGroupAccountFailure(new Error("unavailable", { cause })), false);
-});

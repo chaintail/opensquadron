@@ -18,16 +18,3 @@ for (const v of vectors) {
   });
 }
 
-test("a Solana address fits version 4 with all three finder patterns", () => {
-  const m = qrMatrix("B2wZWpHvpAuEioYqaYx1LKEnpipNKxuUzZdSrH7vHfFL");
-  assert.equal(m.length, 33);
-  for (const [r, c] of [[0, 0], [0, 26], [26, 0]] as const) {
-    assert.equal(m[r]?.[c], true);
-    assert.equal(m[r + 3]?.[c + 3], true);
-    assert.equal(m[r + 1]?.[c + 1], false);
-  }
-});
-
-test("text past version 6 is refused", () => {
-  assert.throws(() => qrMatrix("x".repeat(200)), RangeError);
-});

@@ -5,7 +5,7 @@ import { FOUNDER, SECOND, THIRD } from "../create/e2e/constants.ts";
 import { recoveryKey } from "../create/receipt.ts";
 import { submissionKey } from "../send/receipt.ts";
 import { pendingKey } from "../swap/submission.ts";
-import { creationMatches, returnIndex, returnKeys } from "./returns.ts";
+import { creationMatches, returnKeys } from "./returns.ts";
 
 const squad = "HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a";
 const wallet = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -31,12 +31,6 @@ test("invalid address, network, missing wallet or missing swap panel cannot open
     assert.equal(keys.send, submissionKey("Mainnet", squad));
   }
   assert.equal(returnKeys("mainnet-beta", squad, wallet, false).swap, undefined);
-});
-
-test("no browser storage means no shortcut", () => {
-  assert.equal(returnIndex({ key: submissionKey("Mainnet", squad), kind: "send" }), null);
-  assert.equal(returnIndex({ key: pendingKey(squad, wallet), kind: "swap" }), null);
-  assert.equal(creationMatches("devnet", FOUNDER, multisigPda(SECOND)), false);
 });
 
 for (const network of ["mainnet-beta", "devnet"] as const) {

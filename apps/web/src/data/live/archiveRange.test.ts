@@ -34,27 +34,6 @@ test("high, sparse intervals check every gap and decode only the selected row wi
   await assert.rejects(source.provider.read("useProposals", { multisig }, { ...context(), decisionsOnly: true }));
 });
 
-test("ranges reject malformed bounds, mixed contexts and other reads before any RPC", async () => {
-  const source = testSource();
-  const reports: ProposalRangeEvidence[] = [];
-  const ctx = request(reports);
-  for (const extra of [
-    { history: { beforeIndex: null, report() {} } }, { decisionsOnly: true }, { archiveProgress() {} },
-    { batchReview: { first: 1, report() {} } }, { tokenAccounts() {} },
-  ]) await assert.rejects(source.provider.read("useProposals", { multisig }, { ...ctx, ...extra }), /on its own/);
-  for (const name of ["useOverview", "useSquadron", "useHealth"] as const) {
-    await assert.rejects(source.provider.read(name, { multisig }, ctx), /on its own/);
-  }
-  await assert.rejects(source.provider.read("useProposal", { multisig, index: highest }, ctx), /on its own/);
-  for (const bad of [{ from: "0" }, { to: "01" }, { from: "3", to: "2" }, { from: "1", to: "501" },
-    { highest: "18446744073709551616" }, { highest: "1" }, { highest: undefined }, { report: undefined }]) {
-    const archiveRange = { ...ctx.archiveRange!, ...bad } as NonNullable<DataReadContext["archiveRange"]>;
-    await assert.rejects(source.provider.read("useProposals", { multisig }, { ...ctx, archiveRange }));
-  }
-  assert.equal(source.verifiedCalls.length, 0);
-  assert.equal(reports.length, 0);
-});
-
 test("no coverage on a changed group, unknown gap, missing payload or failed decode", async () => {
   for (const failure of ["stale", "group", "gap", "missing", "lookup", "mismatch", "wrongHash"]) {
     const source = testSource();

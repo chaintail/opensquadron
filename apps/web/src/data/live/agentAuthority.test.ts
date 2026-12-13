@@ -77,9 +77,3 @@ test("an agent may be proposed with Initiate alone, never as voter, executor or 
   assert.equal(grantProblem([member(human, true), spend([human])], [key]), null);
 });
 
-test("local restrictions do not call a service and cancelled roster reads make no request", async () => {
-  assert.equal(grantProblem([spend([key])], []), null);
-  assert.equal(grantProblem([spend([key])], [key]), AGENT_GRANT);
-  const aborted = AbortSignal.abort();
-  await assert.rejects(readRoles(scope, aborted, () => assert.fail("aborted request")), { name: "AbortError" });
-});

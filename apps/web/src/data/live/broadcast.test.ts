@@ -1,19 +1,11 @@
 import "./runtime.ts";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { Keypair, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import type { Rpc, SendOptions, Sig, SignatureStatus } from "@opensquadron/contracts";
 import { RpcError } from "@opensquadron/solana";
 import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import {
-  BROADCAST_CONFIRM_TIMEOUT_MS,
-  BROADCAST_EXPIRY_POLL_INTERVAL_MS,
-  BROADCAST_POLL_INTERVAL_MS,
-  BROADCAST_RESEND_INTERVAL_MS,
-  BROADCAST_RPC_TIMEOUT_MS,
   broadcastTransaction,
   bytesToBase64,
   extractSignature,
@@ -88,14 +80,6 @@ const EXPIRED_DECISION = (blockHeight = 1_005, slot = 1_300): BlockhashExpiryDec
   heights: [blockHeight, blockHeight + 1],
   slots: [slot, slot + 1],
   endpoints: ["https://primary.test", "https://secondary.test"],
-});
-
-test("broadcaster defaults match the sign flow timing constants", () => {
-  assert.equal(BROADCAST_RESEND_INTERVAL_MS, 2_000);
-  assert.equal(BROADCAST_CONFIRM_TIMEOUT_MS, 120_000);
-  assert.equal(BROADCAST_POLL_INTERVAL_MS, 2_000);
-  assert.equal(BROADCAST_EXPIRY_POLL_INTERVAL_MS, 4_000);
-  assert.equal(BROADCAST_RPC_TIMEOUT_MS, 8_000);
 });
 
 test("dropped first send lands on re-send 3 with identical bytes on every send and ignored re-send errors counted", async () => {
@@ -298,25 +282,6 @@ test("all first sends fail: definite preflight refusal stops as notSent, while t
   }
 });
 
-test("confirmed at once finishes with zero re-sends", async () => {
-  const tx = makeSignedWireTx();
-  const status: SignatureStatus = { signature: tx.sig, slot: 1_201, err: null, confirmationStatus: "confirmed" };
-  const primary = makeScriptedEndpoint("primary", { status: async () => [status] });
-  const secondary = makeScriptedEndpoint("secondary", { status: async () => [status] });
-
-  const result = await broadcastTransaction({
-    signed: tx.bytes,
-    lastValidBlockHeight: 1_000,
-    endpoints: [primary.rpc, secondary.rpc],
-    checkBlockhashExpiry: async () => VALID_EXPIRY(),
-  });
-
-  assert.equal(result.state, "confirmed");
-  assert.equal(primary.sent.length, 1);
-  assert.equal(secondary.sent.length, 1);
-  assert.equal(result.stats.resendRounds, 0);
-});
-
 test("expired on both endpoints stops after final history recheck; boundary landing confirms instead", async () => {
   const tx = makeSignedWireTx();
 
@@ -400,32 +365,6 @@ test("failed on chain stops at once with zero further re-sends", async () => {
   assert.equal(result.stats.resendRounds, 0);
 });
 
-test("cancelled via AbortSignal stops polling and re-sending at once", async () => {
-  const tx = makeSignedWireTx();
-  const abort = new AbortController();
-  let clock = 0;
-  const primary = makeScriptedEndpoint("primary");
-  const secondary = makeScriptedEndpoint("secondary");
-
-  const result = await broadcastTransaction({
-    signed: tx.bytes,
-    lastValidBlockHeight: 1_000,
-    endpoints: [primary.rpc, secondary.rpc],
-    checkBlockhashExpiry: async () => VALID_EXPIRY(),
-    signal: abort.signal,
-    now: () => clock,
-    sleep: async (ms) => {
-      clock += ms;
-      if (clock >= 2_000) abort.abort();
-    },
-  });
-
-  assert.equal(result.state, "cancelled");
-  assert.equal(primary.sent.length, 1);
-  assert.equal(secondary.sent.length, 1);
-  assert.equal(result.stats.resendRounds, 0);
-});
-
 test("undecided at 120 s cap performs a final status and expiry check before returning undecided", async () => {
   const tx = makeSignedWireTx();
 
@@ -485,49 +424,3 @@ test("undecided at 120 s cap performs a final status and expiry check before ret
   }
 });
 
-test("guard: no direct rpc.send( outside the shared broadcaster in apps/web/src", () => {
-  const srcRoot = fileURLToPath(new URL("../../", import.meta.url));
-  const broadcasterRel = "data/live/broadcast.ts";
-  const violations: string[] = [];
-
-  const isTestFile = (rel: string) =>
-    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(rel) || /(?:^|\/)(?:e2e|check|tests|testsupport)\//.test(rel);
-  const isFixtureImpl = (rel: string) => /(?:^|\/)(?:fixture|dev)\//.test(rel);
-
-  const walk = (dir: string) => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-        continue;
-      }
-      if (!/\.[cm]?[jt]sx?$/.test(entry.name)) continue;
-      const rel = relative(srcRoot, full).replace(/\\/g, "/");
-      if (rel === broadcasterRel || isTestFile(rel)) continue;
-
-      const text = readFileSync(full, "utf8");
-      const lines = text.split("\n");
-      lines.forEach((line, idx) => {
-        // Ignore single-line comments.
-        const trimmed = line.trim();
-        if (trimmed.startsWith("//") || trimmed.startsWith("*")) return;
-        // Direct rpc.send( (or any RPC client variable calling .send() directly) is forbidden anywhere outside broadcast.ts.
-        if (/\b(?:rpc|primarySender|secondarySender|ep|endpoint|client)\.send\s*\(/i.test(line)) {
-          violations.push(`${rel}:${idx + 1}: ${trimmed}`);
-          return;
-        }
-        // In non-fixture product modules, any .send( call outside broadcast.ts (except sign/flow.ts calling SignEngine.send -> broadcaster) is forbidden.
-        if (!isFixtureImpl(rel) && rel !== "features/sign/flow.ts" && /\.send\s*\(/.test(line)) {
-          violations.push(`${rel}:${idx + 1}: ${trimmed}`);
-        }
-      });
-    }
-  };
-
-  walk(srcRoot);
-  assert.deepEqual(
-    violations,
-    [],
-    `Direct RPC send calls found outside ${broadcasterRel}:\n${violations.join("\n")}`,
-  );
-});

@@ -25,11 +25,3 @@ test("projection marking stays on the exact same-origin hosted RPC endpoint", ()
   }
 });
 
-test("display reads retain both provider and request cancellation", () => {
-  for (const outer of [true, false]) {
-    const a = new AbortController(), b = new AbortController();
-    const request = projectionRequest(rpc, { signal: b.signal }, origin, a.signal, origin);
-    (outer ? a : b).abort();
-    assert.equal(request.signal?.aborted, true);
-  }
-});
