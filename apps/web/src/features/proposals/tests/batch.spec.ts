@@ -192,3 +192,31 @@ test("batch disagreement on the proposal starts no item request", async ({ page 
   await page.getByTestId("s10-cached").getByRole("button").click();
   await expect(item(page, 1)).toBeVisible();
 });
+test("batch keyboard refresh reads new progress immediately after returning to the next outstanding item", async ({ page }) => {
+  await open(page, { size: 7, executed: 3 });
+  const press = async (control: string) => {
+    const target = page.getByTestId("s10-batch-" + control);
+    await target.focus();
+    await expect(target).toBeFocused();
+    await target.press("Enter");
+  };
+  await item(page, 1).locator("summary").press("Enter");
+  await change(page, { missing: 6 });
+  await press("next");
+  await expect(page.getByTestId("s10-batch-error")).toContainText("missing or closed");
+  await change(page, { missing: 0 });
+  await press("refresh");
+  for (const n of [6, 7]) {
+    await item(page, n).locator("summary").press("Enter");
+    await expect(item(page, n).locator(".pd-raw")).toBeVisible();
+  }
+  await press("outstanding");
+  await expect(item(page, 4).locator("h3")).toBeFocused();
+  await expect(state(page, 4)).toHaveText("Next in order");
+  await change(page, { executed: 4, change: true, requests: [] });
+  await press("refresh");
+  await expect(page.getByTestId("s10-batch-progress")).toContainText("4 of 7 executed.");
+  await expect(state(page, 4)).toHaveText("Executed");
+  await expect(state(page, 5)).toHaveText("Next in order");
+  expect((await current(page)).requests).toContain(1);
+});
