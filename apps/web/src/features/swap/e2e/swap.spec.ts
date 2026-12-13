@@ -30,13 +30,15 @@ async function open(page: Page, which = "default", connect = true, theme = "day"
   else if (connect) await page.addInitScript(walletInit, { address: CREATOR, refuse: which.startsWith("account-") });
   await openFixture(page, `/src/features/swap/e2e/harness.html?case=${which}&theme=${theme}`, "swap");
   await expect(page.getByRole("textbox", { name: "You sell" })).toBeVisible();
-  if (connect) {
-    await page.getByRole("button", { name: "Connect wallet", exact: true }).last().click();
-    await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
-    await page.getByRole("dialog").getByText("Connected").waitFor();
-    await page.keyboard.press("Escape");
-    await expect(page.locator("dialog[open]")).toHaveCount(0);
-  }
+  if (connect) await connectMember(page);
+}
+
+async function connectMember(page: Page) {
+  await page.getByRole("button", { name: "Connect wallet", exact: true }).last().click();
+  await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
+  await page.getByRole("dialog").getByText("Connected").waitFor();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
 }
 
 async function amount(page: Page) {
@@ -84,7 +86,7 @@ test("the displayed proposal decodes to the requested swap and its floor", async
 });
 
 // Independent decode of the actual simulated Squads proposal bytes, outside the app's review.
-async function checkSwapBytes(page: Page) {
+async function checkSwapBytes(page: Page, limit = 50, floor = "0.03456384") {
   const wire = await page.evaluate(() => window.swapFixture.outer);
   const tx = VersionedTransaction.deserialize(Buffer.from(wire, "base64"));
   const calls = TransactionMessage.decompile(tx.message).instructions.filter(ix => ix.programId.toBase58() === SQUADS_PROGRAM_ID);
@@ -101,7 +103,8 @@ async function checkSwapBytes(page: Page) {
   expect(decoded?.user).toBe(f.vault);
   expect(decoded?.sourceAccount).toBe(f.source);
   expect(decoded?.action.sellAmount).toBe("2");
-  expect(decoded?.action.minBuyAmount).toBe("0.03456384");
+  expect(decoded?.slippageBps).toBe(limit);
+  expect(decoded?.action.minBuyAmount).toBe(floor);
 }
 
 test("standard proposal can be reviewed, decoded and dismissed without a handoff", async ({ page }) => {
@@ -387,13 +390,141 @@ for (const issue of ["drift", "moved", "changedInstruction", "wrongGenesis"] as 
   });
 }
 
-function draftFragment(amount = "2.00", bps = 50, expiresAt = Date.now() + 120_000) {
+function draftFragment(amount = "2.00", bps: number | null = 50, expiresAt = Date.now() + 120_000) {
   const { multisig } = fixture();
   const path = draftPath(multisig, { tool: "draft_swap", args: {
-    multisig, vaultIndex: 0, sellMint: USDC_MINT, buyMint: "SOL", sellAmount: amount, maxSlippageBps: bps,
+    multisig, vaultIndex: 0, sellMint: USDC_MINT, buyMint: "SOL", sellAmount: amount, maxSlippageBps: bps ?? undefined,
   } });
   return "#" + path.split("#")[1] + "&expiresAt=" + expiresAt;
 }
+
+function limitText(bps: number) {
+  return Math.trunc(bps / 100) + "." + String(bps % 100).padStart(2, "0") + "%";
+}
+
+function expectedMinimum(bps: number) {
+  const raw = 34_737_528n * BigInt(10_000 - bps) / 10_000n;
+  return "0." + raw.toString().padStart(9, "0").replace(/0+$/, "");
+}
+
+async function previewDraft(page: Page, limit: number | null) {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  await page.addInitScript(walletInit, { address: CREATOR, refuse: true });
+  await openFixture(page, "/src/features/swap/e2e/harness.html" + draftFragment("2", limit), "swap-draft");
+  const preview = page.getByTestId("swap-draft");
+  await expect(preview.getByText(limitText(limit ?? 50) + (limit === null ? " (default)" : ""), { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => window.swapFixture.quotes)).toBe(0);
+}
+
+async function applyDraft(page: Page) {
+  await page.getByRole("button", { name: "Use these details" }).press("Enter");
+  await expect(page).toHaveURL(/\/swap$/);
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("2");
+}
+
+async function selectedLimit(page: Page, bps: number) {
+  const selected = page.getByRole("radio", { checked: true });
+  await expect(selected).toHaveValue(String(bps));
+  const preset = [10, 50, 100, 200].includes(bps);
+  await expect(selected).toHaveAccessibleName((preset ? "" : "Draft · ") + limitText(bps));
+  await expect(page.locator(".swap-slippage input:checked + span")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}
+
+async function checkDraftReview(page: Page, bps: number) {
+  const minimum = expectedMinimum(bps);
+  await expect(page.getByTestId("swap-minimum")).toHaveText(minimum + " SOL");
+  const review = page.getByRole("button", { name: "Review proposal" });
+  await expect(review).toBeEnabled();
+  await review.press("Enter");
+  const dialog = page.getByTestId("swap-review");
+  await expect(dialog.locator(".swap-floor")).toHaveText(minimum + " SOL");
+  await expect(dialog.getByText(limitText(bps), { exact: true }).first()).toBeVisible();
+  await checkSwapBytes(page, bps, minimum);
+  await noHandoff(page);
+}
+
+for (const requested of [null, 0, 1, 10, 40, 45, 50, 51, 100, 150, 199, 200]) {
+  test("draft limit " + (requested ?? "omitted") + " reaches the actual fresh proposal unchanged", async ({ page }) => {
+    const bps = requested ?? 50;
+    await previewDraft(page, requested);
+    await applyDraft(page);
+    await selectedLimit(page, bps);
+    await connectMember(page);
+    await checkDraftReview(page, bps);
+    const values = await page.evaluate(() => window.swapFixture.requestedLimits);
+    expect([...new Set(values)]).toEqual([String(bps)]);
+  });
+}
+
+test("a draft keeps only explicit choices across refresh, review, pair changes and a clean exit", async ({ page }) => {
+  await previewDraft(page, 45);
+  await applyDraft(page);
+  await connectMember(page);
+  await checkDraftReview(page, 45);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("swap-review")).toHaveCount(0);
+  await selectedLimit(page, 45);
+  await expect.poll(() => page.evaluate(() => window.swapFixture.quotes)).toBeGreaterThan(1);
+  await checkDraftReview(page, 45);
+  await page.keyboard.press("Escape");
+  await page.getByRole("radio", { name: "1.00%", exact: true }).press("Space");
+  await selectedLimit(page, 100);
+  await checkDraftReview(page, 100);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Switch assets" }).click();
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("");
+  await selectedLimit(page, 100);
+  await page.getByRole("radio", { name: "Draft · 0.45%" }).press("Space");
+  await page.getByRole("button", { name: "Switch assets" }).click();
+  await selectedLimit(page, 45);
+  await page.getByRole("textbox", { name: "You sell" }).fill("2");
+  await checkDraftReview(page, 45);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Start fresh" }).click();
+  await expect(page.getByRole("radio")).toHaveCount(4);
+  await selectedLimit(page, 50);
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("");
+  await expect(page.getByTestId("swap-minimum")).toHaveCount(0);
+  await noHandoff(page);
+});
+
+test("when a provider refuses a zero draft limit, retry stays at zero", async ({ page }) => {
+  await previewDraft(page, 0);
+  await page.evaluate(() => { window.swapFixture.rejectLimit = 0; });
+  await applyDraft(page);
+  await selectedLimit(page, 0);
+  const unavailable = page.getByText("No quote for this pair, amount and slippage limit.");
+  await expect(unavailable).toBeVisible();
+  await page.getByRole("button", { name: "Refresh quote" }).click();
+  await expect.poll(() => page.evaluate(() => window.swapFixture.requestedLimits)).toEqual(["0", "0"]);
+  await expect(unavailable).toBeVisible();
+  await expect(page.getByTestId("swap-minimum")).toHaveCount(0);
+  await selectedLimit(page, 0);
+  await noHandoff(page);
+});
+
+test("a changed but supported draft cannot be adopted under the earlier review", async ({ page }) => {
+  await previewDraft(page, 45);
+  await page.evaluate(hash => history.replaceState(null, "", hash), draftFragment("2", 50));
+  await page.getByRole("button", { name: "Use these details" }).press("Enter");
+  await expect(page.getByTestId("swap-draft").getByRole("alert")).toBeVisible();
+  expect(await page.evaluate(() => window.swapFixture.quotes)).toBe(0);
+  await noHandoff(page);
+});
+
+test("a draft expiring between the visible preview and adoption never starts a quote", async ({ page }) => {
+  await previewDraft(page, 45);
+  await page.getByRole("button", { name: "Use these details" }).evaluate(button => {
+    const now = Date.now;
+    const expiry = Number(new URLSearchParams(location.hash.slice(1)).get("expiresAt"));
+    Date.now = () => expiry;
+    try { (button as HTMLButtonElement).click(); } finally { Date.now = now; }
+  });
+  await expect(page.getByTestId("swap-draft").getByRole("alert")).toBeVisible();
+  expect(await page.evaluate(() => window.swapFixture.quotes)).toBe(0);
+  await noHandoff(page);
+});
 
 test("review, apply and edit a draft without exposing its terms in a query or initiating signing", async ({ page }) => {
   await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
@@ -418,8 +549,15 @@ test("review, apply and edit a draft without exposing its terms in a query or in
 
 test("draft preview refuses stale, ambiguous, imprecise or unrepresentable input before quoting", async ({ page }) => {
   await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  const fields = new URLSearchParams(draftFragment("2", 45).slice(1));
+  const corrupt = (value: string) => {
+    const json = Buffer.from(fields.get("d")!, "base64url").toString().replace('"maxSlippageBps":45', '"maxSlippageBps":' + value);
+    return "#d=" + Buffer.from(json).toString("base64url") + "&expiresAt=" + fields.get("expiresAt");
+  };
   for (const suffix of [
-    draftFragment("2", 50, Date.now() - 1), draftFragment("2.0000001"), draftFragment("1", 51),
+    draftFragment("2", 50, Date.now() - 1), draftFragment("2.0000001"), draftFragment("1", 201),
+    draftFragment("1", 500), draftFragment("1", -1), "#d=not_a_draft&expiresAt=" + (Date.now() + 120_000),
+    corrupt("45.5"), corrupt('"45"'), corrupt("null"), corrupt('45,"maxSlippageBps":50'),
     "?selection=vault%3D0" + draftFragment(), draftFragment() + "&expiresAt=1",
   ]) {
     await openFixture(page, "/src/features/swap/e2e/harness.html" + suffix, "swap-draft");

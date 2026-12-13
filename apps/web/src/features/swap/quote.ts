@@ -10,7 +10,7 @@ import type { JupiterQuoteResponse, JupiterSwapClient, SwapAction, SwapPlanResul
 import { SigningNetworkError } from "../../app/cluster.ts";
 import { sha256Hex, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import evidence from "../../../../../proof/gates/s1.json" with { type: "json" };
-import { QUOTE_LIFETIME, SLIPPAGES, spl } from "./model.ts";
+import { draftSlippageAllowed, QUOTE_LIFETIME, SLIPPAGES, spl } from "./model.ts";
 import { siteCurrent, sameVenues } from "./siteGuard.ts";
 import type { SiteBinding } from "./siteGuard.ts";
 import type { SwapInput } from "./model.ts";
@@ -31,7 +31,7 @@ export function problem(error: unknown): string {
       case "DEX_NOT_ALLOWED": return "This route uses an exchange that has not passed the vault checks.";
       case "ROUTE_UNAVAILABLE": return "No route for this pair. Try a different amount.";
       case "API_ERROR": return error.refusal.code === "API_ERROR" && error.refusal.status === 400
-        ? "No quote for this pair and amount." : "Jupiter could not return a quote. Try again.";
+        ? "No quote for this pair, amount and slippage limit." : "Jupiter could not return a quote. Try again.";
       case "MESSAGE_TOO_LARGE": return "This route is too large for one proposal. Try a direct route.";
       case "MIN_BUY_NOT_MET":
       case "QUOTE_DRIFT_BELOW_MINIMUM":
@@ -104,8 +104,13 @@ function checkQuote(q: JupiterQuoteResponse, input: SwapInput, slot: number) {
   if (q.contextSlot === undefined || !Number.isSafeInteger(q.contextSlot) || Math.abs(slot - q.contextSlot) > 75) throw new Stop(EXPIRED);
 }
 
+function allowedSlippage(input: SwapInput, site = false) {
+  if (input.draftSlippage === undefined) return SLIPPAGES.includes(input.slippage);
+  return !site && input.slippage === input.draftSlippage && draftSlippageAllowed(input.slippage);
+}
+
 export async function loadQuote(rpc: Rpc, input: SwapInput, client: JupiterSwapClient, minSlot?: number): Promise<Quote> {
-  if (!SLIPPAGES.includes(input.slippage) || spl(input.sell) === spl(input.buy)) throw new Stop(UNSAFE);
+  if (!allowedSlippage(input) || spl(input.sell) === spl(input.buy)) throw new Stop(UNSAFE);
   const vault = vaultPda(input.multisig, input.vaultIndex);
   if (input.vault !== vault) throw new Stop(CHANGED);
   const sourceSlot = input.sellAccount?.slot ?? 0;
@@ -171,6 +176,7 @@ export function verifyReprice(built: SwapPlanResult, fresh: SwapPlanResult, site
 export async function checkDrift(quote: Quote, client: JupiterSwapClient, slot: number) {
   ensureFresh(quote);
   const { input, built, env } = quote;
+  if (!allowedSlippage(input, !!quote.site) || built.quote.slippageBps !== input.slippage) throw new Stop(DIFFERENT);
   const source = quote.site ? sameVenues(client, quote.site) : client;
   const fresh = await buildSwapPlan({ client: source, policy: parseSwapGate(evidence) }, {
     env, sell: input.sell, buy: input.buy, sellAmount: input.raw, maxSlippageBps: input.slippage,

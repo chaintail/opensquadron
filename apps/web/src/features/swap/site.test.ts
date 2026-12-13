@@ -8,9 +8,29 @@ import { prepareReview, recheckReview, verifyProposal } from "./proposal.ts";
 import { checkDrift, ensureFresh } from "./quote.ts";
 import { resolveSite, separateSwap, siteQuote } from "./site.ts";
 import { instructionHash, SITE_LIFETIME, siteCurrent } from "./siteGuard.ts";
-import { CREATOR } from "./e2e/fixture.ts";
+import { CREATOR, SLOT } from "./e2e/fixture.ts";
+import { JUPITER_AGGREGATOR_PROGRAM_ID } from "@opensquadron/swap";
 import type { PacketOptions } from "./e2e/siteFixture.ts";
 import { holdings, packet } from "./e2e/siteFixture.ts";
+
+test("a site cannot supply a non-preset limit or reuse an assistant option", async () => {
+  for (const limit of [0, 45, 150]) {
+    const { request, bank } = await packet({ edit: instructions => {
+      instructions.find(i => i.programId.toBase58() === JUPITER_AGGREGATOR_PROGRAM_ID)!.data.writeUInt16LE(limit, 24);
+    } });
+    const given = bank.state.quotes;
+    await assert.rejects(resolveSite(bank.rpc, request, holdings), /supported vault swap/);
+    assert.equal(bank.state.quotes, given);
+  }
+  const { request, bank } = await packet();
+  const terms = await resolveSite(bank.rpc, request, holdings);
+  const quote = await siteQuote(bank.rpc, terms, bank.client);
+  const given = bank.state.quotes;
+  await assert.rejects(checkDrift({ ...quote, input: { ...quote.input, draftSlippage: 50 } }, bank.client, SLOT),
+    /no longer matches/);
+  assert.equal(bank.state.quotes, given);
+  assert.equal(bank.state.sent, 0);
+});
 
 test("an external swap cannot opt into a split source, even when the direct form could spend it", async () => {
   const { request, bank } = await packet();

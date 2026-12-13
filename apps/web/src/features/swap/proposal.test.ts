@@ -5,10 +5,53 @@ import { decodeSwapDetails, JUPITER_AGGREGATOR_PROGRAM_ID, USDC_MINT, WSOL_MINT 
 import { encodeVaultMessage } from "@opensquadron/txcheck";
 import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
 import { CREATOR, fixture, SLOT } from "./e2e/fixture.ts";
-import { loadQuote, verified } from "./quote.ts";
+import { checkDrift, loadQuote, verified } from "./quote.ts";
 import { PublicKey } from "@solana/web3.js";
 import { verifyEffects } from "./vault.ts";
 import { prepareReview, recheckReview, verifyCurrentState, verifyProposal } from "./proposal.ts";
+
+test("ordinary quotes cannot opt into an absent, changed or invalid draft option", async () => {
+  const f = fixture();
+  for (const slippage of [-1, 0, 1, 40, 45, 45.5, 51, 150, 199, 201, 500, NaN, Infinity]) {
+    await assert.rejects(loadQuote(f.rpc, { ...f.input, slippage }, f.client), /does not match/);
+  }
+  for (const slippage of [-1, 45.5, 201, 500, NaN, Infinity]) {
+    await assert.rejects(loadQuote(f.rpc, { ...f.input, slippage, draftSlippage: slippage }, f.client), /does not match/);
+  }
+  for (const slippage of [44, 50]) {
+    await assert.rejects(loadQuote(f.rpc, { ...f.input, slippage, draftSlippage: 45 }, f.client), /does not match/);
+  }
+  assert.deepEqual([f.state.rpcRequests, f.state.quotes, f.state.sent], [0, 0, 0]);
+});
+
+test("the quote provider cannot replace a reviewed draft limit or retry on different terms", async () => {
+  const f = fixture();
+  const input = { ...f.input, slippage: 45, draftSlippage: 45 };
+  const quote = await loadQuote(f.rpc, input, f.client);
+  await assert.rejects(checkDrift({ ...quote, input: { ...input, slippage: 50, draftSlippage: undefined } },
+    f.client, SLOT), /no longer matches/);
+  assert.deepEqual(f.state.requestedLimits, ["45"]);
+  for (const replacement of [40, 50]) {
+    f.state.replaceLimit = replacement;
+    await assert.rejects(loadQuote(f.rpc, input, f.client));
+    await assert.rejects(checkDrift(quote, f.client, SLOT));
+  }
+  assert.deepEqual(f.state.requestedLimits, ["45", "45", "45", "45", "45"]);
+  assert.equal(f.state.sent, 0);
+});
+
+for (const slippage of [0, 1, 40, 45, 51, 150, 199]) test("a " + slippage + " bps draft survives both device reads", async () => {
+  const f = fixture();
+  const input = { ...f.input, slippage, draftSlippage: slippage };
+  const quote = await loadQuote(f.rpc, input, f.client);
+  const expected = (34_737_528n * BigInt(10_000 - slippage) / 10_000n).toString();
+  assert.equal(quote.built.frozenMinOutRaw, expected);
+  const review = await prepareReview(f.rpc, quote, CREATOR);
+  const checked = await recheckReview(f.rpc, review, f.client, h => f.rpc.checkBlockhashExpiry(h));
+  assert.deepEqual(checked.bytes, review.verified.checked.bytes);
+  assert.deepEqual(f.state.requestedLimits, [String(slippage), String(slippage)]);
+  assert.equal(f.state.sent, 0);
+});
 
 test("a split sale pins the selected account and slot through the last paired device check", async () => {
   const f = fixture(false, CREATOR, false, undefined, 4_000_000n);

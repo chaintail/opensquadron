@@ -86,6 +86,7 @@ function SwapForm({ multisig, search, initial, reset }: {
     setDraft({ source, text });
   };
   const [slippage, setSlippage] = useState(initial?.slippage ?? DEFAULT_SLIPPAGE_BPS);
+  const draftLimit = initial && !SLIPPAGES.includes(initial.slippage) ? initial.slippage : undefined;
   const [reviewing, setReviewing] = useState<Quote>();
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState("");
@@ -115,7 +116,7 @@ function SwapForm({ multisig, search, initial, reset }: {
   const parsed = amountOf(amount, sell);
   const input: SwapInput | null = !invalidSelection && !buy.receiveProblem && parsed.raw && vault && !squad.isError && balances.data && !balances.isError
     ? { multisig, vaultIndex, vault: vault.address, sell: sell.asset, sellBalance: sell.raw, sellAccount: sell.account,
-      buy: buy.asset, raw: parsed.raw, slippage }
+      buy: buy.asset, raw: parsed.raw, slippage, draftSlippage: slippage === draftLimit ? draftLimit : undefined }
     : null;
   const response = useQuote(device?.rpc ?? null, input, !!reviewing);
   const quote = response.quote;
@@ -266,10 +267,12 @@ function SwapForm({ multisig, search, initial, reset }: {
           </div>
           <fieldset className="swap-slippage">
             <legend className="os-t-label">Slippage tolerance</legend>
-            <div>{SLIPPAGES.map(bps => <label key={bps} className="os-t-label">
-              <input type="radio" name="slippage" value={bps} checked={bps === slippage} onChange={() => setSlippage(bps)} />
-              <span>{bpsText(bps)}</span>
-            </label>)}</div>
+            <div>{(draftLimit === undefined ? SLIPPAGES : [draftLimit, ...SLIPPAGES]).map(bps =>
+              <label key={bps} className="os-t-label" data-draft={bps === draftLimit || undefined}
+                data-high={bps > DEFAULT_SLIPPAGE_BPS || undefined}>
+                <input type="radio" name="slippage" value={bps} checked={bps === slippage} onChange={() => setSlippage(bps)} />
+                <span>{bps === draftLimit && "Draft · "}{bpsText(bps)}</span>
+              </label>)}</div>
           </fieldset>
           <p className="os-t-caption swap-hint">{slippage > DEFAULT_SLIPPAGE_BPS
             ? "Higher slippage lowers the minimum your vault can receive."
