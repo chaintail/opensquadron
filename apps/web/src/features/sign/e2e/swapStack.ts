@@ -15,7 +15,20 @@ async function open(): Promise<SignStack> {
   if (!base.swap) throw new Error("Unavailable test route");
   const payment = (window as unknown as { storedPayment?: "pair" | "repeat" }).storedPayment;
   if (payment) f.setMessage(paymentMessage(f.vault, payment === "repeat"));
-  const read = payment ? await f.read() : base;
+  const token = (window as unknown as { storedToken?: "existing" | "create" | "changed" | "fee" }).storedToken;
+  if (token) {
+    const { setTokenPayment } = await import("./tokenWorld.ts");
+    const { packet } = await setTokenPayment(f, { create: token === "create",
+      arbitraryRecipient: token === "changed", baseRecipient: token === "changed" });
+    const change = () => {
+      const data = f.pools.get(packet.target)!.data;
+      if (token === "fee") data[166] = 2;
+      else data[32] = data[32]! ^ 1;
+    };
+    if (token === "fee") change();
+    Object.assign(window, { changeTokenOwner: change });
+  }
+  const read = payment || token ? await f.read() : base;
   const data = createFixtureData();
   const from = data.snapshot.multisig;
   data.snapshot = base.swap.snapshot;

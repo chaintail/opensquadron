@@ -97,6 +97,27 @@ the signer's eligibility or the relevant vote requires a fresh review. The
 two-payment cases in the browser suite use local account bytes and a temporary
 test wallet. They never send a transaction to a public cluster.
 
+## Reviewing checked Token-2022 payments
+
+The signing device reads the selected vault, stored instructions, token accounts
+and mint from two providers. It verifies the transfer authority, raw amount,
+decimals, mint and program, and shows the recipient account and its owner
+separately. A new associated account is tied to its setup instruction. The
+[ImmutableOwner extension](https://solana.com/developers/docs/tokens/extensions/immutable-owner)
+is accepted only as the sole extension on a canonical associated account.
+Existing plain token accounts may have a different address. Their owner can
+change. The signer checks both account images again before wallet approval and
+after the wallet returns. A change to the terms stops the transaction. An
+unsupported layout keeps the raw instructions available for rejection or
+cancellation.
+
+The offline Token-2022 tests replay the compact message from the import
+proposal builder on a second member’s signing engine. They use locally packed
+SPL account bytes, simulated balances and a temporary wallet. No real funds or
+live provider replies participate.
+
+## Phone review
+
 The phone review opens as a compact sheet in portrait. Expand review gives
 the details more room, with warnings, amounts and individual actions in the
 same scroll region. The hold control and member stay in reach as you scroll.

@@ -346,6 +346,11 @@ export function sameShown(action: SheetAction, a: SigningRead, b: SigningRead): 
   if ((action === "approve" || action === "approveAndExecute") && JSON.stringify(a.approved) !== JSON.stringify(b.approved)) return false;
   if (action === "reject" && (a.rejectCutoff !== b.rejectCutoff || JSON.stringify(a.rejected) !== JSON.stringify(b.rejected))) return false;
   if ((action === "execute" || action === "cancel") && JSON.stringify(a.cancelled) !== JSON.stringify(b.cancelled)) return false;
+  if ((a.tokenPayments || b.tokenPayments) && isApprovalOrExecute(action)) {
+    if (!a.tokenPayments || !b.tokenPayments || a.tokenPayments.digest !== b.tokenPayments.digest ||
+        b.tokenPayments.slot < a.tokenPayments.slot ||
+        JSON.stringify(a.tokenPayments.lines) !== JSON.stringify(b.tokenPayments.lines)) return false;
+  }
   if ((a.swap || b.swap) && action !== "reject" && action !== "cancel") {
     if (!a.swap || !b.swap || a.swap.digest !== b.swap.digest || b.swap.slot < a.swap.slot ||
         JSON.stringify([a.approved, a.rejected, a.cancelled]) !== JSON.stringify([b.approved, b.rejected, b.cancelled])) return false;

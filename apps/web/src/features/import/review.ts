@@ -77,11 +77,31 @@ export function restrictionFor(instructions: readonly Ix[], actions: readonly De
 type Account = (address: Address) => AccountInfo | null;
 type Transfer = Extract<DecodedAction, { kind: "transfer" }>;
 
-export function accountOwner(info: AccountInfo, program: string, mint: string): Address | null {
+export interface TokenAccount {
+  owner: Address;
+  immutableOwner: boolean;
+}
+
+// Token-2022 extends a 165-byte account with an account type, then u16 LE
+// type/length pairs. ImmutableOwner is type 7 with no payload. Match the entire
+// suffix, so a second entry, padding or a truncated length can never be ignored.
+const IMMUTABLE_OWNER = [2, 7, 0, 0, 0];
+const UNSUPPORTED_EXTENSION = "Use a standard token account or a Token-2022 associated account with only ImmutableOwner.";
+
+export function readTokenAccount(info: AccountInfo, program: string, mint: string): TokenAccount {
   const data = fromB64(info.dataB64);
-  if (info.owner !== program || info.executable || data.length !== 165 || data[108] !== 1 ||
-      new PublicKey(data.subarray(0, 32)).toBase58() !== mint) return null;
-  return new PublicKey(data.subarray(32, 64)).toBase58();
+  if (!tokenProgram(program) || info.owner !== program || info.executable || data.length < 165 ||
+      data[108] !== 1 || new PublicKey(data.subarray(0, 32)).toBase58() !== mint)
+    throw new Error("Check the token program and mint. Both accounts must be initialized and neither can be frozen.");
+  const owner = new PublicKey(data.subarray(32, 64)).toBase58();
+  const immutableOwner = data.length !== 165;
+  if (immutableOwner && (program !== TOKEN_2022_PROGRAM || data.length !== 170 ||
+      !IMMUTABLE_OWNER.every((byte, i) => data[165 + i] === byte) ||
+      associatedTokenAddress(owner, mint, program) !== info.address)) throw new Error(UNSUPPORTED_EXTENSION);
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  if ([72, 109, 129].some(i => view.getUint32(i, true) > 1))
+    throw new Error("Invalid token account options. Ask for a different token account.");
+  return { owner, immutableOwner };
 }
 
 export function systemDestination(account: AccountInfo | null) {
@@ -92,9 +112,14 @@ export interface Recipient {
   account: Address;
   owner: Address;
   createsAccount: boolean;
+  token2022?: {
+    authority: Address;
+    sourceImmutable: boolean;
+    destinationImmutable: boolean;
+  };
 }
 
-/** Decode account owners from verified bytes. Refuse unsupported token extensions and frozen accounts. */
+/** Decode the owner and supported account layout from independently verified bytes. */
 export function inspectTransfer(action: Transfer, ix: Ix, instructions: readonly Ix[], account: Account, vault: Address, multisig: Address): Recipient {
   if (action.asset.mint === "SOL") {
     if (!systemDestination(account(action.to))) throw new Error("The SOL destination is a program or token account. Use a wallet or vault address.");
@@ -103,16 +128,30 @@ export function inspectTransfer(action: Transfer, ix: Ix, instructions: readonly
   const { mint, decimals } = action.asset;
   const info = account(mint);
   const bytes = fromB64(info?.dataB64 ?? "");
-  if (!info || info.owner !== ix.programId || info.executable || bytes.length !== 82 || bytes[44] !== decimals || bytes[45] !== 1)
-    throw new Error("The mint or decimal precision is invalid, or this token uses unsupported extensions.");
+  if (!info || info.address !== mint || info.owner !== ix.programId || info.executable || bytes.length !== 82 ||
+      bytes[44] !== decimals || bytes[45] !== 1 ||
+      [0, 46].some(i => new DataView(bytes.buffer, bytes.byteOffset).getUint32(i, true) > 1))
+    throw new Error("Check the mint and decimal precision. Use a base mint without extensions such as transfer fees or hooks.");
   const source = account(action.from);
-  if (!source || accountOwner(source, ix.programId, mint) !== vault)
-    throw new Error("The source token account is unavailable, frozen or owned by a different vault.");
+  if (!source || source.address !== action.from) throw new Error("The source token account is unavailable.");
+  const from = readTokenAccount(source, ix.programId, mint);
+  if (from.owner !== vault || ix.keys[3]?.pubkey !== vault)
+    throw new Error("The selected vault must own the source token account and authorize the transfer.");
   const create = instructions.find((candidate) => candidate.programId === ATA && candidate.keys[1]?.pubkey === action.to);
   const intended = create?.keys[2]?.pubkey;
   const dest = account(action.to);
-  const owner = dest ? accountOwner(dest, ix.programId, mint) : intended;
+  if (dest && dest.address !== action.to) throw new Error("Check the destination token account address.");
+  const to = dest ? readTokenAccount(dest, ix.programId, mint) : null;
+  const owner = to?.owner ?? intended;
   if (!owner || owner === SYSTEM || owner === vault || owner === multisig || (intended && (owner !== intended || !systemDestination(account(intended)))))
     throw new Error("Check the destination token account, owner and mint in the source app.");
-  return { account: action.to, owner, createsAccount: !dest };
+  return {
+    account: action.to, owner, createsAccount: !dest,
+    ...(ix.programId === TOKEN_2022_PROGRAM && { token2022: {
+      authority: vault, sourceImmutable: from.immutableOwner,
+      // A missing ATA gets ImmutableOwner from the associated token program.
+      // Its exact account layout is independently checked in simulation.
+      destinationImmutable: to?.immutableOwner ?? true,
+    } }),
+  };
 }

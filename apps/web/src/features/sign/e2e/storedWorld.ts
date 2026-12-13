@@ -27,8 +27,8 @@ export async function storedWorld(key: string, routed = false, reverse = false, 
       bump: 255, approved: approved ? [key] : [], rejected: [], cancelled: [] })],
     [CLOCK_SYSVAR, writeClock(BigInt(SLOT), NOW)],
   ]);
-  function setMessage(next: VaultMessage, bumps: number[] = []) {
-    overrides.set(transaction, writeVaultTransaction({ multisig, creator: key, index: 1n, bump: 255, vaultIndex: 0,
+  function setMessage(next: VaultMessage, bumps: number[] = [], creator = key) {
+    overrides.set(transaction, writeVaultTransaction({ multisig, creator, index: 1n, bump: 255, vaultIndex: 0,
       vaultBump: 255, ephemeralSignerBumps: bumps, message: next }));
   }
   setMessage(message);

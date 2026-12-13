@@ -19,7 +19,7 @@ import type { Pasted } from "./parse.ts";
 import { lookupIds, lookupPayload, LOOKUP_CHANGED, readBatch, resolveLookups, sameLookups } from "./lookups.ts";
 import type { LookupProof } from "./lookups.ts";
 import { ImportStop } from "./stops.ts";
-import { accountOwner, fromB64, inspectTransfer, restrictionFor, sameInstructions, SYSTEM, systemDestination } from "./review.ts";
+import { readTokenAccount, fromB64, inspectTransfer, restrictionFor, sameInstructions, SYSTEM, systemDestination } from "./review.ts";
 import type { Recipient } from "./review.ts";
 import { creationAccounts, nativeEffectsMatch } from "./payments.ts";
 
@@ -293,8 +293,14 @@ export async function simulateImport(rpc: Rpc, planned: PlannedImport, feePayer:
     } else {
       const source = post.get(action.from);
       const program = instructions[i]!.programId;
-      if (!source || accountOwner(source, program, action.asset.mint) !== vault ||
-          accountOwner(recipient, program, action.asset.mint) !== dest.owner) return contradicted();
+      if (!source) return contradicted();
+      try {
+        const from = readTokenAccount(source, program, action.asset.mint);
+        const to = readTokenAccount(recipient, program, action.asset.mint);
+        if (from.owner !== vault || to.owner !== dest.owner ||
+            from.immutableOwner !== (dest.token2022?.sourceImmutable ?? false) ||
+            to.immutableOwner !== (dest.token2022?.destinationImmutable ?? false)) return contradicted();
+      } catch { return contradicted(); }
     }
   }
   return index === planned.recipients.length ? check : contradicted();

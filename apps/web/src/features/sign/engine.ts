@@ -41,6 +41,7 @@ import {
 } from "@opensquadron/squads";
 import { decodeTransactionAccount, proposalPda, transactionPda, vaultPda } from "@opensquadron/txcheck";
 import type { TransactionAccount } from "@opensquadron/txcheck";
+import type { TokenPayments } from "./tokenPayments.ts";
 import type { StoredSwap } from "./swap.ts";
 import { errorMessage } from "../../app/readError.ts";
 
@@ -55,7 +56,7 @@ export const SHEET_ACTIONS: readonly SheetAction[] = ["approve", "reject", "canc
  * The decoder the sheet renders with. It receives exactly the bytes the intent hashes. `rpc` and
  * `minContextSlot` let it read token mints and accounts from both endpoints for exact amounts.
  */
-interface DecodedPayload { actions: DecodedAction[]; flags: RiskFlag[]; swap?: StoredSwap }
+interface DecodedPayload { actions: DecodedAction[]; flags: RiskFlag[]; swap?: StoredSwap; tokenPayments?: TokenPayments }
 export type PayloadDecoder = (
   tx: TransactionAccount,
   tables: readonly AddressLookupTableAccount[],
@@ -104,6 +105,7 @@ export interface SigningRead {
   actions: DecodedAction[];
   flags: RiskFlag[];
   swap?: StoredSwap;
+  tokenPayments?: TokenPayments;
   /** The bytes that were decoded and shown: what the intent's payload hash covers. */
   payload: Uint8Array;
   /** The transaction account as read: evidence for `verifyPrepared`. */
@@ -383,6 +385,7 @@ export function createSignEngine({
       actions: shown.actions,
       flags: shown.flags,
       ...(shown.swap ? { swap: shown.swap } : {}),
+      ...(shown.tokenPayments ? { tokenPayments: shown.tokenPayments } : {}),
       payload: tx.payload,
       transactionAccount: bytes(tInfo),
       chainNow: clockRead.clock.unixTimestamp * 1000,
