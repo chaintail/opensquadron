@@ -34,9 +34,10 @@ internal fun ReviewScreen(
     nav: ShellNavigator,
     sheetOpen: Boolean,
     revision: Int,
+    checkPending: (() -> Unit)? = null,
     sign: (ProposalReview, SignFlowAction) -> Unit,
 ) {
-    key(session, target) {
+    key(session, target, revision) {
         val pair = session.endpoints
         val gateway = remember { LiveSignChainGateway(pair.primary, pair.secondary) }
         val rpc = remember { SolanaRpc(pair.primary, pair.secondary) }
@@ -44,7 +45,7 @@ internal fun ReviewScreen(
         var result by remember { mutableStateOf<DetailRead?>(null) }
         var checking by remember { mutableStateOf(true) }
         var request by remember { mutableIntStateOf(0) }
-        LaunchedEffect(visible, sheetOpen, request, revision) {
+        LaunchedEffect(visible, sheetOpen, request) {
             if (sheetOpen || !visible) return@LaunchedEffect
             while (true) {
                 checking = true
@@ -65,12 +66,14 @@ internal fun ReviewScreen(
             null -> Page {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
                 Note("Reading both RPCs and decoding the proposal…")
+                checkPending?.let { PendingCheck(it) }
             }
             is DetailRead.Problem -> Page {
                 Heading("Can’t open proposal #${target.index.value}")
                 Note("Squadron")
                 KeyText(target.multisig.value, full = true)
                 Message(state.message, modifier = Modifier.testTag("proposal-problem"))
+                checkPending?.let { PendingCheck(it) }
                 OsButton("Try again", refresh, tone = ButtonTone.Primary, wide = true, enabled = !checking)
                 OsButton("RPC settings", { nav.open("settings") }, wide = true)
             }
@@ -99,6 +102,7 @@ internal fun ReviewScreen(
                     intel = intel,
                     agent = desk,
                     selectedSquadron = session.active,
+                    checkPending = checkPending,
                 )
             }
         }
@@ -117,6 +121,7 @@ internal fun ReviewContent(
     intel: IntelController? = null,
     agent: AgentDesk? = null,
     selectedSquadron: Address? = null,
+    checkPending: (() -> Unit)? = null,
 ) {
     val snapshot = review.snapshot
     val view = review.proposal
@@ -214,8 +219,22 @@ internal fun ReviewContent(
             item { ReadPanel(snapshot) }
         }
         if (agent != null) AgentSheet(agent, now, connect)
-        DecisionDock(review, member, now, checking, connect, sign, intel)
+        if (checkPending != null) PendingCheck(checkPending)
+        else DecisionDock(review, member, now, checking, connect, sign, intel)
         if (sharing) ProposalShare(link) { sharing = false }
+    }
+}
+
+@Composable
+private fun PendingCheck(check: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(
+            Modifier.widthIn(max = OsSpacing.dialogMaxWidth).fillMaxWidth().navigationBarsPadding().padding(OsSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(OsSpacing.sm),
+        ) {
+            Note("A previous submission needs confirmation before another action. Checking won’t request a signature.")
+            OsButton("Check submission", check, Modifier.testTag("review-check-pending"), wide = true)
+        }
     }
 }
 
