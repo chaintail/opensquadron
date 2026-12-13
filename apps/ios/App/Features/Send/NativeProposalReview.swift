@@ -38,8 +38,11 @@ public struct NativeProposalReview: View {
         self.onResult = onResult
     }
 
-    init(input: VaultTransferRequest, onResult: @escaping @MainActor (NativeProposalOutcome) -> Void) {
-        _session = StateObject(wrappedValue: ProposalCreationSession(intent: .transfer(input), isCurrent: { true }))
+    init(
+        payments: VaultPaymentRequest, isCurrent: @escaping @MainActor () -> Bool,
+        onResult: @escaping @MainActor (NativeProposalOutcome) -> Void
+    ) {
+        _session = StateObject(wrappedValue: ProposalCreationSession(intent: .payments(payments), isCurrent: isCurrent))
         imported = false
         self.onResult = onResult
     }
@@ -61,7 +64,7 @@ public struct NativeProposalReview: View {
 
     private var title: String {
         switch session.intent {
-        case .transfer: return "Review transfer"
+        case .payments(let input): return input.lines.count == 1 ? "Review transfer" : "Review \(input.lines.count) payments"
         case .swap: return "Review swap"
         case .imported: return "Review proposal"
         case .website: return "Review site proposal"
@@ -71,7 +74,7 @@ public struct NativeProposalReview: View {
 
     private var back: String {
         switch session.intent {
-        case .transfer: return "Back to transfer"
+        case .payments(let input): return input.lines.count == 1 ? "Back to transfer" : "Edit payments"
         case .swap: return "Back to swap"
         case .imported, .website, .configuration: return "Close"
         }
@@ -240,6 +243,11 @@ private struct ProposalReviewDetails: View {
             if transfer.raw > transfer.remaining {
                 rows.append("This transfer uses more than half the vault’s balance of this asset.")
             }
+        } else if let payments = review.payments {
+            rows.append("Check all \(payments.lines.count) recipients and amounts. Members approve the entire list together.")
+            if payments.request.total > payments.request.remaining {
+                rows.append("The payments use more than half the vault’s balance of this asset.")
+            }
         }
         for flag in review.built.decoded.flags {
             rows.append(flag.code.rawValue.replacingOccurrences(of: "_", with: " ").capitalized)
@@ -273,6 +281,8 @@ private struct ProposalReviewDetails: View {
                 }
             } else if let transfer = review.transfer {
                 transferSummary(transfer)
+            } else if let payments = review.payments {
+                SendPaymentReview(payments: payments)
             } else {
                 Section("Vault actions") {
                     ForEach(Array(built.decoded.actions.enumerated()), id: \.offset) { _, action in
@@ -368,13 +378,14 @@ private struct ProposalReviewDetails: View {
 
     private var effects: some View {
         Section {
-            if let transfer = review.transfer {
-                let asset = transfer.request.balance
-                let remaining = VaultTransferAmount.format(transfer.remaining, decimals: asset.decimals)
-                amount("Vault balance after transfer", "\(remaining) \(SendSelection.label(asset.mint))")
-                if transfer.createsTokenAccount {
-                    amount("Token account reserve", SendAmount.sol(transfer.accountRentLamports))
-                    amount("Vault SOL after reserve", SendAmount.sol(asset.vaultLamports - transfer.accountRentLamports))
+            if let payments = review.payments {
+                let asset = payments.request.balance
+                let remaining = payments.request.remainingText
+                let title = payments.lines.count == 1 ? "Vault balance after transfer" : "Vault balance after payments"
+                amount(title, "\(remaining) \(SendSelection.label(asset.mint))")
+                if payments.accountRentLamports > 0 {
+                    amount("Token account rent", SendAmount.sol(payments.accountRentLamports))
+                    amount("Vault SOL after rent", SendAmount.sol(asset.vaultLamports - payments.accountRentLamports))
                 }
             } else {
                 ReviewKey("Vault \(built.request.vaultIndex)", built.vault)

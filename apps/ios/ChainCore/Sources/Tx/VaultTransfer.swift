@@ -2,6 +2,7 @@ import Foundation
 
 public enum VaultProposalError: Error, LocalizedError, Equatable, Sendable {
     case amount, balance, member, vault, recipient, mint, tokenAccount
+    case recipientCount, repeatedRecipient
     case changed, expired, simulation, fee, rent, importedTransfer
 
     public var errorDescription: String? {
@@ -11,6 +12,8 @@ public enum VaultProposalError: Error, LocalizedError, Equatable, Sendable {
         case .member: return "This wallet cannot propose in this squadron."
         case .vault: return "The selected vault could not be verified."
         case .recipient: return "Choose a different wallet or vault address."
+        case .recipientCount: return "Choose up to \(VaultPaymentRequest.maximum) recipients."
+        case .repeatedRecipient: return "That address appears twice. Combine the amounts in one payment."
         case .mint: return "The mint, token program or token extensions could not be verified."
         case .tokenAccount: return "Use an active associated token account for this mint and owner."
         case .changed: return "Account details changed. Refresh and review the proposal again."

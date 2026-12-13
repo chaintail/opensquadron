@@ -11,7 +11,11 @@ public struct VaultAccountChange: Sendable, Equatable {
 /// manufacture a review or substitute the transaction without running verification.
 public struct ReviewedVaultProposal: Sendable, Equatable {
     public let built: BuiltVaultProposal
-    public let transfer: VerifiedVaultTransfer?
+    public let payments: VerifiedVaultPayments?
+    public var transfer: VerifiedVaultTransfer? {
+        guard let payments, payments.lines.count == 1 else { return nil }
+        return payments.lines.first
+    }
     public let blockhash: VerifiedBlockhash
     public let threshold: UInt16
     public let timeLock: UInt32
@@ -53,7 +57,11 @@ public struct VaultProposalComposer: Sendable {
     }
 
     public func prepareTransfer(_ input: VaultTransferRequest) async throws -> ReviewedVaultProposal {
-        try await prepareTransfer(input, imported: nil)
+        try await preparePayments(VaultPaymentRequest([input]))
+    }
+
+    public func preparePayments(_ input: VaultPaymentRequest) async throws -> ReviewedVaultProposal {
+        try await preparePayments(input, imported: nil)
     }
 
     /// Reconstruct simple imported transfers from verified accounts. Refuse any difference
@@ -86,7 +94,7 @@ public struct VaultProposalComposer: Sendable {
             let input = VaultTransferRequest(
                 balance: asset, creator: request.creator, recipient: owner, amount: payment.amount.value, memo: request.memo
             )
-            return try await prepareTransfer(input, imported: request)
+            return try await preparePayments(VaultPaymentRequest([input]), imported: request)
         }
         guard !actions.isEmpty, actions.allSatisfy({ action in
             switch action {
@@ -113,9 +121,9 @@ public struct VaultProposalComposer: Sendable {
             review.built.request, transactionIndex: review.built.transactionIndex, blockhash: hash.blockhash
         )
         guard built == review.built else { throw VaultProposalError.changed }
-        let fresh = try await self.review(built, hash: hash, input: review.transfer?.request, previous: review)
+        let fresh = try await self.review(built, hash: hash, input: review.payments?.request, previous: review)
         guard fresh.feeLamports == review.feeLamports, fresh.transactionRentLamports == review.transactionRentLamports,
-              fresh.proposalRentLamports == review.proposalRentLamports, fresh.transfer == review.transfer,
+              fresh.proposalRentLamports == review.proposalRentLamports, fresh.payments == review.payments,
               fresh.changes.count == review.changes.count
         else { throw VaultProposalError.changed }
         for (old, new) in zip(review.changes, fresh.changes) {
@@ -126,21 +134,21 @@ public struct VaultProposalComposer: Sendable {
         try Task.checkCancellation()
     }
 
-    private func prepareTransfer(
-        _ input: VaultTransferRequest, imported: VaultProposalRequest?
+    private func preparePayments(
+        _ input: VaultPaymentRequest, imported: VaultProposalRequest?
     ) async throws -> ReviewedVaultProposal {
         let asset = input.balance
-        _ = try VaultTransferAmount.parse(input.amount, decimals: asset.decimals)
-        try Base58.decodePublicKey(input.recipient)
-        var keys = [asset.multisig, asset.vault, input.recipient]
+        var keys = [asset.multisig, asset.vault] + input.lines.map(\.recipient)
         if let program = asset.tokenProgram {
-            keys += [asset.mint, asset.source,
-                     try VaultTransferPlanner.associated(owner: input.recipient, mint: asset.mint, program: program)]
+            keys += [asset.mint, asset.source]
+            for line in input.lines {
+                keys.append(try VaultTransferPlanner.associated(owner: line.recipient, mint: asset.mint, program: program))
+            }
         }
         let result = try await rpc.readVerified(Array(Set(keys)).sorted(), commitment: .confirmed)
         let accounts = indexed(result.accounts)
         let index = try nextIndex(account: accounts[asset.multisig], creator: input.creator)
-        let (request, _) = try VaultTransferPlanner.plan(input, accounts: accounts, reserve: asset.reserveLamports)
+        let request = try VaultPaymentPlan(input, accounts: accounts, reserve: asset.reserveLamports).request
         let hash = try await rpc.readVerifiedLatestBlockhash(commitment: .confirmed)
         let built = try VaultProposalBuilder.build(request, transactionIndex: index, blockhash: hash.blockhash)
         if let imported {
@@ -171,14 +179,14 @@ public struct VaultProposalComposer: Sendable {
     }
 
     private func review(
-        _ built: BuiltVaultProposal, hash: VerifiedBlockhash, input: VaultTransferRequest?, previous: ReviewedVaultProposal?
+        _ built: BuiltVaultProposal, hash: VerifiedBlockhash, input: VaultPaymentRequest?, previous: ReviewedVaultProposal?
     ) async throws -> ReviewedVaultProposal {
         try Task.checkCancellation()
         let request = built.request
         let creator = request.creator
         let outerKeys = [creator, built.transactionAddress, built.proposalAddress, request.multisig]
         var keys = Set(outerKeys + [built.vault] + request.instructions.flatMap(\.accounts).map(\.pubkey))
-        if let input { keys.insert(input.recipient) }
+        if let input { keys.formUnion(input.lines.map(\.recipient)) }
         let minimum = max(previous?.slot ?? 0, max(hash.primarySlot, hash.secondarySlot))
         let result = try await rpc.readVerified(keys.sorted(), commitment: .confirmed, minContextSlot: minimum)
         let before = indexed(result.accounts)
@@ -220,17 +228,25 @@ public struct VaultProposalComposer: Sendable {
             guard rpc.sameAccount(a[i], b[i]) else { throw VaultProposalError.simulation }
             return VaultAccountChange(address: key, before: before[key], after: a[i])
         }
-        var transfer: VerifiedVaultTransfer?
+        var payments: VerifiedVaultPayments?
         if let input {
-            let (plan, details) = try VaultTransferPlanner.plan(input, accounts: before, reserve: rent)
-            guard plan == request else { throw VaultProposalError.changed }
-            transfer = try await verifyTransfer(
-                details, built: built, before: before, after: indexed(a), slot: slot
+            let plan = try VaultPaymentPlan(input, accounts: before, reserve: rent)
+            guard plan.request == request else { throw VaultProposalError.changed }
+            var accountRent: UInt64 = 0
+            if let size = plan.newTokenAccountSize {
+                accountRent = try await rpc.verifiedRent(byteCount: size)
+            }
+            var creatorFee: UInt64 = 0
+            if input.balance.tokenProgram == nil, input.lines.contains(where: { $0.recipient == input.creator }) {
+                creatorFee = try await rpc.verifiedFee(for: built.simulation, minContextSlot: slot)
+            }
+            payments = try plan.verify(
+                built, before: before, after: indexed(a), accountRent: accountRent, creatorFee: creatorFee
             )
         }
         try await verifyExpiry(hash)
         return ReviewedVaultProposal(
-            built: built, transfer: transfer, blockhash: hash, threshold: multisig.threshold, timeLock: multisig.timeLock,
+            built: built, payments: payments, blockhash: hash, threshold: multisig.threshold, timeLock: multisig.timeLock,
             feeLamports: networkFee, transactionRentLamports: rents.0, proposalRentLamports: rents.1,
             creatorLamports: try VaultTransferPlanner.lamports(wallet), changes: changes, slot: slot, before: before
         )
@@ -289,71 +305,4 @@ public struct VaultProposalComposer: Sendable {
         return (txCost, proposalCost)
     }
 
-    private func verifyTransfer(
-        _ details: VerifiedVaultTransfer, built: BuiltVaultProposal,
-        before: [String: RpcAccountInfo], after: [String: RpcAccountInfo], slot: UInt64
-    ) async throws -> VerifiedVaultTransfer {
-        let input = details.request
-        let asset = input.balance
-        let actions = built.decoded.actions
-        let failure = VaultProposalError.simulation
-        guard actions.count == (details.createsTokenAccount ? 2 : 1),
-              let last = actions.last, case .transfer(let transfer) = last,
-              transfer.asset.mint.value == asset.mint, transfer.asset.decimals == Int(asset.decimals),
-              transfer.from.value == asset.source, transfer.to.value == details.destination,
-              transfer.amount.value == details.amountText, VaultTransferPlanner.system(after[asset.vault])
-        else { throw failure }
-        let vaultBalance = try VaultTransferPlanner.lamports(after[asset.vault])
-        let target = details.destination
-        guard let dest = after[target] else { throw failure }
-        if let program = asset.tokenProgram {
-            func count(_ account: RpcAccountInfo?, owner: String) throws -> UInt64 {
-                try VaultTransferPlanner.tokens(account, program: program, mint: asset.mint, owner: owner)
-            }
-            func sameExceptAmount(_ key: String) throws -> Bool {
-                guard let previous = before[key], let next = after[key], previous.lamports == next.lamports else {
-                    return false
-                }
-                let a = try previous.decodedData()
-                let b = try next.decodedData()
-                return a.prefix(64) == b.prefix(64) && a.dropFirst(72) == b.dropFirst(72)
-            }
-            guard try count(after[asset.source], owner: asset.vault) == details.remaining,
-                  try sameExceptAmount(asset.source) else { throw failure }
-            let next = try count(dest, owner: input.recipient)
-            if details.createsTokenAccount {
-                guard case .tokenAccountCreate = actions[0], next == details.raw, before[target] == nil else {
-                    throw failure
-                }
-                let bytes = try dest.decodedData()
-                let rent = try await rpc.verifiedRent(byteCount: bytes.count)
-                guard bytes[72] == 0, bytes[129] == 0,
-                      try VaultTransferPlanner.lamports(dest) == rent,
-                      asset.vaultLamports >= rent, asset.vaultLamports - rent == vaultBalance
-                else { throw failure }
-                guard vaultBalance >= asset.reserveLamports else { throw VaultProposalError.rent }
-                return VerifiedVaultTransfer(
-                    request: input, raw: details.raw, destination: target, createsTokenAccount: true,
-                    recipientExists: details.recipientExists, recipientOnCurve: details.recipientOnCurve,
-                    accountRentLamports: rent
-                )
-            }
-            let old = try count(before[target], owner: input.recipient)
-            guard next >= old, next - old == details.raw, try sameExceptAmount(target),
-                  vaultBalance == asset.vaultLamports else { throw failure }
-        } else {
-            let old = try VaultTransferPlanner.lamports(before[target])
-            let next = try VaultTransferPlanner.lamports(dest)
-            // The member pays for this unsigned simulation. If they are also receiving
-            // SOL, account for the simulated fee before comparing the recipient delta.
-            var simulatedFee: UInt64 = 0
-            if target == input.creator {
-                simulatedFee = try await rpc.verifiedFee(for: built.simulation, minContextSlot: slot)
-            }
-            guard VaultTransferPlanner.system(dest), vaultBalance == details.remaining,
-                  old <= UInt64.max - details.raw, old + details.raw >= simulatedFee,
-                  next == old + details.raw - simulatedFee else { throw failure }
-        }
-        return details
-    }
 }

@@ -57,6 +57,12 @@ actor SendRPC: RpcTransport {
     private var wrongNetwork = false
     private var expiredSite = false
     private(set) var methods: [String] = []
+    private var paymentMember: String?
+    private var changedSecond = false
+    private(set) var mockBroadcasts: [String] = []
+
+    func usePayments(member: String) { paymentMember = member }
+    func changeSecondPayment() { changedSecond = true }
 
     func confirmStatus() { confirmed = true }
     func changeNetwork(_ wrong: Bool) { wrongNetwork = wrong }
@@ -84,7 +90,15 @@ actor SendRPC: RpcTransport {
         }
         func rent(_ size: Int) -> UInt64 { UInt64(128 + size) * 6_960 }
         let wallet: UInt64 = 20_000_000
+        let member = paymentMember ?? SendFixture.creator
+        var squadBytes = try ByteCodec.hexDecode(squad)
+        if paymentMember != nil { squadBytes.replaceSubrange(100..<132, with: try Base58.decodePublicKey(member)) }
         switch method {
+        case "sendTransaction" where paymentMember != nil:
+            // Simulate an ambiguous reply, without ever forwarding signed bytes.
+            guard let packet = params.first?.stringValue else { throw VaultProposalError.simulation }
+            mockBroadcasts.append(packet)
+            return reply(.string(SendFixture.signature))
         case "isBlockhashValid":
             return context(.bool(params.first?.stringValue == SendFixture.hash && !expiredSite))
         case "getGenesisHash":
@@ -107,7 +121,7 @@ actor SendRPC: RpcTransport {
             guard let size = params.first?.numberLexeme.flatMap(Int.init) else { throw VaultProposalError.rent }
             return reply(.uint64(rent(size)))
         case "getMultipleAccounts":
-            var data = try ByteCodec.hexDecode(squad)
+            var data = squadBytes
             data[78] = 0
             if changed { data[132] = 6 }
             let entries = params.first?.arrayValue ?? []
@@ -116,21 +130,31 @@ actor SendRPC: RpcTransport {
                 case SendFixture.tx where landed: return account(rent(90), data: try ByteCodec.hexDecode(config))
                 case SendFixture.proposal where landed: return account(rent(70), data: try ByteCodec.hexDecode(active))
                 case SendFixture.multisig: return account(9_000_000, data: data)
-                case SendFixture.creator: return account(wallet)
+                case member: return account(wallet)
                 case SendFixture.vault: return account(SendFixture.lamports)
+                case SendFixture.recipient where paymentMember != nil: return account(890_880)
+                case SendFixture.secondRecipient where paymentMember != nil: return account(890_880)
                 default: return .null
                 }
             }
             return context(.array(rows))
         case "simulateTransaction":
             let entries = params.last?["accounts"]?["addresses"]?.arrayValue ?? []
-            let tx = try ByteCodec.hexDecode(policy ? config : stored)
+            var tx = try ByteCodec.hexDecode(policy ? config : stored)
+            if paymentMember != nil {
+                tx = try ByteCodec.decodeCanonicalBase64(SendFixture.storedPayments)
+                tx.replaceSubrange(40..<72, with: try Base58.decodePublicKey(member))
+            }
             let rows: [JSONValue] = try entries.map { key in
                 switch key.stringValue {
-                case SendFixture.creator: return account(wallet - 5_000 - rent(tx.count) - rent(70))
+                case member: return account(wallet - 5_000 - rent(tx.count) - rent(70))
                 case SendFixture.tx: return account(rent(tx.count), data: tx)
                 case SendFixture.proposal: return account(rent(70), data: try ByteCodec.hexDecode(active))
-                case SendFixture.multisig: return account(9_000_000, data: try ByteCodec.hexDecode(squad))
+                case SendFixture.multisig: return account(9_000_000, data: squadBytes)
+                case SendFixture.vault where paymentMember != nil: return account(SendFixture.lamports - 2_001_000_001)
+                case SendFixture.recipient where paymentMember != nil: return account(890_881)
+                case SendFixture.secondRecipient where paymentMember != nil:
+                    return account(890_880 + 2_001_000_000 + (changedSecond ? 1 : 0))
                 case SendFixture.vault: return account(SendFixture.lamports - SendFixture.amount)
                 case SendFixture.recipient: return account(SendFixture.amount)
                 default: return .null
