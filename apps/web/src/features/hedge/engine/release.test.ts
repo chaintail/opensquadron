@@ -1,4 +1,5 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { settings, providers } from "../fixtures/network.ts";
 import assert from "node:assert/strict";
 import { utils } from "@sqds/multisig";
 import { Keypair, PublicKey, TransactionInstruction, TransactionMessage } from "@solana/web3.js";
@@ -39,6 +40,7 @@ async function fixture(kind: "jupiter" | "phoenix" | "deposit" = "jupiter") {
   const build = { rpc, snapshot, quote, creator, now, refreshQuote: async () => state.fresh, heldSol: LEDGER.heldSol };
   const prepared = await prepareHedgeProposal(build);
   const submit: SubmitInput = {
+    settings,
     rpc, prepared, now: () => state.now, pollMs: 0, current: () => state.current,
     signTransaction: async tx => { state.signs++; tx.sign([member]); return tx; },
     onSigned: () => { state.receipts++; },
@@ -124,7 +126,8 @@ test("a linked USD target cannot exceed holdings even inside the price band at w
   assert.deepEqual([state.signs, state.receipts, rpc.sent.length], [1, 0, 0]);
 });
 
-test("a saved receipt is public only, cannot be overwritten, and resumes without a second broadcast", async () => {
+test("a saved receipt is public only, cannot be overwritten, and resumes without a second broadcast", async t => {
+  const store = mockStorage(t);
   const { submit, prepared, snapshot, rpc } = await fixture();
   const key = receiptKey(snapshot.multisig);
   const sent = await submitHedgeProposal(submit);
@@ -140,10 +143,100 @@ test("a saved receipt is public only, cannot be overwritten, and resumes without
   await assert.rejects(withReceiptLock(key, async () => false));
   assert.deepEqual(parseReceipt(rawReceipt(key)), entry);
   assert.doesNotMatch(rawReceipt(key)!, /private|signedB64/);
-  assert.equal(await checkReceipt({ rpc: () => rpc }, entry, new AbortController().signal), "confirmed");
+  assert.equal(await checkReceipt({ rpc: () => rpc }, entry, { settings }), "confirmed");
   assert.equal(rpc.sent.length, 1);
-  clearReceipt(key, "wrong");
+  for (const patch of [{ signature: "wrong" }, { index: "25" }, { lastValidBlockHeight: 201 }, { step: "close" as const }, { venue: "phoenix" as const }]) {
+    assert.equal(clearReceipt(key, { ...entry, ...patch }), false);
+    assert.ok(rawReceipt(key));
+  }
+  store.blocked = true;
+  assert.equal(clearReceipt(key, entry), false);
+  store.blocked = false;
   assert.ok(rawReceipt(key));
-  clearReceipt(key, entry.signature);
+  assert.equal(clearReceipt(key, entry), true);
   assert.equal(rawReceipt(key), null);
+});
+
+function mockStorage(t: TestContext) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const store = {
+    raw: null as string | null, blocked: false, full: false,
+    getItem() { if (store.blocked) throw new Error(); return store.raw; },
+    setItem(_key: string, value: string) { if (!store.full) store.raw = value; },
+    removeItem() { if (!store.blocked) store.raw = null; },
+  };
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: store });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else Reflect.deleteProperty(globalThis, "localStorage");
+  });
+  return store;
+}
+
+const saved: Receipt = { signature: "1".repeat(63) + "2", venue: "phoenix", step: "open", index: "4", lastValidBlockHeight: 8 };
+
+test("broken, inaccessible or conflicting receipts block signing, even in another tab", async t => {
+  const store = mockStorage(t);
+  const key = receiptKey("squad");
+  let calls = 0;
+  const begin = () => withReceiptLock(key, async () => { calls++; });
+  store.blocked = true;
+  await assert.rejects(begin(), /site storage/);
+  store.blocked = false;
+  for (const raw of ["", "{", JSON.stringify({ ...saved, step: "register", index: "0" }),
+    JSON.stringify({ ...saved, signedB64: "invalid" }), JSON.stringify({ ...saved, signature: "1".repeat(64) })]) {
+    store.raw = raw;
+    await assert.rejects(begin(), /unreadable/);
+    assert.throws(() => saveReceipt(key, saved));
+    assert.equal(store.raw, raw);
+  }
+  store.raw = null;
+  store.full = true;
+  assert.throws(() => saveReceipt(key, saved), /storage/);
+  store.full = false;
+  saveReceipt(key, saved);
+  await assert.rejects(withReceiptLock(key, async () => { calls++; }, { ...saved, index: "3" }), /changed/);
+  await withReceiptLock(key, async () => {
+    await assert.rejects(begin(), /in progress/);
+    store.raw = JSON.stringify({ ...saved, step: "close" });
+    assert.equal(clearReceipt(key, saved), false);
+  }, saved);
+  assert.equal(calls, 0);
+});
+
+test("status refuses the wrong network, unavailable providers and a stale wallet before exposing the signature", async () => {
+  let calls = 0;
+  const source = { rpc: () => { calls++; throw new Error(); } };
+  providers.unavailable = true;
+  await assert.rejects(checkReceipt(source, saved, { settings }), /verify the network/);
+  providers.unavailable = false;
+  providers.wrongAt = 1;
+  await assert.rejects(checkReceipt(source, saved, { settings }), /different network/);
+  await assert.rejects(checkReceipt(source, saved, { settings: { ...settings, network: "devnet" } }), /Mainnet/);
+  await assert.rejects(checkReceipt(source, saved, { settings, current: () => false }), /wallet or network changed/);
+  assert.equal(calls, 0);
+});
+
+test("a changed wallet or another signature during lookup cannot settle a failure", async () => {
+  const { rpc } = await fixture();
+  let active = true;
+  let mismatch = false;
+  const source = { rpc: () => ({
+    ...rpc, getSignatureStatuses: async () => {
+      if (!mismatch) active = false;
+      return [{ signature: mismatch ? "wrong" : saved.signature, slot: 5, confirmationStatus: "confirmed" as const, err: "failed" }];
+    },
+  }) };
+  await assert.rejects(checkReceipt(source, saved, { settings, current: () => active }), /wallet or network changed/);
+  active = true;
+  mismatch = true;
+  await assert.rejects(checkReceipt(source, saved, { settings }), /verify the signature/);
+  assert.equal(rpc.sent.length, 0);
+});
+
+test("a provider change after wallet return blocks receipt reservation and broadcast", async () => {
+  const { submit, rpc, state } = await fixture();
+  providers.wrongAt = 1;
+  await assert.rejects(submitHedgeProposal(submit), /different network/);
+  assert.deepEqual([state.signs, state.receipts, rpc.sent.length], [1, 0, 0]);
 });

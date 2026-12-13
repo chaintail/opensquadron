@@ -1,7 +1,11 @@
 /** A pending transaction survives sheet dismissal, navigation and refresh. No instructions,
  * wallet identities, endpoints, signatures of other members or signed wires are persisted. */
 import { SigSchema, U64Schema, type Rpc } from "@opensquadron/contracts";
-import type { BroadcastPairClients } from "../../../data/live/broadcast.ts";
+import { decodeBase58 } from "../../../app/address.ts";
+import { SigningNetworkError, verifySigningNetwork } from "../../../app/cluster.ts";
+import type { Settings } from "../../../app/settings.ts";
+import type { BroadcastPairClients, BroadcastResult } from "../../../data/live/broadcast.ts";
+import { ReceiptError, terminalFor } from "../../send/settlement.ts";
 
 export type Step = "open" | "close" | "deposit" | "register";
 export interface Receipt {
@@ -19,20 +23,37 @@ export interface ReceiptSource {
 export const receiptKey = (multisig: string, registration = false) =>
   `opensquadron.mainnet.perps.v1.${multisig}.${registration ? "setup" : "proposal"}`;
 export const CHANGED_RECEIPT = "osq:perps:receipt";
-const memory = new Map<string, string>();
+const UNAVAILABLE = "storage blocked";
 const busy = new Set<string>();
+const DUPLICATE = "A transaction is already in progress. Check its status before signing again.";
+const CHANGED = "The receipt changed. Check the latest status again.";
+const STORAGE = "Couldn’t save the receipt. Allow site storage and try again.";
+const notify = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED_RECEIPT)); };
 
-export function rawReceipt(key: string) {
-  try { return memory.get(key) ?? localStorage.getItem(key); }
-  catch { return memory.get(key) ?? null; }
+export function rawReceipt(key: string): string | null {
+  try {
+    const text = localStorage.getItem(key);
+    return text && text.length > 500 ? "invalid" : text;
+  } catch { return UNAVAILABLE; }
 }
-export function parseReceipt(raw: string | null): Receipt | null {
+
+export function receiptProblem(raw: string | null) {
+  return raw === UNAVAILABLE ? "Allow site storage so this browser can check for earlier transactions." :
+    "The saved receipt is unreadable. Check wallet history and the proposal list before continuing.";
+}
+
+export function parseReceipt(raw: string | null, key?: string): Receipt | null {
   if (!raw || raw.length > 500) return null;
   try {
-    const { signature, index, venue, step, lastValidBlockHeight } = JSON.parse(raw);
+    const value = JSON.parse(raw);
+    const { signature, index, venue, step, lastValidBlockHeight } = value;
+    if (Object.keys(value).length !== 5 || !SigSchema.safeParse(signature).success) return null;
+    const bytes = decodeBase58(signature);
     if ((venue === "jupiter" || venue === "phoenix") &&
         (step === "open" || step === "close" || (venue === "phoenix" && (step === "deposit" || step === "register"))) &&
-        SigSchema.safeParse(signature).success && U64Schema.safeParse(index).success && (step === "register") === (index === "0") &&
+        (!key || key.endsWith(".setup") === (step === "register")) &&
+        bytes?.length === 64 && bytes.some(b => b !== 0) &&
+        U64Schema.safeParse(index).success && (step === "register") === (index === "0") &&
         Number.isSafeInteger(lastValidBlockHeight) && lastValidBlockHeight > 0) {
       return Object.freeze({ signature, index, step, venue, lastValidBlockHeight });
     }
@@ -40,38 +61,48 @@ export function parseReceipt(raw: string | null): Receipt | null {
   return null;
 }
 
-const notify = () => { if (typeof window !== "undefined") window.dispatchEvent(new Event(CHANGED_RECEIPT)); };
-const DUPLICATE = "A transaction is already in progress. Check its status before signing again.";
-export function saveReceipt(key: string, receipt: Receipt) {
-  const publicReceipt = parseReceipt(JSON.stringify(receipt));
-  if (!publicReceipt || key.endsWith(".setup") !== (receipt.step === "register")) throw new Error("Invalid receipt.");
-  if (parseReceipt(rawReceipt(key))) throw new Error(DUPLICATE);
-  const value = JSON.stringify(publicReceipt);
-  try { localStorage.setItem(key, value); }
-  catch { memory.set(key, value); }
-  notify();
+export function matchesReceipt(key: string, expected: Receipt): boolean {
+  const saved = parseReceipt(rawReceipt(key), key);
+  return !!saved && saved.signature === expected.signature && saved.lastValidBlockHeight === expected.lastValidBlockHeight &&
+    saved.index === expected.index && saved.step === expected.step && saved.venue === expected.venue;
 }
-export function clearReceipt(key: string, signature: string) {
-  if (parseReceipt(rawReceipt(key))?.signature !== signature) return;
-  memory.delete(key);
+
+export function saveReceipt(key: string, { signature, index, step, venue, lastValidBlockHeight }: Receipt) {
+  const value = JSON.stringify({ signature, index, step, venue, lastValidBlockHeight });
+  if (!parseReceipt(value, key)) throw new ReceiptError("Invalid receipt.");
+  if (rawReceipt(key) !== null) throw new ReceiptError(DUPLICATE);
   try {
-    if (parseReceipt(localStorage.getItem(key))?.signature === signature) localStorage.removeItem(key);
-  } catch { /* A remaining receipt only allows a status check. */ }
+    localStorage.setItem(key, value);
+    if (localStorage.getItem(key) !== value) throw new Error();
+  } catch { throw new ReceiptError(STORAGE); }
   notify();
 }
 
-/** A second tab cannot ask its wallet while this tab is checking, signing or broadcasting. */
-export async function withReceiptLock<T>(key: string, run: () => Promise<T>): Promise<T> {
-  if (busy.has(key)) throw new Error(DUPLICATE);
+export function clearReceipt(key: string, expected: Receipt): boolean {
+  if (!matchesReceipt(key, expected)) return false;
+  try { localStorage.removeItem(key); }
+  catch { return false; }
+  notify();
+  return rawReceipt(key) === null;
+}
+
+/** Hold the same lock through signing or status-only recovery, including retirement. */
+export async function withReceiptLock<T>(key: string, run: () => Promise<T>, expected?: Receipt): Promise<T> {
+  if (busy.has(key)) throw new ReceiptError(DUPLICATE);
   const exclusive = async () => {
-    if (parseReceipt(rawReceipt(key))) throw new Error(DUPLICATE);
+    if (expected) {
+      if (!matchesReceipt(key, expected)) throw new ReceiptError(CHANGED);
+    } else {
+      const raw = rawReceipt(key);
+      if (raw !== null) throw new ReceiptError(parseReceipt(raw, key) ? DUPLICATE : receiptProblem(raw));
+    }
     return run();
   };
   busy.add(key);
   try {
-    if (typeof navigator !== "undefined" && navigator.locks) {
-      return await navigator.locks.request(key, { ifAvailable: true }, lock => {
-        if (!lock) throw new Error(DUPLICATE);
+    if (globalThis.navigator?.locks) {
+      return await navigator.locks.request(key, { ifAvailable: true }, async lock => {
+        if (!lock) throw new ReceiptError(DUPLICATE);
         return exclusive();
       });
     }
@@ -79,13 +110,35 @@ export async function withReceiptLock<T>(key: string, run: () => Promise<T>): Pr
   } finally { busy.delete(key); }
 }
 
-export async function checkReceipt(source: ReceiptSource, entry: Receipt, signal: AbortSignal) {
+export interface ReceiptSession {
+  settings: Settings;
+  signal?: AbortSignal;
+  current?: () => boolean;
+}
+
+export async function verifyPerpNetwork({ settings, signal, current }: ReceiptSession): Promise<void> {
+  function requireCurrent() {
+    if (signal?.aborted || (current && !current())) throw new SigningNetworkError("session", settings.network);
+  }
+  requireCurrent();
+  if (settings.network !== "mainnet-beta") throw new ReceiptError("Switch to Mainnet to check this transaction.");
+  await verifySigningNetwork(settings);
+  requireCurrent();
+}
+
+export async function verifyOutcome(session: ReceiptSession, result: BroadcastResult, signature: string, resumeOnly: boolean) {
+  if (result.state === "cancelled" || result.state === "undecided") return;
+  if (!terminalFor(result, signature, resumeOnly)) throw new ReceiptError("Couldn’t verify the signature. Check its status again.");
+  await verifyPerpNetwork(session);
+}
+
+export async function checkReceipt(source: ReceiptSource, entry: Receipt, session: ReceiptSession) {
   const { broadcastTransaction } = await import("../../../data/live/broadcast.ts");
+  await verifyPerpNetwork(session);
   const result = await broadcastTransaction({
-    rpc: source.rpc(), ...source.broadcastPair?.(), resumeOnly: true, signed: "", signal,
+    rpc: source.rpc(), ...source.broadcastPair?.(), resumeOnly: true, signed: "", signal: session.signal,
     signature: entry.signature, lastValidBlockHeight: entry.lastValidBlockHeight, confirmTimeoutMs: 15_000,
   });
-  if ((result.state === "confirmed" || result.state === "failed") &&
-      result.status.signature !== entry.signature) return "undecided";
+  await verifyOutcome(session, result, entry.signature, true);
   return result.state;
 }

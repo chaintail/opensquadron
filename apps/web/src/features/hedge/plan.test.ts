@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { settings } from "./fixtures/network.ts";
 import assert from "node:assert/strict";
 import { calculateHedgeNotional, divide, multiply } from "@opensquadron/risk";
 import { decodeSquadsAccount } from "@opensquadron/squads";
@@ -259,7 +260,7 @@ test("the built proposal passes verifyPrepared and decodes to the planned perp.o
   assert.equal(a.side, "short");
   assert.equal(a.sizeUsd, "130");
   assert.equal(a.collateral?.amount, "43.5");
-  const sent = await submitHedgeProposal({ now: fixedTime, rpc: chain, prepared, signTransaction: sign, pollMs: 0 });
+  const sent = await submitHedgeProposal({ settings, now: fixedTime, rpc: chain, prepared, signTransaction: sign, pollMs: 0 });
   assert.ok(sent.signature.length > 40);
   assert.equal(chain.transactionIndex(), 3n);
 });
@@ -292,12 +293,12 @@ test("a sent hedge waits through blockhash expiry with the client's confirm (QA-
       return { signature, slot: 1, confirmationStatus: "confirmed" as const, err: null };
     },
   });
-  const sent = await submitHedgeProposal({ now: fixedTime, rpc: confirming, prepared, signTransaction: sign, pollMs: 0 });
+  const sent = await submitHedgeProposal({ settings, now: fixedTime, rpc: confirming, prepared, signTransaction: sign, pollMs: 0 });
   assert.deepEqual(asked, [{ signature: sent.signature, lastValidBlockHeight: prepared.prepared.lastValidBlockHeight }]);
   const failing = Object.assign(createFixtureChain(data.snapshot), {
     confirm: async () => { throw new Error("Transaction blockhash expired"); },
   });
-  await assert.rejects(submitHedgeProposal({ now: fixedTime, rpc: failing, prepared, signTransaction: sign, pollMs: 0 }), /expired/);
+  await assert.rejects(submitHedgeProposal({ settings, now: fixedTime, rpc: failing, prepared, signTransaction: sign, pollMs: 0 }), /expired/);
 });
 
 test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches same signature while undecided, and rebuilds on fresh index after expiry", async () => {
@@ -351,7 +352,7 @@ test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches sam
     }),
   };
 
-  const sent = await submitHedgeProposal({ now: fixedTime,
+  const sent = await submitHedgeProposal({ settings, now: fixedTime,
     rpc: chainWithMember,
     broadcast,
     broadcastOptions: {
@@ -394,7 +395,7 @@ test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches sam
   };
   let caught: unknown;
   try {
-    await submitHedgeProposal({ now: fixedTime,
+    await submitHedgeProposal({ settings, now: fixedTime,
       rpc: chainWithMember,
       broadcast: broadcast2,
       broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
@@ -410,10 +411,12 @@ test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches sam
     caught = e;
   }
   assert.ok(caught instanceof HedgeSubmitError && caught.kind === "undecided" && caught.pending !== undefined);
+  assert.deepEqual(Object.keys(caught.pending).sort(), ["lastValidBlockHeight", "signature"]);
   const sendsBeforeWatch = sends2.length;
   expired = true;
   await assert.rejects(
     watchHedgeProposal({
+      settings,
       rpc: chainWithMember,
       broadcast: broadcast2,
       broadcastOptions: { resendIntervalMs: 2_000, pollIntervalMs: 2_000, expiryPollIntervalMs: 4_000, confirmTimeoutMs: 4_000, now: () => clock2, sleep: async (ms) => { clock2 += ms; } },
@@ -425,7 +428,7 @@ test("FIX-SEND2: hedge proposal goes through the shared broadcaster, watches sam
   assert.equal(walletCalls, 2);
 
   // If another proposal took index 3 on chain, rebuilding after expiry builds on fresh index 4.
-  await submitHedgeProposal({ now: fixedTime, rpc: chain, prepared: await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key }), signTransaction: sign, pollMs: 0 });
+  await submitHedgeProposal({ settings, now: fixedTime, rpc: chain, prepared: await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key }), signTransaction: sign, pollMs: 0 });
   const rebuilt = await prepareHedgeProposal({ rpc: chain, now: 1796385600000, snapshot: data.snapshot, quote, creator: data.snapshot.members[0]!.key });
   assert.equal(rebuilt.index, "4");
 });

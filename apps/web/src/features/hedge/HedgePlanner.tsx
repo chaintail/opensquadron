@@ -497,7 +497,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   const inSquadron = Boolean(me && overview.data?.snapshot.members.some(m => m.key === me && (m.initiate || m.vote || m.execute)));
   const receipt = useReceipt(multisig);
   const setupReceipt = useReceipt(multisig, true);
-  const canCreate = Boolean(member && walletReady && (handoff ? request : plan?.request) && quoteFresh && tradeReady && !receipt.pending &&
+  const canCreate = Boolean(member && walletReady && (handoff ? request : plan?.request) && quoteFresh && tradeReady && !receipt.blocked &&
     !loadError && !quote.isError && !editing && whatIf === null);
   const [sign, setSign] = useState<SignState>({ phase: "closed" });
   const [setup, setSetup] = useState<SetupState>({ phase: "closed" });
@@ -513,7 +513,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     setSign({ phase: "closed" });
     setSetup({ phase: "closed" });
     return invalidate;
-  }, [multisig, vault0, me, adapter, walletReady, engine, mainnet, invalidate, suggestion?.expiresAt]);
+  }, [multisig, vault0, me, adapter, walletReady, engine, mainnet, receipt.session, invalidate, suggestion?.expiresAt]);
   useLayoutEffect(() => {
     closeSign();
   }, [ratio, lev, venue, whatIf, editing, closeSign]);
@@ -549,7 +549,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   };
   const confirm = async () => {
     const signTransaction = wallet.signTransaction;
-    if (sign.phase !== "ready" || !engine || !signTransaction || !walletReady || receipt.pending) return;
+    if (sign.phase !== "ready" || !engine || !signTransaction || !walletReady || receipt.blocked) return;
     if (!loaded || !freshPrices || !currentSuggestion(location, multisig, "open") ||
         (handoff && (!canCreate || !request || !exactOpenQuote(request, sign.prepared.quote)))) {
       setSign({ phase: "failed", failure: { kind: "error", message: "Prices expired. Refresh the hedge and review again." } });
@@ -563,13 +563,13 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     let entry: Receipt | undefined;
     try {
       const { submitHedgeProposal, HedgeSubmitError } = await signing();
-      try {
-        await receipt.lock(async () => {
+      await receipt.lock(async () => {
+        try {
           const result = await submitHedgeProposal({
-            rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), prepared, signTransaction,
+            rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), prepared, signTransaction, settings,
             now: engine.now, pollMs: engine.confirmPollMs, signal: abort.signal,
-            current: () => Boolean(isCurrent(mine) && receipt.active() &&
-              usable(loaded.priceReading, Date.now()) && usable(loaded.market.mark, Date.now())),
+            current: () => Boolean(isCurrent(mine) && (entry ? receipt.matches(entry) : receipt.active() &&
+              usable(loaded.priceReading, Date.now()) && usable(loaded.market.mark, Date.now()))),
             onSigned: ({ signature, lastValidBlockHeight }) => {
               const pending: Receipt = { signature, lastValidBlockHeight, index: prepared.index, step: prepared.step,
                 venue: prepared.quote.venue === "phoenix" ? "phoenix" : "jupiter" };
@@ -577,12 +577,14 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
               entry = pending;
             },
           });
-          if (entry && entry.signature === result.signature) receipt.settle(entry, true);
-        });
-      } catch (e) {
-        if (!entry) throw e;
-        if (e instanceof HedgeSubmitError && ["expired", "failed", "notSent"].includes(e.kind)) receipt.settle(entry, false);
-      }
+          if (entry && isCurrent(mine) && entry.signature === result.signature) receipt.settle(entry, true);
+        } catch (e) {
+          if (!entry) throw e;
+          if (!isCurrent(mine)) return;
+          if (e instanceof HedgeSubmitError && ["expired", "failed", "notSent"].includes(e.kind)) receipt.settle(entry, false);
+          else receipt.note(entry, e);
+        }
+      });
       if (mine === generation.current) {
         setSign({ phase: "closed" });
         document.querySelector('[data-testid="perps-result"]')?.scrollIntoView({ block: "center" });
@@ -593,41 +595,47 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   };
   const openSetup = () => setSetup({ phase: "ready" });
   const runSetup = async () => {
-    if (!engine || !vault0 || (!setupReceipt.pending && !(walletReady && me && inSquadron))) return;
+    if (!engine || !mainnet || !vault0 || setupReceipt.problem || (!setupReceipt.pending && !(walletReady && me && inSquadron))) return;
     const mine = ++generation.current;
     const abort = new AbortController();
     sendAbort.current = abort;
     let pending = setupReceipt.pending;
+    const current = () => mine === generation.current && (pending ? setupReceipt.matches(pending) : !!isCurrent(mine) && setupReceipt.active());
     const update = (next: SetupState) => { if (mine === generation.current) setSetup(next); };
     update({ phase: pending ? "waiting" : "building" });
     try {
       const { confirmPhoenixRegistration, registerPhoenixVault, RegistrationFailed } = await onboardingModule();
-      const run = { rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), vault: vault0, signal: abort.signal };
-      try {
-        if (pending) await confirmPhoenixRegistration({ ...run, ...pending });
-        else await setupReceipt.lock(() => registerPhoenixVault({
-          ...run, multisig, feePayer: me!, current: () => Boolean(isCurrent(mine)),
-          signTransaction: async tx => {
-            if (!wallet.signTransaction) throw new Error(W.setupNoSigner);
-            update({ phase: "signing" });
-            const signed = await wallet.signTransaction(tx);
-            update({ phase: "waiting" });
-            return signed;
-          },
-          onSubmitted: receipt => {
-            const record: Receipt = { ...receipt, index: "0", venue: "phoenix", step: "register" };
-            setupReceipt.save(record);
-            pending = record;
-          },
-        }));
-        if (pending) setupReceipt.settle(pending, true);
-        update({ phase: "done" });
-        if (engine.registration) void registration.refetch();
-        void stP.refetch();
-      } catch (e) {
-        if (pending && e instanceof RegistrationFailed) setupReceipt.settle(pending, false);
-        update({ phase: "failed", message: errorMessage(e) });
-      }
+      const run = { rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), settings, vault: vault0, signal: abort.signal, current };
+      await setupReceipt.lock(async () => {
+        try {
+          if (pending) await confirmPhoenixRegistration({ ...run, ...pending });
+          else await registerPhoenixVault({
+            ...run, multisig, feePayer: me!,
+            signTransaction: async tx => {
+              if (!wallet.signTransaction) throw new Error(W.setupNoSigner);
+              update({ phase: "signing" });
+              const signed = await wallet.signTransaction(tx);
+              update({ phase: "waiting" });
+              return signed;
+            },
+            onSubmitted: receipt => {
+              const record: Receipt = { ...receipt, index: "0", venue: "phoenix", step: "register" };
+              setupReceipt.save(record);
+              pending = record;
+            },
+          });
+          if (!pending || !current() || !setupReceipt.settle(pending, true)) {
+            throw new Error("Couldn’t clear the saved receipt. Check site storage and try again.");
+          }
+        } catch (e) {
+          if (pending && current() && e instanceof RegistrationFailed) setupReceipt.settle(pending, false);
+          throw e;
+        }
+      }, setupReceipt.pending ?? undefined);
+      if (mine !== generation.current || !setupReceipt.current()) return;
+      update({ phase: "done" });
+      if (engine.registration) void registration.refetch();
+      void stP.refetch();
     } catch (e) {
       update({ phase: "failed", message: errorMessage(e) });
     }
@@ -638,7 +646,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
       setChosen(venue);
       if (!desktop) resultRef.current?.scrollIntoView({ block: "start" });
     }, retry: retryLoad,
-    ...(inSquadron && walletReady ? { onSetup: openSetup } : {}),
+    ...(inSquadron && walletReady && !setupReceipt.problem ? { onSetup: openSetup } : {}),
   };
 
   // phone dock: shown after the first marker move while the card's button is off screen
@@ -833,7 +841,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
             <Button onClick={() => { retryLoad(); if (request) void quote.refetch(); }} disabled={busy}>Refresh market</Button>}
           <Link replace to={`/s/${multisig}/hedge`}>Discard draft and open planner</Link>
         </section>
-        <SignSheet state={sign} pending={Boolean(receipt.pending)} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
+        <SignSheet state={sign} pending={receipt.blocked} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
       </div>
     );
   }
@@ -849,6 +857,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
       </header>
 
       <ProposalNotice multisig={multisig} source={mainnet ? engine : null} receipt={receipt} />
+      {setupReceipt.problem && <p className="s20-card os-card" role="alert">Phoenix setup. {setupReceipt.problem}</p>}
       {setupReceipt.pending && <div className="s20-between os-card s20-card" role="status">
         Phoenix registration is awaiting confirmation.
         <Button onClick={openSetup} disabled={!engine || !mainnet}>{W.setupCheck}</Button>
@@ -958,7 +967,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
         </div>
       </section>
 
-      {!desktop && moved && !createSeen && p && !receipt.pending && !editing && whatIf === null ? (
+      {!desktop && moved && !createSeen && p && !receipt.blocked && !editing && whatIf === null ? (
         <div className="s20-dock" data-testid="s20-dock">
           <button type="button" className="s20-dock__sum" onClick={() => resultRef.current?.scrollIntoView({ block: "start" })}>
             {`Short ${money(p.notionalUsd)}`}
@@ -969,7 +978,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
         </div>
       ) : null}
 
-      <SignSheet state={sign} pending={Boolean(receipt.pending)} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
+      <SignSheet state={sign} pending={receipt.blocked} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
       <SetupSheet state={setup} pending={setupReceipt.pending} payer={me} vault={vault0} onClose={closeSetup} onStart={() => void runSetup()} />
     </div>
   );

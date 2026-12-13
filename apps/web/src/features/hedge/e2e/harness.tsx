@@ -79,6 +79,7 @@ const control = window as unknown as {
   __s20PhoenixMark?: string;
   __s20Pending?: string;
   __s20Resume?: string;
+  __s20Lookups?: number;
 };
 if (control.__s20PhoenixRead && control.__s20PhoenixMark) {
   data.prices.SOL!.value = control.__s20PhoenixMark;
@@ -112,8 +113,11 @@ if (control.__s20PhoenixRead && control.__s20PhoenixMark) {
         control.__s20Pending = signature;
         return signature;
       },
-      getSignatureStatuses: async signatures => signatures.map(signature => signature === control.__s20Resume ?
-        { signature, slot: snapshot.slot, confirmationStatus: "confirmed", err: null } : null),
+      getSignatureStatuses: async signatures => {
+        control.__s20Lookups = (control.__s20Lookups ?? 0) + 1;
+        return signatures.map(signature => signature === control.__s20Resume || control.__s20Resume === "sent" ?
+          { signature, slot: snapshot.slot, confirmationStatus: "confirmed", err: null } : null);
+      },
     };
     return { ...local, rpc: () => rpc, confirmPollMs: 10 };
   });

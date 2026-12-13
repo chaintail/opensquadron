@@ -12,13 +12,14 @@ import { broadcastTransaction, bytesToBase64, type BroadcastPairClients } from "
 import { bytes, verified, verifiedRpc } from "../../../data/live/verified.ts";
 import { encodeBase58, sameMessage, verifyEd25519 } from "../../sign/intent.ts";
 import { authority, CHANGED, ensureActive, REFUSED } from "./guard.ts";
+import { verifyOutcome, verifyPerpNetwork, type ReceiptSession } from "./receipt.ts";
 
 export interface Registration {
   signature: string;
   lastValidBlockHeight: number;
 }
 
-interface Checks {
+interface Checks extends ReceiptSession {
   rpc: Rpc;
   vault: Address;
   broadcast?: BroadcastPairClients;
@@ -26,8 +27,6 @@ interface Checks {
   sleep?: (ms: number) => Promise<void>;
   pollMs?: number;
   waitMs?: number;
-  signal?: AbortSignal;
-  current?: () => boolean;
 }
 
 export interface RegisterInput extends Checks {
@@ -67,16 +66,20 @@ export async function confirmPhoenixRegistration(input: Checks & Registration): 
   const sleep = input.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
   const until = now() + (input.waitMs ?? 90_000);
   const poll = input.pollMs ?? 2_000;
-  ensureActive(signal, current);
+  await verifyPerpNetwork(input);
   const status = await broadcastTransaction({
     signed: "", signature: SigSchema.parse(signature), resumeOnly: true, lastValidBlockHeight, rpc,
     ...broadcast, ...(signal ? { signal } : {}), now, sleep, pollIntervalMs: poll, confirmTimeoutMs: input.waitMs ?? 90_000,
   });
+  await verifyOutcome(input, status, signature, true);
   if (status.state === "failed" || status.state === "expired") throw new RegistrationFailed();
-  if (status.state !== "confirmed" || status.status.signature !== signature) throw new RegistrationPending();
+  if (status.state !== "confirmed") throw new RegistrationPending();
   for (;;) {
     ensureActive(signal, current);
-    if (await registrationState(rpc, input.vault) === "ready") return { signature, lastValidBlockHeight };
+    if (await registrationState(rpc, input.vault) === "ready") {
+      await verifyPerpNetwork(input);
+      return { signature, lastValidBlockHeight };
+    }
     if (now() >= until) throw new RegistrationPending();
     await sleep(poll);
   }
@@ -124,6 +127,7 @@ export async function registerPhoenixVault(input: RegisterInput): Promise<Regist
   const receipt = { signature: encodeBase58(tx.signatures[0]!), lastValidBlockHeight };
   await submitOnboarding(request, async (url, init) => {
     await check();
+    await verifyPerpNetwork(input);
     input.onSubmitted?.(receipt);
     return fetchFn(url, init);
   });

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { settings, providers } from "../fixtures/network.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Keypair, VersionedTransaction } from "@solana/web3.js";
@@ -78,6 +79,7 @@ function fixture() {
     }) };
   };
   const input: RegisterInput = {
+    settings,
     rpc, multisig: snapshot.multisig, vault, feePayer, fetch, now: () => now, sleep: async ms => { now += ms; },
     waitMs: 1_000, pollMs: 100, current: () => state.current,
     signTransaction: async tx => {
@@ -152,3 +154,23 @@ test("on-chain failure cannot be replaced by an optimistic venue status", async 
   state.failed = true;
   await assert.rejects(setUpPhoenixVault(input), RegistrationFailed);
 });
+
+for (const when of ["before submit", "before lookup", "after lookup", "after trader read"]) {
+  test("Phoenix stops on a network switch " + when, async () => {
+    const { input, state } = fixture();
+    let lookups = 0;
+    const get = input.rpc.getSignatureStatuses;
+    input.rpc.getSignatureStatuses = async (...args) => { lookups++; return get(...args); };
+    providers.wrongAt = ["before submit", "before lookup", "after lookup", "after trader read"].indexOf(when) + 1;
+    await assert.rejects(setUpPhoenixVault(input), /different network/);
+    if (when === "before submit") {
+      assert.deepEqual([state.signs, state.submits, state.receipt, lookups], [1, 0, null, 0]);
+      return;
+    }
+    assert.ok(state.receipt);
+    assert.equal(lookups, when === "before lookup" ? 0 : 1);
+    providers.wrongAt = Infinity;
+    assert.deepEqual(await setUpPhoenixVault({ ...input, submitted: state.receipt }), state.receipt);
+    assert.deepEqual([state.signs, state.submits], [1, 1]);
+  });
+}

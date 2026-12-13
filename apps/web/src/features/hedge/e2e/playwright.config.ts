@@ -5,7 +5,7 @@
  */
 import { defineConfig } from "@playwright/test";
 
-const PORT = 5181;
+const PORT = Number(process.env.HEDGE_PORT ?? 5181);
 
 export default defineConfig({
   testDir: ".",
