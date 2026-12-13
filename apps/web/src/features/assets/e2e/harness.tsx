@@ -202,7 +202,7 @@ function wrap(inner: DataProvider, name: string): DataProvider {
       },
     };
   }
-  if (name === "loading") {
+  if (name === "loading" || name === "slow-balances" || name === "slow-venues") {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -210,7 +210,8 @@ function wrap(inner: DataProvider, name: string): DataProvider {
     window.__readsRelease = release;
     return {
       async read(hook, p, ctx) {
-        await gate;
+        if (name === "loading" || (name === "slow-balances" && hook === "useBalances") ||
+          (name === "slow-venues" && hook === "usePositions")) await gate;
         return inner.read(hook, p, ctx);
       },
     };

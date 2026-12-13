@@ -42,16 +42,14 @@
   min-width: 0;
   max-width: 100%;
 }
-.s06-seg .os-seg,
-.s06-seg.is-disabled {
+.s06-seg .os-seg {
   box-sizing: border-box;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: thin;
   overscroll-behavior-x: contain;
 }
-.s06-seg .os-seg button,
-.s06-seg.is-disabled button {
+.s06-seg .os-seg button {
   min-height: var(--layout-touch-target-ios);
   padding-inline: var(--spacing-3);
   white-space: nowrap;
@@ -59,9 +57,10 @@
 .s06-seg .os-seg button[aria-checked="true"] {
   color: var(--color-you-base);
 }
-.s06-seg.is-disabled button {
-  cursor: default;
-  color: var(--color-text-muted);
+.s06-seg.s06-wait {
+  box-sizing: content-box;
+  inline-size: 20rem;
+  min-block-size: var(--layout-touch-target-ios);
 }
 
 /* ---------- hero: vault total, context, working actions, desktop inline receive ---------- */
@@ -131,6 +130,7 @@
   background: var(--color-verdict-review-wash);
   border-radius: var(--radius-sm);
 }
+.s06-vault-tools:focus-visible,
 .s06-key:focus-visible,
 .s06-inline-rx__qr:focus-visible,
 .s06-open:focus-visible,

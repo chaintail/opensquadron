@@ -219,22 +219,82 @@ test("loading draws the final layout and keeps each row's height", async ({ page
   await expect(skeleton).toBeVisible();
   await expect(page.getByTestId("s06")).toHaveAttribute("aria-busy", "true");
   await expect(page.getByTestId("s06-receive")).toBeDisabled();
+  const screen = page.getByRole("region", { name: "Assets", exact: true });
+  await expect(screen.getByRole("heading", { name: "Assets", level: 1 })).toHaveCount(1);
+  await expect(page.getByRole("status").filter({ hasText: "Loading vault balances" })).toHaveCount(1);
+  expect(await screen.ariaSnapshot()).not.toMatch(/Vault\s+\d|In vault|Receive|\$|USDC|SOL\b|Coingecko|radio/i);
+  await expect(screen.locator(".s06-hero")).toHaveAttribute("inert", "");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const before = (await skeleton.boundingBox())!.height;
   const selectBefore = (await box(page, "s06-vault-select")).y;
   await page.evaluate(() => window.__readsRelease?.());
   await rows(page);
   const after = (await page.getByTestId(`s06-row-SOL`).boundingBox())!.height;
+  await expect(screen).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByRole("status").filter({ hasText: "Loading vault balances" })).toHaveCount(0);
   expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
   expect(Math.abs((await box(page, "s06-vault-select")).y - selectBefore)).toBeLessThanOrEqual(1);
+});
+
+test("verified vault selection stays in reach as balances finish", async ({ page }) => {
+  await open(page, "slow-balances");
+  const vault = page.getByTestId("s06-vault-select-1");
+  await expect(page.getByTestId("s06-loading")).toBeVisible();
+  await expect(page.getByTestId("find-vault")).toBeEnabled();
+  await vault.focus();
+  await page.keyboard.press("Space");
+  await expect(vault).toHaveAttribute("aria-checked", "true");
+  await page.evaluate(() => window.__readsRelease?.());
+  await rows(page);
+  await expect(vault).toBeFocused();
+  await expect(vault).toHaveAttribute("aria-checked", "true");
+});
+
+test("a slow venue read keeps confirmed holdings and active controls available", async ({ page }) => {
+  await open(page, "slow-venues");
+  await rows(page);
+  await expect(page.getByTestId("s06")).not.toHaveAttribute("aria-busy", "true");
+  const status = page.getByRole("status").filter({ hasText: "Loading venue accounts" });
+  await expect(status).toHaveCount(1);
+  const receive = page.getByTestId("s06-receive");
+  await expect(receive).toBeEnabled();
+  await receive.focus();
+  await page.evaluate(() => window.__readsRelease?.());
+  await expect(status).toHaveCount(0);
+  await expect(receive).toBeFocused();
+  await expect(page.getByTestId("s06-at-venues")).toBeVisible();
 });
 
 test("an error says what happened next to it and Try again recovers", async ({ page }) => {
   await open(page, "error");
   await expect(page.getByTestId("s06-error")).toContainText("Could not read balances from either endpoint.", { timeout: 15_000 });
   await expect(page.getByTestId("s06-retry")).toHaveText("Try again");
+  await expect(page.getByTestId("s06")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("s06-loading")).toHaveCount(0);
+  await page.evaluate(() => window.__readsRecover?.());
+  await page.getByTestId("s06-retry").focus();
+  await page.keyboard.press("Enter");
+  await rows(page);
+  await expect(page.getByTestId("s06-error")).toHaveCount(0);
+  const tools = page.getByRole("group", { name: "Vault selection" });
+  await expect(tools).toBeFocused();
+  await expect(tools).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("s06-vault-select").locator('[aria-checked="true"]')).toBeFocused();
+});
+
+test("an offline retry stays clear of placeholder balances until reconnection", async ({ page, context }) => {
+  await open(page, "error");
+  await expect(page.getByTestId("s06-retry")).toBeVisible({ timeout: 15_000 });
+  await context.setOffline(true);
+  await page.waitForFunction(() => !navigator.onLine);
   await page.evaluate(() => window.__readsRecover?.());
   await page.getByTestId("s06-retry").click();
+  await expect(page.getByTestId("s06-error")).toContainText("Offline");
+  await expect(page.getByTestId("s06")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("s06-loading")).toHaveCount(0);
+  await expect(page.getByTestId("s06-empty")).toHaveCount(0);
+  await context.setOffline(false);
   await rows(page);
   await expect(page.getByTestId("s06-error")).toHaveCount(0);
 });

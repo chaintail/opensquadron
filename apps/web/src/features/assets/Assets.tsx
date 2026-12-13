@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { Button, EmptyState, KitStyles, MoneyDisplay, SectionHead, shortKey } from "@opensquadron/ui-web";
-import { navigate, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
+import { navigate, ReadErrorText, readWait, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { useAccountBalances, useVenueAccounts, useSquadron } from "../../data/api/index.ts";
 import { accountGroups } from "../send/index.ts";
 import { FindVault } from "./FindVault.tsx";
@@ -26,15 +26,14 @@ function useNow(): number {
   return now;
 }
 
-const STAND_IN_VAULTS: VaultOption[] = [
-  { index: 0, address: "", label: "Vault 0" },
-  { index: 1, address: "", label: "Vault 1" },
-];
-
-function ErrorLine({ onRetry, error, retrying = false }: { onRetry: () => void; error?: unknown; retrying?: boolean }) {
+function ErrorLine({ onRetry, error, retrying = false, offline, venue }: {
+  onRetry: () => void; error?: unknown; retrying?: boolean; offline?: boolean; venue?: boolean;
+}) {
   return (
     <div className="s06-state s06-state--error" role="alert" data-testid="s06-error">
-      <p className="os-t-body"><ReadErrorText error={error} retrying={retrying} fallback="Could not read balances from either endpoint." /></p>
+      <p className="os-t-body">{offline ? "Offline. Reconnect to refresh assets." :
+        <ReadErrorText error={error} retrying={retrying}
+          fallback={venue ? "Could not read venue accounts." : "Could not read balances from either endpoint."} />}</p>
       <Button small onClick={onRetry} testId="s06-retry">
         Try again
       </Button>
@@ -168,21 +167,27 @@ export function Assets() {
     [balances.data, positions.data, positions.dataUpdatedAt, squadron.data, selection, consistent, venueMismatch, now],
   );
 
-  const loading = squadron.isPending || balances.isPending;
-  const squadronFailure = readFailure(squadron);
-  const balancesFailure = readFailure(balances);
+  const squadronFailure = readWait(squadron);
+  const balancesFailure = readWait(balances);
   const shownFailure = squadronFailure.failed ? squadronFailure : balancesFailure;
-  const positionsFailure = readFailure(positions);
-  // A rate-limited first read waiting for its automatic retry shows the wait instead of the skeleton.
-  const failed = (!loading || shownFailure.retrying) && (squadronFailure.failed || balancesFailure.failed) && !(squadron.data && balances.data);
-  const refetchFailed = !loading && !failed && (squadronFailure.failed || balancesFailure.failed);
+  const positionsFailure = readWait(positions);
+  const paused = squadron.fetchStatus === "paused" || balances.fetchStatus === "paused";
+  const venuePaused = positions.fetchStatus === "paused";
+  // A failed first read is actionable even if the other provider hasn't finished.
+  const blocked = paused || shownFailure.failed;
+  const failed = blocked && !(squadron.data && balances.data);
+  const loading = !failed && (squadron.isPending || balances.isPending);
+  const refetchFailed = blocked && !failed;
+  const tools = useRef<HTMLDivElement>(null);
   const retry = () => {
+    // Retry removes its own button. Return to the visible vault controls immediately.
+    tools.current?.focus();
     void squadron.refetch();
     void balances.refetch();
     void positions.refetch();
   };
 
-  const canFind = !squadronFailure.failed && squadron.data?.multisig === multisig &&
+  const canFind = !squadronFailure.failed && squadron.fetchStatus !== "paused" && squadron.data?.multisig === multisig &&
     vaults.some(v => v.index === 0) && validVaults(vaults);
   const segments = [{ value: "all", label: `All known (${vaults.length})` }, ...vaults.map((v) => ({ value: String(v.index), label: v.label }))];
   const activeVault = vaults.find((v) => v.index === selection);
@@ -219,17 +224,17 @@ export function Assets() {
   return (
     <>
       <KitStyles />
-      <div className="s06" data-testid="s06" aria-busy={loading || undefined}>
+      {loading ? <span role="status" className="os-sr">Loading vault balances…</span> : null}
+      <div className="s06" data-testid="s06" role="region" aria-label="Assets" aria-busy={loading || undefined}>
         <div className="s06-page">
         <h1 className="s06-title">Assets</h1>
 
-        <div className="s06-vault-tools">
-          {loading || ready ? (
-            <Segmented
-              label="Vault" testId="s06-vault-select"
-              segments={ready ? segments : STAND_IN_VAULTS.map((v) => ({ value: String(v.index), label: v.label }))}
-              value={ready ? String(selection ?? "") : "0"} onChange={select} disabled={!ready}
-            />
+        <div className="s06-vault-tools" role="group" aria-label="Vault selection" ref={tools} tabIndex={-1}>
+          {ready || (loading && canFind) ? (
+            <Segmented label="Vault" testId="s06-vault-select" segments={segments}
+              value={String(selection ?? "")} onChange={select} />
+          ) : loading ? (
+            <div className="os-seg s06-seg s06-wait" data-testid="s06-vault-select" aria-hidden="true" />
           ) : null}
           <FindVault key={settings.network + "/" + multisig} network={settings.network} multisig={multisig}
             vaults={vaults} verified={canFind} selected={requested.length === 1 ? requested[0]! : null}
@@ -237,7 +242,7 @@ export function Assets() {
         </div>
 
         {loading || (ready && held) ? (
-          <div className={activeVault && canReceive ? "s06-hero has-address" : "s06-hero"}>
+          <div className={activeVault && canReceive ? "s06-hero has-address" : "s06-hero"} aria-hidden={loading || undefined} inert={loading}>
             <div className="os-card s06-hero__main">
               <div className="s06-hero__context">
                 <p className={loading ? "s06-context os-t-label is-skeleton" : "s06-context os-t-label"} data-testid="s06-vault-context">
@@ -275,13 +280,13 @@ export function Assets() {
         ) : null}
 
         {failed ? (
-          <ErrorLine onRetry={retry} error={shownFailure.error} retrying={shownFailure.retrying} />
+          <ErrorLine onRetry={retry} error={shownFailure.error} retrying={shownFailure.retrying} offline={paused} />
         ) : loading ? (
           <>
             <Group title="Holdings" id="s06-in-vaults-head">
               <div className="os-card s06-surface s06-surface--assets">
                 <AssetColHead />
-                <ul className="s06-list" data-testid="s06-loading">
+                <ul className="s06-list" data-testid="s06-loading" aria-hidden="true" inert>
                   {[0, 1, 2].map((i) => (
                     <AssetRowView key={i} row={STAND_IN_ASSET} now={now} skeleton />
                   ))}
@@ -290,7 +295,7 @@ export function Assets() {
             </Group>
             <Group title="Venue accounts" id="s06-at-venues-head">
               <div className="os-card s06-surface s06-surface--venues">
-                <ul className="s06-vlist">
+                <ul className="s06-vlist" aria-hidden="true" inert>
                   <VenueRowView row={STAND_IN_VENUE} href="" testId="" skeleton />
                 </ul>
               </div>
@@ -305,7 +310,7 @@ export function Assets() {
           <p className="s06-state os-t-body" role="alert" data-testid="s06-unavailable">This vault is unavailable. Choose a known vault or find one by index.</p>
         ) : (
           <>
-            {refetchFailed ? <ErrorLine onRetry={retry} error={shownFailure.error} retrying={shownFailure.retrying} /> : null}
+            {refetchFailed ? <ErrorLine onRetry={retry} error={shownFailure.error} retrying={shownFailure.retrying} offline={paused} /> : null}
             {held.rows.length === 0 ? (
               <div className="os-card s06-empty-card">
                 <EmptyState
@@ -339,9 +344,13 @@ export function Assets() {
                 </div>
               </section>
             )}
-            {positionsFailure.failed || venueMismatch ? (
+            {positionsFailure.failed || venuePaused || venueMismatch ? (
               <Group title="Venue accounts" id="s06-at-venues-head">
-                <ErrorLine onRetry={retry} error={positionsFailure.error} retrying={positionsFailure.retrying} />
+                <ErrorLine onRetry={retry} error={positionsFailure.error} retrying={positionsFailure.retrying} venue offline={venuePaused} />
+              </Group>
+            ) : positions.isPending ? (
+              <Group title="Venue accounts" id="s06-at-venues-head">
+                <p role="status" className="os-t-body-small">Loading venue accounts…</p>
               </Group>
             ) : venues && venues.rows.length > 0 ? (
               <Group title="Venue accounts" count={venues.rows.length} id="s06-at-venues-head">
