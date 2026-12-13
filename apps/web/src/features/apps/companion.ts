@@ -39,6 +39,14 @@ interface Runtime {
   lastError?: unknown;
 }
 
+/** A successful probe belongs to this Apps document in the current profile.
+ * It is neither permission from a site nor proof of a reviewed package. */
+async function available(api: Runtime | undefined): Promise<boolean> {
+  try {
+    return !!api?.sendMessage && (await api.sendMessage(COMPANION_ID, { kind: "probe" }))?.protocol === 1;
+  } catch { return false; }
+}
+
 function runtime(): Runtime | undefined {
   if (window.top !== window || window.location.origin !== "https://app.opensquadron.com") return;
   return (window as Window & { chrome?: { runtime?: Runtime } }).chrome?.runtime;
@@ -71,18 +79,13 @@ export function useCompanion(settings: Settings, vault: Vault, eligible: boolean
   const channel = useRef<Channel | null>(null);
   const generation = useRef(0);
   const lease = useRef<number | null>(null);
+  const expiry = useRef<number | null>(null);
   const busy = useRef(false);
   const pending = useRef<Pending | null>(null);
 
   useEffect(() => {
-    const api = runtime();
-    if (!api?.sendMessage) return;
     let active = true;
-    try {
-      void api.sendMessage(COMPANION_ID, { kind: "probe" })
-        .then((reply) => { if (active && reply?.protocol === 1) setInstalled(true); })
-        .catch(() => { /* Standalone browser mode. */ });
-    } catch { /* Runtime unavailable. */ }
+    void available(runtime()).then((ready) => { if (active) setInstalled(ready); });
     return () => { active = false; };
   }, []);
 
@@ -94,6 +97,8 @@ export function useCompanion(settings: Settings, vault: Vault, eligible: boolean
     busy.current = false;
     if (lease.current !== null) window.clearInterval(lease.current);
     lease.current = null;
+    if (expiry.current !== null) window.clearTimeout(expiry.current);
+    expiry.current = null;
     stop(port);
   }
   function close(message = "Disconnected from the site.") {
@@ -117,26 +122,43 @@ export function useCompanion(settings: Settings, vault: Vault, eligible: boolean
     setNotice("");
     setSession({ site, stage: "opening" });
     try {
+      const api = runtime();
+      const ready = await available(api);
+      if (epoch !== generation.current) return;
+      if (!api || !ready) {
+        setInstalled(false);
+        close("The companion is unavailable in this Chrome profile. Check the extension and refresh Apps.");
+        return;
+      }
       await verifySigningNetwork(settings);
       if (epoch !== generation.current) return;
-      const api = runtime();
-      if (!api || document.visibilityState !== "visible") {
+      if (api !== runtime() || document.visibilityState !== "visible") {
         close("Return to Apps and choose a site again.");
         return;
       }
       const start = Date.now();
       let expires: number | undefined;
+      let stage: Stage = "opening";
       let awaitingRequest = false;
       const port = api.connect(COMPANION_ID, { name: NAME });
       channel.current = port;
+      const expire = () => {
+        if (channel.current === port) close("This connection expired. Review the site to reconnect.");
+      };
+      expiry.current = window.setTimeout(expire, LIFETIME);
       port.onDisconnect.addListener(() => {
         void api.lastError;
-        if (channel.current === port) close(ended);
+        if (channel.current === port) {
+          setInstalled(false);
+          close("The companion disconnected. Check this Chrome profile and refresh Apps to reconnect.");
+        }
       });
       port.onMessage.addListener((message) => {
         if (channel.current !== port) return;
         if (!message || message.kind === "closed") {
-          close(message?.reason === "expired" ? "This connection expired. Choose the site to reconnect." : ended);
+          close(message?.reason === "expired" ? "This connection expired. Review the site to reconnect."
+            : message?.reason === "navigated" ? "The website changed. Review the exact domain again before sharing."
+            : ended);
           return;
         }
         if (message.origin !== site.origin || message.address !== vault.address) {
@@ -145,12 +167,21 @@ export function useCompanion(settings: Settings, vault: Vault, eligible: boolean
         }
         if (message.kind === "state" && !pending.current &&
             (message.stage === "permission" || message.stage === "connected" || message.stage === "review")) {
+          if (awaitingRequest || !nextStage(stage, message.stage)) {
+            close("The site connection changed unexpectedly. Review the site again.");
+            return;
+          }
           if (typeof message.expires !== "number" || !Number.isSafeInteger(message.expires) ||
               message.expires <= Date.now() || (expires !== undefined && message.expires !== expires)) {
             close(ended);
             return;
           }
+          if (expires === undefined) {
+            if (expiry.current !== null) window.clearTimeout(expiry.current);
+            expiry.current = window.setTimeout(expire, Math.max(0, Math.min(start + LIFETIME, message.expires) - Date.now()));
+          }
           expires = message.expires;
+          stage = message.stage;
           awaitingRequest = message.stage === "review";
           setSession({ site, stage: message.stage });
           return;
@@ -176,10 +207,11 @@ export function useCompanion(settings: Settings, vault: Vault, eligible: boolean
         setSession({ site, stage: "review", request: active });
       });
       port.postMessage({ kind: "open", origin: site.origin, index: vault.index, address: vault.address });
+      if (channel.current !== port) return;
       // Only keep this temporary review channel alive while its review document exists.
       lease.current = window.setInterval(() => {
         if (channel.current !== port) return;
-        if (Date.now() < start || Date.now() - start >= LIFETIME) { close(ended); return; }
+        if (Date.now() < start || Date.now() >= Math.min(start + LIFETIME, expires ?? Infinity)) { close(ended); return; }
         try { port.postMessage({ kind: "keep" }); } catch { close(ended); }
       }, 20_000);
     } catch {
@@ -202,4 +234,12 @@ export function useCompanion(settings: Settings, vault: Vault, eligible: boolean
     } catch { close(ended); return false; }
   }
   return { installed, session, notice, open, close, answer, returnToSite };
+}
+
+/** A review can only follow toolbar consent. Declining a request restores
+ * the existing connection after the worker acknowledges the decline. */
+export function nextStage(previous: Stage, next: Stage) {
+  return previous === "opening" ? next === "permission"
+    : previous === "connected" ? next === "review"
+    : next === "connected";
 }

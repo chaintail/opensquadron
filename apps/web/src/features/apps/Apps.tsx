@@ -4,9 +4,12 @@ import { Button, Glyph, KitStyles, Sheet, shortKey } from "@opensquadron/ui-web"
 import { Link, navigate, ReadErrorText, useIdentity, useOpenConnection, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
 import { useSquadron } from "../../data/api/index.ts";
 import { AppRequestReview } from "../import/ImportScreen.tsx";
-import { COMPANION_ID, useCompanion } from "./companion.ts";
+import { useCompanion } from "./companion.ts";
 import { labelOf, originLabel, parseSite, SITES, validVault } from "./sites.ts";
 import type { Site, Vault } from "./sites.ts";
+import { destinations } from "./compatibility.ts";
+import type { Condition } from "./compatibility.ts";
+import { SetupGuide, SiteDecision } from "./SiteDecision.tsx";
 import "./apps.css";
 
 function SymbolTile({ kind }: { kind: Site["kind"] }) {
@@ -99,31 +102,6 @@ function AppsHome({ multisig }: { multisig: string }) {
     onSelect={setSelection} />;
 }
 
-type Condition = "ok" | "network" | "wallet" | "permission" | "providers";
-const explanation: Record<Condition, string> = {
-  network: "The companion supports Solana mainnet. This squadron is on Devnet.",
-  wallet: "Connect a member wallet to propose transactions from this site.",
-  permission: "This member can’t create proposals. Choose a wallet with the Propose permission.",
-  providers: "Choose two independent mainnet providers before connecting a vault.",
-  ok: "Check the site and vault in the new tab before sharing. The site can see public balances and activity, and ask you to review a proposal.",
-};
-
-function SetupGuide({ inReview = false }: { inReview?: boolean }) {
-  return (
-    <details className="os-apps-guide" data-testid={inReview ? "apps-review-setup" : "apps-setup"}>
-      <summary className="os-t-body"><Glyph name="key" /> How to connect a vault <Glyph name="caret" /></summary>
-      <p className="os-t-body"><strong>On your phone</strong>, open Apps in OpenSquadron for iPhone or Android. Open the site, choose OpenSquadron in its wallet list and check the address before sharing.</p>
-      <p className="os-t-body"><strong>On desktop</strong>, use Chrome 116 or later with the reviewed OpenSquadron Companion. There’s no store listing. Never install a copy offered by a site requesting access.</p>
-      <ol className="os-t-body">
-        <li>In chrome://extensions, enable Developer mode. Choose <strong>Load unpacked</strong> and select the verified companion folder containing manifest.json.</li>
-        <li>Refresh Apps on app.opensquadron.com. Choose a mainnet vault, two independent providers and a member wallet with Propose permission.</li>
-        <li>Choose a site and select <strong>Open with companion</strong>. Open the companion from Chrome’s Extensions menu in the site tab. Check the site and vault before sharing.</li>
-      </ol>
-      <p className="os-t-caption">Already installed? Check the extension in this Chrome profile. After an update, reload it and refresh Apps. The expected ID is <code>{COMPANION_ID}</code>.</p>
-    </details>
-  );
-}
-
 function Directory({ multisig, vault, vaults, onSelect, condition }: {
   multisig: string; vault: Vault; vaults: readonly Vault[]; onSelect: (index: number) => void; condition: Condition;
 }) {
@@ -138,7 +116,12 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
   const input = useId();
   const key = useRef<HTMLElement>(null);
   const inputError = useId();
-  const importPath = `/s/${multisig}/import?vault=${vault.index}`;
+  const links = destinations(multisig, vault.index);
+  const [lastSite, setLastSite] = useState<Site | null>(null);
+  const endAndCheck = () => {
+    close();
+    navigate(links.proposals);
+  };
   useEffect(() => {
     if (copy !== "copied") return;
     const timer = window.setTimeout(() => setCopy("idle"), 2500);
@@ -167,9 +150,22 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
       if (path) navigate(path);
     };
     return (
-      <AppRequestReview key={id} {...{ multisig, transaction }} vaultIndex={vault.index} vaultAddress={vault.address}
-        grant={{ receivedAt, isCurrent, disconnect }} origin={session.site.origin}
-        onReject={() => answer(request, null)} onResult={(result) => answer(request, result)} />
+      <div className="os-apps-page">
+        <AppRequestReview key={id} {...{ multisig, transaction }} vaultIndex={vault.index} vaultAddress={vault.address}
+          grant={{ receivedAt, isCurrent, disconnect }} origin={session.site.origin}
+          onReject={() => answer(request, null)} onResult={(result) => answer(request, result)} />
+        <details className="os-apps-guide" data-testid="apps-request-help">
+          <summary className="os-t-body">Unsupported request or site error? <Glyph name="caret" /></summary>
+          <p className="os-t-body"><bdi dir="ltr">{session.site.origin}</bdi> · Vault {vault.index}</p>
+          <code dir="ltr" className="os-t-mono-small">{vault.address}</code>
+          <p className="os-t-body">Decline an unsupported request. A site that needs a signature can show an error even if you submitted a proposal. Check its status before trying again.</p>
+          <p className="os-t-body">Disconnecting ends site access. It won’t cancel a proposal that was already sent.</p>
+          <div className="os-apps-actions">
+            <Button onClick={() => close()} testId="apps-request-end">Disconnect</Button>
+            <Button onClick={endAndCheck} testId="apps-request-check">Disconnect and check Proposals</Button>
+          </div>
+        </details>
+      </div>
     );
   }
 
@@ -177,7 +173,7 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
     <div className="os-apps-page">
       <header className="os-apps-heading">
         <h1 className="os-t-title">Apps</h1>
-        {!session ? <Link to={importPath} className="os-btn os-btn--secondary" data-testid="apps-import">
+        {!session ? <Link to={links.import} className="os-btn os-btn--secondary" data-testid="apps-import">
           <Glyph name="paste" /> Import transaction
         </Link> : null}
       </header>
@@ -207,38 +203,45 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
         {copy === "manual" ? <p className="os-t-caption os-muted" role="status">Copy the selected address with your device’s Copy action.</p> : null}
       </div>
 
-      {notice ? <p className="os-t-body os-apps-note" role="status" data-testid="apps-notice">{notice}</p> : null}
+      {notice ? <div className="os-apps-note" role="status" data-testid="apps-notice">
+        {lastSite && <p className="os-t-caption os-muted">Previous site · <bdi dir="ltr">{lastSite.origin}</bdi> · Vault {vault.index}</p>}
+        <p className="os-t-body">{notice}</p>
+        <Link to={links.proposals} data-testid="apps-previous-proposals">Check Proposals</Link>
+      </div> : null}
       {session ? (
         <section className="os-card os-apps-session" data-testid="apps-session" data-stage={session.stage}>
           <SymbolTile kind={session.site.kind} />
           <div>
-            <span className="os-t-caption os-muted">{session.stage === "opening" ? "Checking network" : session.stage === "permission" ? "Permission needed" : "Site access allowed"}</span>
-            <h2 className="os-t-heading">{session.site.origin}</h2>
+            <span className="os-t-caption os-muted">{session.stage === "opening" ? "Checking network" : session.stage === "permission" ? "Permission needed" : session.stage === "review" ? "Receiving request" : "Site access allowed"}</span>
+            <h2 dir="ltr" className="os-t-heading">{session.site.origin}</h2>
             <p className="os-t-body os-muted">{session.stage === "opening" ? "Verifying the network with both RPC providers."
               : session.stage === "permission" ? "In the site tab, open OpenSquadron Companion from Chrome’s Extensions menu. Compare the site and vault, then choose Share vault address."
               : "Choose OpenSquadron in the site’s wallet list. Each request returns here for review."}</p>
-            <p className="os-t-caption os-muted">Leaving Apps or reloading the site ends access. The connection lasts up to 15 minutes.</p>
+            <p className="os-t-caption os-muted">Access lasts up to 15 minutes. Disconnect to switch sites or vaults. Leaving Apps or reloading the site also ends access.</p>
             {session.stage === "connected" && (
               <details className="os-apps-guide" data-testid="apps-session-help">
                 <summary className="os-t-body">Can’t find the wallet or finish a request? <Glyph name="caret" /></summary>
                 <p className="os-t-body">Reopen the site’s wallet list. Some sites only check for wallets on startup or require an instant signature.</p>
                 <p className="os-t-body">Send one unsigned transaction at a time. It can contain several payments or one supported Jupiter swap. If the site shows an error, check Proposals before trying again.</p>
                 <p className="os-t-body">Use Disconnect here or in the toolbar to end access. This won’t undo a proposal or erase information already shared.</p>
+                <div className="os-apps-actions">
+                  <Button onClick={endAndCheck} testId="apps-session-check">Disconnect and check Proposals</Button>
+                </div>
               </details>
             )}
           </div>
           <div className="os-apps-controls">
             {session.stage !== "opening" && <Button tone="primary" onClick={returnToSite}>Return to site</Button>}
-            <Button onClick={() => close(session.stage === "connected" ? "Disconnected from the site." : "Connection cancelled.")} testId="apps-end">
-              {session.stage === "connected" ? "Disconnect" : "Cancel"}
+            <Button onClick={() => close(session.stage === "connected" || session.stage === "review" ? "Disconnected from the site." : "Connection cancelled.")} testId="apps-end">
+              {session.stage === "connected" || session.stage === "review" ? "Disconnect" : "Cancel"}
             </Button>
           </div>
         </section>
       ) : (
         <>
           <section className="os-apps-section" aria-labelledby="apps-directory">
-            <h2 id="apps-directory" className="os-t-heading">Explore Solana</h2>
-            <p className="os-t-body os-muted">These shortcuts open third-party websites. Only transfers and supported Jupiter swaps can become proposals here.</p>
+            <h2 id="apps-directory" className="os-t-heading">Choose a website</h2>
+            <p className="os-t-body os-muted">Check a site’s request before connecting. One unsigned transaction can contain payments or a supported Jupiter swap. A vault can’t sign in or provide an instant signature.</p>
             <div className="os-apps-grid">
               {SITES.map((site) => (
                 <button key={site.origin} type="button" className="os-card os-apps-tile" onClick={() => setChosen(site)}
@@ -253,6 +256,7 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
                 </button>
               ))}
             </div>
+            <p className="os-t-caption os-muted">These are website shortcuts. Compatibility depends on the request. Lending and liquidity actions aren’t supported.</p>
           </section>
           <form className="os-card os-apps-custom" noValidate onSubmit={(event) => {
             event.preventDefault();
@@ -295,31 +299,16 @@ function Directory({ multisig, vault, vaults, onSelect, condition }: {
             <div className="os-apps-review-site">
               <SymbolTile kind={chosen.kind} />
               <div>
-                <h2 className="os-t-heading">{chosen.name}</h2>
-                <p className="os-t-body" data-testid="apps-origin">{chosen.origin}</p>
+                <h2 dir="ltr" className="os-t-heading" data-testid="apps-origin">{chosen.origin}</h2>
+                <p className="os-t-caption">{chosen.kind === "site"
+                  ? "Check every character. A familiar name can appear in a different domain."
+                  : chosen.name}</p>
               </div>
             </div>
-            {chosen.kind === "site" ? <p className="os-t-body os-apps-caution">You entered this domain. Check every character before opening it.</p> : null}
-            <div className="os-apps-destination">
-              <span className="os-t-label">{vault.name?.trim() ? `${vault.name.trim()} · ` : ""}Vault {vault.index}</span>
-              <code className="os-t-mono-small">{vault.address}</code>
-            </div>
-            <p className="os-t-body">{installed ? explanation[condition] : "The site opens in a separate tab. Your vault stays disconnected. If the site exports an unsigned transfer, use Import transaction to review it here."}</p>
-            {!installed && <SetupGuide inReview />}
-            {installed && condition === "ok" && <>
-              <p className="os-t-caption os-muted">A site that expects an instant signature may show an error after you create a proposal. Check Proposals before trying again.</p>
-              <Button wide tone="primary" testId="apps-connect" onClick={() => { setChosen(null); void open(chosen); }}>Open with companion</Button>
-            </>}
-            {installed && (condition === "wallet" || condition === "permission" || condition === "providers") && (
-              <Button wide tone="primary" onClick={() => { setChosen(null); if (condition === "providers") connection(); else identity(); }}>
-                {condition === "providers" ? "Review providers" : condition === "wallet" ? "Connect a wallet" : "Switch wallet"}
-              </Button>
-            )}
-            <a className={`os-btn os-btn--${installed ? "secondary" : "primary"}`} href={chosen.origin + "/"}
-              target="_blank" rel="noopener noreferrer" data-testid="apps-open-site" onClick={() => setChosen(null)}>
-              <Glyph name="external" /> {installed ? "Visit without connecting" : "Open website"}
-            </a>
-            <Button wide tone="quiet" onClick={() => setChosen(null)}>Cancel</Button>
+            <SiteDecision key={chosen.origin} site={chosen} {...{ multisig, vault, installed, condition }}
+              onClose={() => setChosen(null)}
+              onOpen={() => { setChosen(null); setLastSite(chosen); void open(chosen); }}
+              onSettings={() => { setChosen(null); if (condition === "providers") connection(); else identity(); }} />
           </div>
         ) : null}
       </Sheet>

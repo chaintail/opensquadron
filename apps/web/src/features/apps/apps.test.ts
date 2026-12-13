@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { multisigPda, vaultPda } from "@opensquadron/txcheck";
 import snapshot from "@opensquadron/contracts/fixtures/core/snapshot.json" with { type: "json" };
 import { parseSite, SITES, validVault, labelOf } from "./sites.ts";
-import { freshEvent, requestOf } from "./companion.ts";
+import { freshEvent, nextStage, requestOf } from "./companion.ts";
+import { compatibility, destinations, initialDevice, initialIntent } from "./compatibility.ts";
 import { transferBytes } from "../import/check/transfer.ts";
 
 const multisig = multisigPda(snapshot.createKey);
@@ -20,6 +21,42 @@ test("choose one canonical public origin and recognize curated hosts", () => {
   assert.equal(parseSite("  HTTPS://TRADE.example.test/  ")?.origin, origin);
   assert.equal(parseSite("jup.ag.example.test")?.kind, "site");
   assert.equal(parseSite("long-" + "a".repeat(58) + ".test")?.kind, "site");
+});
+
+test("device and intent suggest a path without assuming live website support", () => {
+  assert.equal(initialDevice("Chrome/123.0.0"), "desktop");
+  assert.equal(initialDevice("Android Seeker Mobile Chrome/129"), "android");
+  assert.equal(initialDevice("Firefox/125.0"), "browser");
+  assert.equal(initialDevice("Chrome/129.0 Safari/537.36 Edg/129.0"), "browser");
+  assert.equal(initialIntent("swap"), "swap");
+  assert.equal(initialIntent("lending"), "program");
+  assert.equal(initialIntent("liquidity"), "program");
+  for (const intent of ["payment", "swap"] as const) {
+    assert.equal(compatibility("desktop", intent, true).route, "companion");
+    assert.equal(compatibility("android", intent, true).route, "android");
+    assert.equal(compatibility("browser", intent, true).route, "manual");
+  }
+  for (const device of ["desktop", "android", "browser"] as const) {
+    for (const intent of ["signature", "personal", "program", "batch"] as const)
+      assert.equal(compatibility(device, intent, true).route, "blocked");
+    for (const intent of ["payment", "swap"] as const)
+      assert.equal(compatibility(device, intent, false).route, "blocked");
+  }
+});
+
+test("alternative destinations retain only the verified squadron and selected vault", () => {
+  const links = destinations(multisig, 255);
+  assert.deepEqual(links, Object.fromEntries(["import", "send", "swap", "proposals"].map(path =>
+    [path, "/s/" + multisig + "/" + path + (path === "proposals" ? "" : "?vault=255")])));
+  assert.ok(!JSON.stringify(links).includes(address));
+  assert.ok(!JSON.stringify(links).includes(origin));
+});
+
+test("review requires an acknowledged connection and permission, including after a decline", () => {
+  const stages = ["opening", "permission", "connected", "review"] as const;
+  const allowed = new Set(["opening-permission", "permission-connected", "connected-review", "review-connected"]);
+  for (const previous of stages) for (const next of stages)
+    assert.equal(nextStage(previous, next), allowed.has(previous + "-" + next));
 });
 
 test("decline credentials, paths, query data, unsupported schemes, internal addresses and deceptive separators", () => {
