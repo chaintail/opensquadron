@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { ACTION_KINDS, PUSH_TYPES, WORDING_KEYS, WordingTableSchema, DecodedActionSchema } from "@opensquadron/contracts";
 import type { DecodedAction } from "@opensquadron/contracts";
-import { WORDING, WORDING_FIELDS, describe, describePush } from "./index.ts";
+import { WORDING, WORDING_FIELDS, describe, describePush, renderWording } from "./index.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const proposals = JSON.parse(readFileSync(join(here, "../../../contracts/fixtures/core/proposals.json"), "utf8")) as { actions: unknown[] }[];
@@ -40,6 +40,17 @@ test("titles and lines are short, plain and free of jargon", () => {
 
 test("the fixtures cover every action kind", () => {
   assert.deepEqual([...new Set(actions.map((a) => a.kind))].sort(), [...ACTION_KINDS].sort());
+});
+
+test("recorded changes show the title and original terms without a new projection", () => {
+  const terms = ["0.025000001 SOL per week (7 days) from vault 0", "Any recipient"];
+  const action: DecodedAction = { kind: "config", op: "addSpendingLimit", before: "", after: terms.join("\n") };
+  const historical = describe(action);
+  assert.deepEqual(historical, { key: "config", title: "Add a spending limit", lines: terms });
+  assert.deepEqual(renderWording("config", { opTitle: historical.title, before: "", after: action.after }), historical);
+  assert.deepEqual(describe({ ...action, after: "" }).lines, []);
+  const active = describe({ ...action, before: "No spending limits", after: "1 spending limit" });
+  assert.deepEqual(active.lines, ["Now: No spending limits", "After: 1 spending limit"]);
 });
 
 test("each fixture action renders one title and its lines", (t) => {
