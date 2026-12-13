@@ -9,7 +9,7 @@
  * The execute signature is not in the data hooks (change request: `ProposalView` or an activity
  * hook should carry it), so the only signature exported is the keeper's fill.
  */
-import { compare, fromRaw, toRaw } from "@opensquadron/risk";
+import { rawAmount } from "./actionDetails.ts";
 import { isAddress } from "../../app/address.ts";
 import type { ActivityRow, PaymentLine } from "./model.ts";
 
@@ -28,8 +28,14 @@ export const COLUMNS = [
   "fill_signature",
 ] as const;
 
-export type Column = (typeof COLUMNS)[number];
-export type ExportRecord = { [K in Column]: string | null };
+type BasicColumn = (typeof COLUMNS)[number];
+export type Column = BasicColumn | "action_details";
+export type ExportRecord = Record<BasicColumn, string | null> & { action_details?: string | null };
+
+// Preserve the exact original schema when no row needs an ordered breakdown.
+function columnsOf(rows: readonly ActivityRow[]): readonly Column[] {
+  return rows.some(r => r.actionDetails) ? [...COLUMNS, "action_details"] : COLUMNS;
+}
 
 const iso = (ms: number): string => new Date(ms).toISOString();
 
@@ -51,7 +57,7 @@ function annotations(row: ActivityRow, options: Options) {
 }
 
 function counterparty(row: ActivityRow, options: Options): string | null {
-  if (row.kind === "batch") return null;
+  if (row.kind === "batch" || row.composite) return null;
   if (options.includeLabels === true) return row.counterparty;
   // Contacts, members and named vaults all share the same display field.
   // Derive payment destinations solely from the decoded instruction keys.
@@ -64,6 +70,7 @@ function counterparty(row: ActivityRow, options: Options): string | null {
 }
 
 export function recordsOf(rows: readonly ActivityRow[], options: Options = {}): ExportRecord[] {
+  const detailed = rows.some(r => r.actionDetails);
   return ledger(rows)
     .map((r) => ({
       proposal: r.index,
@@ -77,6 +84,7 @@ export function recordsOf(rows: readonly ActivityRow[], options: Options = {}): 
       usd: r.usd,
       usd_price_at: r.priceAt === null ? null : iso(r.priceAt),
       fill_signature: r.fillSignature,
+      ...(detailed && { action_details: r.actionDetails ? JSON.stringify(r.actionDetails) : null }),
     }));
 }
 
@@ -97,8 +105,9 @@ export function reportCell(value: string | null): string {
 
 /** RFC 4180: a header row, CRLF between rows, quotes doubled inside quoted cells. */
 export function toCsv(rows: readonly ActivityRow[], options: Options = {}): string {
-  const lines = [COLUMNS.join(",")];
-  for (const r of recordsOf(rows, options)) lines.push(COLUMNS.map((c) => cell(c, r[c])).join(","));
+  const columns = columnsOf(rows);
+  const lines = [columns.join(",")];
+  for (const r of recordsOf(rows, options)) lines.push(columns.map((c) => cell(c, r[c] ?? null)).join(","));
   return `${lines.join("\r\n")}\r\n`;
 }
 
@@ -109,12 +118,7 @@ export const PAYMENT_COLUMNS = [
 type PaymentRecord = { [K in (typeof PAYMENT_COLUMNS)[number]]: string | null };
 
 function rawPayment(line: PaymentLine): string | null {
-  try {
-    const raw = toRaw(line.amount, line.decimals, "towardZero");
-    return compare(fromRaw(raw, line.decimals), line.amount) === 0 ? raw : null;
-  } catch {
-    return null;
-  }
+  return rawAmount(line, line.amount);
 }
 
 /** Each row is a decoded transfer, not a balance delta or a pro rata share of fees. */
@@ -138,7 +142,7 @@ export function paymentFileName(multisig: string): string {
 
 export function toJson(multisig: string, rows: readonly ActivityRow[], options: Options = {}): string {
   const payments = paymentRecords(rows, options);
-  return `${JSON.stringify({ multisig, columns: COLUMNS, rows: recordsOf(rows, options), ...(payments.length && { payments }) }, null, 2)}\n`;
+  return `${JSON.stringify({ multisig, columns: columnsOf(rows), rows: recordsOf(rows, options), ...(payments.length && { payments }) }, null, 2)}\n`;
 }
 
 export function fileName(multisig: string, ext: "csv" | "json"): string {

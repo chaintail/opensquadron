@@ -196,6 +196,8 @@ function CheckRange({ snapshot: base, network, labels, observedAt, failed, check
           <p>{scope.retained_proposals} retained · {scope.executed_proposals} fully executed</p>
           {scope.absent_accounts ? <p className="os-t-caption">Absent accounts may have closed. Their past activity is unknown.</p> : null}
           {scope.batch_headers ? <p className="os-t-caption">Batches show status only. Individual items may have executed earlier.</p> : null}
+          {ready.report.rows.some(row => row.action_details) &&
+            <p className="os-t-caption">Some proposals have several actions. Read the ordered action details in the file before totaling amounts.</p>}
           <p className="os-t-caption">Checked <time dateTime={scope.checked_at}>{new Date(ready.times.checkedAt).toLocaleTimeString()}</time>. Prices and settlement aren’t checked.</p>
           {!rangeFresh(Date.now(), ready.times) ? <p role="status">{expired}</p> :
             <>

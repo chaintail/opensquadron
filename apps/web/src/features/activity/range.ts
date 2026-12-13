@@ -55,7 +55,7 @@ export function rangeFresh(now: number, { groupAt, startedAt, checkedAt }: Range
 
 const iso = (at: number) => new Date(at).toISOString();
 
-function line(i: string, proposal: ProposalView | undefined, execution: ActivityRow | undefined) {
+function line(i: string, proposal: ProposalView | undefined, execution: ActivityRow | undefined, detailed: boolean) {
   const lines = execution?.payments ? paymentRecords([execution]) : [];
   const basis = execution?.amount == null ? null
     : execution.payments ? "transfer principal"
@@ -82,6 +82,7 @@ function line(i: string, proposal: ProposalView | undefined, execution: Activity
     coverage: !proposal ? "account absent, past activity unknown"
       : proposal.kind === "batch" ? "batch header only, item activity unknown"
       : execution ? "proposal execution, settlement not checked" : "status only",
+    ...(detailed && { action_details: execution?.actionDetails ?? null }),
   };
 }
 
@@ -110,11 +111,12 @@ export function rangeReport(input: RangeInput, rows: readonly ProposalView[], sn
     retained.set(p.index, p);
   }
   const executions = activityRows(rows, { snapshot, labels: {}, contacts: [], prices: {}, settlements: {} });
+  const detailed = executions.some(row => row.actionDetails);
   const byNumber = new Map(executions.map(r => [r.index, r]));
   // One row for *every* checked index, including an entirely empty interval.
   const records = Array.from({ length: checked }, (_, offset) => {
     const id = String(BigInt(from) + BigInt(offset));
-    return line(id, retained.get(id), byNumber.get(id));
+    return line(id, retained.get(id), byNumber.get(id), detailed);
   });
   const scope = {
     network, multisig, first_inclusive: from, last_inclusive: to, highest,
