@@ -3,6 +3,14 @@ import { decodeMultisig, requireAddress } from './accounts.ts';
 import { pageAddresses, proposalAt, proposalViews, samePair, verified, withReadSignal } from './page.ts';
 import { proposalPda, u64 } from './pdas.ts';
 
+/** Progress for a strict full archive read. Counts are bounded by the scan
+ * and payload limits. These are work counts, never partially verified rows. */
+export interface ProposalHistoryProgress {
+  phase: 'indexes' | 'transactions' | 'final';
+  checked: number;
+  total: number;
+}
+
 export interface ProposalHistoryOptions extends ReadOptions {
   /** All retained rows, just nonterminal rows, the newest retained rows plus older nonterminal
    * rows, or an exact index. Nonterminal includes drafts and stale records. Default complete. */
@@ -15,6 +23,8 @@ export interface ProposalHistoryOptions extends ReadOptions {
   /** Default 100 keys and one paired call at a time. Use 10 keys for keyless browser endpoints. */
   maxAccountsPerRead?: number;
   concurrency?: number;
+  /** Full archives only. Resolving the entire read is the only success signal. */
+  onProgress?: (progress: ProposalHistoryProgress) => void;
   signal?: AbortSignal;
 }
 
@@ -74,6 +84,12 @@ export async function loadProposalHistory(rpc: Rpc, multisig: Address, options: 
       return proposalViews(multisig, page, result, info.slot);
     }
     if (highest > BigInt(maxScan)) throw new ProposalHistoryLimitError('Proposal history exceeds the index scan bound');
+    function progress(phase: ProposalHistoryProgress['phase'], checked: number, total: number) {
+      pending.throwIfAborted();
+      if (mode === 'complete') options.onProgress?.({ phase, checked, total });
+      pending.throwIfAborted();
+    }
+    progress('indexes', 0, Number(highest));
     const selected: { index: U64; hash: string }[] = [];
     let retained = 0;
     // Use exact bigint indexes. Consume concurrent groups in index order even if reads finish out of order.
@@ -97,8 +113,10 @@ export async function loadProposalHistory(rpc: Rpc, multisig: Address, options: 
           selected.push({ index: p.transactionIndex.toString(), hash });
         }
       }
+      progress('indexes', Number(highest - cursor), Number(highest));
     }
     const views: ProposalView[] = [];
+    if (selected.length) progress('transactions', 0, selected.length);
     const floor = latestSlot;
     for (let start = 0; start < selected.length;) {
       const group: Promise<ProposalView[]>[] = [];
@@ -118,7 +136,9 @@ export async function loadProposalHistory(rpc: Rpc, multisig: Address, options: 
         }));
       }
       for (const rows of await Promise.all(group)) views.push(...rows);
+      progress('transactions', views.length, selected.length);
     }
+    progress('final', 0, 1);
     // Also check governance after an all-absent or all-terminal pass with no selected payloads.
     unchanged(await check([multisig], latestSlot));
     return views;
