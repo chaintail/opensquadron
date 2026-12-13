@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { ProposalView } from "@opensquadron/contracts";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { CLEAR, filteredHref, matchesFilters, matchesSearch, readFilters } from "./inbox.ts";
+import { CLEAR, filteredHref, matchesFilters, matchesSearch, proposalNumber, readFilters } from "./inbox.ts";
 import { detailHref, dockState, executionBlock, needsYou, proposalDescription, simView, timeLockLine, unverifiedMints } from "./model.ts";
 import { cancellationVotes, duration, unlockTime } from "./timing.ts";
 
@@ -18,9 +18,26 @@ function setup() {
   return { snapshot, five, six, seven, key, me, now };
 }
 
+test("only a canonical whole proposal number can leave local search for a direct read", () => {
+  for (const digits of ["1", "9007199254740993", "18446744073709551615"]) {
+    for (const prefix of ["", "#", "proposal #", "Proposal  #"]) {
+      assert.equal(proposalNumber(" " + prefix + digits + " "), digits);
+    }
+  }
+  for (const value of [
+    "", "0", "01", "-1", "+1", "1e3", "1.00", "1,000", "1\n2", "1 2", "1/2", "# 1", "#001", "proposal 6",
+    "Proposal #01", "Proposal #1 sent", "#5?tab=needs", "#5/sign", "#5\u200f", "９", "1 USDC", setup().five.creator,
+    "https://example.invalid/proposals/3", "18446744073709551616", "1".repeat(160),
+  ]) assert.equal(proposalNumber(value), undefined, value);
+});
+
 test("local matching includes number, memo, member, amount, market, kind and exact account addresses", () => {
   const { snapshot, five, six, seven } = setup();
   five.memo = "Monthly allocation";
+  assert.ok(matchesSearch(five, snapshot, "Proposal #5"));
+  six.memo = "Payment for proposal #5";
+  assert.ok(matchesSearch(six, snapshot, "proposal #5"));
+  assert.ok(matchesSearch(six, snapshot, "5"));
   const swap = five.actions.find(a => a.kind === "swap")!;
   for (const q of ["#5", " Monthly  ALLOCATION ", "controller", "Swap", "1,000 USDC", swap.minBuyAmount, five.pdas.proposal, swap.buy.mint]) {
     assert.ok(matchesSearch(five, snapshot, q), q);

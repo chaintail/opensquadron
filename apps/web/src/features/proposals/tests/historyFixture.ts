@@ -15,6 +15,7 @@ export interface HistorySteering {
   closed?: boolean;
   wrongIndex?: boolean;
   emptyStart?: boolean;
+  extraIndex?: string;
   completed?: number;
   cancelled?: number;
   requests?: (string | null)[];
@@ -49,11 +50,17 @@ export function historyData() {
     { ...simple(6, "active"), memo: "Older vote" }, approved(5, "vault"), approved(4, "batch"),
     approved(3, "config"), simple(2, "draft"), { ...simple(1, "executed"), memo: "Earlier payment" },
   ];
+  data.proposals[0]!.memo = "Invoice 123 and proposal #6";
   return data;
 }
 
 export function historyProvider(state: HistorySteering): DataProvider {
   const data = historyData();
+  if (state.extraIndex) {
+    data.snapshot.transactionIndex = state.extraIndex;
+    // This record is directly readable even when discovery has no usable first page.
+    data.proposals.push({ ...data.proposals[0]!, index: state.extraIndex });
+  }
   const inner = createFixtureProvider(data);
   const small = createFixtureData();
   small.snapshot.multisig = KEYS.director;
