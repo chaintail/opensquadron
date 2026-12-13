@@ -13,6 +13,7 @@ import com.opensquadron.app.feature.sign.SendResult
 import com.opensquadron.app.feature.sign.SignatureCheckResult
 import com.opensquadron.app.feature.squadrons.STOP
 import com.opensquadron.app.feature.swap.DeviceSwapJournal
+import com.opensquadron.app.feature.swap.POSITION_PENDING
 import com.opensquadron.app.feature.swap.SWAP_PENDING
 import opensquadron.chaincore.model.Address
 import com.opensquadron.app.wallet.Ed25519
@@ -125,6 +126,7 @@ internal class TransferWorkflow(
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val pendingConfig: (String) -> Boolean = { false },
     private val pendingSwap: (String) -> Boolean = { false },
+    private val pendingPosition: (String) -> Boolean = { false },
 ) {
     companion object {
         fun live(context: Context, scope: SendScope, active: (SendScope) -> Boolean): TransferWorkflow {
@@ -137,9 +139,11 @@ internal class TransferWorkflow(
             val app = context.applicationContext
             val settings = DeviceGovernanceJournal(app)
             val swaps = DeviceSwapJournal(app)
+            val positions = DeviceSwapJournal(app, positions = true)
             return TransferWorkflow(DualTransferRpc(pair), DeviceTransferWallet(app), submitter, DeviceTransferJournal(app), active,
                 pendingConfig = { settings.load(JournalKey.Config(it)) != null },
-                pendingSwap = { swaps.load(it) != null })
+                pendingSwap = { swaps.load(it) != null },
+                pendingPosition = { positions.load(it) != null })
         }
     }
 
@@ -149,6 +153,7 @@ internal class TransferWorkflow(
         ensureTransfer(pending(multisig) == null, "A previous transfer needs a status check.")
         ensureTransfer(!withContext(Dispatchers.IO) { pendingConfig(multisig) }, CONFIG_PENDING)
         ensureTransfer(!withContext(Dispatchers.IO) { pendingSwap(multisig) }, SWAP_PENDING)
+        ensureTransfer(!withContext(Dispatchers.IO) { pendingPosition(multisig) }, POSITION_PENDING)
     }
 
     private suspend fun update(attempt: PendingTransfer, expected: PendingTransfer?, next: PendingTransfer?) {
