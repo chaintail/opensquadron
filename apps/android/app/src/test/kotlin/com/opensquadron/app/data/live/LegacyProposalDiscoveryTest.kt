@@ -48,7 +48,7 @@ class LegacyProposalDiscoveryTest {
         assertEquals("1", assertIs<RepositoryResult.Success<ProposalView>>(reader.loadProposal(key, U64("1"))).value.index.value)
     }
 
-    @Test fun oldInboxHidesACancellableStaleConfigFromTheMemberDecisionTab() {
+    @Test fun staleSettingsPetitionNowAppearsForEligibleVotersWithoutExecution() {
         val fixture = ProposalFixtures
         val member = fixture.voter
         val prior = fixture.squad.members.first { it.vote && it.key != member }.key
@@ -56,7 +56,11 @@ class LegacyProposalDiscoveryTest {
             executableAt = null, cancelled = listOf(prior))
         val queue = fixture.queue().copy(proposals = listOf(view))
         assertEquals(listOf(SignFlowAction.Cancel), allowedActions(fixture.snapshot(view), member, fixture.now))
-        assertTrue(queue.rows(QueueTab.Mine, fixture.now).isEmpty())
+        assertEquals(listOf(view), queue.rows(QueueTab.Mine, fixture.now))
+        assertEquals("Review cancellation", view.requestLabel(queue.member, fixture.now, queue.roster))
+        assertNull(view.copy(cancelled = listOf(member)).requestLabel(queue.member, fixture.now, queue.roster))
+        assertNull(view.copy(cancelled = listOf(view.multisig)).requestLabel(queue.member, fixture.now, queue.roster))
+        assertNull(view.copy(executableAt = 1L, cancelled = emptyList()).requestLabel(queue.member, fixture.now, queue.roster))
         assertTrue(queue.rows(QueueTab.Active, fixture.now).isEmpty())
         assertEquals(listOf(view), queue.rows(QueueTab.History, fixture.now))
     }
