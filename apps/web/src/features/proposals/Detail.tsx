@@ -9,7 +9,7 @@ import { isConfigRecord } from "@opensquadron/decode";
 import { perpReference } from "../intel/marketChecks.ts";
 import { quote, outdated } from "../../data/market/prices.ts";
 import { Button, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
-import { DetailPanels, ReadErrorText, explorerUrl, navigate, readFailure, useSettings } from "../../app/index.ts";
+import { DetailPanels, ReadErrorText, explorerUrl, readFailure, useSettings } from "../../app/index.ts";
 import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { changedDecision } from "./history.ts";
@@ -295,8 +295,8 @@ export function DetailSkeleton() {
   );
 }
 
-export function ProposalDetail({ multisig, index, viewer, walletName, listHref, showBack, listRow, refreshList, readOnly = false }: {
-  multisig: string; index: string; viewer: Viewer; walletName: string | null; listHref: string; showBack: boolean;
+export function ProposalDetail({ multisig, index, viewer, walletName, onBack, listRow, refreshList, readOnly = false }: {
+  multisig: string; index: string; viewer: Viewer; walletName: string | null; onBack?: () => void;
   readOnly?: boolean; listRow?: ProposalView | undefined; refreshList?: () => Promise<unknown>;
 }) {
   const squad = useSquadron({ multisig });
@@ -324,9 +324,9 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
   // A decided proposal shows its own amounts, never ones worked out at today's price.
   const markets = useVenueMarkets({ venue: perp?.venue ?? "jupiter" }, { enabled: perp !== undefined && !isFinished(p!) });
   const now = useNow(30_000, p?.executableAt);
-  const back = showBack ? (
+  const back = onBack ? (
     <div className="pd-back">
-      <IconButton glyph="back" label={W.back} onClick={() => navigate(listHref)} />
+      <IconButton glyph="back" label={W.back} onClick={onBack} />
       <span className="pd-back__idx os-t-mono">#{index}</span>
       <span className="pd-sp" />
       {p && squad.data && !isConfigRecord(p) ? <Formation {...formationInput(p, squad.data, needsYou(p, squad.data, viewer, now))} /> : null}

@@ -1,3 +1,4 @@
+import { U64Schema } from "@opensquadron/contracts";
 import type { ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import { assetName } from "../../data/market/prices.ts";
 import { actionHeading, actionAssets, chainLocked, proposalDescription, executionBlock, hasUnknownInstruction, hasVoted, isWatchOnly, kindWord, needsYou, rawInstructions, stripAmount, unlocked } from "./model.ts";
@@ -60,13 +61,19 @@ function normalize(text: string) {
   return text.toLocaleLowerCase().replace(/\s+/g, " ").replace(/(\d),(?=\d{3}(?:\D|$))/g, "$1");
 }
 
+/** Only a whole, positive, canonical u64 can become a detail route. */
+export function proposalNumber(text: string): string | undefined {
+  const digits = /^(?:(?:proposal +)?#)?([1-9]\d{0,19})$/i.exec(text.trim())?.[1];
+  return digits && U64Schema.safeParse(digits).success ? digits : undefined;
+}
+
 /** Match Base58 keys exactly. Never use case-insensitive display text to identify an account.
  * The decoded amounts are decimal strings, including values beyond Number precision. */
-export function matchesSearch(p: ProposalView, snapshot: SquadronSnapshot, search: string): boolean {
+export function matchesSearch(p: ProposalView, snapshot: SquadronSnapshot, search: string, exact: string | null = proposalNumber(search) ?? null): boolean {
   const q = search.trim();
   if (!q) return true;
-  if (q.startsWith("#")) return q === "#" + p.index;
-  if (q === p.index) return true;
+  if (exact === p.index) return true;
+  if (q.startsWith("#")) return false;
   const vault = snapshot.vaults.find(v => v.index === p.vaultIndex);
   const keys = new Set([p.multisig, p.creator, p.pdas.proposal, p.pdas.transaction, ...p.approved, ...p.rejected, ...p.cancelled]);
   if (vault) keys.add(vault.address);

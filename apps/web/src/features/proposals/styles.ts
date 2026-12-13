@@ -23,10 +23,14 @@ export const proposalsCss = String.raw`
 .pp{display:flex;flex-direction:column;min-width:0;padding-bottom:var(--spacing-5)}
 .pp-head{display:flex;align-items:center;justify-content:space-between;gap:var(--spacing-2)}
 .pp-head>div{display:grid;gap:var(--spacing-1)}
+.pp-head .pp-head-actions{display:flex;align-items:center;gap:var(--spacing-2)}
 .pp-search-toggle{flex:none;cursor:pointer;min-height:44px;padding:0 var(--spacing-3);color:var(--color-you-text);background:var(--color-you-wash);border:0;border-radius:var(--radius-pill)}
 .pp-search:not([hidden]){display:grid;gap:var(--spacing-1);margin-top:var(--spacing-3);color:var(--color-text-secondary)}
 .pp-search input{box-sizing:border-box;width:100%;max-width:36rem;min-height:48px;padding:var(--spacing-2) var(--spacing-3);background:var(--color-surface-field);color:var(--color-text-primary);border:var(--stroke-hairline) solid var(--color-line-emphasis);border-radius:var(--radius-segment)}
-.pp-search input:focus-visible,.pp-search-toggle:focus-visible,.pp-filters select:focus-visible{outline:var(--stroke-focus) solid var(--color-focus);outline-offset:2px}
+.pp-jump{display:flex;align-items:center;flex-wrap:wrap;gap:var(--spacing-1) var(--spacing-3);padding-top:var(--spacing-1)}
+.pp-jump a{box-sizing:border-box;display:flex;align-items:center;min-height:44px;max-width:100%;overflow-wrap:anywhere;color:var(--color-you-text);background:var(--color-you-wash);padding:var(--spacing-2) var(--spacing-3);border-radius:var(--radius-segment);text-decoration:none}
+.pp-jump a:hover{text-decoration:underline}
+.pp-search input:focus-visible,.pp-jump a:focus-visible,.pp-search-toggle:focus-visible,.pp-filters select:focus-visible{outline:var(--stroke-focus) solid var(--color-focus);outline-offset:2px}
 .pp-head h1{margin:0;color:var(--color-text-primary)}
 .pp-sub{margin:0;color:var(--color-text-secondary)}
 .pp-tabrow{display:flex;align-items:center;flex-wrap:wrap;gap:var(--spacing-3);margin-top:var(--spacing-3)}

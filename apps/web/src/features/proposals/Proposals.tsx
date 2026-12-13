@@ -8,7 +8,7 @@ import "@opensquadron/ui-tokens/tokens.css";
 import { U64Schema } from "@opensquadron/contracts";
 import type { ProposalView } from "@opensquadron/contracts";
 import { Button, EmptyState, Glyph, KitStyles, Tabs } from "@opensquadron/ui-web";
-import { ReadErrorText, isAddress, navigate, readFailure, useLocation, useParams, useSettings } from "../../app/index.ts";
+import { ReadErrorText, goBack, isAddress, navigate, readFailure, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { useProposalHistory, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { firstPageFailure, HistoryControls } from "./HistoryControls.tsx";
@@ -17,7 +17,7 @@ import { ProposalDetail } from "./Detail.tsx";
 import { useMedia, useNow, useViewer } from "./hooks.ts";
 import { byIndexDesc, classifyProposalListReads, dayHeader, detailHref, inTab, isWatchOnly, kindWord, needsYou, proposalsHref, TABS, voters } from "./model.ts";
 import type { Tab, Viewer } from "./model.ts";
-import { CLEAR, filteredHref, matchesFilters, matchesSearch, readFilters, stageOptions } from "./inbox.ts";
+import { CLEAR, filteredHref, matchesFilters, matchesSearch, proposalNumber, readFilters, stageOptions } from "./inbox.ts";
 import type { Filters } from "./inbox.ts";
 import { ProposalStrip, StripSkeleton } from "./Strip.tsx";
 import { DESK, ProposalsStyles, WIDE } from "./styles.ts";
@@ -25,16 +25,8 @@ import { W } from "./words.ts";
 
 const TAB_WORD: Record<Tab, string> = { needs: W.needs, active: W.active, history: W.history };
 
-/** Plain clicks on a strip link change pages without a reload; modified clicks open as links do. */
-function followStripLinks(e: MouseEvent<HTMLElement>): void {
-  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
-  const a = (e.target as HTMLElement).closest("a");
-  if (!a || !a.classList.contains("os-strip")) return;
-  const url = new URL(a.href, window.location.href);
-  if (url.origin !== window.location.origin) return;
-  e.preventDefault();
-  navigate(url.pathname + url.search);
-}
+type ListPosition = { index: string; href: string; top: number; scroll: number; direct: boolean };
+const MAX_SEARCH = 160;
 
 function Empty({ tab, onActive, finished, onHistory }: { tab: Tab; onActive: () => void; finished: number; onHistory: () => void }) {
   if (tab === "needs") {
@@ -89,13 +81,14 @@ export function ProposalsScreen() {
         !isAddress(multisig) || !index || index === "0" || index.length > 20 || !U64Schema.safeParse(index).success
           ? <p role="alert">This link is missing a valid squadron or proposal number.</p>
           : <ProposalDetail key={multisig + ":" + index} multisig={multisig} index={index}
-              viewer={{ key: null, canSign: false }} walletName={null} listHref={proposalsHref(multisig)} showBack={false} readOnly />}
+              viewer={{ key: null, canSign: false }} walletName={null} readOnly />}
     </div>;
   }
-  return <Inbox key={JSON.stringify([multisig, viewer.key, viewer.canSign])} multisig={multisig} index={params.index} viewer={viewer} />;
+  return <Inbox key={JSON.stringify([settings.network, multisig, viewer.key, viewer.canSign])}
+    network={settings.network === "devnet" ? "Devnet" : "Mainnet"} multisig={multisig} index={params.index} viewer={viewer} />;
 }
 
-function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; viewer: Viewer & { walletName: string | null } }) {
+function Inbox({ network, multisig, index, viewer }: { network: string; multisig: string; index?: string; viewer: Viewer & { walletName: string | null } }) {
   const { search } = useLocation();
   const watch = isWatchOnly(viewer);
   const wide = useMedia(WIDE);
@@ -103,7 +96,11 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
   const squad = useSquadron({ multisig });
   const list = useProposalHistory({ multisig });
   const [query, setQuery] = useState<string | null>(null);
+  const [pasteError, setPasteError] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const direct = useRef<HTMLAnchorElement>(null);
+  const column = useRef<HTMLDivElement>(null);
+  const origin = useRef<ListPosition | null>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const lastIndex = useRef(index);
   const returnControl = useRef<HTMLElement | null>(null);
@@ -121,7 +118,8 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
   }, undefined);
   const now = useNow(30_000, nextUnlock);
   const term = query?.trim() ?? "";
-  const results = useMemo(() => !snapshot || !term ? proposals : proposals?.filter(p => matchesSearch(p, snapshot, term)), [proposals, snapshot, term]);
+  const exact = proposalNumber(term);
+  const results = useMemo(() => !snapshot || !term ? proposals : proposals?.filter(p => matchesSearch(p, snapshot, term, exact ?? null)), [proposals, snapshot, term, exact]);
 
   const byTab = useMemo(() => {
     const out: Record<Tab, ProposalView[]> = { needs: [], active: [], history: [] };
@@ -134,11 +132,30 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
   const filtering = tab !== "needs";
   const activeFilters = vault !== "all" || kind !== "all" || stage !== "all";
   const shown = byTab[tab].filter(p => snapshot && matchesFilters(p, snapshot, viewer, now, filters));
+  const outside = exact && !shown.some(p => p.index === exact) && isAddress(multisig) ? exact : undefined;
   const kinds = [...new Set((proposals ?? []).map(kindWord))];
   if (kind !== "all" && !kinds.some(k => k === kind)) kinds.push(kind as ReturnType<typeof kindWord>);
-  const selected = index ?? (wide && !term ? shown[0]?.index : undefined);
+  const selected = index ?? (wide && !term && !pasteError ? shown[0]?.index : undefined);
   const pushed = index !== undefined && !wide;
   const listHref = filteredHref(proposalsHref(multisig, tab), filters);
+  // Use the same exact route as a loaded strip. Leave modified clicks to the browser.
+  const openDetail = (e: MouseEvent<HTMLElement>) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+    const a = (e.target as Element).closest("a");
+    if (!a || (a !== direct.current && !a.classList.contains("os-strip"))) return;
+    const number = proposalNumber(a.pathname.split("/").pop() ?? "");
+    if (!number) return;
+    const href = filteredHref(detailHref(multisig, number, tab), filters);
+    if (a.origin !== window.location.origin || a.pathname + a.search !== href) return;
+    e.preventDefault();
+    origin.current = { index: number, href: listHref, top: window.scrollY, scroll: column.current?.scrollTop ?? 0, direct: a === direct.current };
+    navigate(href);
+  };
+  const backToList = () => {
+    const from = origin.current;
+    if (from && from.index === index && from.href === listHref) goBack(listHref);
+    else navigate(listHref, { replace: true });
+  };
   const filterTo = (href: string) => {
     if (index !== undefined && document.activeElement instanceof HTMLElement) returnControl.current = document.activeElement;
     navigate(href, { replace: true });
@@ -146,23 +163,38 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
   const setTab = (t: Tab) => filterTo(proposalsHref(multisig, t));
   const changeFilters = (f: Partial<Filters>) => filterTo(filteredHref(proposalsHref(multisig, tab), { ...filters, ...f }));
   const searchOpen = query !== null;
+  const changeSearch = (value: string, rejected = false) => {
+    setPasteError(rejected);
+    setQuery(value);
+    if (index !== undefined) filterTo(listHref);
+  };
   const clearSearch = () => {
+    setPasteError(false);
     setQuery(null);
     requestAnimationFrame(() => toggle.current?.focus());
   };
 
-  // The shell focuses the new page on navigation. Restore the actual strip after Back
-  // (including browser Back), even when it had been below the phone's fold.
+  // After the shell focuses the new page, restore either the exact lookup or a loaded
+  // strip, including the desktop column scroll. Keep all of this in memory only.
   useEffect(() => {
     const previous = lastIndex.current;
     lastIndex.current = index;
     if (index !== undefined || !previous || !/^\d+$/.test(previous)) return;
     const row = document.querySelector<HTMLElement>(`[data-testid="s09-row-${previous}"]`);
-    const target = returnControl.current?.isConnected ? returnControl.current : (row ?? toggle.current);
+    const from = origin.current;
+    const control = returnControl.current?.isConnected ? returnControl.current : null;
+    const saved = !control && from?.index === previous && from.href === listHref ? from : null;
+    const original = saved?.direct ? direct.current : row;
     returnControl.current = null;
-    const frame = requestAnimationFrame(() => target?.focus());
+    const frame = requestAnimationFrame(() => {
+      if (saved && original?.isConnected) {
+        if (column.current) column.current.scrollTop = saved.scroll;
+        window.scrollTo({ top: saved.top, behavior: "instant" });
+        original.focus({ preventScroll: true });
+      } else (control ?? row ?? toggle.current)?.focus();
+    });
     return () => cancelAnimationFrame(frame);
-  }, [index]);
+  }, [index, listHref]);
 
   const refreshList = () => list.refetch({ cancelRefetch: false });
   const retry = () => void Promise.all([squad.refetch(), refreshList()]);
@@ -189,8 +221,8 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
   const selectedRow = selected === undefined ? undefined : proposals?.find(row => row.index === selected);
   const detail = selected !== undefined ? (
     <div className="pp-detail">
-      <ProposalDetail key={selected} multisig={multisig} index={selected} viewer={viewer} walletName={viewer.walletName} listHref={listHref}
-        showBack={!wide} listRow={selectedRow} refreshList={refreshList} />
+      <ProposalDetail key={selected} multisig={multisig} index={selected} viewer={viewer} walletName={viewer.walletName}
+        onBack={wide ? undefined : backToList} listRow={selectedRow} refreshList={refreshList} />
     </div>
   ) : null;
 
@@ -224,28 +256,59 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
           <h1 className="os-t-title">{W.proposals}</h1>
           {desk && snapshot ? <p className="pp-sub os-t-body">{W.threshold(snapshot.threshold, voters(snapshot).length)}</p> : null}
         </div>
-        <button type="button" className="pp-search-toggle os-t-label" ref={toggle} aria-expanded={searchOpen} aria-controls="proposal-search"
-          onClick={() => {
-            if (searchOpen) clearSearch();
-            else { setQuery(""); requestAnimationFrame(() => input.current?.focus()); }
-          }}>
-          {searchOpen ? "Close search" : "Search"}
-        </button>
+        <div className="pp-head-actions">
+          {wide && index !== undefined && <Button tone="secondary" small onClick={backToList}>{W.back}</Button>}
+          <button type="button" className="pp-search-toggle os-t-label" ref={toggle} aria-expanded={searchOpen} aria-controls="proposal-search"
+            onClick={() => {
+              if (searchOpen) clearSearch();
+              else { setQuery(""); requestAnimationFrame(() => input.current?.focus()); }
+            }}>
+            {searchOpen ? "Close search" : "Search"}
+          </button>
+        </div>
       </div>
       <div id="proposal-search" className="pp-search" role="search" hidden={!searchOpen}>
-        <input className="os-t-body" type="search" ref={input} value={query ?? ""} maxLength={160} aria-label="Search proposals"
+        <input className="os-t-body" type="search" ref={input} value={query ?? ""} maxLength={MAX_SEARCH} aria-label="Search proposals"
           placeholder="Number, address, memo, token or amount" autoComplete="off" spellCheck={false} autoCapitalize="none" autoCorrect="off"
           onKeyDown={e => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === "Escape") { e.preventDefault(); clearSearch(); }
-            if (e.key === "Enter") document.querySelector<HTMLElement>(".pp-groups .os-strip")?.focus();
+            if (e.key === "Enter") {
+              e.preventDefault();
+              const row = exact && document.querySelector<HTMLElement>(`[data-testid="s09-row-${exact}"]`);
+              (row || direct.current || document.querySelector<HTMLElement>(".pp-groups .os-strip"))?.focus();
+            }
           }}
-          onChange={e => {
-            setQuery(e.target.value);
-            if (index !== undefined) filterTo(listHref);
-          }} />
+          onPaste={e => {
+            // A single-line input silently joins pasted lines and clips long text.
+            // Neither transformation may turn an invalid number into a direct route.
+            const field = e.currentTarget;
+            const text = e.clipboardData.getData("text/plain");
+            const value = field.value.slice(0, field.selectionStart ?? 0) + text + field.value.slice(field.selectionEnd ?? 0);
+            if (value.length > MAX_SEARCH || /[\r\n]/.test(value.trim())) {
+              e.preventDefault();
+              changeSearch("", true);
+            }
+          }}
+          onChange={e => changeSearch(e.target.value)} />
         <span className="os-t-caption" role="status">
-          {term ? `${shown.length}${partial(tab) ? " loaded" : ""} in ${TAB_WORD[tab]} · ` : ""}Search stays on this device
+          {pasteError ? `Paste one line of up to ${MAX_SEARCH} characters.` :
+            <>{term && !loading ? `${shown.length}${partial(tab) ? " loaded" : ""} in ${TAB_WORD[tab]} · ` : ""}Search stays on this device</>}
         </span>
+        {outside && outside !== index && (
+          <div className="pp-jump">
+            <a className="os-t-label" data-testid="s09-direct" ref={direct} aria-describedby="proposal-number-note"
+              href={filteredHref(detailHref(multisig, outside, tab), filters)} onClick={openDetail}>
+              Open proposal #{outside}
+            </a>
+            <span id="proposal-number-note" className="os-t-caption">
+              {network} · {proposals?.some(p => p.index === outside) ? "Outside this view. Your filters stay in place." :
+                snapshot && BigInt(outside) > BigInt(snapshot.transactionIndex)
+                  ? `Last read through #${snapshot.transactionIndex}. Check for a newer proposal.`
+                  : "Check this number separately from the loaded list."}
+            </span>
+          </div>
+        )}
       </div>
       <div className="pp-tabrow">
         <Tabs
@@ -288,7 +351,7 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
         ) : null}
       </div>
       <div className={`pp-board ${index === undefined ? "pp-board--list" : "pp-board--detail"}`}>
-        <div className="pp-list-col">
+        <div className="pp-list-col" ref={column}>
           {failed ? (
             <div className="pp-note" role="alert" data-testid="s09-error">
               <Glyph name="bang" />
@@ -304,7 +367,8 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
               <EmptyState title={partial(tab) ? "No matches in the loaded proposals" : `No matches in ${TAB_WORD[tab]}`} action={
                 <Button tone="secondary" small onClick={() => { changeFilters(CLEAR); clearSearch(); }}>Clear filters</Button>
               } testId="s09-no-matches">
-                {term ? "Try another tab or search by # and the proposal number." : "Choose a different status, vault or action."}
+                {outside ? "Try another tab or change your search." :
+                  term ? "Try another tab or search by # and the proposal number." : "Choose a different status, vault or action."}
               </EmptyState>
             </div>
           ) : shown.length === 0 && partial(tab) ? (
@@ -316,7 +380,7 @@ function Inbox({ multisig, index, viewer }: { multisig: string; index?: string; 
           ) : shown.length === 0 ? (
             <Empty tab={tab} onActive={() => setTab("active")} finished={byTab.history.length} onHistory={() => setTab("history")} />
           ) : (
-            <div className="pp-groups" onClick={followStripLinks}>
+            <div className="pp-groups" onClick={openDetail}>
               {groups.map((g, gi) => (
                 <div key={g.head ?? gi} className="pp-group" role={g.head ? "group" : undefined} aria-label={g.head}>
                   {g.head ? <h2 className="pp-day os-t-placard">{g.head}</h2> : null}
