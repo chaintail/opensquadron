@@ -169,7 +169,7 @@ A-18: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/agents/** ap
 A-19: apps/android/dappstore/config.yaml apps/android/dappstore/assets/**
 A-20: apps/android/chaincore/decode/phoenix/**
 A-24: apps/android/integration/cut23/**
-I-00: apps/ios/ChainCore/Package.swift apps/ios/ChainCore/Tests/Support/** apps/ios/ci/test.sh ops/dev-mac/**
+I-00: apps/ios/ChainCore/Package.swift apps/ios/ChainCore/Tests/Support/** apps/ios/ci/test.sh ops/dev-mac/** .github/workflows/ios.yml
 I-01: apps/ios/project.yml apps/ios/App/Shell/** apps/ios/App/Kit/** apps/ios/README.md
 I-10: apps/ios/ChainCore/Sources/Model/**
 I-02: apps/ios/ChainCore/Sources/Rpc/** apps/ios/ChainCore/Sources/Accounts/** apps/ios/ChainCore/Sources/Tx/** apps/ios/ChainCore/Sources/Core/**
@@ -181,7 +181,7 @@ I-07: apps/ios/ci/release/**
 I-08: apps/ios/App/Push/**
 I-09: apps/ios/integration/**
 QA-01: apps/web/e2e/** .github/workflows/web-e2e.yml
-QA-02: tools/proof/diff/** proof/diff/android.json
+QA-02: tools/proof/diff/** proof/diff/android.json .github/workflows/parity.yml
 QA-02b: tools/proof/diff-swift/** proof/diff/ios.json
 QA-03a: docs/security-review/core.md docs/security-review/web-sign-followup.md
 QA-03b: docs/security-review/android.md

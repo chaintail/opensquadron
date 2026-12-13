@@ -1,0 +1,240 @@
+# iOS ChainCore and simulator app CI on GitHub-hosted macOS runners.
+#
+# Runs Swift ChainCore unit/vector/differential tests, DApp wallet bridge tests,
+# iOS shell registry and brand-asset checks, and generates + tests OpenSquadron
+# on an available iOS Simulator runtime via xcodegen and xcodebuild.
+#
+# Runners: GitHub-hosted macos-latest only; public repository.
+# Secrets: none.
+name: ios
+
+on:
+  push:
+    branches: [main, "release/**"]
+    paths:
+      - "apps/ios/**"
+      - "packages/vectors/out/**"
+      - "packages/contracts/fixtures/**"
+      - "packages/contracts/schema/**"
+      - "packages/ui-tokens/out/**"
+      - "packages/ui-tokens/fonts/**"
+      - "packages/ui-tokens/brand/**"
+      - "packages/decode/src/words/wording.json"
+      - "docs/decisions/owner.json"
+      - ".github/workflows/ios.yml"
+  pull_request:
+    paths:
+      - "apps/ios/**"
+      - "packages/vectors/out/**"
+      - "packages/contracts/fixtures/**"
+      - "packages/contracts/schema/**"
+      - "packages/ui-tokens/out/**"
+      - "packages/ui-tokens/fonts/**"
+      - "packages/ui-tokens/brand/**"
+      - "packages/decode/src/words/wording.json"
+      - "docs/decisions/owner.json"
+      - ".github/workflows/ios.yml"
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && github.event_name != 'merge_group' }}
+
+jobs:
+  chaincore:
+    name: ChainCore and shell checks
+    # GitHub-hosted: the repository is public, so fork pull requests must not reach a self-hosted runner.
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Preflight iOS ChainCore layout and vector inputs
+        run: python3 apps/ios/ChainCore/Tests/Support/check.py preflight
+
+      - name: Run Swift ChainCore tests
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/chaincore"
+          set +e
+          CHAINCORE_TEST_OUTPUT="$out" apps/ios/ci/test.sh
+          rc=$?
+          set -e
+          if [ -f "$out/swift.log" ]; then
+            grep -E '^QA02B-SWIFT-DIFF |Executed [0-9]+ tests?' "$out/swift.log" || true
+            if [ "$rc" -ne 0 ]; then
+              cat "$out/swift.log"
+            fi
+          fi
+          exit "$rc"
+
+      - name: Run DApp browser wallet bridge tests
+        run: node --test apps/ios/App/Features/DApps/Tests/wallet.test.mjs
+
+      - name: Check iOS shell registry and brand assets
+        run: |
+          python3 apps/ios/App/Shell/Scripts/registry.py generate
+          python3 apps/ios/App/Shell/Scripts/registry.py check
+          git diff --exit-code -- apps/ios/App/Shell/Assets.xcassets
+
+      - name: Upload Swift ChainCore logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-chaincore-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/chaincore/swift.log
+            ${{ runner.temp }}/chaincore/swift.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  app-simulator:
+    name: iOS app simulator tests
+    # GitHub-hosted: the repository is public, so fork pull requests must not reach a self-hosted runner.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Ensure xcodegen is installed
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: apps/ios
+        run: |
+          xcodegen generate --spec project.yml
+          python3 App/Shell/Scripts/registry.py check
+
+      - name: Select available iOS Simulator
+        id: sim
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          def run_json(*cmd):
+              out = subprocess.check_output(cmd, text=True)
+              return json.loads(out)
+
+          def version_key(ver):
+              parts = []
+              for p in str(ver).split("."):
+                  try:
+                      parts.append(int(p))
+                  except ValueError:
+                      parts.append(0)
+              return tuple(parts)
+
+          runtimes_data = run_json("xcrun", "simctl", "list", "runtimes", "available", "-j")
+          ios_runtimes = [
+              r for r in runtimes_data.get("runtimes", [])
+              if r.get("isAvailable") and ".iOS-" in r.get("identifier", "")
+          ]
+          ios_runtimes.sort(key=lambda r: version_key(r.get("version", "0")), reverse=True)
+          if not ios_runtimes:
+              sys.exit("No available iOS Simulator runtime found")
+
+          devices_data = run_json("xcrun", "simctl", "list", "devices", "available", "-j")
+          devices_by_runtime = devices_data.get("devices", {})
+
+          chosen = None
+          chosen_runtime = None
+          for rt in ios_runtimes:
+              rt_id = rt["identifier"]
+              iphones = [
+                  d for d in devices_by_runtime.get(rt_id, [])
+                  if d.get("isAvailable") and "iPhone" in d.get("name", "")
+              ]
+              if iphones:
+                  iphones.sort(
+                      key=lambda d: (
+                          "SE" not in d["name"] and "mini" not in d["name"],
+                          d["name"],
+                      ),
+                      reverse=True,
+                  )
+                  chosen = iphones[0]
+                  chosen_runtime = rt
+                  break
+
+          if chosen is None:
+              rt = ios_runtimes[0]
+              types_data = run_json("xcrun", "simctl", "list", "devicetypes", "-j")
+              iphone_types = [
+                  t for t in types_data.get("devicetypes", [])
+                  if "iPhone" in t.get("name", "")
+              ]
+              if not iphone_types:
+                  sys.exit("No iPhone simulator device type available")
+              dtype = iphone_types[-1]["identifier"]
+              udid = subprocess.check_output(
+                  ["xcrun", "simctl", "create", "OpenSquadron-Sim", dtype, rt["identifier"]],
+                  text=True,
+              ).strip()
+              chosen = {"udid": udid, "name": "OpenSquadron-Sim"}
+              chosen_runtime = rt
+
+          print(f"Selected simulator: {chosen['name']} ({chosen['udid']}) on iOS {chosen_runtime.get('version')}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"udid={chosen['udid']}\n")
+              out.write(f"name={chosen['name']}\n")
+              out.write(f"ios_version={chosen_runtime.get('version', '')}\n")
+          PY
+
+      - name: Build and run OpenSquadronTests on iOS Simulator
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          result="${RUNNER_TEMP}/OpenSquadron.xcresult"
+          xcodebuild \
+            -project apps/ios/OpenSquadron.xcodeproj \
+            -scheme OpenSquadron \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -destination-timeout 120 \
+            -derivedDataPath "${RUNNER_TEMP}/ios-derived" \
+            -clonedSourcePackagesDirPath "${RUNNER_TEMP}/ios-packages" \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -maximum-test-execution-time-allowance 180 \
+            -resultBundlePath "$result" \
+            CODE_SIGNING_ALLOWED=NO \
+            test
+          if [ -d "$result" ] && xcrun xcresulttool get test-results summary --path "$result" > "${RUNNER_TEMP}/test-summary.json" 2>/dev/null; then
+            python3 - "${RUNNER_TEMP}/test-summary.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as f:
+              data = json.load(f)
+          passed = int(data.get("passedTests", 0))
+          failed = int(data.get("failedTests", 0))
+          skipped = int(data.get("skippedTests", 0))
+          total = int(data.get("totalTestCount", 0))
+          print(f"OpenSquadronTests summary: passed={passed} failed={failed} skipped={skipped} total={total} result={data.get('result')}")
+          if data.get("result") != "Passed" or failed != 0 or passed < 1:
+              sys.exit(1)
+          PY
+          fi
+
+      - name: Upload xcresult bundle on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-xcresult-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/OpenSquadron.xcresult
+          if-no-files-found: ignore
+          retention-days: 14
