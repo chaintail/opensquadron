@@ -84,7 +84,7 @@ class ActivityHistoryTest {
                 }
                 "getTransaction" -> {
                     assertEquals(JsonPrimitive(row.signature), params.first())
-                    assertEquals(JsonPrimitive(0), params.last().jsonObject["maxSupportedTransactionVersion"])
+                    assertEquals(JsonPrimitive(1), params.last().jsonObject["maxSupportedTransactionVersion"])
                     assertEquals(JsonPrimitive("json"), params.last().jsonObject["encoding"])
                     h.tx(target)
                 }

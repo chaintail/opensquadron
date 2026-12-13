@@ -104,6 +104,18 @@ internal fun ActivityDetailScreen(
                                 if (!detail.tokenBalances) Note("Token balance records are unavailable.")
                             }
                         }
+                        detail.config?.let { config ->
+                            item {
+                                Panel {
+                                    Heading("${detail.version.label} · Signed transaction settings")
+                                    Note("Priority fee · ${config.priorityFee ?: 0} lamports total")
+                                    Note("Compute limit · ${config.computeUnitLimit ?: 0L} units")
+                                    Note("Account data limit · ${config.loadedAccountsDataSizeLimit ?: 0L} bytes")
+                                    Note("Heap · ${config.heapSize ?: 32_768L} bytes")
+                                    Note("The total fee already includes any priority fee.")
+                                }
+                            }
+                        }
                         val changes = detail.changes.filter { it.before != it.after }
                             .sortedByDescending { it.account == entry.address }
                         if (changes.isNotEmpty()) item { Heading("Balance changes") }

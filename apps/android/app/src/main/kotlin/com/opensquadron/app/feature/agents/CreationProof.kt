@@ -1,10 +1,13 @@
 package com.opensquadron.app.feature.agents
 
+import com.opensquadron.app.feature.activity.FinalizedV1
+import com.opensquadron.app.feature.activity.HistoryVersion
 import com.opensquadron.app.feature.proposals.ProposalTarget
 import com.opensquadron.app.feature.proposals.hasPair
 import com.opensquadron.app.feature.sign.VerifiedProposalSnapshot
 import com.opensquadron.app.wallet.Ed25519
 import com.opensquadron.app.wallet.TransactionWire
+import com.opensquadron.app.wallet.TxVersion
 import java.util.Base64
 import kotlinx.serialization.json.*
 import opensquadron.chaincore.model.*
@@ -16,18 +19,26 @@ import opensquadron.chaincore.tx.wire.SquadsPda
 import opensquadron.chaincore.tx.wire.TransactionInstruction
 
 internal data class ProvenProposal(val target: ProposalTarget, val payloadHash: String, val signature: Sig, val slot: Long)
-internal data class FinalizedCreation(val slot: Long, val wire: String)
+internal data class FinalizedCreation(val slot: Long, val wire: String, val version: HistoryVersion)
 
 internal fun finalizedCreation(result: JsonElement): FinalizedCreation {
     val json = result.jsonObject
-    require(json.getValue("meta").jsonObject.getValue("err") == JsonNull)
+    val version = HistoryVersion.fromResult(json)
+    require("transactionConfig" !in json)
+    val meta = json.getValue("meta").jsonObject
+    require(meta.getValue("err") == JsonNull)
+    // Attribution supports only an inline outer account list, even on v0.
+    meta["loadedAddresses"]?.takeUnless { it == JsonNull }?.jsonObject?.let {
+        require(it.getValue("writable").jsonArray.isEmpty() && it.getValue("readonly").jsonArray.isEmpty())
+    }
     val slot = json.getValue("slot").jsonPrimitive
     require(!slot.isString && slot.long in 1..9_007_199_254_740_991L)
     val transaction = json.getValue("transaction").jsonArray
     require(transaction.size == 2 && transaction.last() == JsonPrimitive("base64"))
     val encoded = transaction.first().jsonPrimitive
-    require(encoded.isString && encoded.content.length in 1..1644)
-    return FinalizedCreation(slot.long, encoded.content)
+    val max = if (version == HistoryVersion.V1) 5464 else 1644
+    require(encoded.isString && encoded.content.length in 1..max)
+    return FinalizedCreation(slot.long, encoded.content, version)
 }
 
 private data class Step(val program: String, val keys: List<String>, val data: ByteArray) {
@@ -67,14 +78,50 @@ private class CreationPacket(private val raw: ByteArray) {
         }
         if (v0) require(compact() == 0)
         require(cursor == raw.size)
-        val budgets = steps.dropLast(2)
-        require(budgets.all {
-            it.program == "ComputeBudget111111111111111111111111111111" && it.keys.isEmpty() &&
-                (it.data.size == 5 && it.data.first().toInt() == 2 || it.data.size == 9 && it.data.first().toInt() == 3)
-        })
-        require(budgets.distinctBy { it.data.first() }.size == budgets.size)
-        return steps.takeLast(2)
+        return creationSteps(steps)
     }
+}
+
+private fun creationSteps(steps: List<Step>): List<Step> {
+    require(steps.size in 2..4)
+    val budgets = steps.dropLast(2)
+    require(budgets.all {
+        it.program == "ComputeBudget111111111111111111111111111111" && it.keys.isEmpty() &&
+            (it.data.size == 5 && it.data.first().toInt() == 2 || it.data.size == 9 && it.data.first().toInt() == 3)
+    })
+    require(budgets.distinctBy { it.data.first() }.size == budgets.size)
+    return steps.takeLast(2)
+}
+
+private fun FinalizedCreation.verifiedSteps(agent: Agent, claim: ProposalClaim): List<Step> {
+    val packet = Base64.getDecoder().decode(wire)
+    require(Base64.getEncoder().encodeToString(packet) == wire)
+    if (version == HistoryVersion.V1) {
+        val transaction = FinalizedV1.read(packet)
+        require(transaction.signatures.single() == claim.signature.value && transaction.keys.first() == agent.key.value)
+        val firstReadonly = transaction.keys.size - transaction.readonlyUnsigned
+        val steps = transaction.steps.map { instruction ->
+            require(instruction.program >= firstReadonly && instruction.accounts.size <= 7)
+            Step(transaction.keys[instruction.program], instruction.accounts.map { transaction.keys[it] }, instruction.data)
+        }
+        // ComputeBudget setters in a v1 envelope are signed no-ops. The parser consumes the
+        // exact config mask and values before looking at instructions, never inferring a budget.
+        val creation = creationSteps(steps)
+        val used = steps.flatMap { it.keys + it.program }.toSet()
+        val writable = setOf(agent.key.value, agent.multisig.value,
+            SquadsPda.transaction(agent.multisig.value, claim.index.value).pubkey,
+            SquadsPda.proposal(agent.multisig.value, claim.index.value).pubkey) +
+            listOfNotNull(creation.first().keys.getOrNull(5))
+        require(transaction.keys.toSet() == used && transaction.keys.take(firstReadonly).toSet() == writable)
+        return creation
+    }
+    require(packet.size in 1..1232)
+    val parsed = requireNotNull(TransactionWire.parse(packet))
+    require(parsed.version == if (version == HistoryVersion.Legacy) TxVersion.Legacy else TxVersion.V0)
+    val signature = parsed.signatures.single()
+    require(Base58.encode(signature) == claim.signature.value && Base58.encode(parsed.feePayer) == agent.key.value &&
+        Ed25519.verify(parsed.feePayer, parsed.message, signature))
+    return CreationPacket(parsed.message).steps()
 }
 
 /** A buffered final creation carries a six-zero placeholder. The full stored bytes are checked separately. */
@@ -123,13 +170,7 @@ internal fun proveCreation(
     require(proposal.pdas.proposal.value == SquadsPda.proposal(agent.multisig.value, claim.index.value).pubkey &&
         proposal.pdas.transaction.value == SquadsPda.transaction(agent.multisig.value, claim.index.value).pubkey)
 
-    val packet = Base64.getDecoder().decode(a.wire)
-    require(packet.size in 1..1232 && Base64.getEncoder().encodeToString(packet) == a.wire)
-    val wire = requireNotNull(TransactionWire.parse(packet))
-    val signature = wire.signatures.single()
-    require(Base58.encode(signature) == claim.signature.value && Base58.encode(wire.feePayer) == agent.key.value &&
-        Ed25519.verify(wire.feePayer, wire.message, signature))
-    val (create, propose) = CreationPacket(wire.message).steps()
+    val (create, propose) = a.verifiedSteps(agent, claim)
     val expected = expectedCreation(plan, agent, claim.index, snapshot)
     val payload = snapshot.payload
     require(payload.isNotEmpty() && expected.data.size >= 14 + payload.size)

@@ -25,7 +25,22 @@ internal data class HistoryDetail(
     val operations: List<String>,
     val changes: List<HistoryChange>,
     val tokenBalances: Boolean,
+    val version: HistoryVersion = HistoryVersion.Legacy,
+    val config: V1Config? = null,
 )
+
+internal enum class HistoryVersion(val label: String) {
+    Legacy("Legacy"), V0("v0"), V1("v1");
+
+    companion object {
+        fun fromResult(result: JsonObject): HistoryVersion = when (result["version"]) {
+            JsonPrimitive("legacy") -> Legacy
+            JsonPrimitive(0) -> V0
+            JsonPrimitive(1) -> V1
+            else -> throw IllegalArgumentException("Missing or unsupported transaction version")
+        }
+    }
+}
 
 internal data class HistoryPage(val entries: List<HistoryEntry>, val partial: Boolean, val next: String?)
 
@@ -150,12 +165,17 @@ private fun JsonObject.resolveKeys(meta: JsonObject, required: Int): List<String
     return keys
 }
 
-private fun parseDetail(item: HistoryEntry, result: JsonObject): HistoryDetail {
+private fun parseDetail(
+    item: HistoryEntry, result: JsonObject, version: HistoryVersion, v1: FinalizedV1?,
+): HistoryDetail {
     require(result.slot() == item.slot && result.timestamp() == item.at)
-    val version = result["version"]
-    require(version == null || version == JsonPrimitive("legacy") || version == JsonPrimitive(0))
     val transaction = result.getValue("transaction").jsonObject
     val message = transaction.getValue("message").jsonObject
+    require("transactionConfig" !in transaction && "transactionConfig" !in result)
+    if (version != HistoryVersion.V1) require("transactionConfig" !in message)
+    if (version != HistoryVersion.V0) {
+        require(message["addressTableLookups"]?.takeUnless { it == JsonNull }?.jsonArray.isNullOrEmpty())
+    }
     val signatures = transaction.getValue("signatures").jsonArray
     require(signatures.size in 1..19 && signatures.map { it.signature() }.first() == item.signature)
     require(message.getValue("header").jsonObject.getValue("numRequiredSignatures").small(19) == signatures.size)
@@ -164,6 +184,7 @@ private fun parseDetail(item: HistoryEntry, result: JsonObject): HistoryDetail {
     require(meta.errorValue() == item.error)
     val keys = message.resolveKeys(meta, signatures.size)
     require(item.address in keys)
+    if (v1 != null) require(keys == v1.keys && v1.signatures.first() == item.signature)
     val pre = meta.getValue("preBalances").jsonArray
     val post = meta.getValue("postBalances").jsonArray
     require(pre.size == keys.size && post.size == keys.size)
@@ -185,16 +206,22 @@ private fun parseDetail(item: HistoryEntry, result: JsonObject): HistoryDetail {
                 b?.amount ?: BigInteger.ZERO)
         }
     }
-    return HistoryDetail(item, meta.getValue("fee").integer(), keys,
-        message.operations(keys, item.address), changes, before != null && after != null)
+    val operations = if (v1 == null) message.operations(keys, item.address) else v1.steps.mapNotNull { step ->
+        if (keys[step.program] != SquadsPda.PROGRAM_ID || keys.indexOf(item.address) !in step.accounts) null
+        else operationWords[step.data.take(8)]
+    }
+    return HistoryDetail(item, meta.getValue("fee").integer(), keys, operations, changes,
+        before != null && after != null, version, v1?.config)
 }
 
 internal fun verifiedDetail(item: HistoryEntry, primary: JsonElement, secondary: JsonElement): HistoryDetail {
     if (primary == JsonNull || secondary == JsonNull) throw HistoryUnavailable()
     val left = primary.jsonObject
     val right = secondary.jsonObject
-    if (left["transaction"] != right["transaction"]) throw HistoryMismatch()
-    val detail = parseDetail(item, left)
-    if (detail != parseDetail(item, right)) throw HistoryMismatch()
+    if (left["version"] != right["version"] || left["transaction"] != right["transaction"]) throw HistoryMismatch()
+    val version = HistoryVersion.fromResult(left)
+    val v1 = if (version == HistoryVersion.V1) FinalizedV1.fromJson(left.getValue("transaction").jsonObject) else null
+    val detail = parseDetail(item, left, version, v1)
+    if (detail != parseDetail(item, right, version, v1)) throw HistoryMismatch()
     return detail
 }
