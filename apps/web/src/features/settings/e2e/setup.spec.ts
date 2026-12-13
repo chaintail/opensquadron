@@ -145,3 +145,40 @@ test("configured endpoints stay private and rate-limit recovery shares one expli
   await expect(sheet(page)).toBeHidden();
   await expect(page.getByRole("combobox", { name: "Network" })).toHaveValue("devnet");
 });
+
+test("refused browser access names the endpoint without showing server data or changing settings", async ({ page }) => {
+  const a = "https://a.example.com/private-key?token=secret";
+  const b = "https://b.example.org";
+  const original = storage({ network: "mainnet-beta", rpcPrimary: a, rpcSecondary: b });
+  await open(page, "/settings?help=rpc", {
+    storage: original,
+    rpc: { "a.example.com": { slot: 123 }, "b.example.org": { slot: 124 } },
+  });
+  let calls = 0;
+  let refuse = true;
+  await page.route("https://a.example.com/**", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    calls++;
+    return refuse ? route.fulfill({
+      status: 403, body: "Blocked origin. private-key?token=secret",
+      headers: { "access-control-allow-origin": "*" },
+    }) : route.fallback();
+  });
+  await expect(page.getByTestId("s02-help-rpc")).toContainText("Two providers set");
+  expect(calls).toBe(0);
+  await page.getByTestId("s02-help-test").click();
+  await expect(sheet(page)).toContainText("Endpoint 1 refused access");
+  await expect(sheet(page)).toContainText("browser requests");
+  await expect(page.getByTestId("s02-help-edit")).toHaveText("Edit endpoint 1");
+  await geometry(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("s02-rpc-result")).toContainText("Endpoint 1 refused access");
+  await page.getByTestId("s02-rpc-help").click();
+  expect(await page.getByTestId("s02").evaluate(el => el.outerHTML)).not.toMatch(/Blocked origin|private-key|secret/);
+  expect(calls).toBe(1);
+  refuse = false;
+  await page.getByTestId("s02-help-test").click();
+  await expect(sheet(page)).toContainText("Last test matched");
+  expect(calls).toBe(2);
+  expect(await page.evaluate(key => localStorage.getItem(key), settingsKey)).toBe(original[settingsKey]);
+});

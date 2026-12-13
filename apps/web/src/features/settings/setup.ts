@@ -80,7 +80,7 @@ export function serviceHelp(session: Pick<MemberSession, "state" | "reason">, pa
 
 export type EndpointNumber = 1 | 2;
 export type PairProbes = [Probe, Probe];
-type RpcHelp = Guidance & { edit?: EndpointNumber; limited?: boolean };
+type RpcHelp = Guidance & { edit?: EndpointNumber; limited?: boolean; denied?: boolean };
 
 export function rpcHelp(network: string, pair: PairResult, probes?: PairProbes): RpcHelp {
   if (!pair.ok) return {
@@ -93,6 +93,21 @@ export function rpcHelp(network: string, pair: PairResult, probes?: PairProbes):
     detail: `Test both ${network} providers with one public account. Before signing, the app checks the network and the accounts for your request again.`,
   };
   const [a, b] = probes;
+  const firstDenied = !a.ok && a.denied;
+  const secondDenied = !b.ok && b.denied;
+  if (firstDenied || secondDenied) {
+    const both = firstDenied && secondDenied;
+    const edit = firstDenied ? 1 : 2;
+    const other = firstDenied ? b : a;
+    const otherStatus = both || other.ok ? "" : `Endpoint ${firstDenied ? 2 : 1} ` +
+      (other.limited ? "is rate limited. Wait before testing again. " : "also failed. ");
+    return {
+      status: both ? "Both providers refused access" : `Endpoint ${edit} refused access`,
+      detail: otherStatus +
+        `Check your access settings or use a ${network} provider that accepts browser requests. Keep two independent providers.`,
+      ...(both ? {} : { edit }), denied: true,
+    };
+  }
   const firstLimited = !a.ok && a.limited;
   const secondLimited = !b.ok && b.limited;
   if (firstLimited || secondLimited) {

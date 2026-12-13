@@ -2,7 +2,7 @@
 export const PROBE_ACCOUNT = "SysvarRent111111111111111111111111111111111";
 export const SLOT_GAP = 150;
 
-export type Probe = { ok: true; ms: number; slot: number; data: string } | { ok: false; limited?: boolean };
+export type Probe = { ok: true; ms: number; slot: number; data: string } | { ok: false; limited?: boolean; denied?: boolean };
 export type Fetch = (url: string, init: RequestInit) => Promise<{ ok: boolean; status?: number; json(): Promise<unknown> }>;
 
 function validBytes(value: unknown): value is string {
@@ -29,6 +29,8 @@ export async function probeEndpoint(
       credentials: "omit",
       signal,
     });
+    signal.throwIfAborted();
+    if (response.status === 401 || response.status === 403) return { ok: false, denied: true };
     if (response.status === 429) return { ok: false, limited: true };
     if (!response.ok) return { ok: false };
     const body = await response.json() as {
