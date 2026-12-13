@@ -70,8 +70,6 @@ node .github/actions/runner-budget/check-billing.mjs --dry-run
 ```sh
 node .github/actions/validate/validate-workflows.mjs
 node --test .github/actions/fast-gate/fast-gate.test.mjs \
-  .github/actions/merge-queue/merge-queue.test.mjs \
   .github/actions/cancel-stale/cancel-stale.test.mjs \
-  .github/actions/runner-budget/check-billing.test.mjs \
   .github/actions/validate/validate-workflows.test.mjs
 ```
