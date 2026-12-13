@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +37,23 @@ private fun rememberLabels(store: ActivityLabels): Map<String, String>? {
     return remember(store, revision) { runCatching { store.list() }.getOrNull() }
 }
 
+// Capture the selection itself in each button. A local function reference can compare
+// equal to the previous one even after the rows or their permissions have changed.
+private class ExportOptions(
+    val available: Boolean,
+    private val submit: ExportOptions.(LedgerFormat, Boolean) -> Unit,
+) {
+    var include by mutableStateOf(false)
+    @Volatile var current = true
+
+    fun save(format: LedgerFormat) {
+        if (!current) return
+        val named = available && include
+        include = false
+        submit(format, named)
+    }
+}
+
 @Composable
 internal fun ActivityBody(
     feed: ActivityFeed, member: Address?, contacts: List<Contact>, store: ActivityLabels, export: ActivityExport,
@@ -52,6 +70,27 @@ internal fun ActivityBody(
         filters.apply(window.rows, contacts, labels.orEmpty())
     }
     val active = feed.selected?.let { selected -> window.rows.firstOrNull { it.key == selected } }
+    val generation = feed.generation
+    val filter = filters
+    val options = remember(feed, generation, window, feed.loading, member, contacts, labels, store, filter, ledger, active, export) {
+        val available = display.any {
+            it.label != null || it.sourceName != null || it.recipientName != null || it.creatorName != null
+        }
+        ExportOptions(available) { format, named ->
+            export.launch(LedgerExport(scope, display, format, window.coverage(), named,
+                sameReport = {
+                    current && ledger && feed.selected == null && !feed.loading &&
+                        feed.generation == generation && feed.window === window && filters == filter
+                },
+                sameNames = {
+                    export.sameContacts(contacts) && runCatching { store.list() }.getOrNull() == labels
+                },
+            ))
+        }
+    }
+    DisposableEffect(options) {
+        onDispose { options.current = false }
+    }
     if (active != null) {
         val selected = ActivityFilters().apply(listOf(active), contacts, labels.orEmpty()).single()
         key(selected.row.key) { ActivityDetailScreen(feed, selected, store, proposal) }
@@ -93,7 +132,8 @@ internal fun ActivityBody(
                                 }
                             }
                             if (controls) ActivityFilterPanel(scope.tab, filters, window.rows) { filters = it }
-                            if (ledger) ExportPanel(export, scope, display, window.coverage(), !feed.loading)
+                            if (ledger) ExportPanel(options, scope, display.size,
+                                !feed.loading && display.isNotEmpty() && export.pending == null)
                             export.message?.let { Message(it, export.failed) }
                         }
                     }
@@ -302,16 +342,29 @@ private fun ActivityCard(value: DisplayLine, fetching: Boolean, open: () -> Unit
 
 @Composable
 private fun ExportPanel(
-    export: ActivityExport, scope: ActivityScope, rows: List<DisplayLine>, coverage: String, ready: Boolean,
+    options: ExportOptions, scope: ActivityScope, count: Int, ready: Boolean,
 ) {
     Panel {
         Heading("Save activity")
-        Note("Includes ${rows.size} matching entries already loaded, oldest first. Names, labels and addresses are included.")
+        val summary = if (count == 1) "One matching entry." else "$count matching entries, oldest first."
+        Note("$summary Public keys and chain data stay in the file.")
         if (scope.tab != ActivityTab.Proposals) Note("Unchecked transaction details are left blank.")
+        if (options.available) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = OsSpacing.touchTarget).testTag("s15-export-labels")
+                    .toggleable(options.include, enabled = ready, role = Role.Checkbox) { options.include = it },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm),
+            ) {
+                Checkbox(checked = options.include, onCheckedChange = null, enabled = ready)
+                Text("Include local labels")
+            }
+            Note(if (options.include) "This file will include private labels and contact names."
+                else "Private labels and contact names are excluded.")
+        }
         Actions {
             for (format in LedgerFormat.entries) {
-                OsButton(format.name, { export.launch(LedgerExport(scope, rows, format, coverage)) },
-                    Modifier.testTag("s15-${format.extension}"), enabled = ready && rows.isNotEmpty() && export.pending == null)
+                OsButton(format.name, { options.save(format) }, Modifier.testTag("s15-${format.extension}"), enabled = ready)
             }
         }
     }

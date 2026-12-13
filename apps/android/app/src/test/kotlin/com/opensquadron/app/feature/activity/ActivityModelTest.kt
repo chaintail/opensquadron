@@ -93,7 +93,7 @@ class ActivityModelTest {
             mapOf(first.key to "＠test"),
         )
         fun export(format: LedgerFormat) = StringWriter().also {
-            LedgerExport(h.scope, subset, format, "2 checked").write(it)
+            LedgerExport(h.scope, subset, format, "2 checked", includeLabels = true).write(it)
         }.toString()
         val csv = export(LedgerFormat.CSV)
         val cells = csv.trim().split("\r\n")

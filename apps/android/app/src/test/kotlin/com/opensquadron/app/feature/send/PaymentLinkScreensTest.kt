@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -429,8 +430,10 @@ class PaymentLinkScreensTest {
         private var stream: ByteArrayInputStream? = null
         private var expected = 0
         private var digest = ""
+        @Volatile private var offered: MutableState<*>? = null
 
         fun supply(bytes: ByteArray) {
+            offered = null
             expected = bytes.size
             digest = TransferProposal.sha256Hex(bytes)
             stream = ByteArrayInputStream(bytes).also { shadowOf(app.contentResolver).registerInputStream(image, it) }
@@ -464,13 +467,38 @@ class PaymentLinkScreensTest {
             DisposableEffect(activity) {
                 val observer = LifecycleEventObserver { _, event -> lifecycle.add(event.name) }
                 activity.lifecycle.addObserver(observer)
-                onDispose { activity.lifecycle.removeObserver(observer) }
+                // Record whether the form accepted this request independently of the second
+                // dialog window. Keep only its state holder and never log payment contents.
+                val updates = Snapshot.registerApplyObserver { changes, _ ->
+                    if (offered == null) {
+                        for (change in changes) {
+                            if (change is MutableState<*> && change.value is PaymentOffer) {
+                                offered = change
+                                break
+                            }
+                        }
+                    }
+                }
+                onDispose {
+                    updates.dispose()
+                    activity.lifecycle.removeObserver(observer)
+                }
             }
         }
 
-        fun verify(expectedState: String) {
+        fun hasDelivery(): Boolean = delivered && request == -1
+
+        fun verify(expectedState: String, failure: Throwable? = null) {
             fun has(tag: String) = compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()
             fun text(value: String) = compose.onAllNodesWithText(value, substring = true).fetchSemanticsNodes().isNotEmpty()
+            val offer = compose.runOnIdle {
+                val holder = offered
+                when {
+                    holder == null -> "unseen"
+                    holder.value is PaymentOffer -> "active"
+                    else -> "cleared"
+                }
+            }
             val remaining = requireNotNull(stream).available()
             val state = when {
                 !delivered -> "no-result"
@@ -478,14 +506,17 @@ class PaymentLinkScreensTest {
                 text("Couldn’t read one complete code") -> "refused"
                 text("Image picker unavailable") -> "unavailable"
                 text("Reading image") -> "busy"
+                has("s07-capture-error") -> "capture-error"
                 has("s07-input-problem") -> "rejected"
                 has("s07-scanned") -> "address"
                 has("s07-qr-image") -> "picker"
-                else -> "closed"
+                has("s07-preview") -> "form"
+                else -> "no-form"
             }
             val trace = "immediate=$immediate launch=$opened delivered=$delivered bytes=$expected read=${expected - remaining} " +
-                "state=$state sha=$digest lifecycle=${lifecycle.joinToString(",")}"
+                "state=$state sha=$digest lifecycle=${lifecycle.joinToString(",")} offer=$offer"
             println("PAY_GALLERY $trace")
+            if (failure != null) throw AssertionError(trace, failure)
             assertEquals(expectedState, state, trace)
             assertEquals(if (state == "picker") expected else 0, remaining, trace)
         }
@@ -502,7 +533,15 @@ class PaymentLinkScreensTest {
     }
 
     private fun expectRecipient(picker: Gallery) {
-        try { waitFor("s07-request-owner") } finally { picker.verify("resolved") }
+        // The decoder runs on Dispatchers.IO, then returns to the form on the main
+        // looper. Drain that return before looking for the separate review dialog.
+        val failure = runCatching {
+            compose.waitUntil(15_000) {
+                compose.runOnIdle { picker.hasDelivery() } &&
+                    compose.onAllNodesWithTag("s07-request-owner").fetchSemanticsNodes().isNotEmpty()
+            }
+        }.exceptionOrNull()
+        picker.verify("resolved", failure)
     }
 
     @Test fun receiveQrThroughSyntheticGalleryResolvesTheFullVaultBeforeAnyCopy() {

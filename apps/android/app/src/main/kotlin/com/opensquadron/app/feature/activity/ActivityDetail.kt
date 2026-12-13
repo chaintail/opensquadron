@@ -176,7 +176,7 @@ private fun EditLabel(feed: ActivityFeed, selected: DisplayLine, store: Activity
             }, Modifier.testTag("s15-edit"), wide = true)
         } else {
             PolicyField("Label", text, "s15-label", lines = 3) { if (it.length <= 80) text = it }
-            Note("Saved on this phone. Leave blank to remove it.")
+            Note("Saved on this phone. You can include it in a single export. Leave blank to remove it.")
             Actions {
                 OsButton("Save", {
                     issue = store.save(selected.row, original, text, feed.current)

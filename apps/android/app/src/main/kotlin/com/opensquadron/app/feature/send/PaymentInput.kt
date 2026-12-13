@@ -47,74 +47,75 @@ internal fun readRecipientClipboard(context: Context): RecipientInput {
 }
 
 @Composable
-internal fun RecipientScan(close: () -> Unit, select: (RecipientInput) -> Unit) {
+private fun RecipientScan(select: (RecipientInput) -> Unit) {
     var scanned by remember { mutableStateOf<Address?>(null) }
-    OsSheet(true, close, "Scan recipient", heading = "Scan recipient") {
-        val key = scanned
-        if (key == null) {
-            Note("Show one Solana address or Solana Pay request.")
-            QrReader(
-                enabled = true, parse = { captureRecipient(it, qr = true) }, tag = "s07-qr",
-                invalid = "Couldn’t read one complete code. Try another image or paste the text.",
-                singleRecipient = true,
-            ) {
-                if (it is RecipientInput.Plain) scanned = it.address else select(it)
-            }
-        } else {
-            Note("Check the full address against the intended recipient.")
-            KeyText(key.value, Modifier.testTag("s07-scanned"), full = true)
-            OsButton("Use this address", { select(RecipientInput.Plain(key)) }, tone = ButtonTone.Pass, wide = true)
-            TextButton(onClick = { scanned = null }) { Text("Scan again") }
+    val key = scanned
+    if (key == null) {
+        Note("Show one Solana address or Solana Pay request.")
+        QrReader(
+            enabled = true, parse = { captureRecipient(it, qr = true) }, tag = "s07-qr",
+            invalid = "Couldn’t read one complete code. Try another image or paste the text.",
+            singleRecipient = true,
+        ) {
+            if (it is RecipientInput.Plain) scanned = it.address else select(it)
         }
+    } else {
+        Note("Check the full address against the intended recipient.")
+        KeyText(key.value, Modifier.testTag("s07-scanned"), full = true)
+        OsButton("Use this address", { select(RecipientInput.Plain(key)) }, tone = ButtonTone.Pass, wide = true)
+        TextButton(onClick = { scanned = null }) { Text("Scan again") }
     }
 }
 
 @Composable
-internal fun EnterRequest(close: () -> Unit, select: (RecipientInput) -> Unit) {
+private fun EnterRequest(close: () -> Unit, select: (RecipientInput) -> Unit) {
     var text by remember { mutableStateOf("") }
     var problem by remember { mutableStateOf<String?>(null) }
-    OsSheet(true, close, "Enter request", heading = "Enter a Solana Pay request") {
-        OutlinedTextField(
-            value = text,
-            onValueChange = {
-                val over = it.length > MAX_RECIPIENT_TEXT
-                text = if (over) "" else it
-                problem = if (over) "This request is too long." else null
-            },
-            modifier = Modifier.fillMaxWidth().testTag("s07-request-text"),
-            label = { Text("Solana Pay link") },
-            minLines = 2, maxLines = 5, isError = problem != null,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-        )
-        problem?.let { Message(it) }
-        OsButton("Check request", {
-            when (val captured = captureRecipient(text)) {
-                is RecipientInput.Request -> select(captured)
-                is RecipientInput.Invalid -> problem = captured.problem
-                is RecipientInput.Plain -> problem = "Use the Recipient field for an address without payment details."
-            }
-        }, Modifier.testTag("s07-request-check"), enabled = text.isNotBlank(), wide = true)
-        TextButton(onClick = close) { Text("Cancel") }
-    }
+    OutlinedTextField(
+        value = text,
+        onValueChange = {
+            val over = it.length > MAX_RECIPIENT_TEXT
+            text = if (over) "" else it
+            problem = if (over) "This request is too long." else null
+        },
+        modifier = Modifier.fillMaxWidth().testTag("s07-request-text"),
+        label = { Text("Solana Pay link") },
+        minLines = 2, maxLines = 5, isError = problem != null,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+    )
+    problem?.let { Message(it) }
+    OsButton("Check request", {
+        when (val captured = captureRecipient(text)) {
+            is RecipientInput.Request -> select(captured)
+            is RecipientInput.Invalid -> problem = captured.problem
+            is RecipientInput.Plain -> problem = "Use the Recipient field for an address without payment details."
+        }
+    }, Modifier.testTag("s07-request-check"), enabled = text.isNotBlank(), wide = true)
+    TextButton(onClick = close) { Text("Cancel") }
 }
 
 private class ReviewLifetime { var active = true }
 
 @Composable
-internal fun PaymentConfirmation(offer: PaymentOffer, cancel: () -> Unit, copy: CopyPayment) {
-    val request = offer.request
-    val asset = request.asset
-    val work = rememberCoroutineScope()
+internal fun PaymentSheet(
+    offer: PaymentOffer?, scanning: Boolean, cancel: () -> Unit, select: (RecipientInput) -> Unit, copy: CopyPayment,
+) {
+    val title = when {
+        offer != null -> "Solana Pay request"
+        scanning -> "Scan recipient"
+        else -> "Enter a Solana Pay request"
+    }
     val lifecycle = (LocalActivity.current as? ComponentActivity)?.lifecycle
     val lifetime = remember(offer, lifecycle) { ReviewLifetime() }
-    var checking by remember(offer) { mutableStateOf(false) }
-    fun dismiss() {
+    val dismiss: () -> Unit = {
         if (lifetime.active) {
             lifetime.active = false
             cancel()
         }
     }
-    DisposableEffect(lifetime) {
+    // Leaving to choose a picture is expected while scanning. Once the request
+    // is on screen, backgrounding must invalidate any outstanding balance check.
+    if (offer != null) DisposableEffect(lifetime) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) dismiss() }
         lifecycle?.addObserver(observer)
         onDispose {
@@ -122,44 +123,59 @@ internal fun PaymentConfirmation(offer: PaymentOffer, cancel: () -> Unit, copy: 
             lifecycle?.removeObserver(observer)
         }
     }
-    OsSheet(true, ::dismiss, "Solana Pay request", heading = "Solana Pay request") {
-        Note("From vault ${offer.scope.vaultIndex} · Solana mainnet")
-        val total = request.amount?.let { "${it.exact} ${asset.name}" } ?: "Choose an amount in ${asset.name}"
-        Text(total, Modifier.testTag("s07-request-amount"), style = MaterialTheme.typography.headlineSmall)
-        Note("Recipient address")
-        KeyText(request.recipient.value, Modifier.testTag("s07-request-owner"), full = true)
-        Note("Sending vault")
-        KeyText(offer.scope.vault.value, Modifier.testTag("s07-request-vault"), full = true)
-        if (asset != PaymentAsset.SOL) {
-            Note("${asset.name} mint")
-            KeyText(asset.mint, Modifier.testTag("s07-request-mint"), full = true)
-            Note("Send from the associated account")
-            KeyText(offer.source, Modifier.testTag("s07-request-source"), full = true)
+    // Keep the same modal window as a gallery or text request becomes a review.
+    // Replacing a dismissing dialog with a second window can leave the offer hidden.
+    OsSheet(true, dismiss, title, heading = title) {
+        when {
+            offer != null -> PaymentTerms(offer, lifetime, dismiss, copy)
+            scanning -> RecipientScan(select)
+            else -> EnterRequest(dismiss, select)
         }
-        if (request.label != null || request.message != null) {
-            Panel(Modifier.testTag("s07-request-note")) {
-                Text("Unverified text from the requester", style = MaterialTheme.typography.titleSmall)
-                request.label?.let { Text(it) }
-                request.message?.let { Text(it) }
-                Note("This text stays out of the draft and memo.")
-            }
+    }
+}
+
+@Composable
+private fun PaymentTerms(offer: PaymentOffer, lifetime: ReviewLifetime, dismiss: () -> Unit, copy: CopyPayment) {
+    val work = rememberCoroutineScope()
+    var checking by remember(offer) { mutableStateOf(false) }
+    val request = offer.request
+    val asset = request.asset
+    Note("From vault ${offer.scope.vaultIndex} · Solana mainnet")
+    val total = request.amount?.let { "${it.exact} ${asset.name}" } ?: "Choose an amount in ${asset.name}"
+    Text(total, Modifier.testTag("s07-request-amount"), style = MaterialTheme.typography.headlineSmall)
+    Note("Recipient address")
+    KeyText(request.recipient.value, Modifier.testTag("s07-request-owner"), full = true)
+    Note("Sending vault")
+    KeyText(offer.scope.vault.value, Modifier.testTag("s07-request-vault"), full = true)
+    if (asset != PaymentAsset.SOL) {
+        Note("${asset.name} mint")
+        KeyText(asset.mint, Modifier.testTag("s07-request-mint"), full = true)
+        Note("Send from the associated account")
+        KeyText(offer.source, Modifier.testTag("s07-request-source"), full = true)
+    }
+    if (request.label != null || request.message != null) {
+        Panel(Modifier.testTag("s07-request-note")) {
+            Text("Unverified text from the requester", style = MaterialTheme.typography.titleSmall)
+            request.label?.let { Text(it) }
+            request.message?.let { Text(it) }
+            Note("This text stays out of the draft and memo.")
         }
-        Note("Verify the recipient independently. Copying fills an editable draft. Members must approve and execute any proposal.")
-        if (offer.replaces) Note(if (request.amount == null)
-            "This replaces your recipient and clears the amount." else "This replaces your recipient and amount.")
-        if (offer.fields.memo.isNotEmpty()) Note("Your existing memo will stay in the draft.")
-        OsButton(if (checking) "Checking balances…" else if (offer.replaces) "Replace in draft" else "Copy to draft", {
-            if (!checking && lifetime.active) {
-                checking = true
-                work.launch {
-                    try {
-                        copy(offer) { lifetime.active }
-                    } finally {
-                        checking = false
-                    }
+    }
+    Note("Verify the recipient independently. Copying fills an editable draft. Members must approve and execute any proposal.")
+    if (offer.replaces) Note(if (request.amount == null)
+        "This replaces your recipient and clears the amount." else "This replaces your recipient and amount.")
+    if (offer.fields.memo.isNotEmpty()) Note("Your existing memo will stay in the draft.")
+    OsButton(if (checking) "Checking balances…" else if (offer.replaces) "Replace in draft" else "Copy to draft", {
+        if (!checking && lifetime.active) {
+            checking = true
+            work.launch {
+                try {
+                    copy(offer) { lifetime.active }
+                } finally {
+                    checking = false
                 }
             }
-        }, Modifier.testTag("s07-request-copy"), tone = ButtonTone.Pass, wide = true, enabled = !checking)
-        OsButton("Cancel", ::dismiss, Modifier.testTag("s07-request-cancel"), wide = true)
-    }
+        }
+    }, Modifier.testTag("s07-request-copy"), tone = ButtonTone.Pass, wide = true, enabled = !checking)
+    OsButton("Cancel", dismiss, Modifier.testTag("s07-request-cancel"), wide = true)
 }
