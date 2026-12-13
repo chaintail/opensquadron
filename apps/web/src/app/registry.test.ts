@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildPanels, buildRoutes, navRoutes, orderedPanels, parsePath } from "./registry.ts";
-import { fillPath, matchRoute } from "./match.ts";
+import { fillPath, isNestedReview, matchRoute } from "./match.ts";
 
 const Component = () => null;
 
@@ -105,4 +105,18 @@ test("a screen that is not merged has no route and no entry; its folder alone ad
   }).routes;
   assert.deepEqual(navRoutes(after).map((r) => r.feature), ["overview", "positions", "risk", "health"]);
   assert.equal(matchRoute(after, "/s/SMPLecH534NA9acpos4G6x7uf3LWbCAwZQE9e8ZekMu/risk")?.route.feature, "risk");
+});
+
+test("only an explicitly linked proposal bypasses the shell’s remembered squadron and member queue", () => {
+  const path = "/s/:multisig/proposals/:index";
+  assert.ok(isNestedReview(path, "?review=nested&network=mainnet-beta"));
+  assert.ok(isNestedReview(path, "?network=devnet&review=nested"));
+  assert.ok(isNestedReview(path, "?review=nested"));
+  assert.ok(isNestedReview(path, "?review=invalid&review=nested"));
+  for (const route of [undefined, "/s/:multisig", "/s/:multisig/proposals", path + "/approve", "/settings"]) {
+    assert.equal(isNestedReview(route, "?review=nested"), false);
+  }
+  for (const query of ["", "?tab=active", "?review=nested-member", "?name=review%3Dnested"]) {
+    assert.equal(isNestedReview(path, query), false);
+  }
 });

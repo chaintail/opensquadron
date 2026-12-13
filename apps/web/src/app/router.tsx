@@ -9,7 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { AnchorHTMLAttributes, MouseEvent, ReactNode, RefObject } from "react";
 import type { Route } from "./registry.ts";
 import { previousPage, scrubPrevious } from "./navigationHistory.ts";
-import { matchRoute } from "./match.ts";
+import { isNestedReview, matchRoute } from "./match.ts";
 import type { Match, Params } from "./match.ts";
 
 export interface Location {
@@ -81,10 +81,14 @@ export function RouterProvider({ routes, children }: { routes: readonly Route[];
   const location = useSyncExternalStore(subscribe, readLocation, readLocation);
   const match = useMemo(() => matchRoute(routes, location.pathname), [routes, location.pathname]);
   const stickyRef = useRef<Params>({});
-  const sticky = useMemo(() => {
+  const readOnly = isNestedReview(match?.route.path, location.search);
+  const sticky = useMemo<Params>(() => {
+    // The detail still receives its exact parameters. The shell neither opens the target
+    // nor starts its member queue. Return to the previous navigation context on exit.
+    if (readOnly) return {};
     if (match && Object.keys(match.params).length > 0) stickyRef.current = { ...stickyRef.current, ...match.params };
     return stickyRef.current;
-  }, [match]);
+  }, [match, readOnly]);
   const value = useMemo(() => ({ location, match, sticky }), [location, match, sticky]);
   return <RouterContext.Provider value={value}>{children}</RouterContext.Provider>;
 }
