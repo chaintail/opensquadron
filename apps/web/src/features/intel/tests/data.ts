@@ -9,9 +9,11 @@ import { checkMarket, checkProposal } from "@opensquadron/intel";
 import type { PriceReading } from "@opensquadron/intel";
 import { FIXTURE_USDC, createFixtureData } from "../../../data/fixture/index.ts";
 import type { FixtureData } from "../../../data/fixture/index.ts";
+import { DEEP, SMALL } from "./poolData.ts";
 import { OBSERVED_AT, PINNED_NOW } from "../../proposals/tests/support.ts";
 
 export type Scenario =
+  | "depth" | "depth-first" | "depth-ambiguous" | "depth-pending" | "depth-many"
   | "default" | "stop" | "review" | "perp" | "gap" | "oldprice" | "unknownprice" | "unflagged" | "mismatch" | "loading" | "error" | "stale" | "slow" | "obsolete";
 
 const RPC = "https://api.mainnet-beta.solana.com";
@@ -75,6 +77,17 @@ export function edit(scenario: Scenario): FixtureData {
   data.prices = { SOL: composite("130.00", "130.05"), [FIXTURE_USDC]: composite("1", "1") };
   const stop = swapProposal(data, "9", "127.53", true);
   const pass = swapProposal(data, "10", "129.87", false);
+  if (scenario.startsWith("depth")) {
+    data.pools[FIXTURE_USDC] = scenario === "depth-first" ? [DEEP, SMALL]
+      : scenario === "depth-ambiguous" ? [SMALL, { ...DEEP, source: "chain", observedAt: PINNED_NOW - 4_000 }, DEEP]
+      : [SMALL, DEEP];
+    if (scenario === "depth-many") stop.actions.push({
+      kind: "swap",
+      sell: { mint: FIXTURE_USDC, decimals: 6 },
+      buy: { mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", decimals: 6 },
+      sellAmount: "4.000001", minBuyAmount: "1", route: "Other route",
+    });
+  }
   data.proposals.push(stop, pass);
   data.intelByIndex["9"] = served(stop, data);
   data.intelByIndex["10"] = served(pass, data);
