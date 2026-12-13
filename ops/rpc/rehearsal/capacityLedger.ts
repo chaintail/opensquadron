@@ -28,7 +28,9 @@ export const listing = (c: Call) => c.method === "getProgramAccounts" &&
 export const addresses = (c: Call): string[] => c.method === "getMultipleAccounts" ? c.params![0] as string[] :
   c.method === "getAccountInfo" ? [String(c.params![0])] : [];
 
-export function capacityLedger(size: 8 | 1001) {
+export type LedgerSize = 8 | 1001 | 3201 | 3701;
+
+export function capacityLedger(size: LedgerSize) {
   assert.ok(proposal.multisig.equals(multisigPda) && payload.multisig.equals(multisigPda));
   const rows = new Map<string, { owner: string; data: Buffer; lamports: number }>();
   const proposals = new Map<string, number>();

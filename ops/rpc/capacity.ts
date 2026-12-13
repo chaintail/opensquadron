@@ -65,6 +65,11 @@ const suites = {
   "noindex-1001": ["unindexed", "earlier"],
   "control-8": ["sharing", "expired", "queued", "seeded", "reset"],
 };
+const archives = {
+  "archive-3201": ["firstPage", "verified"],
+  "archive-3701": ["firstPage", "limited", "renewed"],
+  "archive-1001": ["firstPage", "stopped", "expired", "refreshed"],
+};
 const methods = new Set(["getAccountInfo", "getBalance", "getMultipleAccounts", "getProgramAccounts", "getTokenAccountsByOwner"]);
 const counts = [
   "ms", "primary", "projections", "replies", "publicLimit", "proxyLimit", "busy", "unavailable",
@@ -110,10 +115,10 @@ export function summarize(rows: Phase[]) {
   return { http: rpc + rest, rpc, rest, accepted, withheld, upstream, denied, shared: accepted - upstream, secondary };
 }
 
-export function report(dir: string, pin: string, files: number) {
+export function report(dir: string, pin: string, files: number, profile: "capacity" | "archive" = "capacity") {
   const results: Record<string, object> = {};
   const hashes: Record<string, string> = {};
-  for (const [key, phases] of Object.entries(suites)) {
+  for (const [key, phases] of Object.entries(profile === "archive" ? archives : suites)) {
     const bytes = regular(join(dir, key + ".json"));
     const data = JSON.parse(bytes.toString("utf8"));
     keys(data, ["version", "scenario", "size", "pin", "rateLimitMax", "rateLimitWindowMs", "phases"]);
@@ -123,7 +128,27 @@ export function report(dir: string, pin: string, files: number) {
     const rows: Phase[] = data.phases;
     assert.deepEqual(rows.map(r => r.phase), phases);
     const total = summarize(rows);
-    if (scenario === "journey") {
+    if (scenario === "archive") {
+      const last = rows.at(-1)!;
+      assert.equal(total.withheld, data.size === 3701 ? 1 : 0);
+      if (data.size === 3201) {
+        assert.ok(total.http <= data.rateLimitMax && last.ms < data.rateLimitWindowMs);
+      } else {
+        const [first, middle, third] = rows as [Phase, Phase, Phase];
+        assert.ok(last.ms >= data.rateLimitWindowMs);
+        if (data.size === 3701) {
+          assert.equal(middle.publicLimit, 1);
+          assert.equal(summarize([first, middle]).http, data.rateLimitMax + 1);
+          assert.equal(last.methods.getProgramAccounts, 1);
+          assert.ok(last.replies <= data.rateLimitMax);
+        } else {
+          assert.ok(middle.secondaryTransactions > 0 && middle.secondaryTransactions < data.size);
+          assert.ok(third.ms - middle.ms > data.rateLimitWindowMs);
+        }
+        assert.deepEqual([last.proposals, last.transactions, last.secondaryProposals, last.secondaryTransactions], Array(4).fill(data.size));
+      }
+      results[key] = Object.fromEntries(rows.map(r => [r.phase, { ms: r.ms, retrySeconds: r.retrySeconds, ...summarize([r]) }]));
+    } else if (scenario === "journey") {
       const first = rows.slice(0, phases.indexOf("verified") + 1);
       const visit = summarize(first);
       // One 100-key primary read can split into ten 10-key secondary requests.
@@ -190,11 +215,12 @@ export function report(dir: string, pin: string, files: number) {
 }
 
 function run() {
-  const [release, pin, destination, ...extra] = process.argv.slice(2);
-  assert.ok(release && pin && destination && extra.length === 0, "Expected RELEASE PIN OUTPUT");
+  const [release, pin, destination, profile = "capacity", ...extra] = process.argv.slice(2);
+  assert.ok(release && pin && destination && !extra.length && (profile === "archive" || profile === "capacity"),
+    "Expected RELEASE PIN OUTPUT [archive]");
   const { www, count: files } = verifyRelease(release, pin);
   const output = resolve(destination);
-  const test = resolve("ops/rpc/rehearsal/capacity.rehearsal.ts");
+  const test = resolve(`ops/rpc/rehearsal/${profile}.rehearsal.ts`);
   assert.ok(lstatSync(test).isFile() && !output.startsWith(www + "/"));
   mkdirSync(output, { mode: 0o700 });
   const env: NodeJS.ProcessEnv = { OSQ_CAPACITY_WWW: www, OSQ_CAPACITY_PIN: pin, OSQ_CAPACITY_OUTPUT: output };
@@ -207,7 +233,7 @@ function run() {
   } finally {
     assert.equal(verifyRelease(release, pin).count, files);
   }
-  const summary = JSON.stringify(report(output, pin, files), null, 2) + "\n";
+  const summary = JSON.stringify(report(output, pin, files, profile), null, 2) + "\n";
   writeFileSync(join(output, "summary.json"), summary, { flag: "wx", mode: 0o600 });
   console.log(`Validated ${files} release files twice. Summary SHA256 ${sha(summary)}`);
 }

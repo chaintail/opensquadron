@@ -37,6 +37,24 @@ node ops/rpc/capacity.ts "$RELEASE" "$MANIFEST_SHA256" "$NEW_OUTPUT"
 
 The runner verifies every file before and after the run. It rejects links, missing files, unlisted files and digest changes. It runs one browser at a time, mounts the real API middleware, RPC and supporting market and agent routes with an in-memory database, and writes private aggregate JSON files plus `summary.json`. No production server, user account, wallet, signing or funded transaction is involved. Do not substitute a live host. Chromium blocks service workers and external traffic. Both upstreams, the independent ten-key endpoint and market prices are local test responses.
 
+### Large Activity histories
+
+For the separate elapsed-time profile, reserve the same port and choose a fresh directory. Allow several minutes for the real retry timer and a deliberately slow scan.
+
+```sh
+node ops/rpc/capacity.ts "$RELEASE" "$MANIFEST_SHA256" "$NEW_OUTPUT" archive
+```
+
+Open Activity directly as a signed-out visitor. Each case uses a fresh browser and public window. Neither the browser nor the server clock is advanced. The profile checks that the primary can fit the group plus 49 intact proposal and transaction pairs into a read. It still limits the independent endpoint to ten keys per request.
+
+- With 3,201 proposals the first page and complete verified read must fit within 120 public requests in one minute.
+- With 3,701 proposals the first window must reach the public limit. Exports and rent checks stay paused through the wait. On automatic retry the old error must give way to current progress. The test checks complete coverage on both sources from scratch and one refresh of group information before enabling actions.
+- With 1,001 proposals the user stops with Enter and regains keyboard focus. The next attempt delays each primary multiple-account request by two seconds. A complete scan over a minute old must explain why exports and rent are unavailable and allow browsing. Only a new user refresh with the delays removed may enable both exports.
+
+In this profile `ms` is elapsed time since the case started. Read the timestamps as cumulative and the request counts as separate phases. `retrySeconds` records the server's requested delay. These cases measure the pinned build and local fixtures. The exact point of refusal depends on other traffic and how much of the public window remains.
+
+### Standard desktop journey
+
 **What is measured.** A public visitor opens Overview, follows the link to the active inbox, browses history and opens Activity. The SDK fixtures have 8 or 1,001 proposals, including one old approved and one recent active decision. Both export controls require all 6 or 999 executions in order. The larger visit also loads an older page, explicitly requests full history and repeats that action after reloading Activity late in the same public window. The test checks that a rejected read pauses exports and that the automatic retry reads every proposal and payload from both endpoints after reset. The baseline supplies a valid empty price history so optional data does not affect the public request counts.
 
 **How to read the counts.** `visit.http` includes the proxy POSTs and all supporting public REST requests. Each RPC POST in this fixture carries a single read. The public middleware allows 120 HTTP requests per 60 seconds by default. The proxy then reserves up to 240 read items per IP in that window, before display caching. Successes and failures count separately at each boundary.

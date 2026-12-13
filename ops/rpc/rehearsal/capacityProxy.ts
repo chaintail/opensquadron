@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
-import { setImmediate } from "node:timers/promises";
+import { setImmediate, setTimeout } from "node:timers/promises";
 import express from "express";
 import type { BrowserContext } from "@playwright/test";
 import { createApp, loadConfig } from "../../../apps/server/src/core/index.ts";
 import { AGENT_NOT_OFFERED_STATUS } from "../../../apps/server/src/routes/agent/index.ts";
 import { READ_METHODS } from "../../../apps/server/src/routes/rpc/index.ts";
 import { injection, type HistoryMode } from "./capacityRoutes/rpc/index.ts";
-import { addresses, capacityLedger, listing, multisig, native, time, type Call } from "./capacityLedger.ts";
+import { addresses, capacityLedger, listing, multisig, native, time, type Call, type LedgerSize } from "./capacityLedger.ts";
 
 export type Fault = "none" | "blocked" | "busy" | "first" | "index" | "disagree" | "transient" | "lag" | "archiveLag";
 const providers = ["helius", "orbitflare"].map(name => ({ name, url: `https://${name}.invalid/` }));
@@ -25,7 +25,10 @@ function counters() {
 }
 export const origin = "http://127.0.0.1:5817";
 
-export async function serve(context: BrowserContext, www: string, size: 8 | 1001, historyMode: HistoryMode = "available") {
+export async function serve(
+  context: BrowserContext, www: string, size: LedgerSize, historyMode: HistoryMode = "available",
+  clock: "fixed" | "wall" = "fixed",
+) {
   const ledger = capacityLedger(size);
   const hit = () => ({ proposals: new Set<number>(), transactions: new Set<number>() });
   const seen = { primary: hit(), secondary: hit() };
@@ -34,6 +37,7 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
   let firstHistory = 0;
   let hold: { side: "primary" | "secondary"; waiting: boolean; pending: PromiseWithResolvers<void> } | undefined;
   let now = time, fault: Fault = "none", inFlight = 0, last = performance.now();
+  const readTime = () => clock === "wall" ? Date.now() : now;
   const activity = () => { last = performance.now(); };
   function note(call: Call, side: keyof typeof seen) {
     const keys = addresses(call);
@@ -57,8 +61,12 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
   // limits use defaults. Only the clock and provider responses are controlled.
   const config = loadConfig({ PORT: "5817", DATABASE_PATH: ":memory:", SIWS_ORIGIN: origin });
   const runtime = await injection.run({
-    providers, history: historyMode, env: {}, now: () => now,
-    sleep: async ms => { metrics.queueMs += ms; now += ms; await setImmediate(); },
+    providers, history: historyMode, env: {}, now: readTime,
+    sleep: async ms => {
+      metrics.queueMs += ms;
+      if (clock === "wall") await setTimeout(ms);
+      else { now += ms; await setImmediate(); }
+    },
     fetcher: async (url, init) => {
       const provider = providers.findIndex(p => p.url === String(url));
       try {
@@ -93,7 +101,7 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
     },
   }, () => createApp(config, {
     routesDirectory: fileURLToPath(new URL("./capacityRoutes/", import.meta.url)),
-    now: () => now, agent: { env: {} },
+    now: readTime, agent: { env: {} },
     fetcher: async () => { metrics.faults++; throw new Error("Unplanned server dependency"); },
   }));
   assert.deepEqual(runtime.mountedRoutes, ["rpc"]);
@@ -235,11 +243,12 @@ export async function serve(context: BrowserContext, www: string, size: 8 | 1001
           release: () => { hold = undefined; pending.resolve(); },
         };
       },
-      now: () => now,
-      advance(ms: number) { now += ms; },
+      now: readTime,
+      advance(ms: number) { assert.equal(clock, "fixed"); now += ms; },
       // A fresh local window only. One weighted seed isolates the RPC
       // reservation boundary without generating a load test.
       reserveControlReads() {
+        assert.equal(clock, "fixed");
         const outcome = runtime.core.store.reserveRateLimits([
           { key: "rpc:read:127.0.0.1", cost: 239, max: 240 },
         ], config.rateLimitWindowMs, now);
