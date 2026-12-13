@@ -62,6 +62,7 @@ export function assessTreasury(
   const maxAgeMs = Math.min(options.maxAgeMs, DEFAULT_MAX_AGE_MS);
   try {
     checkedTreasuryTime(treasury, options.now, maxAgeMs);
+    for (const idle of treasury.idleEquity ?? []) checkedTreasuryTime(idle, options.now, maxAgeMs);
     checkedTreasuryTime(market, options.now, maxAgeMs);
   } catch { return { ok: false, reason: "The treasury or price observation has expired." }; }
   const priced: ValuedBalance[] = [];
@@ -84,7 +85,7 @@ export function assessTreasury(
   }
   if (missing.length > 0) return { ok: false, reason: `No fresh CoinGecko price for ${[...new Set(missing)].join(", ")}.` };
   let valuation;
-  try { valuation = calculateTreasuryValuation(snapshot, priced, treasury.positions, options.now, betaMap, precision); }
+  try { valuation = calculateTreasuryValuation(snapshot, priced, treasury.positions, options.now, betaMap, precision, treasury.idleEquity); }
   catch { return { ok: false, reason: "Vault balances or settled venue equity could not be verified." }; }
   const { balances: valued, navUsd, heldAtVenuesUsd, exposure } = valuation;
   if (compare(navUsd, "0") <= 0) return { ok: false, reason: "Treasury equity is not positive." };

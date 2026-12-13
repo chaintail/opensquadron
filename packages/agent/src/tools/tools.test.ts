@@ -39,6 +39,33 @@ test("the assessment matches net treasury accounting and names every position in
   }
 });
 
+test("verified idle venue equity changes NAV, never spendable cash or hedge legs, and records its own age", async () => {
+  const source = F.source([F.holding(F.USDC_REF, "100000000")]);
+  const row = { venue: "phoenix" as const, account: F.AGENT, owner: F.VAULT0,
+    slot: 1001, observedAt: F.NOW - 1_001, amount: "50000000", valueUsd: "50" };
+  for (const [amount, valueUsd, expected] of [["50000000", "50", "150"], ["0", "-0.000001", "99.999999"]] as const) {
+    const idle = { ...row, amount, valueUsd };
+    source.positionsWithEvidence = async () => ({ positions: [], observedAt: F.NOW, idleEquity: [idle] });
+    const input = { source, multisig: F.MULTISIG, coingecko: F.coingecko(), policy: F.policy(), now: F.NOW };
+    const result = await runTools(input);
+    assert.equal(result.treasury.observedAt, idle.observedAt);
+    assert.deepEqual(result.inputs.find(i => i.name.endsWith(".idleEquityUsd")),
+      { name: `phoenix.${idle.account}.idleEquityUsd`, value: valueUsd, source: "phoenix",
+        observedAt: idle.observedAt, slot: idle.slot, stale: false });
+    const assess = (maxAgeMs: number) => assessTreasury(input.policy, result.treasury, result.market, { now: F.NOW, maxAgeMs });
+    const assessment = assess(60_000);
+    assert(assessment.ok);
+    assert.equal(assessment.assessment.navUsd, expected);
+    assert.equal(assessment.assessment.heldAtVenuesUsd, valueUsd);
+    assert.equal(assessment.assessment.risk.liquidReservesUsd, "100");
+    assert.deepEqual(assessment.assessment.positions, []);
+    assert.equal(assess(1_000).ok, false);
+  }
+  source.positionsWithEvidence = async () => ({ positions: [], observedAt: F.NOW,
+    idleEquity: [{ ...row, observedAt: F.NOW - 60_001 }] });
+  await assert.rejects(readTreasury(source, F.MULTISIG, () => F.NOW), /evidence/);
+});
+
 test("oldest holdings, mark and publication time survive the read and a slow swap quote", async () => {
   const source = F.source(BREACH);
   let at = F.NOW;
