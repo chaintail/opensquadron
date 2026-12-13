@@ -83,3 +83,16 @@ The sheet rechecks a rejection or cancellation after the wallet and again if a s
 `live-check.ts` runs the same path on mainnet for one proposal and stops before the wallet. Its
 header lists the environment it reads. It has not been run here, because no endpoint keys are
 available.
+
+## Reviewing more than one transfer
+
+Each instruction keeps its own destination and exact amount. A token account is
+not proof of the owner's address. The signing sheet totals only transfers of the
+same asset with consistent precision and a single source. Rent is separate.
+It highlights repeated destinations and leaves mixed payments uncombined.
+
+The app reads the proposal again after a wallet returns and before broadcasting
+a signature kept in memory after a storage error. A change to the reviewed bytes,
+the signer's eligibility or the relevant vote requires a fresh review. The
+two-payment cases in the browser suite use local account bytes and a temporary
+test wallet. They never send a transaction to a public cluster.

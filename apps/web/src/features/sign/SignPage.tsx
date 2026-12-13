@@ -384,7 +384,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, earlier, 
   });
   // Only a signing read may supply the trade being reviewed. Reject and cancel stay available.
   const positiveAction = action !== "reject" && action !== "cancel";
-  const reviewRead = open && (phase.p === "ready" || phase.p === "wallet" && positiveAction && phase.read.swap) ? phase.read : null;
+  const reviewRead = open && (phase.p === "ready" || phase.p === "wallet") ? phase.read : null;
   const prices = useSigningPrice(multisig, positiveAction && reviewRead ? reviewRead.actions : [], positiveAction ? reviewRead?.swap : undefined);
   const [checkingPrice, setCheckingPrice] = useState(false);
   const [priceIssue, setPriceIssue] = useState<"expired" | "changed" | null>(null);
@@ -406,9 +406,9 @@ function SheetFlow({ stack, multisig, index, action, open, projection, earlier, 
     guard.current = (read) => {
       const permit = accepted.current;
       if (!permit || permit.scope !== scope || !reviewRead || !sameShown(action, permit.read, read)) return false;
-      if (permit.read !== reviewRead && !(reviewRead.swap && sameShown(action, permit.read, reviewRead))) return false;
+      if (permit.read !== reviewRead && !sameShown(action, permit.read, reviewRead)) return false;
       if (Date.now() >= permit.until && phase.p !== "wallet") return false;
-      if (read.swap && positiveAction && (!signer || adapter?.publicKey?.toBase58() !== signer.key)) return false;
+      if (!signer || adapter?.publicKey?.toBase58() !== signer.key) return false;
       const latest = prices.current();
       if (!sameSigningRisk(permit.gate, latest)) return false;
       return permit.acknowledged || (!needsPriceAck(latest) && !needsAck(action, read, projection));

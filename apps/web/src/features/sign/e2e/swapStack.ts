@@ -2,7 +2,7 @@
 import { transactionPda, proposalPda } from "@opensquadron/txcheck";
 import { createFixtureData, createFixtureProvider, FIXTURE_USDC } from "../../../data/fixture/index.ts";
 import type { SignStack } from "../stack.ts";
-import { storedWorld } from "./storedWorld.ts";
+import { paymentMessage, storedWorld } from "./storedWorld.ts";
 
 let current: Promise<SignStack> | undefined;
 // React StrictMode remounts the effect. Both consumers must observe the same offline chain.
@@ -11,11 +11,14 @@ export function createLocalStack() { return current ??= open(); }
 async function open(): Promise<SignStack> {
   const { signer } = (window as unknown as { __opensquadronLocalChain: { signer: string } }).__opensquadronLocalChain;
   const f = await storedWorld(signer);
-  const read = await f.read();
-  if (!read.swap) throw new Error("Unavailable test route");
+  const base = await f.read();
+  if (!base.swap) throw new Error("Unavailable test route");
+  const payment = (window as unknown as { storedPayment?: "pair" | "repeat" }).storedPayment;
+  if (payment) f.setMessage(paymentMessage(f.vault, payment === "repeat"));
+  const read = payment ? await f.read() : base;
   const data = createFixtureData();
   const from = data.snapshot.multisig;
-  data.snapshot = read.swap.snapshot;
+  data.snapshot = base.swap.snapshot;
   data.proposals = [{
     multisig: f.multisig, index: "1", kind: "vault", vaultIndex: 0, status: "active", threshold: 1,
     rejectCutoff: 1, stale: false, statusAt: read.statusAt, creator: signer,
@@ -26,6 +29,11 @@ async function open(): Promise<SignStack> {
   data.prices.SOL!.value = "57.88";
   for (const price of Object.values(data.prices)) price.sourceAt = price.observedAt = Date.now();
   for (const pool of data.pools[FIXTURE_USDC]!) pool.observedAt = Date.now();
-  Object.assign(window, { storedCheck: { sent: f.sent, state: f.state } });
+  function changeRecipient() {
+    const next = paymentMessage(f.vault);
+    next.accountKeys[2] = signer;
+    f.setMessage(next);
+  }
+  Object.assign(window, { storedCheck: { sent: f.sent, state: f.state, changeRecipient } });
   return { engine: f.engine, provider: createFixtureProvider(data), relocate: { from, to: f.multisig } };
 }

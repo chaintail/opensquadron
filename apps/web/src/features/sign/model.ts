@@ -8,6 +8,7 @@ import { decimalParts, MINUS, NBSP, tokenPlaces } from "@opensquadron/ui-web";
 import { assetName } from "../../data/market/prices.ts";
 import { cancellationVotes } from "../proposals/timing.ts";
 import { proposalDescription } from "../proposals/model.ts";
+import { paymentReview } from "../proposals/payments.ts";
 import { isEndpointBehindError, isNotFoundError } from "../../data/live/index.ts";
 import type { HoldVerb } from "@opensquadron/ui-web";
 import type { SheetAction, SigningRead } from "./engine.ts";
@@ -287,6 +288,10 @@ export function mainAction(actions: readonly DecodedAction[]): DecodedAction | u
 export function summaryOf(actions: readonly DecodedAction[]): string {
   const a = mainAction(actions);
   if (!a) return "No actions";
+  if (a.kind === "transfer") {
+    const heading = paymentReview(actions)?.heading;
+    if (heading) return heading;
+  }
   const more = actions.filter((x) => x !== a && !QUIET_KINDS.has(x.kind)).length;
   const title = proposalDescription(a).title;
   return more === 0 ? title : `${title}, and ${more} more ${more === 1 ? "action" : "actions"}`;
@@ -294,7 +299,7 @@ export function summaryOf(actions: readonly DecodedAction[]): string {
 
 /**
  * A decimal with every digit it has, and at least the places the unit is shown with: what is
- * shown is exactly what is signed, never rounded. "1.00009 SOL", "100.009999 EPjF…Dt1v".
+ * shown is exactly what is signed, never rounded. "1.00009 SOL", "100.009999 USDC".
  */
 export function exactFigure(value: string, places: number): string {
   const digits = value.split(".")[1]?.length ?? 0;
@@ -310,11 +315,11 @@ function exactToken(value: string, asset: { mint: string; symbol?: string | unde
 
 /** "Amount": the exact figure with its unit on one line, or null when the action moves no amount. */
 export function amountOf(actions: readonly DecodedAction[]): string | null {
+  const payment = paymentReview(actions);
+  if (payment) return payment.total?.display ?? null;
   const a = mainAction(actions);
   if (!a) return null;
   switch (a.kind) {
-    case "transfer":
-      return exactToken(a.amount, a.asset);
     case "swap":
       return exactToken(a.sellAmount, a.sell);
     case "perp.open":
@@ -337,7 +342,7 @@ export function sameShown(action: SheetAction, a: SigningRead, b: SigningRead): 
   // even when the totals look identical. A regressing slot cannot prove stability.
   if (b.slot < a.slot || a.statusAt !== b.statusAt ||
       JSON.stringify([a.members, a.voters, a.executors]) !== JSON.stringify([b.members, b.voters, b.executors])) return false;
-  if ((action === "approve" || action === "approveAndExecute") && a.approved.length !== b.approved.length) return false;
+  if ((action === "approve" || action === "approveAndExecute") && JSON.stringify(a.approved) !== JSON.stringify(b.approved)) return false;
   if (action === "reject" && (a.rejectCutoff !== b.rejectCutoff || JSON.stringify(a.rejected) !== JSON.stringify(b.rejected))) return false;
   if ((action === "execute" || action === "cancel") && JSON.stringify(a.cancelled) !== JSON.stringify(b.cancelled)) return false;
   if ((a.swap || b.swap) && action !== "reject" && action !== "cancel") {

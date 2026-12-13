@@ -2702,7 +2702,7 @@ for (const action of ["cancel", "reject"] as const) {
   });
 }
 
-for (const action of ["cancel", "reject"] as const) {
+for (const action of ["cancel", "reject", "approve", "approveAndExecute", "execute"] as const) {
   for (const retry of ["changed", "unavailable", "stable"] as const) {
     test(`${action} storage retry requires the same vote after a delay (${retry})`, async () => {
       const storage = new MemoryStorage();
@@ -2713,11 +2713,11 @@ for (const action of ["cancel", "reject"] as const) {
         save(k, value);
       };
       await withWindowStorage(storage, async () => {
-        const status = action === "cancel" ? "approved" : "active";
-        const env = makeEnv({ status, threshold: action === "cancel" ? 2 : 1 });
+        const status = action === "cancel" || action === "execute" ? "approved" : "active";
+        const env = makeEnv({ status, threshold: action === "cancel" || action === "approve" ? 2 : 1 });
         const signer = env.member.publicKey.toBase58();
         const other = env.other.publicKey.toBase58();
-        const approved = action === "cancel" ? [signer, other] : [];
+        const approved = action === "cancel" ? [signer, other] : action === "execute" ? [other] : [];
         env.setProposalState({ status, approved });
         const store = new PendingStore();
         const now = () => Number(NOW_S) * 1000;
@@ -2734,7 +2734,10 @@ for (const action of ["cancel", "reject"] as const) {
         assert.ok(blocked.p === "blocked" && blocked.block.kind === "pendingPersist" && blocked.block.hasSignedTx);
         assert.equal(env.sendCalls(), 0);
         full = false;
-        if (retry === "changed") env.setProposalState({ status, approved, [action === "cancel" ? "cancelled" : "rejected"]: [other] });
+        if (retry === "changed") {
+          const field = status === "approved" ? "cancelled" : action === "reject" ? "rejected" : "approved";
+          env.setProposalState({ status, approved, [field]: [other] });
+        }
         if (retry === "unavailable") {
           env.engine.read = async () => { throw new Error("Offline"); };
           await ctrl.continueMemoryOnly();
@@ -2750,3 +2753,28 @@ for (const action of ["cancel", "reject"] as const) {
     });
   }
 }
+
+test("a changed review after the wallet returns drops the signed packet", async () => {
+  const env = makeEnv({ status: "active", threshold: 2 });
+  const signer = env.member.publicKey.toBase58();
+  const store = new PendingStore();
+  const now = () => Number(NOW_S) * 1000;
+  let signed = 0, checked = 0;
+  const ctrl = createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action: "approve", signer,
+    signTransaction: realSigner(env.member, () => { signed++; }),
+    beforeWallet: () => { checked++; return signed === 0; },
+    store, now, onPhase: () => undefined,
+  });
+  try {
+    await ctrl.start();
+    await ctrl.confirm();
+    assert.equal(signed, 1);
+    assert.equal(checked, 2);
+    assert.equal(env.sendCalls(), 0);
+    assert.equal(ctrl.phase().p, "failed");
+    assert.notEqual(store.lookup(env.multisig, env.index, "approve", signer, now()).status, "found");
+  } finally {
+    ctrl.dispose();
+  }
+});

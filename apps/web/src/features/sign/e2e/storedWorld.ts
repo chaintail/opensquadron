@@ -1,6 +1,6 @@
 import { sha256Hex, proposalPda, transactionPda } from "@opensquadron/txcheck";
 import type { VaultMessage } from "@opensquadron/txcheck";
-import { RECIPIENT } from "../../send/check/constants.ts";
+import { RECIPIENT, TREASURER } from "../../send/check/constants.ts";
 import { ENDPOINTS, SLOT, fixture } from "../../swap/e2e/fixture.ts";
 import { loadQuote } from "../../swap/quote.ts";
 import { prepareReview } from "../../swap/proposal.ts";
@@ -80,4 +80,21 @@ export async function storedWorld(key: string, routed = false, reverse = false, 
     return read;
   }
   return { ...f, message, key, engine, read, sent, setMessage, pools, tables: review.vault.tables };
+}
+
+/** Two native SOL transfers in one stored proposal. One lamport must not disappear. */
+export function paymentMessage(vault: string, repeat = false): VaultMessage {
+  const keys = repeat ? [vault, RECIPIENT] : [vault, RECIPIENT, TREASURER];
+  const programIdIndex = keys.length;
+  const transfer = (to: number, amount: bigint) => {
+    const data = new Uint8Array(12);
+    data[0] = 2;
+    new DataView(data.buffer).setBigUint64(4, amount, true);
+    return { programIdIndex, accountIndexes: [0, to], data };
+  };
+  return {
+    numSigners: 1, numWritableSigners: 1, numWritableNonSigners: keys.length - 1,
+    accountKeys: [...keys, "11111111111111111111111111111111"], addressTableLookups: [],
+    instructions: [transfer(1, 1n), transfer(repeat ? 1 : 2, 2_000_000_000n)],
+  };
 }

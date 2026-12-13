@@ -29,6 +29,9 @@ const signCss = String.raw`
 .sg-error{display:flex;flex-direction:column;gap:var(--spacing-3);align-items:stretch}
 .sg-note{margin:0;color:var(--color-text-secondary)}
 .sg-acts{display:flex;flex-direction:column;gap:var(--spacing-2);min-width:0}
+.sg-mints{color:var(--color-text-secondary);min-width:0;overflow-wrap:anywhere}
+.sg-mints summary{display:list-item;cursor:pointer;min-height:var(--layout-control-height);align-content:center}
+.sg-mints>span{display:block;overflow-wrap:anywhere;padding-block:var(--spacing-1)}
 .sg-acts__head{margin:0;color:var(--color-text-secondary)}
 .sg-acts__list{list-style:none;margin:0;padding:0;overflow:hidden}
 .sg-act{display:flex;flex-direction:column;gap:var(--spacing-2);padding:var(--spacing-3) var(--spacing-4);min-width:0}
