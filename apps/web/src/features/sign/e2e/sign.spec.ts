@@ -602,3 +602,36 @@ test("lifting a real touch after the wallet opens does not tap Back or invalidat
   await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
   expect(await signed(page)).toBe(1);
 });
+
+for (const binding of ["devnet", "old"] as const) {
+  test("pending " + binding + " approval cannot expire or reopen the wallet on Mainnet", async ({ page }) => {
+    await boot(page, {}, "wallet");
+    const route = "/s/" + RECORDED + "/proposals/6/sign/approve";
+    await visit(page, route);
+    await expect(page.getByTestId("s11-hold")).toBeEnabled({ timeout: 20_000 });
+    const held = await page.evaluate(network => {
+      const signer = (window as unknown as { __opensquadronLocalChain: { signer: string } }).__opensquadronLocalChain.signer;
+      const multisig = location.pathname.split("/")[2];
+      const key = "opensquadron.sign.pending.v1:" + multisig + ":" + signer;
+      const raw = JSON.stringify([{
+        v: 1, multisig, signer, index: "6", action: "approve",
+        signature: "1".repeat(63) + "2", createdAt: Date.now(), lastValidBlockHeight: 1,
+        ...(network === "old" ? {} : { network }),
+      }]);
+      localStorage.setItem(key, raw);
+      return { key, raw };
+    }, binding);
+    await visit(page, route);
+    const notice = page.getByTestId("s11-pending-network");
+    await expect(notice).toContainText(binding === "devnet" ? "Devnet" : "older receipt", { timeout: 15_000 });
+    await expect(page.getByTestId("s11-hold")).toHaveCount(0);
+    if (binding === "devnet") {
+      await page.getByTestId("s11-recheck").click();
+      await expect(notice).toContainText("Switch to Devnet");
+    } else {
+      await expect(page.getByTestId("s11-recheck")).toContainText("Signed on Mainnet");
+    }
+    expect(await page.evaluate(key => localStorage.getItem(key), held.key)).toBe(held.raw);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  });
+}

@@ -1,5 +1,4 @@
 import "../../../data/live/runtime.ts";
-import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";
 import { App } from "../../../app/App.tsx";
@@ -10,4 +9,4 @@ installSigningNetwork();
 const at = new URLSearchParams(window.location.search).get("at");
 if (!at?.startsWith("/s/")) throw new Error("Missing signing path");
 history.replaceState(null, "", at);
-createRoot(document.getElementById("root")!).render(<StrictMode><App dataProvider={createFixtureProvider()} /></StrictMode>);
+createRoot(document.getElementById("root")!).render(<App dataProvider={createFixtureProvider()} />);

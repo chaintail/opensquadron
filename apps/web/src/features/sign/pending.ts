@@ -14,6 +14,7 @@
  *   is available, write failures (such as quota errors) fail explicitly instead of silently falling
  *   back to memory-only broadcasting.
  */
+import type { Network } from "../../app/settings.ts";
 import type { Address, Sig, SignatureStatus, U64 } from "@opensquadron/contracts";
 import { decodeBase58, isAddress } from "../../app/address.ts";
 import { SHEET_ACTIONS } from "./engine.ts";
@@ -60,6 +61,8 @@ export interface PersistedPendingRecord {
   signature: Sig;
   lastValidBlockHeight: number;
   createdAt: number;
+  /** Absent only on older receipts. Never infer a network from the active settings. */
+  network?: Network;
 }
 
 /** Explicit record of a decided signature so other tabs can distinguish settlement from deletion. */
@@ -82,6 +85,8 @@ export interface PendingEntry {
   signature: Sig;
   lastValidBlockHeight: number;
   createdAt: number;
+  /** Absent only on older receipts. Never infer a network from the active settings. */
+  network?: Network;
   read?: SigningRead;
   /** Present while the broadcast or dual-endpoint status check is actively running in this tab. */
   active?: Promise<SettlementOutcome>;
@@ -318,8 +323,12 @@ function parseBucketInternal(raw: string | null, scope: BucketScope): ParseBucke
     if (typeof r.createdAt !== "number" || !Number.isSafeInteger(r.createdAt) || r.createdAt < 0) {
       return { status: "corrupt", reason: "Saved pending signing record has an invalid creation timestamp." };
     }
+    if (r.network !== undefined && r.network !== "devnet" && r.network !== "mainnet-beta") {
+      return { status: "corrupt", reason: "Saved pending signing record has an invalid network." };
+    }
     records.push({
       v: 1,
+      ...(r.network ? { network: r.network } : {}),
       multisig: r.multisig,
       index: r.index,
       action: r.action,
@@ -465,6 +474,7 @@ function toPersisted(entry: PendingEntry): PersistedPendingRecord {
     signature: entry.signature,
     lastValidBlockHeight: entry.lastValidBlockHeight,
     createdAt: entry.createdAt,
+    ...(entry.network ? { network: entry.network } : {}),
   };
 }
 
@@ -825,15 +835,20 @@ export class PendingStore {
       if (parsed.status === "corrupt") {
         return { status: "corrupt", reason: parsed.reason, storageMode: this.storageMode() };
       }
-      if (!diskHit) {
-        diskHit = parsed.records.find((r) => entryConflicts(r, multisig, index, action, signer));
+      const hit = parsed.records.find((r) => entryConflicts(r, multisig, index, action, signer));
+      if (hit && diskHit && sameEntryIdentity(hit, diskHit) && hit.network !== diskHit.network) {
+        return { status: "corrupt", reason: "The saved copies disagree on the network.", storageMode: this.storageMode() };
       }
+      diskHit ??= hit;
     }
 
     const storageMode = this.storageMode();
 
     if (diskHit) {
       if (memHit && sameEntryIdentity(memHit, diskHit)) {
+        if (memHit.network !== diskHit.network) {
+          return { status: "corrupt", reason: "The saved network changed.", storageMode };
+        }
         memHit.persisted = true;
         return { status: "found", entry: memHit, storageMode };
       }
@@ -849,6 +864,7 @@ export class PendingStore {
         signature: diskHit.signature,
         lastValidBlockHeight: diskHit.lastValidBlockHeight,
         createdAt: diskHit.createdAt,
+        ...(diskHit.network ? { network: diskHit.network } : {}),
         persisted: true,
       };
       this.#upsertMemory(hydrated);
@@ -926,6 +942,7 @@ export class PendingStore {
         signature: persisted.conflict.signature,
         lastValidBlockHeight: persisted.conflict.lastValidBlockHeight,
         createdAt: persisted.conflict.createdAt,
+        ...(persisted.conflict.network ? { network: persisted.conflict.network } : {}),
         persisted: true,
       };
       this.#upsertMemory(hydrated);

@@ -371,8 +371,13 @@ function SheetFlow({ stack, multisig, index, action, open, projection, earlier, 
   );
   const guard = useRef<((read: SigningRead) => boolean) | null>(null);
   const swapGuard = useRef<((read: SigningRead) => Promise<boolean>) | null>(null);
+  const recovery = useMemo(() => ({
+    network: settings.network,
+    verify: () => verifySigningNetwork(settings),
+  }), [settings]);
   const { phase, confirm, retry, continueMemoryOnly } = useSignFlow({
     engine: open ? stack.engine : null,
+    recovery,
     multisig,
     index,
     action,

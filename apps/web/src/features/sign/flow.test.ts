@@ -2778,3 +2778,168 @@ test("a changed review after the wallet returns drops the signed packet", async 
     ctrl.dispose();
   }
 });
+
+async function pendingVote() {
+  const storage = new MemoryStorage();
+  const env = makeEnv();
+  const signer = env.member.publicKey.toBase58();
+  const key = pendingStorageKey(env.multisig, signer);
+  const calls = { decisions: 0, wallet: 0, send: 0, verified: 0 };
+  const start = (network: "devnet" | "mainnet-beta", offline = false) => createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action: "approve", signer,
+    signTransaction: realSigner(env.member, () => calls.wallet++),
+    store: new PendingStore({ storage, locks: null }),
+    recovery: { network, verify: async () => {
+      calls.verified++;
+      if (offline) throw new Error("Private provider context");
+    } },
+    now: () => Number(NOW_S) * 1000, onPhase: () => undefined,
+  });
+  env.setSend(async () => { calls.send++; throw new Error("Connection interrupted"); });
+  env.setDecide(async () => ({ state: "undecided", message: "Waiting for confirmation." }));
+  const writing = start("mainnet-beta");
+  await writing.start();
+  await writing.confirm();
+  assert.equal(writing.phase().p, "unsettled");
+  writing.dispose();
+  const raw = storage.getItem(key)!;
+  assert.ok(raw);
+  env.setDecide(async () => { calls.decisions++; return { state: "expired" }; });
+  return { start, storage, key, calls, raw };
+}
+
+test("a Mainnet vote survives Devnet expiration and provider failure until Mainnet checks it", async () => {
+  const { start, storage, key, calls, raw } = await pendingVote();
+  const other = start("devnet");
+  await other.start();
+  const phase = other.phase();
+  assert.equal(phase.p, "blocked");
+  if (phase.p !== "blocked") throw new Error("Expected a recovery notice");
+  assert.equal(phase.block.kind, "pendingNetwork");
+  if (phase.block.kind !== "pendingNetwork") throw new Error("Wrong recovery notice");
+  assert.match(phase.block.detail, /Mainnet/);
+  assert.equal(phase.block.choice, undefined);
+  await other.confirm();
+  await other.retry();
+  await other.continueMemoryOnly();
+  assert.equal(calls.decisions, 0);
+  assert.equal(calls.verified, 0);
+  assert.equal(storage.getItem(key), raw);
+  other.dispose();
+  const [saved] = JSON.parse(raw);
+  assert.equal(saved.network, "mainnet-beta");
+  assert.deepEqual(Object.keys(saved).sort(), [
+    "action", "createdAt", "index", "lastValidBlockHeight", "multisig", "network", "signature", "signer", "v",
+  ]);
+  const offline = start("mainnet-beta", true);
+  await offline.start();
+  assert.equal(offline.phase().p, "blocked");
+  assert.doesNotMatch(JSON.stringify(offline.phase()), /Private provider/);
+  assert.equal(calls.decisions, 0);
+  assert.equal(calls.verified, 1);
+  assert.equal(storage.getItem(key), raw);
+  offline.dispose();
+  const online = start("mainnet-beta");
+  await online.start();
+  assert.equal(online.phase().p, "failed");
+  assert.equal(storage.getItem(key), null);
+  assert.deepEqual(calls, { decisions: 1, wallet: 1, send: 1, verified: 2 });
+  online.dispose();
+});
+
+test("a receipt from before network labels needs the original network confirmed before expiration", async () => {
+  const { start, storage, key, calls, raw } = await pendingVote();
+  const [old] = JSON.parse(raw);
+  delete old.network;
+  storage.setItem(key, JSON.stringify([old]));
+  const reader = start("mainnet-beta");
+  await reader.start();
+  const phase = reader.phase();
+  assert.equal(phase.p, "blocked");
+  if (phase.p !== "blocked" || phase.block.kind !== "pendingNetwork") throw new Error("Expected an original network choice");
+  assert.equal(phase.block.choice?.signature, old.signature);
+  assert.match(phase.block.choice!.label, /Mainnet/);
+  await reader.confirm();
+  assert.equal(calls.decisions, 0);
+  assert.equal(calls.verified, 0);
+  await reader.retry();
+  assert.equal(storage.getItem(key), null);
+  assert.deepEqual(calls, { decisions: 1, wallet: 1, send: 1, verified: 1 });
+  reader.dispose();
+});
+
+test("invalid receipt network stays locked and is not treated as a legacy record", async () => {
+  const { start, storage, key, calls, raw } = await pendingVote();
+  const [saved] = JSON.parse(raw);
+  for (const network of [null, false, "testnet", "mainnet", {}]) {
+    const damaged = JSON.stringify([{ ...saved, network }]);
+    storage.setItem(key, damaged);
+    const reader = start("mainnet-beta");
+    await reader.start();
+    const phase = reader.phase();
+    assert.equal(phase.p, "blocked");
+    if (phase.p === "blocked") assert.equal(phase.block.kind, "pendingCorrupt");
+    assert.equal(storage.getItem(key), damaged);
+    reader.dispose();
+  }
+  assert.deepEqual(calls, { decisions: 0, wallet: 1, send: 1, verified: 0 });
+});
+
+test("the same proposal under another signer, action or network cannot release an unsent execution", async () => {
+  const env = makeEnv({ status: "active", threshold: 1 });
+  const signer = env.member.publicKey.toBase58();
+  const storage = new MemoryStorage();
+  const save = storage.setItem.bind(storage);
+  let full = false;
+  let decisions = 0;
+  let wallet = 0;
+  storage.setItem = (key, value) => {
+    if (full && key.startsWith("opensquadron.sign.pending.v1:")) throw new Error("QuotaExceededError");
+    save(key, value);
+  };
+  const store = new PendingStore({ storage, locks: null });
+  const open = (action: SheetAction, member: Keypair, network: "devnet" | "mainnet-beta") => createSignFlowController({
+    engine: env.engine, multisig: env.multisig, index: env.index, action,
+    signer: member.publicKey.toBase58(), store,
+    signTransaction: realSigner(member, () => { wallet++; full = true; }),
+    recovery: { network, verify: async () => { decisions++; } },
+    now: () => Number(NOW_S) * 1000, onPhase: () => undefined,
+  });
+  const original = open("approveAndExecute", env.member, "mainnet-beta");
+  await original.start();
+  await original.confirm();
+  const phase = original.phase();
+  assert.ok(phase.p === "blocked" && phase.block.kind === "pendingPersist" && phase.block.hasSignedTx);
+  full = false;
+  for (const other of [
+    open("approveAndExecute", env.member, "devnet"),
+    open("execute", env.other, "mainnet-beta"),
+    open("approve", env.member, "mainnet-beta"),
+  ]) {
+    await other.start();
+    await other.retry();
+    await other.continueMemoryOnly();
+    const notice = other.phase();
+    assert.ok(notice.p === "blocked" && notice.block.kind === "pendingNetwork");
+    assert.equal(env.sendCalls(), 0);
+    assert.equal(decisions, 0);
+    assert.ok(store.find(env.multisig, env.index, "approveAndExecute", signer)?.unsentSignedB64);
+    other.dispose();
+  }
+  await original.retry();
+  assert.equal(decisions, 1);
+  assert.equal(wallet, 1);
+  assert.equal(env.sendCalls(), 1);
+  original.dispose();
+});
+
+test("a combined execution with conflicting saved networks stays locked", async () => {
+  const { storage, raw } = await pendingVote();
+  const [record] = JSON.parse(raw);
+  const { multisig, index, signer } = record;
+  const combined = { ...record, action: "approveAndExecute" };
+  storage.setItem(pendingStorageKey(multisig, signer), JSON.stringify([combined]));
+  storage.setItem(pendingExecuteStorageKey(multisig, index), JSON.stringify([{ ...combined, network: "devnet" }]));
+  const store = new PendingStore({ storage, locks: null });
+  assert.equal(store.lookup(multisig, index, combined.action, signer).status, "corrupt");
+});

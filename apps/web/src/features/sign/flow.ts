@@ -5,6 +5,7 @@
  * persist, durable pending locks (signer-scoped for votes, proposal-scoped for executes), explicit
  * settlement tombstones, and unconditional pre-wallet two-endpoint proposal re-reads.
  */
+import type { Network } from "../../app/settings.ts";
 import { VersionedTransaction } from "@solana/web3.js";
 import type { Address, PreparedTx, Sig, U64 } from "@opensquadron/contracts";
 import { forgetSharedReads, isTransactionExpiredError } from "@opensquadron/solana";
@@ -147,6 +148,8 @@ interface Prepared {
 export type SignTransaction = (tx: VersionedTransaction) => Promise<VersionedTransaction>;
 
 export interface FlowInput {
+  /** Live recovery is bound to settings and both providers. Test engines can run without a network. */
+  recovery?: { network: Network; verify: () => Promise<void> };
   engine: SignEngine | null;
   multisig: Address;
   index: U64;
@@ -470,10 +473,66 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     await applyOutcome(entry, promise, gen);
   }
 
+  // Storage keys stay shared with older tabs. A height check is only meaningful on the
+  // original cluster, even if the same key, proposal index and member exist on both.
+  let legacyChoice: Sig | undefined;
+  function recoveryAllowed(entry: PendingEntry): boolean {
+    const scope = options.recovery;
+    const label = (network: Network) => network === "devnet" ? "Devnet" : "Mainnet";
+    ready = null;
+    if (entry.network && entry.network !== scope?.network) {
+      setPhase({ p: "blocked", block: {
+        kind: "pendingNetwork", title: "Check the original network",
+        detail: `This proposal has a pending signature on ${label(entry.network)}. Switch to ${label(entry.network)} in Settings to check it.`,
+      } });
+      return false;
+    }
+    if (entry.unsentSignedB64 !== undefined && (otherSignerFor(entry) || entry.action !== action)) {
+      setPhase({ p: "blocked", block: {
+        kind: "pendingNetwork", title: "Return to the original review",
+        detail: "A different wallet or action has a signature waiting in this tab. Reopen the original review to continue.",
+      } });
+      return false;
+    }
+    if (!entry.network && scope && legacyChoice !== entry.signature) {
+      const name = label(scope.network);
+      setPhase({ p: "blocked", block: {
+        kind: "pendingNetwork", title: "Which network was used?",
+        detail: `This older receipt has no network label. Only check it here if it was signed on ${name}. Otherwise switch networks in Settings. This check sends no transaction.`,
+        choice: { signature: entry.signature, label: `Signed on ${name} · Check status` },
+      } });
+      return false;
+    }
+    return true;
+  }
+
+  async function verifyRecovery(gen: number): Promise<boolean> {
+    if (options.recovery) {
+      try {
+        await options.recovery.verify();
+      } catch {
+        if (alive && gen === generation) {
+          setPhase({ p: "blocked", block: {
+            kind: "pendingNetwork", title: "Couldn’t verify the network",
+            detail: "Check both providers in Settings. Your signature is still pending.",
+          } });
+        }
+        return false;
+      }
+    }
+    return alive && gen === generation;
+  }
+
   async function showPendingEntry(entry: PendingEntry, gen: number): Promise<void> {
+    if (!recoveryAllowed(entry)) return;
     if (entry.unsentSignedB64 !== undefined) {
       showPersistBlocked(entry);
       return;
+    }
+    // Reopening an active send joins its original network check without starting another.
+    if (!entry.active && options.recovery) {
+      setPhase({ p: "checking" });
+      if (!await verifyRecovery(gen)) return;
     }
     await checkPending(entry, gen);
   }
@@ -614,7 +673,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
   async function retryPersistAndBroadcast(entry: PendingEntry, opts: { allowMemoryOnly: boolean }): Promise<void> {
     if (confirming || !engine || !signer) return;
     const signedB64 = entry.unsentSignedB64;
-    if (!signedB64) return;
+    if (!signedB64 || !recoveryAllowed(entry)) return;
     clearRecheckTimer();
     const gen = ++generation;
     confirming = true;
@@ -639,6 +698,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               store.discardUnsent(entry);
               return { kind: "checkPending", entry: lockedLookup.entry };
             }
+            if (!await verifyRecovery(gen)) return { kind: "none" };
             const stable = await proposalCurrent(entry.read, stillOwned);
             if (!alive || gen !== generation) return { kind: "none" };
             if (!stable) {
@@ -915,6 +975,7 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
               signature: verified.signature,
               lastValidBlockHeight: prepared.lastValidBlockHeight,
               createdAt: now(),
+              ...(options.recovery ? { network: options.recovery.network } : {}),
               read,
               unsentSignedB64: signedB64,
             };
@@ -986,6 +1047,12 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
 
   async function retry(): Promise<void> {
     if (current.p === "sending") return;
+    // The user's choice applies to this particular older signature and this controller only.
+    if (current.p === "blocked" && current.block.kind === "pendingNetwork" && current.block.choice) {
+      legacyChoice = current.block.choice.signature;
+      await start();
+      return;
+    }
     if (engine && signer) {
       const lookup = store.lookup(multisig, index, action, signer, now());
       if (lookup.status === "found" && lookup.entry.unsentSignedB64 !== undefined) {
@@ -1014,7 +1081,8 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
     if (
       current.p === "ready" ||
       (current.p === "blocked" &&
-        (current.block.kind === "pendingCorrupt" || current.block.kind === "signingInOtherTab"))
+        (current.block.kind === "pendingCorrupt" || current.block.kind === "pendingNetwork" ||
+          current.block.kind === "signingInOtherTab"))
     ) {
       void start();
     }
