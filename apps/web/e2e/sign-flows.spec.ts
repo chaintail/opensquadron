@@ -191,7 +191,9 @@ test.describe("S11 signing flows with injected wallet", () => {
     wallet.setReject(false);
     await page.getByTestId("s11-retry").click();
     await holdToConfirm(page);
-    await expect(page.getByTestId("s11-result")).toContainText("Rejected", { timeout: 15_000 });
+    await expect(page.getByTestId("s11-rejection")).toContainText("1 of 2 votes to reject", { timeout: 15_000 });
+    await expect(page.getByTestId("s11-result")).toContainText("Voted to reject");
+    await expect(page.getByTestId("s11-formation")).toHaveCount(0);
     harness.assertClean();
   });
 

@@ -290,20 +290,64 @@ test.describe("fixture user flows", () => {
     await expect(page.getByTestId("s13")).toBeVisible();
     await expect(page.getByTestId("s13-summary")).toBeVisible();
 
-    // S23 Policy. The offline data set holds no member-signed policy (and no member key to sign
-    // one), so the screen shows its no-policy state; a member starts one and edits the policy
-    // group. The signed-policy view, with the on-chain group, is the policy suite's (it seeds a
-    // policy signed by a member of its own data set).
+    // With no configured service, absence has not been confirmed. Never invite a write.
     await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/policy`);
-    await expect(page.getByTestId("s23")).toBeVisible();
-    await expect(page.getByTestId("s23-empty")).toBeVisible();
-    await page.getByTestId("s23-edit").click();
-    await expect(page.getByTestId("s23")).toHaveAttribute("data-mode", "edit");
-    await expect(page.getByTestId("s23-group-policy")).toBeVisible();
-    await expect(page.getByTestId("s23-sign")).toBeVisible();
+    await expect(page.getByTestId("s23-error")).toContainText("Choose a policy service in Settings");
+    await expect(page.getByTestId("s23-retry")).toBeVisible();
+    for (const id of ["s23-empty", "s23-edit", "s23-sign"]) await expect(page.getByTestId(id)).toHaveCount(0);
     await assertNoHorizontalOverflow(page);
     harness.assertClean();
   });
+
+  for (const custom of [false, true]) {
+    test(`S23 Policy confirms absence and ${custom ? "stays read-only for custom servers" : "offers a draft without writing"}`, async ({ page, baseURL }) => {
+      const harness = await bootFixturePage(page, { identity: "wallet" });
+      if (!baseURL) throw new Error("Missing local test server");
+      const serverUrl = custom ? "https://policy.test" : new URL(baseURL).origin;
+      await page.addInitScript((serverUrl) => {
+        localStorage.setItem("opensquadron.settings.v1", JSON.stringify({
+          version: 1, network: "mainnet-beta", serverUrl,
+          rpcPrimary: "https://independent-a.test", rpcSecondary: "https://independent-b.test",
+        }));
+      }, serverUrl);
+      const root = `${serverUrl}/v1/squadrons/${FIXTURE_MULTISIG}`;
+      const missing = new Map([
+        [root + "/policy", "POLICY_NOT_FOUND"],
+        [root + "/policy/pending", "PENDING_POLICY_NOT_FOUND"],
+        [root + "/agent", "AGENT_NOT_FOUND"],
+      ]);
+      const reads = new Set<string>();
+      const writes: string[] = [];
+      await page.route(serverUrl + "/v1/**", async (route) => {
+        const request = route.request();
+        const code = missing.get(request.url());
+        if (request.method() !== "GET") writes.push(request.method());
+        if (!code || request.method() !== "GET") return route.abort();
+        reads.add(code);
+        return route.fulfill({
+          status: 404, headers: { "access-control-allow-origin": "*" }, json: { error: { code } },
+        });
+      });
+      await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/policy`);
+      await expect(page.getByTestId("s23-empty")).toBeVisible();
+      if (custom) {
+        await expect(page.getByTestId("s23-why")).toContainText("Member sign-in is off for custom servers");
+        await expect(page.getByTestId("s23-edit")).toHaveCount(0);
+        await expect(page.getByTestId("s23-sign")).toHaveCount(0);
+      } else {
+        await expect(page.getByTestId("s23-edit")).toBeVisible();
+        await page.getByTestId("s23-edit").click();
+        await expect(page.getByTestId("s23")).toHaveAttribute("data-mode", "edit");
+        await expect(page.getByTestId("s23-group-policy")).toBeVisible();
+        await expect(page.getByTestId("s23-sign")).toHaveText("Sign in to review");
+      }
+      expect(reads).toEqual(new Set(missing.values()));
+      expect(writes).toEqual([]);
+      expect(await walletSignedCount(page)).toBe(0);
+      await assertNoHorizontalOverflow(page);
+      harness.assertClean();
+    });
+  }
 
   for (const identity of ["none", "wallet", "watch"] as const) {
     test(`320 px top bar with no squadron open: the word mark never meets the identity control (${identity})`, async ({ page }, info) => {
