@@ -17,7 +17,7 @@
 import { Component, Suspense, createElement, isValidElement, useEffect, useMemo, useReducer, useRef } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { Chevrons, Glyph, IconButton, KitStyles, Mark, SectionHead, Segmented, SetRow, SourceChip, usd, WordMark } from "@opensquadron/ui-web";
-import { usePrices, useProposals, useSquadron } from "../data/api/index.ts";
+import { usePrices, useDecisionProposals, useSquadron } from "../data/api/index.ts";
 import { useBook } from "../features/squadrons/useBook.ts";
 import { navigation } from "./discover.ts";
 import { fillPath } from "./match.ts";
@@ -94,12 +94,16 @@ function useSquad(): Squad | null {
   const multisig = useStickyParams().multisig ?? null;
   const enabled = multisig !== null;
   const snap = useSquadron({ multisig: multisig ?? "" }, { enabled });
-  const props = useProposals({ multisig: multisig ?? "" }, { enabled });
   const { identity } = useIdentity();
   const s = snap.data;
+  const current = !snap.isError && s?.multisig === multisig ? s : undefined;
+  const member = identity.mode === "wallet" ? current?.members.find(m => m.key === identity.key) : undefined;
+  // A visitor has no personal queue. Do not force a full archive read on every route.
+  const props = useDecisionProposals({ multisig: multisig ?? "" },
+    { enabled: !!member && (member.vote || member.execute) });
   const [tick, wake] = useReducer((i: number) => i + 1, 0);
   const { count: needsYou, nextUnlock } = proposalAttention(
-    s?.multisig === multisig && !snap.isError ? s : undefined,
+    current,
     props.isError ? undefined : props.data,
     identity.mode === "wallet" ? identity.key : null,
     Date.now(),
@@ -115,8 +119,6 @@ function useSquad(): Squad | null {
     return () => window.clearTimeout(id);
   }, [multisig, nextUnlock, tick, refreshProposals]);
   if (!multisig) return null;
-  const current = !snap.isError && s?.multisig === multisig ? s : undefined;
-  const member = identity.mode === "wallet" ? current?.members.find(m => m.key === identity.key) : undefined;
   return {
     multisig,
     name: book.names[multisig] ?? shortAddress(multisig),
