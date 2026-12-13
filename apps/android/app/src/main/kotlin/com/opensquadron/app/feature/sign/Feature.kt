@@ -91,8 +91,14 @@ internal fun pendingAction(
     signer: Address?,
 ): SignFlowAction? {
     if (signer == null) return null
-    return listOf(SignFlowAction.Approve, SignFlowAction.Reject, SignFlowAction.Cancel, SignFlowAction.Execute)
-        .firstOrNull { pending.findConflict(target.multisig, target.index, it, signer) != null }
+    for (action in listOf(SignFlowAction.Approve, SignFlowAction.Reject, SignFlowAction.Cancel, SignFlowAction.Execute)) {
+        when (val conflict = pending.findConflict(target.multisig, target.index, action, signer)) {
+            is PendingConflict.AwaitingReceipt -> return conflict.dispatch.action
+            is PendingConflict.Valid, is PendingConflict.Unreadable -> return action
+            null -> Unit
+        }
+    }
+    return null
 }
 
 /** Looking up a link only reads local conflict state. Reconciliation requires the returned action. */

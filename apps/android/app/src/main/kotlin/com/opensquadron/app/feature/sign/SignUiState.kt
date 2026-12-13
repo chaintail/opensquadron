@@ -361,6 +361,7 @@ sealed interface SignResultOutcome {
         val unsettled: Boolean = false,
         val pendingOutcome: PendingSendOutcome? = null,
         val pendingSigner: Address? = null,
+        val receiptState: SubmissionNotice.State? = null,
     ) : SignResultOutcome {
         /** True when this outcome describes another member's pending transaction rather than [connectedSigner]'s own attempt. */
         fun isOtherMember(connectedSigner: Address?): Boolean =
@@ -385,7 +386,11 @@ sealed interface SignPhase {
             pendingSigner != null && connectedSigner != null && pendingSigner != connectedSigner
     }
     /** A previous or unassigned submission was checked without requesting a new transaction. */
-    data class CheckedSubmission(val detail: String, val signature: Sig? = null) : SignPhase
+    data class CheckedSubmission(
+        val detail: String,
+        val signature: Sig? = null,
+        val otherOrUnknownSigner: Boolean = false,
+    ) : SignPhase
     data class Result(val outcome: SignResultOutcome) : SignPhase
     data class Error(val message: String) : SignPhase
 }
