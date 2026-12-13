@@ -16,6 +16,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { IdentityControl, Link, ReadErrorText, explorerUrl, isRpcFailure, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { useVenueAccounts, useDecisionProposals, useProposals, useSquadron, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
 import { IdleMargin, PhoenixUnavailable, usePhoenixAccounts } from "./PhoenixAccounts.tsx";
+import { ReturnMargin } from "./ReturnMargin.tsx";
 import { compare, divide } from "@opensquadron/risk";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { ProposalNotice, useReceipt } from "../hedge/Outcome.tsx";
@@ -531,6 +532,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   );
 
   const [close, setClose] = useState<CloseState | null>(null);
+  const [returnOwner, setReturnOwner] = useState<string | null>(null);
   const receipt = useReceipt(multisig);
   const submitAbort = useRef<AbortController | null>(null);
   const generation = useRef(0);
@@ -644,7 +646,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   const api: CloseApi = {
     multisig, state: close, pending: receipt.blocked, problem: receipt.problem, canPropose: eligible,
     refresh,
-    start: handoff || settings.network !== "mainnet-beta" || identity.mode === "watch" || !port || !snapshot || positions.isError ||
+    start: returnOwner || handoff || settings.network !== "mainnet-beta" || identity.mode === "watch" || !port || !snapshot || positions.isError ||
       proposals.isError || !proposals.data || squadron.isError ? null : start,
   };
 
@@ -681,7 +683,15 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
       <ProposalNotice multisig={multisig} receipt={receipt} source={settings.network === "mainnet-beta" ? port?.source ?? null : null}
         onConfirmed={() => void proposals.refetch()} />
       {positions.data?.idle.map(row => <IdleMargin key={row.owner} row={row} multisig={multisig} now={now}
-        failed={failure.failed || !!positions.failureReason} refresh={refresh} />)}
+        failed={failure.failed || !!positions.failureReason} refresh={refresh}>
+        {!handoff && <ReturnMargin key={location.search} row={row} now={now}
+          snapshot={squadron.isError || squadron.failureReason ? undefined : snapshot}
+          creator={eligible ? creator : null} paired={pair.ok} receipt={receipt} source={port?.source}
+          sign={signTransaction as ClosePortDeps["signTransaction"]} connected={() =>
+            !!creator && !!adapter?.connected && adapter.publicKey?.toBase58() === creator}
+          busy={!!close && close.phase !== "failed" || !!returnOwner && returnOwner !== row.owner}
+          engage={setReturnOwner} refresh={refresh} />}
+      </IdleMargin>)}
       {phoenix.blocked.map(owner => <PhoenixUnavailable key={owner} owner={owner} multisig={multisig} check={phoenix.checks.get(owner)!}
         vault={snapshot?.vaults.find(v => v.address === owner)?.index} refresh={refresh} />)}
       {venues?.length && (squadron.isError || markets.isError || proposals.isError ||

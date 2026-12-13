@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useState, type ReactNode } from "react";
 import type { Address, PerpPosition, ValuedBalance, VenueStatus } from "@opensquadron/contracts";
 import { compare } from "@opensquadron/risk";
 import { Button, KeyText, SourceChip } from "@opensquadron/ui-web";
@@ -70,12 +70,13 @@ export function PhoenixUnavailable({ check, owner, vault, refresh, multisig }: {
 
 /** Idle equity includes any locked collateral. Never display it as a spendable wallet token,
  * as a position or as another entry in the total for the account's active legs. */
-export function IdleMargin({ row, multisig, now, failed, refresh }: {
+export function IdleMargin({ row, multisig, now, failed, refresh, children }: {
   row: ValuedBalance;
   multisig: Address;
   now: number;
   failed: boolean;
   refresh: () => void;
+  children?: ReactNode;
 }) {
   const current = !failed && row.price && freshReading(row.price, now) && row.valueUsd != null;
   const debt = current && compare(row.valueUsd!, "0") < 0;
@@ -92,6 +93,9 @@ export function IdleMargin({ row, multisig, now, failed, refresh }: {
       <p role="status">Refresh to verify the trader balance.</p>
       <Button small onClick={refresh}>Refresh margin</Button>
     </>}
-    <Link to={`/s/${multisig}/assets?vault=${row.vaultIndex}`} className="os-btn os-btn--secondary">View assets</Link>
+    <div className="s19-return">
+      {current && !debt && children}
+      <Link to={`/s/${multisig}/assets?vault=${row.vaultIndex}`} className="os-btn os-btn--secondary">View assets</Link>
+    </div>
   </section>;
 }
