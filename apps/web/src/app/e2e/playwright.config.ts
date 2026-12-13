@@ -7,7 +7,7 @@ if (!shared.webServer || Array.isArray(shared.webServer)) throw new Error("The s
 export default defineConfig({
   ...shared,
   testDir: ".",
-  testMatch: "quickFind.spec.ts",
+  testMatch: ["quickFind.spec.ts", "watch.spec.ts"],
   workers: 1,
   webServer: { ...shared.webServer, cwd: "../../.." },
   projects: [

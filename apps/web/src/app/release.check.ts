@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { resolve, extname, dirname } from "node:path";
+import { resolve, extname, dirname, relative, sep } from "node:path";
 import { chromium } from "playwright-core";
 import type { Page } from "playwright-core";
 import { decodeMultisig } from "@opensquadron/squads";
@@ -12,17 +12,23 @@ import type { AccountInfo, SquadronSnapshot } from "@opensquadron/contracts";
 const started = performance.now();
 const live = process.argv.includes("--mainnet");
 const relay = process.argv.includes("--relay");
+const domOnly = process.argv.includes("--dom-only");
 assert.ok(live || process.argv.includes("--offline"), "Choose --offline or --mainnet explicitly");
 assert.ok(!relay || live, "The relay is only for explicit mainnet reads");
 const directory = resolve(process.env.WEB_WIRE_RECEIPTS ?? "/tmp/web-wire-evidence");
 mkdirSync(directory, { recursive: true });
-const dist = resolve("apps/web/dist");
+const dist = resolve(process.env.WEB_WIRE_DIST ?? "apps/web/dist");
+// Resolve the original source-map paths relative to their build directory,
+// then compare with this checkout. Never read source from another worktree.
+const buildRoot = resolve(process.env.WEB_WIRE_SOURCE_ROOT ?? ".");
+const shellRoot = resolve(buildRoot, "apps/web/src/app") + sep;
 const sha = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
 const mode = live ? relay ? "mainnet-relay" : "mainnet" : "offline";
 const passed: string[] = [];
 const outputs: Record<string, string> = {};
 const inputs: Record<string, string> = {};
 const errors: string[] = [];
+const layouts: { width: number; chipHeight: number; linkHeights: number[] }[] = [];
 const requests: { endpoint: string; upstream?: string; method: string; status?: number; accountHash?: string }[] = [];
 const reads = new Map<string, AccountInfo>();
 const endpoints = live ? ["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"]
@@ -64,6 +70,41 @@ let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 let failure: string | undefined;
 let browserEndpoints = [...endpoints];
 const check = (condition: unknown, name: string) => { assert.ok(condition, name); passed.push(name); };
+async function inspectWatch(page: Page, members: string[]) {
+  const width = page.viewportSize()!.width;
+  const main = page.getByRole("main");
+  const region = main.getByRole("region", { name: "Watched squadron", exact: true });
+  const identity = page.getByRole("button", { name: /Watch only/ });
+  check(await main.getByRole("heading", { level: 1 }).isVisible() &&
+    await region.getByRole("heading", { level: 2, name: "Squadron", exact: true }).isVisible() &&
+    await region.getByRole("heading", { level: 3, name: "Members", exact: true }).isVisible(),
+    `${width} px named watch region and heading order`);
+  const links = region.getByRole("link");
+  const names = [multisig, ...members];
+  check(await links.count() === names.length && (await Promise.all(names.map(name =>
+    region.getByRole("link", { name, exact: true }).isVisible()))).every(Boolean),
+    `${width} px named squadron and member links`);
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const chip = await identity.boundingBox();
+  check(chip && chip.width >= 44 && chip.height >= 44 && chip.x >= 0 && chip.x + chip.width <= width,
+    `${width} px watch control fits header with a 44 px target`);
+  const boxes = await links.evaluateAll(nodes => nodes.map(el => {
+    const { left, right, top, bottom, height } = el.getBoundingClientRect();
+    return { left, right, top, bottom, height };
+  }));
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth) &&
+    boxes.every((box, index) => box.left >= 0 && box.right <= width && box.height > 0 &&
+      (!index || boxes[index - 1]!.bottom <= box.top)), `${width} px addresses fit without overlap`);
+  layouts.push({ width, chipHeight: chip!.height, linkHeights: boxes.map(box => box.height) });
+  await identity.focus();
+  await page.keyboard.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Watching", exact: true });
+  await sheet.getByRole("button", { name: "Stop watching", exact: true }).waitFor();
+  check(await sheet.evaluate(el => el.contains(document.activeElement)), `${width} px keyboard opens and focuses the watch dialog`);
+  await page.keyboard.press("Escape");
+  await sheet.waitFor({ state: "hidden" });
+  check(await identity.evaluate(el => el === document.activeElement), `${width} px Escape restores watch control focus`);
+}
 /** Connection settings open from the identity sheet, the header's one control. */
 async function openConnection(page: Page) {
   await page.getByTestId("identity-button").first().click();
@@ -80,11 +121,12 @@ try {
     const path = resolve(dist, "assets", entry), data = readFileSync(path);
     outputs[path] = sha(data);
     if (entry.endsWith(".js.map")) {
-      const map = JSON.parse(data.toString()) as { sources: string[]; sourcesContent: string[] };
+      const map = JSON.parse(data.toString()) as { sourceRoot?: string; sources: string[]; sourcesContent: string[] };
       sources.push(...map.sources);
       for (const [index, source] of map.sources.entries()) {
-        const input = resolve(dirname(path), source);
-        if (!input.startsWith(resolve("apps/web/src/app") + "/")) continue;
+        const original = resolve(dirname(path), map.sourceRoot ?? "", source);
+        if (!original.startsWith(shellRoot)) continue;
+        const input = resolve(relative(buildRoot, original));
         const content = readFileSync(input, "utf8");
         assert.equal(content, map.sourcesContent[index], `Stale release input: ${input}`);
         inputs[input] = sha(content);
@@ -104,7 +146,7 @@ try {
   const relayEndpoint = `${base}/v1/rpc`;
   if (relay) browserEndpoints = [relayEndpoint, endpoints[1]!];
   browser = await chromium.launch({ headless: true, executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" });
   // Initialize settings in the UI, rather than bypassing the store used by the release app.
   const page = await context.newPage();
   page.on("pageerror", error => errors.push(error.message));
@@ -191,11 +233,15 @@ try {
     await page.getByTestId("squadron-threshold").waitFor();
     check(true, "restored settings recover without a reload");
   }
+  if (domOnly) await inspectWatch(page, expected.members);
   await page.setViewportSize({ width: 390, height: 844 });
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "390 px has no horizontal overflow");
-  const screenshot = resolve(directory, `release-${mode}-390.png`);
-  await page.screenshot({ path: screenshot, fullPage: true });
-  outputs[screenshot] = sha(readFileSync(screenshot));
+  if (domOnly) await inspectWatch(page, expected.members);
+  else {
+    const screenshot = resolve(directory, `release-${mode}-390.png`);
+    await page.screenshot({ path: screenshot, fullPage: true });
+    outputs[screenshot] = sha(readFileSync(screenshot));
+  }
   check(errors.length === 0, `no browser errors (${errors.join("; ")})`);
 } catch (error) { failure = error instanceof Error ? error.stack : String(error); }
 finally {
@@ -205,7 +251,7 @@ finally {
   const body = JSON.stringify({ status: failure ? "FAIL" : "PASS", instrument: "release app / headless google-chrome / read-only RPC", mode,
     observedAt: new Date().toISOString(), multisig, endpoints, browserEndpoints,
     transport: relay ? "default public RPC via temporary read-only local relay; PublicNode direct from Chrome" : "Chrome direct",
-    passed, failure, errors, requests, accounts: Object.fromEntries(reads), inputs, outputs,
+    passed, failure, errors, requests, accounts: Object.fromEntries(reads), inputs, outputs, layouts, dist, buildRoot, domOnly,
     cleanup: { browserClosed: true, serverClosed: !server.listening } }, null, 2) + "\n";
   writeFileSync(path, body);
   const digest = sha(body);
