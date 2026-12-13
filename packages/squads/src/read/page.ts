@@ -4,7 +4,38 @@ import { decodeSquadsAccount, requireAddress, squadronSnapshot } from './account
 import { proposalPda, transactionPda, u64 } from './pdas.ts';
 import { proposalStatus } from './status.ts';
 
-export async function verified(rpc: Rpc, addresses: Address[], options: ReadOptions, strict = false): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
+function host(endpoint: string) {
+  const url = new URL(endpoint);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Invalid RPC host');
+  return url.hostname.replace(/\.$/, '').toLowerCase();
+}
+
+export function samePair(read: VerifiedRead, endpoints?: VerifiedRead['endpoints']) {
+  const pair = read.endpoints;
+  if (host(pair[0]) === host(pair[1])) throw new Error('Stop: independent RPC hosts required');
+  if (endpoints && (endpoints[0] !== pair[0] || endpoints[1] !== pair[1])) {
+    throw new Error('Stop: verification endpoints changed during proposal history');
+  }
+}
+
+/** Interrupt stalled adapters and propagate cancellation to any sibling calls. */
+export async function withReadSignal<T>(signal: AbortSignal | undefined, run: (pending: AbortSignal) => Promise<T>): Promise<T> {
+  signal?.throwIfAborted();
+  const pending = new AbortController();
+  const abort = () => pending.abort(signal?.reason);
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    const interrupted = new Promise<never>((_, reject) => {
+      pending.signal.addEventListener('abort', () => reject(pending.signal.reason), { once: true });
+    });
+    return await Promise.race([run(pending.signal), interrupted]);
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    pending.abort();
+  }
+}
+
+export async function verified(rpc: Pick<Rpc, 'readVerified'>, addresses: Address[], options: ReadOptions, strict = false): Promise<{ accounts: (AccountInfo | null)[]; read: VerifiedRead }> {
   const result = await rpc.readVerified([...addresses], options);
   const { read } = result;
   if (read.match !== true || read.endpoints.length !== 2 || !read.endpoints[0] || !read.endpoints[1]

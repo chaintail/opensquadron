@@ -9,7 +9,7 @@
 
 ## What runs
 
-1. The squadron snapshot and the proposal are read through the Squads loader on two endpoints (`RPC_URL` and `READ_RPC_SECONDARY`, else a public endpoint other than the first).
+1. SQ-01 verifies the multisig and exact proposal and transaction addresses with two independent RPC hosts. The detail read accepts every positive decimal u64, including the maximum, without a program listing or a scan through intervening accounts. The recent comparison window is a separate read.
 2. A vault proposal's stored message is decoded through its lookup tables with the core and venue decoders; a config proposal through the config decoder. A batch proposal is not decoded and answers 422 rather than a pass.
 3. `checkProposal` from `@opensquadron/intel` runs the nine transaction checks over the proposal, the 50 newest proposals as history, and the proposal's share of net treasury value. A history proposal that cannot be decoded makes the history window stale, so recipient and duplicate checks answer Review instead of Pass.
 4. When the proposal has a swap or a perp order, `checkMarket` runs the price, pool depth and provider spread checks against the composite reader (CoinMarketCap, CoinGecko, keyless). A provider failure leaves a reading absent and the check answers Review.

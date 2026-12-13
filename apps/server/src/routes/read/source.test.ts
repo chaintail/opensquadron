@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { PerpPositionSchema, SquadronSnapshotSchema, TOKEN_PROGRAM_ID } from '@opensquadron/contracts';
+import { PerpPositionSchema, SquadronOverviewSchema, SquadronSnapshotSchema, TOKEN_PROGRAM_ID } from '@opensquadron/contracts';
 import type { AccountInfo, TokenBalance } from '@opensquadron/contracts';
 import { SolanaRpc } from '@opensquadron/solana';
 import { createChainReadSource } from './source.ts';
 import { projectTreasury } from './projections.ts';
+import { historyRpc, retainedRows } from '../../agent-host/runner/tests/history-rpc.ts';
+import { squadronSummary } from '../../core/mcpRead.ts';
+import { createReadRouter } from './router.ts';
+import { withReadHttp } from './http-proof.ts';
 
 const snapshot = SquadronSnapshotSchema.parse(JSON.parse(await readFile(new URL('../../../../../packages/contracts/fixtures/core/snapshot.json', import.meta.url), 'utf8')));
 snapshot.vaults = snapshot.vaults.slice(0, 1);
@@ -28,6 +32,72 @@ function setup(options: { stale?: boolean; wrongMintOwner?: boolean; wrongTokenO
   const source = createChainReadSource(rpc, { now: () => instant, market: { id: 'keyless', prices: async () => options.noPrice ? {} : { [mint]: { value: '1.00000001', source: 'pyth', observedAt: instant, sourceAt: options.priceTime ?? instant, stale: options.stale ?? false, endpoint: 'https://rpc.example/private?key=credential' } } } });
   return { source, raw, rpc };
 }
+
+function monitoredHistory(index: bigint, rows: Parameters<typeof historyRpc>[1]) {
+  const f = historyRpc(index, rows);
+  const getProgramAccounts = f.rpc.getProgramAccounts.bind(f.rpc);
+  f.rpc.getProgramAccounts = (program, filters, options) => program === '11111111111111111111111111111111'
+    ? Promise.resolve([]) : getProgramAccounts(program, filters, options);
+  const chain = createChainReadSource(f.rpc, { now: () => instant });
+  const source = {
+    ...chain, positionsWithEvidence: async () => ({ positions: [], observedAt: instant }),
+    balancesWithEvidence: async () => ({ balances: [], observedAt: instant }),
+  };
+  const reader = { source, now: () => instant, appOrigin: 'https://app.opensquadron.com',
+    readAgent: async () => null, activePolicy: () => null };
+  return { ...f, source, reader };
+}
+
+test('the hosted summary and health share the paired history even with 1000 later executions', async () => {
+  const f = monitoredHistory(1001n, retainedRows(1001));
+  const state = await f.source.snapshot(f.multisig);
+  const [summary, rows] = await Promise.all([squadronSummary(f.reader, state), f.source.proposals(state)]);
+  assert.equal(summary.pendingCount, 1);
+  assert.equal(rows.length, 1001);
+  assert.deepEqual([rows[0]?.index, rows.at(-1)?.index, rows.at(-1)?.status], ['1001', '1', 'approved']);
+  assert.equal(f.reads.length, 1 + Math.ceil(1001 / 100) + Math.ceil(1001 / 40) + 1);
+  assert.ok(f.reads.every(r => r.options?.minContextSlot === state.slot));
+  assert.deepEqual(f.calls, { listings: 0, forbidden: 0 });
+});
+
+test('overview reports a verified sparse count, withholds failed reads and recovers on a fresh request', async () => {
+  const f = monitoredHistory(1002n, [[1n, 'approved'], [2n, 'active'], [1002n, 'executed']]);
+  const original = f.rpc.readVerified.bind(f.rpc);
+  const path = '/v1/squadrons/' + f.multisig + '/';
+  await withReadHttp(createReadRouter(f.source, () => instant), async get => {
+    const overview = await get(path + 'overview');
+    assert.equal(overview.status, 200);
+    assert.equal(SquadronOverviewSchema.parse(overview.body).pendingCount, 1);
+    for (const failure of ['mismatch', 'timeout', 'wrong number']) {
+      let reads = 0;
+      f.rpc.readVerified = async (keys, options) => {
+        const result = await original(keys, options);
+        if (++reads === 3) {
+          if (failure === 'timeout') throw new Error('server-only failure detail');
+          if (failure === 'mismatch') result.read.match = false;
+          if (failure === 'wrong number') result.accounts.pop();
+        }
+        return result;
+      };
+      const unavailable = await get(path + (failure === 'wrong number' ? 'health' : 'overview'));
+      assert.equal(unavailable.status, 503, failure);
+      assert.doesNotMatch(JSON.stringify(unavailable.body), /server-only|pendingCount|rpc\.example/);
+    }
+    f.rpc.readVerified = original;
+    assert.equal(SquadronOverviewSchema.parse((await get(path + 'overview')).body).pendingCount, 1);
+  });
+  assert.deepEqual(f.calls, { listings: 0, forbidden: 0 });
+});
+
+test('an unscannable or changed multisig stays unavailable for summaries and health', async () => {
+  const f = monitoredHistory(10001n, []);
+  const state = await f.source.snapshot(f.multisig);
+  await assert.rejects(squadronSummary(f.reader, state), /index scan bound/);
+  await assert.rejects(f.source.health(state), /index scan bound/);
+  assert.equal(f.reads.length, 1);
+  await assert.rejects(f.source.proposals({ ...state, transactionIndex: '10000' }), /transaction index changed/);
+  assert.deepEqual(f.calls, { listings: 0, forbidden: 0 });
+});
 
 test('chain balances preserve integer precision, read mint decimals, and redact provider credentials', async () => {
   const { source, raw } = setup();

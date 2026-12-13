@@ -353,6 +353,99 @@ for (const row of mainnet.results) {
   });
 }
 
+test('configuration context pins the exact transaction, original hashes, host pair, votes and slot', async () => {
+  const tx = transactionInfo(6, 'config');
+  const f = fixtureRpc([multisigInfo(), proposalInfo(6), tx]);
+  const [view] = await read.loadProposalHistory(f.rpc, multisig, { mode: { index: '6' } });
+  assert.ok(view);
+  const context = await read.loadProposalContext(f.rpc, view, { minContextSlot: 91, expectedTransactionIndex: '6' });
+  assert.deepEqual(context.transaction, tx);
+  assert.deepEqual(context.lookupTables, []);
+  assert.deepEqual(context.read.accounts.map(a => a.address), [multisig, view.pdas.proposal, tx.address]);
+  assert.equal(f.calls.at(-1)?.options?.minContextSlot, 100);
+  await assert.rejects(read.loadProposalContext(f.rpc, view, { minContextSlot: 101 }), /slot/);
+  await assert.rejects(read.loadProposalContext(f.rpc, view, { expectedTransactionIndex: '7' }), /transaction index/);
+  await assert.rejects(read.loadProposalContext(f.rpc, { ...view, approved: [...view.approved, multisig] }), /differs/);
+  await assert.rejects(read.loadProposalContext(f.rpc, { ...view, pdas: { ...view.pdas, transaction: multisig } }), /PDA/);
+  await assert.rejects(read.loadProposalContext(f.rpc, { ...view, read: { ...view.read,
+    accounts: view.read.accounts.filter(row => row.address !== tx.address) } }), /Incomplete/);
+  await assert.rejects(read.loadProposalContext(f.rpc, { ...view, read: { ...view.read,
+    endpoints: ['https://rpc-a.test', 'https://different.test'] } }), /endpoints changed/);
+  f.store.set(tx.address, { ...tx, dataB64: Buffer.concat([Buffer.from(tx.dataB64, 'base64'), Buffer.of(0)]).toString('base64') });
+  await assert.rejects(read.loadProposalContext(f.rpc, view), /context changed/);
+  f.mismatch();
+  await assert.rejects(read.loadProposalContext(f.rpc, view), /Stop/);
+  assert.ok(f.calls.every(c => c.method === 'readVerified'));
+});
+
+async function lookupContext(lastExtendedSlot = 99, start = 0) {
+  const messages = JSON.parse(readFileSync(new URL(import.meta.resolve('@opensquadron/vectors/out/squads/message.json')), 'utf8')) as {
+    cases: { name: string; input: { lookupTables: { key: string; addresses: string[] }[] } }[];
+  };
+  const { key, addresses } = messages.cases.find(c => c.name === 'one_lookup_program_loaded')!.input.lookupTables[0]!;
+  const data = Buffer.from(info('vault_transaction_one_lookup_program_loaded').dataB64, 'base64');
+  data.writeBigUInt64LE(6n, 72);
+  const tx = { ...transactionInfo(6), dataB64: data.toString('base64') };
+  const header = Buffer.alloc(56);
+  header.writeUInt32LE(1);
+  header.writeBigUInt64LE(0xffffffffffffffffn, 4);
+  header.writeBigUInt64LE(BigInt(lastExtendedSlot), 12);
+  header[20] = start;
+  const bytes = Buffer.concat([header, ...addresses.map(a => new PublicKey(a).toBuffer())]);
+  const table = { ...tx, address: key, owner: 'AddressLookupTab1e1111111111111111111111111', dataB64: bytes.toString('base64') };
+  const f = fixtureRpc([multisigInfo(), proposalInfo(6), tx, table]);
+  const [view] = await read.loadProposalHistory(f.rpc, multisig, { mode: { index: '6' } });
+  assert.ok(view);
+  f.calls.length = 0;
+  return { ...f, view, table, bytes, addresses };
+}
+
+test('lookup context includes exactly the active table named by the verified compact message', async () => {
+  const { rpc, view, store, table, bytes, addresses, calls } = await lookupContext();
+  const context = await read.loadProposalContext(rpc, view);
+  assert.deepEqual(context.lookupTables[0]?.state.addresses.map(k => k.toBase58()), addresses);
+  assert.deepEqual(context.read.accounts.map(a => a.address), [multisig, view.pdas.proposal, view.pdas.transaction, table.address]);
+  assert.equal(calls.length, 1);
+  store.delete(table.address);
+  await assert.rejects(read.loadProposalContext(rpc, view));
+  store.set(table.address, { ...table, owner: multisig });
+  await assert.rejects(read.loadProposalContext(rpc, view));
+  store.set(table.address, { ...table, dataB64: bytes.subarray(0, -32).toString('base64') });
+  await assert.rejects(read.loadProposalContext(rpc, view), /Missing lookup table entry/);
+  bytes.writeBigUInt64LE(100n, 4);
+  store.set(table.address, { ...table, dataB64: bytes.toString('base64') });
+  await assert.rejects(read.loadProposalContext(rpc, view), /deactivated/);
+  assert.ok(calls.every(c => c.method === 'readVerified'));
+});
+
+test('new table entries require a second paired floor beyond the extension, with all hashes unchanged', async () => {
+  const lag = await lookupContext(100);
+  await assert.rejects(read.loadProposalContext(lag.rpc, lag.view), /slot/);
+  assert.deepEqual(lag.calls.map(c => c.options?.minContextSlot), [100, 101]);
+  const older = await lookupContext(100, 5);
+  older.store.set(older.table.address, { ...older.table,
+    dataB64: Buffer.concat([older.bytes, new PublicKey(multisig).toBuffer()]).toString('base64') });
+  await read.loadProposalContext(older.rpc, older.view);
+  assert.deepEqual(older.calls.map(c => c.options?.minContextSlot), [100]);
+  for (const changed of [false, true]) {
+    const f = await lookupContext(100);
+    const rpc: Rpc = { ...f.rpc, async readVerified(keys, options) {
+      if (options?.minContextSlot === 101) {
+        for (const [key, row] of f.store) f.store.set(key, { ...row, slot: 101 });
+        if (changed) {
+          f.bytes[56] = f.bytes[56]! ^ 1;
+          f.store.set(f.table.address, { ...f.table, slot: 101, dataB64: f.bytes.toString('base64') });
+        }
+      }
+      return f.rpc.readVerified(keys, options);
+    } };
+    const pending = read.loadProposalContext(rpc, f.view);
+    if (changed) await assert.rejects(pending, /context changed/);
+    else assert.ok((await pending).read.accounts.every(row => row.slot === 101));
+    assert.deepEqual(f.calls.map(c => c.options?.minContextSlot), [100, 101]);
+  }
+});
+
 function historyBank(count: number, status: (i: number) => string | null) {
   const rows = [multisigInfo(count, Math.min(count, 2))];
   for (let i = 1; i <= count; i++) {
