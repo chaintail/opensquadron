@@ -1762,7 +1762,7 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(completed, 1)
     }
 
-    /// A payload exceeding the wallet deeplink size limit routes to the web hand-off instead of the wallet.
+    /// A raw packet above a signer's byte limit offers the reviewed proposal on the web.
     @MainActor
     func testPayloadAboveDeeplinkLimitHandsOffToWeb() async throws {
         let chain = try TwoEndpointChainStub(timeLockSec: 600)
@@ -1785,7 +1785,10 @@ final class SignFlowTests: XCTestCase {
         }
         XCTAssertEqual(walletName, "Phantom")
         XCTAssertGreaterThan(byteLength, limit)
-        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/p/\(chain.txIndex)")
+        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/proposals/\(chain.txIndex)")
+        let notice = SignRules.handoffNotice(.tooLarge(walletName: walletName, byteLength: byteLength, limit: limit, webURL: webURL))
+        XCTAssertTrue(notice.contains("transaction is \(byteLength) bytes"))
+        XCTAssertTrue(notice.contains("Nothing was sent"))
         XCTAssertFalse(controller.canConfirmHold)
     }
 
@@ -2668,9 +2671,8 @@ final class SignFlowTests: XCTestCase {
         XCTAssertEqual(walletCalls, 0)
     }
 
-    /// End-to-end check: a real `DeeplinkWalletManager` with a tight configured URL limit sends an
-    /// oversized transaction straight into S11's typed `.tooLarge` ("continue in the web app") state
-    /// without ever opening the wallet app.
+    /// A real deeplink manager with a tight URL limit refuses the encoded link
+    /// before opening the wallet. The raw transaction still fits.
     @MainActor
     func testDeeplinkWalletTooLargeGoesToContinueInWebAppState() async throws {
         let chain = try TwoEndpointChainStub(timeLockSec: 0)
@@ -2722,13 +2724,24 @@ final class SignFlowTests: XCTestCase {
             nowProvider: { 1_700_000_000_000 }
         )
         await controller.load()
-        guard case .blocked(_, .tooLarge(let walletName, let urlLen, let limit, let webURL)) = controller.phase else {
-            return XCTFail("Expected .tooLarge block, got \(controller.phase)")
+        guard case .blocked(_, .linkTooLarge(let walletName, let urlLen, let limit, let webURL)) = controller.phase else {
+            return XCTFail("Expected .linkTooLarge block, got \(controller.phase)")
         }
         XCTAssertEqual(walletName, "Phantom")
         XCTAssertGreaterThan(urlLen, limit)
         XCTAssertEqual(limit, 500)
-        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/p/\(chain.txIndex)")
+        XCTAssertEqual(webURL.absoluteString, "https://app.opensquadron.com/s/\(chain.multisigPda)/proposals/\(chain.txIndex)")
+        let notice = SignRules.handoffNotice(.linkTooLarge(walletName: walletName, byteLength: urlLen, limit: limit, webURL: webURL))
+        XCTAssertTrue(notice.contains("encrypted wallet link is \(urlLen) bytes"))
+        XCTAssertTrue(notice.contains("Nothing was sent"))
+        XCTAssertTrue(notice.contains("same proposal"))
+        XCTAssertEqual(SignRules.webProposalURL(host: "bad.example", multisig: chain.multisigPda, index: "3").host,
+                       ShellRegistry.webHost)
+        for index in ["0", "03", "3?token=ignored", "3/approve", "18446744073709551616"] {
+            let invalid = SignRules.webProposalURL(multisig: chain.multisigPda, index: index)
+            XCTAssertTrue(invalid.path.isEmpty)
+            XCTAssertNil(invalid.query)
+        }
         XCTAssertFalse(controller.canConfirmHold)
         XCTAssertEqual(opener.openCount, 0, "Oversized payload must never open Phantom")
     }
