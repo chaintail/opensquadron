@@ -5,8 +5,10 @@
  * release builds against the device's RPC pair and the connected wallet. `import.meta.env.DEV` is a
  * build-time constant, so a release bundle never contains the local one.
  */
-import { Positions } from "./Positions.tsx";
+import { lazy } from "react";
 import type { LoadPort } from "./Positions.tsx";
+
+const Positions = lazy(() => import("./Positions.tsx").then(m => ({ default: m.Positions })));
 
 const loadPort: LoadPort = import.meta.env.DEV ? () => import("./fixturePort.ts") : () => import("./livePort.ts");
 
