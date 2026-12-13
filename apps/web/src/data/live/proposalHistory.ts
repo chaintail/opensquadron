@@ -91,6 +91,7 @@ async function windowRows(scope: Scope, top: bigint, slot: number, hints: Entry[
 export async function readHistory(scope: Scope, mode: Mode): Promise<ProposalView[]> {
   const { multisig, rpc, context: { signal, history }, maxPages } = scope;
   const browse = mode === "browse" || mode === "recent";
+  const progress = mode === "complete" ? scope.context.archiveProgress : undefined;
   signal.throwIfAborted();
   const common = { signal, maxAccountsPerRead: scope.maxKeys ?? 10, concurrency: scope.maxKeys === 100 ? 1 : 3 };
   if (typeof mode === "object") {
@@ -112,7 +113,7 @@ export async function readHistory(scope: Scope, mode: Mode): Promise<ProposalVie
   const slot = info.slot;
   if (!browse && highest <= EXACT_HISTORY_LIMIT) {
     try {
-      return await loadProposalHistory(rpc, multisig, { ...common, mode: mode === "decisions" ? "nonterminal" : "complete",
+      return await loadProposalHistory(rpc, multisig, { ...common, onProgress: progress, mode: mode === "decisions" ? "nonterminal" : "complete",
         minContextSlot: slot, expectedTransactionIndex: String(highest),
         maxViews: mode === "complete" && maxPages ? Math.min(10_000, maxPages * PAGE) : 10_000 });
     } catch (error) {
@@ -150,6 +151,7 @@ export async function readHistory(scope: Scope, mode: Mode): Promise<ProposalVie
     }
   }
   const result: ProposalView[] = [];
+  if (selected.length) progress?.({ phase: "transactions", checked: 0, total: selected.length });
   for (let i = 0; i < selected.length; i += PAGE) {
     signal.throwIfAborted();
     const page = selected.slice(i, i + PAGE).map(row => row.info);
@@ -175,7 +177,11 @@ export async function readHistory(scope: Scope, mode: Mode): Promise<ProposalVie
       throw new LiveDataError("INVALID_DATA", "The archive changed. Refresh the proposals.");
     }
     result.push(...views);
+    signal.throwIfAborted();
+    progress?.({ phase: "transactions", checked: result.length, total: selected.length });
   }
+  signal.throwIfAborted();
+  progress?.({ phase: "final", checked: 0, total: 1 });
   signal.throwIfAborted();
   if (mode === "browse") history?.report(next, next === null);
   return result;
