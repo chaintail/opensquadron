@@ -7,6 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { CreateSquadronArgs } from "@opensquadron/contracts";
 import { Button, Sheet, shortKey } from "@opensquadron/ui-web";
+import { useReviewSigner } from "../../app/reviewSigner.ts";
 import { loadSettings, useSettings } from "../../app/SettingsProvider.tsx";
 import { sameConnection, SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import { BEHIND_RECHECK_DELAYS_MS, isEndpointBehindError } from "../../data/live/index.ts";
@@ -49,8 +50,10 @@ export function SignSheet(props: {
   onRecorded: (receipt: CreationReceipt | null) => void;
   estimate: FeeState;
   onFeeChange: (refresh: boolean) => void;
+  onInterruption: (message: string) => void;
 }) {
   const wallet = useWallet();
+  const review = useReviewSigner();
   const { settings } = useSettings();
   const [frozen] = useState(() => ({ ...props, settings, adapter: wallet.wallet?.adapter }));
   const { args, adapter, chain, label } = frozen;
@@ -59,6 +62,7 @@ export function SignSheet(props: {
   const [phase, setPhase] = useState<Phase>({ at: "preparing" });
   const generation = useRef(0);
   const sending = useRef<AbortController | null>(null);
+  const reserved = useRef<CreationReceipt | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const working = useRef(false);
   const estimate = frozen.estimate.state === "ready" ? frozen.estimate.fee : null;
@@ -68,19 +72,30 @@ export function SignSheet(props: {
     generation.current++;
     clearTimeout(timer.current);
     sending.current?.abort();
+    // A reservation has not yet left the device. A released request always
+    // keeps its original receipt for a separate status check.
+    if (reserved.current) clearReceipt(reserved.current);
+    reserved.current = null;
   }, []);
   const close = useCallback(() => {
     stop();
     frozen.onClose();
   }, [stop, frozen]);
+  const interrupted = useCallback(() => {
+    if (!sending.current) frozen.onInterruption(review.signTransaction
+      ? "Your wallet session changed. Review the squadron again before signing."
+      : "Connect a wallet that supports signing. Review the squadron again.");
+    close();
+  }, [review, frozen, close]);
   useLayoutEffect(() => {
     window.addEventListener("pagehide", close);
     return () => { window.removeEventListener("pagehide", close); stop(); };
   }, [stop, close]);
   useLayoutEffect(() => {
+    if (!review.current()) { interrupted(); return; }
     if (wallet.wallet?.adapter !== adapter || !wallet.connected || wallet.disconnecting ||
       wallet.publicKey?.toBase58() !== args.creator || !sameConnection(settings, frozen.settings) || props.chain !== chain) close();
-  }, [wallet, adapter, args.creator, settings, frozen.settings, props.chain, chain, close]);
+  }, [wallet, adapter, args.creator, settings, frozen.settings, props.chain, chain, close, review, interrupted]);
 
   // A failed or changed form estimate cannot leave an old hold active. Once
   // the wallet opens, the independent post-wallet quote still gates broadcast.
@@ -97,12 +112,14 @@ export function SignSheet(props: {
 
   const current = useCallback((mine: number) => {
     if (mine !== generation.current) return false;
+    if (!review.current()) { interrupted(); return false; }
     if (adapter?.connected && adapter.publicKey?.toBase58() === args.creator && sameConnection(frozen.settings, loadSettings())) return true;
     close();
     return false;
-  }, [adapter, args.creator, frozen, close]);
+  }, [adapter, args.creator, frozen, close, review, interrupted]);
 
   const prepare = useCallback(async (attempt = 0) => {
+    if (!review.current()) return;
     clearTimeout(timer.current);
     const mine = ++generation.current;
     working.current = false;
@@ -131,7 +148,7 @@ export function SignSheet(props: {
         timer.current = setTimeout(() => { if (current(mine)) void prepare(attempt + 1); }, BEHIND_RECHECK_DELAYS_MS[attempt]);
       } else setPhase({ at: "stopped", message: failure(error) });
     }
-  }, [rpc, endpoints, args, estimate, frozen, close, current]);
+  }, [rpc, endpoints, args, estimate, frozen, close, current, review]);
 
   useEffect(() => {
     let live = true;
@@ -140,7 +157,7 @@ export function SignSheet(props: {
   }, [prepare]);
 
   async function sign(value: Prepared, quote: Quote) {
-    if (working.current) return;
+    if (working.current || !review.current()) return;
     working.current = true;
     const mine = ++generation.current;
     const owner = { creator: args.creator, network: frozen.settings.network };
@@ -160,11 +177,11 @@ export function SignSheet(props: {
     try {
       setPhase({ at: "checking" });
       if (!await fresh()) return;
-      if (!wallet.signTransaction) { setPhase({ at: "failed", message: "This wallet can’t sign the transaction." }); return; }
+      if (!review.signTransaction) { setPhase({ at: "failed", message: "This wallet can’t sign the transaction." }); return; }
       setPhase({ at: "wallet" });
       let response;
       try {
-        response = await wallet.signTransaction(toTransaction(value.prepared));
+        response = await review.signTransaction(toTransaction(value.prepared));
       } catch (error) {
         if (current(mine)) setPhase({ at: "failed", message: error instanceof SigningNetworkError ? error.message : WORDS.walletRefused(walletName) });
         return;
@@ -182,7 +199,7 @@ export function SignSheet(props: {
         ...owner, multisig: value.multisig, createKey: value.prepared.requiredSigners[1]!,
         lastValidBlockHeight: value.prepared.lastValidBlockHeight, slot: quote.fee.slot, signature, label,
       };
-      if (!await claimReceipt(receipt, () => current(mine))) {
+      if (!await claimReceipt(receipt, () => current(mine), () => { reserved.current = receipt; })) {
         if (!current(mine)) return;
         if (loadReceipt(owner)) close();
         else setPhase({ at: "failed", message: ADDED.cannotSave });
@@ -194,6 +211,7 @@ export function SignSheet(props: {
       setPhase({ at: "sending" });
       const abort = new AbortController();
       sending.current = abort;
+      reserved.current = null;
       const result = await reconcile(receipt, {
         rpc, endpoints, checkBlockhashExpiry: broadcast?.checkBlockhashExpiry, signal: abort.signal,
       }, toBase64(signed));
@@ -206,6 +224,7 @@ export function SignSheet(props: {
       if (!sameReceipt(loadReceipt(owner), receipt)) { close(); return; }
       if (result.kind === "confirmed") { frozen.onCreated(receipt); return; }
       if (!clearReceipt(receipt)) { close(); return; }
+      sending.current = null;
       frozen.onRecorded(null);
       const message = result.kind === "expired" ? CREATE_EXPIRED_MESSAGE
         : result.kind === "failed" ? "Creation failed on chain. The network fee may still apply."

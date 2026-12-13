@@ -32,8 +32,13 @@ export function clearReceipt(ticket: CreationReceipt, source?: Store): boolean {
 }
 
 /** Serialize the check-and-store step across tabs without holding the lock through wallet prompts. */
-export async function claimReceipt(ticket: CreationReceipt, current: () => boolean): Promise<boolean> {
-  const write = () => current() && saveReceipt(ticket);
+export async function claimReceipt(ticket: CreationReceipt, current: () => boolean, reserved: () => void): Promise<boolean> {
+  const write = () => {
+    if (!current() || !saveReceipt(ticket)) return false;
+    // The UI can close after this write, before the browser releases the lock.
+    reserved();
+    return true;
+  };
   if (!navigator.locks) return write();
   return navigator.locks.request(recoveryKey(ticket), write);
 }
