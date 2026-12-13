@@ -14,8 +14,8 @@ export function previousSubmission(key: string): Submission | null {
 }
 
 export function recoveryProblem(state: Recovery): string | null {
-  return state.kind === "invalid" ? "The previous proposal receipt is unreadable. Check your proposals before retrying."
-    : state.kind === "unavailable" ? "Allow site storage to save a recovery receipt before sending." : null;
+  return state.kind === "invalid" ? "The previous proposal receipt is unreadable. Check active and past proposals and wallet activity before proposing again."
+    : state.kind === "unavailable" ? "Allow site storage and read the receipt again. Check for an earlier proposal before sending." : null;
 }
 
 export const RECEIPT_REQUIRED = "Couldn’t save a recovery receipt. Check pending proposals and site storage before trying again.";
