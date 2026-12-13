@@ -24,7 +24,7 @@ internal class BrowserPacket private constructor(
 
     fun transfer(selected: Address): List<TransactionInstruction> {
         enforce(selected == vault, BrowserIssue.Vault)
-        enforce(!isSwap && tables.isEmpty() && instructions.size <= 2 &&
+        enforce(!isSwap && tables.isEmpty() && instructions.size <= 8 &&
             instructions.all { it.accounts.size in 2..6 }, BrowserIssue.Unsupported)
         return instructions
     }

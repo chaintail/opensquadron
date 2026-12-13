@@ -76,6 +76,10 @@ internal fun parseAmount(text: String, holding: Holding): String {
     return value.toString()
 }
 
+/** Preserve the immutable site request binding while independently deriving account setup. */
+internal fun AdditionalPayments.withVerifiedLines(lines: List<TransferLine>) =
+    repeatedRequest?.let { AdditionalPayments.importedRepeats(lines, it) } ?: AdditionalPayments(lines)
+
 internal data class TransferDraft(
     val scope: SendScope,
     val holding: Holding,
@@ -89,7 +93,8 @@ internal data class TransferDraft(
         ensureTransfer(holding.mint != "SOL" || (holding.decimals == 9 && !holding.token2022), CHANGED)
         ensureTransfer(amount.matches(Regex("[1-9][0-9]{0,19}")) && BigInteger(amount).bitLength() <= 64, INSUFFICIENT)
         val recipients = listOf(recipient.value) + additional?.lines.orEmpty().map { it.recipient }
-        ensureTransfer(recipients.distinct().size == recipients.size, DUPLICATE)
+        val repeats = recipients.distinct().size != recipients.size
+        ensureTransfer(repeats == (additional?.repeatedRequest != null) && (!repeats || memo == null), DUPLICATE)
         ensureTransfer(recipients.all { address ->
             parseRecipient(address)?.value == address && address != scope.multisig.value &&
                 address != scope.vault.value && address != holding.mint

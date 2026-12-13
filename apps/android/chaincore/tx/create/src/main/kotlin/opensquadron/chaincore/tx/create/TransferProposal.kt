@@ -70,11 +70,22 @@ data class TransferLine(val recipient: String, val amountRaw: String, val create
 }
 
 /** Snapshot all extra lines so editing a caller's list cannot change a pending review. */
-class AdditionalPayments(lines: List<TransferLine>) {
+class AdditionalPayments private constructor(lines: List<TransferLine>, val repeatedRequest: String?) {
+    constructor(lines: List<TransferLine>) : this(lines, null)
+
     val lines: List<TransferLine> = Collections.unmodifiableList(lines.toList())
-    init { require(this.lines.size in 1 until TransferProposal.MAX_RECIPIENTS) }
-    override fun equals(other: Any?): Boolean = other is AdditionalPayments && lines == other.lines
-    override fun hashCode(): Int = lines.hashCode()
+    init {
+        require(this.lines.size in 1 until TransferProposal.MAX_RECIPIENTS)
+        require(repeatedRequest == null || repeatedRequest.matches(Regex("[a-f0-9]{64}")))
+    }
+    override fun equals(other: Any?) = other is AdditionalPayments && lines == other.lines &&
+        repeatedRequest == other.repeatedRequest
+    override fun hashCode() = 31 * lines.hashCode() + repeatedRequest.hashCode()
+
+    companion object {
+        /** Preserve repeats from one exact imported request. Composed transfers stay unique. */
+        fun importedRepeats(lines: List<TransferLine>, requestHash: String) = AdditionalPayments(lines, requestHash)
+    }
 }
 
 /**
@@ -124,10 +135,16 @@ data class TransferProposal(
         u64(totalRaw)
         val reservedAccounts = setOf(multisig, vault, transactionAddress, proposalAddress)
         val owners = payments.map { it.recipient }.toSet()
-        require(creator !in reservedAccounts && owners.size == payments.size && owners.none { it in reservedAccounts })
+        require(creator !in reservedAccounts && owners.none { it in reservedAccounts })
+        val repeats = additional?.repeatedRequest != null
+        require((owners.size < payments.size) == repeats)
+        if (repeats) require(memo == null)
         if (asset is TransferAsset.Token) {
-            val accounts = destinations + source + asset.mint
-            require(accounts.distinct().size == accounts.size)
+            val accounts = destinations.distinct() + source + asset.mint
+            require(accounts.size == owners.size + 2 && accounts.distinct().size == accounts.size)
+            // A canonical ATA may be created only at the first payment to its owner.
+            require(payments.indices.all { !payments[it].createRecipientAccount ||
+                destinations.indexOf(destinations[it]) == it })
             require(accounts.none { it in reserved || it in reservedAccounts || it == creator || it in owners })
         } else require(payments.none { it.createRecipientAccount })
     }
