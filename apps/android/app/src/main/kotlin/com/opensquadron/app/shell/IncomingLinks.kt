@@ -34,16 +34,22 @@ import com.opensquadron.app.shell.theme.OsSpacing
 private const val BAD_LINK = "com.opensquadron.app.BAD_LINK"
 private const val MEMBER_TAP = "com.opensquadron.app.MEMBER_TAP"
 
+/** Retain a normal launcher's component and categories for activity lifecycle matching.
+ * cloneFilter discards extras, ClipData and grants. A replayed URL never qualifies. */
+internal fun launcherIntent(raw: Intent?): Intent =
+    if (raw != null && raw.data == null && (raw.action == null || raw.action == Intent.ACTION_MAIN)) raw.cloneFilter()
+    else Intent()
+
 /** Never let Navigation interpret arbitrary intents, including explicit graph IDs in extras.
  * Member notifications stay on their separate authenticated path, even with injected URL data. */
 internal fun navigationIntent(context: Context, raw: Intent?): Intent {
-    if (raw == null || AppLinks.fromHistory(raw.flags)) return Intent()
+    if (raw == null || AppLinks.fromHistory(raw.flags)) return launcherIntent(raw)
     val safe = runCatching { PushIntents.forActivity(context, raw) }.getOrNull()
     return when {
         safe?.action == Intent.ACTION_VIEW -> safe
         safe != null -> Intent(MEMBER_TAP)
         raw.action == Intent.ACTION_VIEW -> Intent(BAD_LINK)
-        else -> Intent()
+        else -> launcherIntent(raw)
     }
 }
 

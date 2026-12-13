@@ -21,7 +21,7 @@ class ShellActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // Restored state already contains any waiting destination. Never replay a consumed VIEW.
-        setIntent(if (savedInstanceState == null) navigationIntent(this, intent) else Intent())
+        setIntent(if (savedInstanceState == null) navigationIntent(this, intent) else launcherIntent(intent))
         // Register the wallet activity result launcher before STARTED, as AndroidX requires.
         walletLauncher = ComponentActivityWalletLauncher(this).also(MwaWalletTransport.Main::attach)
         setContent {
