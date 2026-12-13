@@ -26,9 +26,10 @@ import { assetName, balanceReadings, millis, outdated, priceAge, priceKey, quote
 import type { PriceCheck, Quote } from "../../data/market/prices.ts";
 import { heldAssets } from "../market/model.ts";
 import {
-  byIndexDesc, chainLocked, executionBlock, hasUnknownInstruction, hasVoted, isOpen, kindWord, leadAction,
-  needsYou, proposalDescription, stripAge, stripAmount, stripState, unlocked, unverifiedMints, warningFlag,
+  actionHeading, byIndexDesc, chainLocked, executionBlock, hasUnknownInstruction, hasVoted, isOpen, kindWord, leadAction,
+  needsYou, stripAge, stripAmount, stripState, unlocked, unverifiedMints, warningFlag,
 } from "../proposals/model.ts";
+import { paymentReview } from "../proposals/payments.ts";
 import { unlockTime } from "../proposals/timing.ts";
 import { FLAG_TITLES, VENUE_WORDS } from "../proposals/words.ts";
 import { oneDecimal, runwayMonths } from "../risk/model.ts";
@@ -330,6 +331,7 @@ export function checksOf(p: ProposalView): CheckModel[] {
     out.push({ tone: flag.severity === "danger" ? "stop" : "review", text: FLAG_TITLES[flag.code] });
   }
   if (hasUnknownInstruction(p) && flag?.code !== "UNKNOWN_PROGRAM") out.push({ tone: "stop", text: "Unknown program" });
+  if (paymentReview(p.actions)?.repeated) out.push({ tone: "review", text: "Repeated destination" });
   if (p.stale && p.status === "approved" && p.kind === "vault") out.push({ tone: "review", text: "Stale" });
   if (p.actions.some((a) => unverifiedMints(a).length)) out.push({ tone: "review", text: "Unverified token" });
   if (p.simulation?.verdict === "contradicted") out.push({ tone: "stop", text: "Contradicted" });
@@ -357,7 +359,7 @@ function proposalStrip(p: ProposalView, snapshot: SquadronSnapshot, now: UnixMs,
   const creator = snapshot.members.find((m) => m.key === p.creator);
   const index = `#${p.index}`;
   const lead = leadAction(p);
-  const title = lead ? proposalDescription(lead).title : `Proposal ${p.index}`;
+  const title = lead ? actionHeading(p) : `Proposal ${p.index}`;
   const approved = p.status === "approved";
   const state = stripState(p, actionable, now, snapshot);
   let end: StripEnd;
@@ -381,7 +383,7 @@ function proposalStrip(p: ProposalView, snapshot: SquadronSnapshot, now: UnixMs,
     agent: creator?.kind === "agent" ? (creator.label ?? "Agent") : undefined,
     age: stripAge(p.statusAt, now),
     title,
-    amount: lead?.kind === "transfer" || lead?.kind === "swap" ? undefined : stripAmount(p),
+    amount: (lead?.kind === "transfer" && !paymentReview(p.actions)?.heading) || lead?.kind === "swap" ? undefined : stripAmount(p),
     checks: checksOf(p),
     end,
     href: links.proposal(p.multisig, p.index) + (actionable ? "" : "?tab=active"),
