@@ -168,6 +168,7 @@ internal fun SendScreen(
                 assets = current
                 if (current.assets.none { it.mint == fields.mint }) {
                     fields = fields.selectAsset(current.assets.first().mint)
+                    inputProblem = "The selected token is no longer available. Amounts were cleared."
                 }
             } else result = workflow.reconcile(pending)
         } catch (failure: Exception) {
