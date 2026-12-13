@@ -1,5 +1,7 @@
 package com.opensquadron.app.wallet
 
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -10,6 +12,16 @@ import opensquadron.chaincore.model.SignAction
 import opensquadron.chaincore.model.SignIntent
 
 internal class VerifiedStatement(val signature: String, val connection: Authorization)
+
+/**
+ * Request-local persistence guard for a possible wallet-side broadcast. Captured by the sole
+ * signing entry before transport callbacks. It can veto the send and never receives wire bytes.
+ */
+internal class WalletSendGuard(
+    val reserve: (PreparedTx, SignIntent) -> Boolean,
+) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<WalletSendGuard>
+}
 
 /**
  * The only way from the app to a wallet.
@@ -161,14 +173,9 @@ class WalletBridge(
      * Initial verification precedes the wallet association. [beforeRelease] runs after authorization
      * and capabilities, before any transaction bytes leave the handset.
      */
-    suspend fun sign(prepared: PreparedTx, intent: SignIntent, route: SignRoute = SignRoute.SignOnly): SignOutcome =
-        sign(prepared, intent, route) { true }
-
-    /** The guard runs after live capability selection, only if the wallet itself can broadcast. */
-    internal suspend fun sign(
-        prepared: PreparedTx, intent: SignIntent, route: SignRoute, beforeWalletSend: () -> Boolean,
-    ): SignOutcome {
+    suspend fun sign(prepared: PreparedTx, intent: SignIntent, route: SignRoute = SignRoute.SignOnly): SignOutcome {
         currentCoroutineContext().ensureActive()
+        val sendGuard = currentCoroutineContext()[WalletSendGuard]
         val authorization = store.load() ?: return SignOutcome.NotConnected
 
         val verdict = try {
@@ -252,7 +259,7 @@ class WalletBridge(
                     currentCoroutineContext().ensureActive()
                     if (effectiveRoute == SignRoute.SignAndSend) {
                         val reserved = try {
-                            beforeWalletSend()
+                            sendGuard?.reserve?.invoke(prepared, intent) ?: true
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (_: Exception) {
