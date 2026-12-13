@@ -15,6 +15,8 @@ installSigningNetwork();
 registerMobileWallet();
 const state = new URLSearchParams(window.location.search).get("state") ?? "default";
 const data = createFixtureData();
+const payer = (window as unknown as { __sendWallet?: { testPayer?: string } }).__sendWallet?.testPayer;
+if (payer) data.snapshot.members.find(m => m.key === CONTROLLER)!.key = payer;
 const initial = data.snapshot.spendingLimits[0]!;
 if (state === "empty") data.snapshot.spendingLimits = [];
 if (state === "rich") data.snapshot.spendingLimits = [
