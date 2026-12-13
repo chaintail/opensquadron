@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import type { ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import { CheckChip, CountdownChip, FlightStrip, Glyph, KitStyles, ToneTag, clock } from "@opensquadron/ui-web";
 import { useHealth, useDecisionProposals, useSquadron } from "../../data/api/index.ts";
@@ -10,6 +10,7 @@ import { proposalTitle } from "../proposals/Strip.tsx";
 import { ALL, byCheck, checkRows, coherent, lingering, summary, VERDICT_WORD } from "./model.ts";
 import type { CheckId, CheckRow, Verdict } from "./model.ts";
 import { W } from "./words.ts";
+import type { NonceContext } from "./nonce.ts";
 import "./health.css";
 
 function Mark({ verdict }: { verdict: Verdict }) {
@@ -33,6 +34,53 @@ function fix(id: CheckId, base: string, canEdit: boolean) {
   }
 }
 
+function NonceRecords({ context, base, previous, passed }: { context: NonceContext; base: string; previous: boolean; passed: boolean }) {
+  const { accounts, references, instructions, notes, target, members } = context;
+  const showRecords = accounts.length || references.length || instructions.length;
+  const index = !previous ? target : undefined;
+  const proposalText = index ? `View proposal #${index}` : "View proposals";
+  return (
+    <div className="s13-nonce os-t-body-small" data-testid="s13-nonce">
+      {previous ? <p>These records may be out of date. Check current records before relying on them.</p> : null}
+      {!passed ? notes.map(text => <p key={text}>{text}</p>) : null}
+      {showRecords || passed ? (
+        <details>
+          <summary className="os-t-label" data-testid="s13-nonce-details">{passed ? "What was checked" : "View nonce records"}</summary>
+          {passed ? notes.map(text => <p key={text}>{text}</p>) : null}
+          {accounts.map(({ account, authority }) => (
+            <dl key={account}>
+              <dt>Nonce account</dt><dd>{account}</dd>
+              <dt>Listed authority</dt><dd>{authority}</dd>
+            </dl>
+          ))}
+          {instructions.map(({ index, operations }) => (
+            <dl key={index}>
+              <dt>Proposal #{index} nonce instructions</dt><dd>{operations}</dd>
+            </dl>
+          ))}
+          {references.map(({ index, marker, signature }) => (
+            <dl key={index + signature}>
+              <dt>Marker on a reference to proposal #{index}</dt><dd>{marker}</dd>
+              <dt>Transaction reference</dt><dd>{signature}</dd>
+            </dl>
+          ))}
+        </details>
+      ) : null}
+      {!passed ? (
+        <div className="s13-nonce__links">
+          {members ? <Link className="sx-link os-t-label" to={base + "/members"} data-testid="s13-nonce-members" aria-label="View members for the durable nonce check">
+            View members<Glyph name="right" />
+          </Link> : null}
+          <Link className="sx-link os-t-label" to={base + "/proposals" + (index ? `/${index}` : "")}
+            data-testid="s13-check-h6-action" aria-label={proposalText + " for the durable nonce check"}>
+            {proposalText}<Glyph name="right" />
+          </Link>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function CheckItem({ row, base, canEdit, previous }: { row: CheckRow; base: string; canEdit: boolean; previous: boolean }) {
   const id = row.id.toLowerCase();
   const action = row.ran && row.verdict !== "pass" ? fix(row.id, base, canEdit) : null;
@@ -47,6 +95,7 @@ function CheckItem({ row, base, canEdit, previous }: { row: CheckRow; base: stri
         {action ? <Link className="sx-link os-t-label" to={action.href} data-testid={`s13-check-${id}-action`} aria-label={`${action.title} for ${row.name}`}>{action.title}<Glyph name="right" /></Link> : null}
       </div>
       <ToneTag tone={verdict} glyph={null}>{label}</ToneTag>
+      {row.nonce ? <NonceRecords context={row.nonce} base={base} previous={previous} passed={row.verdict === "pass"} /> : null}
     </li>
   );
 }
@@ -107,7 +156,11 @@ export function Health() {
   const old = loaded && (oldRead(at, now) || sources.some((r) => r.stale || oldRead(r.observedAt, now)));
   const previous = !!failure || old || mismatch;
   const slot = sources.find((r) => r.slot !== undefined)?.slot ?? snapshot?.slot;
-  const rows = findings && !mismatch && !pending ? checkRows(findings, snapshot, items).sort((a, b) => rank[a.verdict] - rank[b.verdict]) : null;
+  // A clock tick can age a result without changing its records. Keep account
+  // derivation and instruction checks tied to the actual evidence.
+  const rows = useMemo(() => findings && !mismatch && !pending
+    ? checkRows(findings, snapshot, items).sort((a, b) => rank[a.verdict] - rank[b.verdict])
+    : null, [findings, snapshot, items, mismatch, pending]);
   const waiting = findings && rows ? lingering(byCheck(findings).get("H5"), items) : [];
   const base = `/s/${encodeURIComponent(multisig)}`;
   const key = identity.mode === "wallet" ? identity.key : null;

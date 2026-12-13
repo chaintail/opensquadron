@@ -8,6 +8,7 @@
  */
 import { openFixture } from "../../members/tests/openFixture.ts";
 import { expect, test } from "@playwright/test";
+import { PublicKey } from "@solana/web3.js";
 import type { Locator, Page } from "@playwright/test";
 import { tokens } from "@opensquadron/ui-tokens";
 
@@ -82,7 +83,7 @@ test("the spec's evidence lines for the all-pass state", async ({ page }) => {
   expect(await text("h3")).toBe("No config authority. Changes need a vote.");
   expect(await text("h4")).toBe("No spending limits.");
   expect(await text("h5")).toBe("No overdue or stale approvals can execute.");
-  expect(await text("h6")).toBe("No durable nonce use found.");
+  expect(await text("h6")).toBe("No nonce markers in the records checked.");
   expect(await text("h7")).toBe("Rent returns to Vault 0.");
   await expect(page.getByTestId("s13-summary")).toContainText("7 of 7 checks pass");
 });
@@ -156,8 +157,122 @@ test("a check that did not run is never shown as passed", async ({ page }) => {
   await expect(page.getByTestId("s13-summary")).not.toContainText("pass");
   for (const id of ["h1", "h2", "h3", "h4", "h5", "h6", "h7"]) {
     await expect(page.getByTestId(`s13-check-${id}`)).toHaveAttribute("data-ran", "false");
-    await expect(page.getByTestId(`s13-check-${id}-evidence`)).toHaveText("This check did not run.");
+    await expect(page.getByTestId(`s13-check-${id}-evidence`)).toHaveText(id === "h6" ? "No durable nonce result was supplied." : "This check did not run.");
   }
+});
+
+test("nonce evidence explains the live scope and missing findings with a keyboard route", async ({ page }) => {
+  for (const state of ["nonce-live", "partial", "empty", "nonce-obsolete"]) {
+    await open(page, state);
+    const row = page.getByTestId("s13-check-h6");
+    await expect(row).toHaveAttribute("data-ran", "false");
+    await expect(row).toHaveAttribute("data-verdict", "review");
+    await expect(row).toContainText("Incomplete");
+    await expect(row).toContainText("member nonce accounts");
+    await expect(row).toContainText("transaction history");
+    if (state === "nonce-live") await expect(row).toContainText("proposal instructions only");
+    else if (state === "nonce-obsolete") await expect(row).toContainText("lacks current evidence");
+    else await expect(row).toContainText("No durable nonce result was supplied");
+    await expect(row).not.toContainText(/No nonce markers|0 accounts|0 transactions|Obsolete report/i);
+    await expect(row.getByRole("button")).toHaveCount(0);
+    await expect(page.getByTestId("s13-check-h6-action")).toHaveAttribute("href", /\/proposals$/);
+    expect(await noSideScroll(page)).toBe(true);
+  }
+  await page.getByTestId("s13-check-h6-action").press("Enter");
+  await expect(page).toHaveURL(/\/proposals$/);
+});
+
+test("nonce evidence distinguishes an unavailable record, an unsupported instruction and a refused member query", async ({ page }) => {
+  for (const [state, expected] of [
+    ["nonce-missing", "At least one transaction or history record was unavailable."],
+    ["nonce-failure", "Transaction history was unavailable or incomplete."],
+    ["nonce-malformed", "Some proposal instructions could not be checked."],
+    ["nonce-refused", "Member nonce account queries completed for 0 of 2 members."],
+  ] as const) {
+    await open(page, state);
+    const row = page.getByTestId("s13-check-h6");
+    await expect(page.getByTestId("s13-summary")).toContainText("1 check incomplete");
+    await expect(row).toHaveAttribute("data-ran", "false");
+    await expect(row).toContainText(expected);
+    await expect(row).not.toContainText(/No nonce markers|0 accounts|0 transactions|No durable nonce use/i);
+    await expect(page.getByTestId("s13-check-h6-action")).toHaveAttribute("href", state === "nonce-malformed" ? /\/proposals\/6$/ : /\/proposals$/);
+  }
+  const members = page.getByTestId("s13-nonce-members");
+  await expect(members).toHaveAccessibleName("View members for the durable nonce check");
+  await members.press("Enter");
+  await expect(page).toHaveURL(/\/members$/);
+});
+
+test("nonce evidence shows member authority without claiming use", async ({ page }) => {
+  await open(page, "nonce-member");
+  const row = page.getByTestId("s13-check-h6");
+  await expect(row).toHaveAttribute("data-ran", "true");
+  await expect(row).toHaveAttribute("data-verdict", "review");
+  await expect(row).toContainText("A nonce account names a member as authority.");
+  await expect(row).toContainText("alone does not show");
+  const details = page.getByTestId("s13-nonce-details");
+  expect((await box(details)).height).toBeGreaterThanOrEqual(44);
+  if (isDesktop(page)) await details.press("Enter");
+  else await details.tap();
+  await expect(row.getByText("Listed authority", { exact: true })).toBeVisible();
+  await expect(row.locator("dd")).toHaveText([
+    new PublicKey(Buffer.alloc(32, 111)).toBase58(),
+    "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL",
+  ]);
+  await expect(row.getByText(/approval|pre-signed/i)).toHaveCount(0);
+  expect(await noSideScroll(page)).toBe(true);
+});
+
+test("nonce evidence keeps markers and coverage gaps together without calling a reference a vote", async ({ page }) => {
+  await open(page, "nonce-mixed");
+  const row = page.getByTestId("s13-check-h6");
+  await expect(row).toHaveAttribute("data-ran", "false");
+  await expect(row).toHaveAttribute("data-verdict", "stop");
+  await expect(row).toContainText("A transaction referencing a proposal has a nonce marker.");
+  await expect(row).toContainText("whether a vote occurred");
+  await expect(row).toContainText("1 of 2 members");
+  await expect(row).toContainText("referenced transaction failed");
+  await expect(row).toContainText("A proposed instruction may never execute");
+  await expect(row).not.toContainText(/an approval|signed ahead|member signed|approver/i);
+  const details = page.getByTestId("s13-nonce-details");
+  await details.focus();
+  await page.keyboard.press("Enter");
+  await expect(row.getByText("Proposal #5 nonce instructions")).toBeVisible();
+  await expect(row.getByText("authorize", { exact: true })).toBeVisible();
+  await expect(row.getByText("Marker on a reference to proposal #5")).toBeVisible();
+  await expect(row.getByText("Transaction reference", { exact: true })).toBeVisible();
+  expect(await row.innerText()).not.toMatch(/[·•|]/);
+  await expect(row.getByText("1".repeat(63) + "2", { exact: true })).toBeVisible();
+  await expect(row.getByText("Listed authority", { exact: true })).toBeVisible();
+  expect(await noSideScroll(page)).toBe(true);
+  await page.setViewportSize({ width: 320, height: 700 });
+  expect(await noSideScroll(page)).toBe(true);
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.keyboard.press("Tab");
+  await expect(page.getByTestId("s13-nonce-members")).toBeFocused();
+  await page.keyboard.press("Tab");
+  const view = page.getByTestId("s13-check-h6-action");
+  await expect(view).toBeFocused();
+  await expect(view).toHaveAccessibleName("View proposal #5 for the durable nonce check");
+  await expect(row.locator('a[href*="/sign/"]')).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/proposals\/5$/);
+});
+
+test("nonce evidence shows the actual read bound and ignores unverified links", async ({ page }) => {
+  await open(page, "pass");
+  const row = page.getByTestId("s13-check-h6");
+  await page.getByTestId("s13-nonce-details").press("Enter");
+  await expect(row).toContainText("2 members");
+  await expect(row).toContainText("8 transaction references across 8 proposals, up to 25 per proposal.");
+  await expect(row.getByRole("link")).toHaveCount(0);
+  await open(page, "nonce-unbound");
+  await expect(row).toHaveAttribute("data-ran", "false");
+  await expect(row).toHaveAttribute("data-verdict", "stop");
+  await expect(row).not.toContainText(/sensitive.invalid|provider.invalid|unverified|#99|approval/);
+  await expect(page.getByTestId("s13-nonce-details")).toHaveCount(0);
+  await expect(row.locator("a")).toHaveCount(1);
+  await expect(row.locator("a")).toHaveAttribute("href", /\/proposals$/);
 });
 
 test("a loading view never fabricates positive checks or offers actions", async ({ page }) => {

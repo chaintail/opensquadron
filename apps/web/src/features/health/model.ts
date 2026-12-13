@@ -8,6 +8,7 @@ import type { Finding, ProposalView, SquadronSnapshot } from "@opensquadron/cont
 import { shortKey } from "@opensquadron/ui-web";
 import { amountText, timeLockText, vaultName } from "../members/model.ts";
 import { W } from "./words.ts";
+import { nonceCheck, type NonceContext } from "./nonce.ts";
 
 export type CheckId = "H1" | "H2" | "H3" | "H4" | "H5" | "H6" | "H7";
 export type Verdict = "pass" | "review" | "stop";
@@ -19,9 +20,10 @@ export interface CheckRow {
   id: CheckId;
   name: string;
   verdict: Verdict;
-  /** False when no finding was read for the check. */
+  /** False when the finding is absent or evidence is incomplete. */
   ran: boolean;
   evidence: string;
+  nonce?: NonceContext;
 }
 
 const RANK: Record<Verdict, number> = { pass: 0, review: 1, stop: 2 };
@@ -79,7 +81,7 @@ export function lingering(finding: Finding | undefined, proposals: ProposalView[
   return named.size > 0 ? approved.filter((p) => named.has(p.index)) : approved;
 }
 
-function evidenceFor(id: CheckId, f: Finding, snapshot: SquadronSnapshot | undefined, proposals: ProposalView[] | undefined): string {
+function evidenceFor(id: Exclude<CheckId, "H6">, f: Finding, snapshot: SquadronSnapshot | undefined, proposals: ProposalView[] | undefined): string {
   const pass = f.verdict === "pass";
   switch (id) {
     case "H1": {
@@ -117,13 +119,6 @@ function evidenceFor(id: CheckId, f: Finding, snapshot: SquadronSnapshot | undef
       const n = lingering(f, proposals).length;
       return n > 0 ? W.h5Fail(n) : f.title;
     }
-    case "H6":
-      if (f.inputs.signatureHits) return "An approval used a durable nonce and could have been signed in advance.";
-      if (f.inputs.innerNonceProposals) return "A proposal can create, change or withdraw from a nonce account.";
-      if (f.inputs.nonceAccounts) return "A member controls a nonce account and can sign in advance.";
-      if (f.inputs.undecodableInner) return "Some proposal instructions could not be checked for nonce use.";
-      if (pass) return W.h6Pass;
-      return f.inputs.notRun ? W.notRunParts(list(f.inputs.notRun)) : W.h6Fail;
     case "H7": {
       if (!pass) return W.h7Fail;
       const collector = snapshot?.rentCollector ?? null;
@@ -137,8 +132,9 @@ export function checkRows(findings: Finding[], snapshot: SquadronSnapshot | unde
   const found = byCheck(findings);
   return ALL.map((id) => {
     const f = found.get(id);
+    if (id === "H6") return nonceCheck(f, snapshot, proposals);
     if (!f) return { id, name: W.names[id], verdict: "review", ran: false, evidence: W.notRun };
-    const incomplete = !!(f.inputs.notRun || (id === "H6" && f.inputs.undecodableInner));
+    const incomplete = !!f.inputs.notRun;
     const verdict = incomplete && f.verdict === "pass" ? "review" : f.verdict;
     return { id, name: W.names[id], verdict, ran: !incomplete, evidence: evidenceFor(id, { ...f, verdict }, snapshot, proposals) };
   });

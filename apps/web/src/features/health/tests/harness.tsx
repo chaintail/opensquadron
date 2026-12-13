@@ -12,6 +12,7 @@
 // The squads package reads Buffer and process while it loads; the data layer's shim goes first.
 import "../../../data/live/runtime.ts";
 import { healthFindings } from "@opensquadron/squads";
+import { evidence, instructions } from "./nonce.ts";
 import { LiveDataError } from "../../../data/live/errors.ts";
 import { createFixtureData, FIXTURE_OBSERVED_AT } from "../../../data/fixture/index.ts";
 import type { FixtureData } from "../../../data/fixture/index.ts";
@@ -55,11 +56,23 @@ export function healthData(name: string): FixtureData {
     s.members = [...humans, agent];
     s.spendingLimits = [];
   }
+  instructions(s, d.proposals, name);
   d.health =
     name === "empty"
       ? []
-      : healthFindings(s, { proposals: d.proposals, nonce: { signatures: { proposalsScanned: d.proposals.length, hits: [] }, accounts: { found: [] } } }, { now, endpoint: "https://api.mainnet-beta.solana.com", lingerMs: day })
+      : healthFindings(s, { proposals: d.proposals, nonce: evidence(s, d.proposals, name) }, { now, endpoint: "https://api.mainnet-beta.solana.com", lingerMs: day })
           .filter((f) => name !== "partial" || !/H[67]/.test(f.check));
+  const nonce = d.health.find(f => f.check.includes("H6"));
+  if (nonce && name === "nonce-obsolete") {
+    nonce.inputs = { proposalsScanned: "8", memberNonceAccounts: "0" };
+    nonce.title = "Obsolete report";
+  }
+  if (nonce && name === "nonce-unbound") {
+    nonce.verdict = "stop";
+    nonce.inputs.signatureHits = "99:advanceNonceFirst:invalid";
+    nonce.inputs.nonceAccounts = "provider.invalid:unverified";
+    nonce.inputs.notRun = "https://sensitive.invalid";
+  }
   if (name === "mismatch") s.threshold = 1;
   if (name === "old") for (const f of d.health) for (const r of f.sources) r.observedAt = now - day;
   return d;
