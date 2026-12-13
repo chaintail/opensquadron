@@ -34,6 +34,8 @@ const refusalText = {
   stale: "The data is out of date. Refresh it and try again.",
   incomplete: "Some account data is missing. Try again when the full reading is available.",
   invalidDraft: "Review the vault, token and amount before requesting a new draft.",
+  unsupportedTransferMemo: "Use one line of readable text with no spaces at either end. The memo limit is 64 characters. Emoji can count as more than one.",
+  unsupportedSwapSlippage: "A wallet swap draft supports 0 to 200 whole basis points (up to 2%). Ask the requester before changing the limit.",
   unsupportedVenue: "This venue is unavailable for the requested action.",
   noExposure: "There is no matching exposure to hedge.",
   noAdjustment: "The current position needs no adjustment.",

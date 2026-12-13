@@ -205,7 +205,8 @@ test('only the fixed product refusal vocabulary can reach a tool result', async 
   const service = handlers();
   let failure: unknown;
   service.get_treasury = async () => { throw failure; };
-  const cases = ['stale', 'incomplete', 'invalidDraft', 'unsupportedVenue', 'noExposure', 'noAdjustment', 'unavailableQuote'] as const;
+  const cases = ['stale', 'incomplete', 'invalidDraft', 'unsupportedTransferMemo', 'unsupportedSwapSlippage',
+    'unsupportedVenue', 'noExposure', 'noAdjustment', 'unavailableQuote'] as const;
   await connected(async client => {
     for (const reason of cases) {
       const error = new HostToolRefusal(reason);
@@ -225,6 +226,23 @@ test('only the fixed product refusal vocabulary can reach a tool result', async 
       assert.doesNotMatch(JSON.stringify(result), /private diagnostic/);
     }
   }, { handlers: service });
+});
+
+test('wallet draft refusals explain the relevant limit without disclosing request data or creating a link', async () => {
+  const service = handlers();
+  service.draft_transfer = async () => { throw new HostToolRefusal('unsupportedTransferMemo'); };
+  service.draft_swap = async () => { throw new HostToolRefusal('unsupportedSwapSlippage'); };
+  await connected(async client => {
+    for (const [name, fields, guidance] of [
+      ['draft_transfer', { memo: ' Private invoice ' }, /one line.*spaces at either end.*64 characters/],
+      ['draft_swap', { maxSlippageBps: 201 }, /0 to 200 whole basis points.*before changing/],
+    ] as const) {
+      const out = await client.callTool({ name, arguments: { ...inputs[name], ...fields } });
+      assert.ok(out.isError && !out.structuredContent && !out._meta);
+      assert.match(JSON.stringify(out.content), guidance);
+      assert.doesNotMatch(JSON.stringify(out), /Private invoice|201|confirmCode|https?:/);
+    }
+  }, { handlers: service, presentation: 'mcp-app' });
 });
 
 test('proposal analysis presents the full payment before the action list and preserves exact strings and mints', async () => {
