@@ -3,8 +3,8 @@
 #
 #   Usage: ops/run-box/web-gate.sh <worktree> <name> [suite ...]
 #
-# <name>: letters, digits and hyphens. <suite>: a feature or panel folder name under
-# apps/web/src/{features,panels} (or "typecheck"); with none, typecheck plus every suite found.
+# <name>: letters, digits and hyphens. Choose a feature or panel suite, "shell-session",
+# "e2e", "e2e-rehearsal" or "typecheck". With no suite names the gate runs all of them.
 # Copies <worktree> without node_modules, .git, build output and apps/android, apps/ios to
 # run-box:~/opensquadron-ci/web-<name>/src with rsync --delete (the same folder is replaced for
 # the same name; nothing is deleted by a computed path), then on run-box (web-gate-remote.sh,

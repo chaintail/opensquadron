@@ -72,11 +72,15 @@ WEB-GATE PASS|FAIL suites=<passed>/<total> tests=<passed>/<total> failed=<names>
 | `web-gate-remote.sh run <name> <log> [suite ...]` | run-box | takes a web gate slot, then in a CPU-capped scope: `npm ci`, the Playwright Chromium, typecheck and the suites |
 
 - `<name>`: letters, digits and hyphens. `<suite>`: a folder name under `apps/web/src/features/`
-  or `apps/web/src/panels/` (a panel named like a feature is `panel-<name>`), `e2e` (the
+  or `apps/web/src/panels/` (a panel named like a feature is `panel-<name>`),
+  `shell-session` (the app shell, signing session and offline checks), `e2e` (the
   consolidated fixture suite, `apps/web/e2e/playwright.config.ts`), `e2e-rehearsal` (a production
   build, then the offline LiteSVM rehearsal approve, `apps/web/e2e/playwright.rehearsal.config.ts`),
   or `typecheck`.
   With no suite: typecheck plus every suite found. An unknown name fails as that suite.
+- `shell-session` runs `apps/web/src/app/e2e/playwright.config.ts` once in the default gate.
+  Request it alone by passing `shell-session` after the run name. It uses one worker
+  and shares Connect’s Vite port lock, including across simultaneous gates.
 - A suite is the folder's Playwright config (`*/tests/`, `*/e2e/` or `*/check/playwright*.config.ts`)
   and/or its node check script (`*/check/*.check.ts`, run with node; counted from its PASS/FAIL
   lines). Features that hold only `e2e/*.spec.ts` (settings, squadrons, notifications) run under
