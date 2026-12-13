@@ -1220,6 +1220,70 @@ test("one audit for an approved vault at the stale boundary, including the origi
   assert.equal(deliveries.length, 1);
 });
 
+test("a verified watcher index can reach an older approval outside the recent audit window exactly once", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm);
+  const address = squad.multisigPda.toBase58();
+  const first = createProposalByMember(svm, squad, squad.member, [
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 1_000_000n),
+  ]);
+  requireSuccess(approve(svm, squad, BigInt(first)));
+  createProposalByMember(svm, squad, squad.member, [
+    solTransferIx(squad.vaultPda, Keypair.generate().publicKey, 2_000_000n),
+  ], { draft: true });
+  const [key] = multisig.getProposalPda({ multisigPda: squad.multisigPda, transactionIndex: BigInt(first) });
+  const mismatch = new Set([key.toBase58()]);
+  const deliveries: AuditNotification[] = [];
+  const store = new FileAuditStore(join(tempDir("agt05-history-"), "audit"));
+  const auditor = createProposalAuditor({
+    multisig: address, rpc: makeReadOnlySvmRpc(svm, { mismatchAddresses: mismatch }), historyLimit: 1,
+    store, webOrigin: WEB_ORIGIN, notify: n => { deliveries.push(n); }, now: () => NOW,
+  });
+  const event = { kind: "watcher.proposal" as const, multisig: address, detail: "proposal:" + first };
+  assert.equal((await auditor.scan()).inspected, 0);
+  await assert.rejects(auditor.handleWatcherEvent(event), /Stop/);
+  assert.equal(deliveries.length, 0);
+  assert.equal(store.readEvents(address).length, 0);
+  mismatch.clear();
+  const [a, b] = await Promise.all([auditor.handleWatcherEvent(event), auditor.handleWatcherEvent(event)]);
+  assert.deepEqual(a?.audited.map(row => row.index), [first]);
+  assert.deepEqual(b?.audited, []);
+  assert.equal(deliveries.length, 1);
+  assert.equal(await auditor.auditProposal(first), null);
+});
+
+test("watcher hints are bounded exact addresses, never an alternative to the recent history check", async () => {
+  const p = makeProposalFixture({ kind: "batch" });
+  const lookups: string[] = [];
+  const deliveries: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: p.multisig, rpc: makeReadOnlySvmRpc(makeSvm()), webOrigin: WEB_ORIGIN,
+    store: new FileAuditStore(join(tempDir("agt05-bounded-"), "audit")),
+    loadSquadron: async () => ({ ...makeSnapshotFixture(p.multisig, p.creator), transactionIndex: "1001" }),
+    loadProposals: async (_rpc, _multisig, options) => {
+      if (options?.beforeIndex) {
+        const index = String(BigInt(options.beforeIndex) - 1n);
+        lookups.push(index);
+        if (index === "1") return [{ ...p, index: "2" }];
+        if (index === "2") return [{ ...p, index, read: { ...p.read, match: false } }];
+        if (index === "3") return [{ ...p, index, status: "executed" }];
+        return [{ ...p, index }];
+      }
+      assert.equal(options?.limit, 50);
+      return Array.from({ length: 50 }, (_, n) => ({ ...p, index: String(1001 - n), status: "executed" as const }));
+    },
+    notify: n => { deliveries.push(n); }, now: () => NOW,
+  });
+  for (const detail of ["proposal:0", "proposal:01", "proposal:1e2", "proposal:18446744073709551616", "proposal:1002", "1"]) {
+    assert.deepEqual((await auditor.handleWatcherEvent({ kind: "watcher.proposal", multisig: p.multisig, detail }))?.audited, []);
+  }
+  assert.deepEqual(lookups, []);
+  const scan = await auditor.scan("watcher.proposal", ["1", "2", "3", "4", "5", "6"]);
+  assert.deepEqual(lookups, ["1", "2", "3", "4"]);
+  assert.deepEqual(scan.audited.map(r => r.index), ["4"]);
+  assert.equal(deliveries.length, 1);
+});
+
 test("direct lookups cannot turn drafts, stale votes, stale config approvals or terminal rows into alerts", async () => {
   const p = makeProposalFixture();
   let rows: ProposalView[] = [];
