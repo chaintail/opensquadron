@@ -13,6 +13,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.opensquadron.app.feature.send.ImportedTransferPanel
+import com.opensquadron.app.feature.send.Pending
+import com.opensquadron.app.feature.send.PendingTransfer
 import com.opensquadron.app.feature.sign.SendResult
 import com.opensquadron.app.feature.squadrons.Page
 import com.opensquadron.app.shell.theme.OsTheme
@@ -55,7 +57,7 @@ class BrowserPaymentScreensTest {
                                         runBlocking { site.offer() }
                                     },
                                 )
-                                else -> ImportedTransferPanel(site.request, bank.scope, bank, site.workflow,
+                                else -> ImportedTransferPanel(site.request, bank.scope, site.rpc, site.workflow,
                                     { it == bank.scope && bank.active && site.request.current() },
                                     { visit.reject(site.call, BrowserIssue.Denied) },
                                 ) { index, proposal, confirmed ->
@@ -174,6 +176,55 @@ class BrowserPaymentScreensTest {
         assertEquals(1, site.bank.sent)
         assertEquals("pending", site.last.getValue("payload").jsonObject.getValue("status").jsonPrimitive.content)
         assertNotNull(site.bank.journal)
+    }
+
+    @Test fun recoveredPaymentReceiptKeepsAllPositionsAndExplainsTheRepeat() {
+        val site = PairedPayments.sol()
+        val bank = site.bank
+        bank.sentResult = SendResult.Failure("unknown")
+        runBlocking {
+            site.offer()
+            site.workflow.submit(site.preview(), site.request.requestHash)
+        }
+        val receipt = PendingTransfer.decode(assertNotNull(bank.journal).encode(), bank.p.multisig)
+        site.visit.close()
+        var checked = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.35f)) {
+                OsTheme(darkTheme = true) {
+                    Surface(Modifier.fillMaxSize()) { Page { Pending(receipt) { checked = true } } }
+                }
+            }
+        }
+        SitePayments.vector.getValue("payments").jsonArray.forEachIndexed { index, row ->
+            val amount = row.jsonObject.getValue("amount").jsonPrimitive.content
+            text("Payment ${index + 1} · $amount SOL")
+        }
+        text("Same amount and recipient as payment 1.")
+        action("s07-status").performClick()
+        assertTrue(checked)
+        assertEquals(1, bank.sent)
+        assertEquals(1, bank.releases)
+    }
+
+    @Test fun pairedWebsiteKeysShowTableIndexPrivilegesAndOriginalPositionBeforeHold() {
+        val site = PairedPayments.sol()
+        render(site)
+        val proof = assertNotNull(site.request.lookups)
+        text("Both providers verified 3 addresses from website lookup tables. The proposal stores those addresses directly.")
+        action("s07-details").performClick()
+        text("Website address tables")
+        proof.keys.forEach { text(it) }
+        proof.positions.forEach {
+            val table = proof.keys.indexOf(it.table) + 1
+            text("Key ${it.position} · writable · table $table · index ${it.index}")
+            compose.onNodeWithTag("s07-loaded-${it.position}").performScrollTo().assertIsDisplayed()
+        }
+        acknowledge(site)
+        action("s07-create").performSemanticsAction(SemanticsActions.OnLongClick)
+        await("apps-outcome")
+        assertEquals(1, site.bank.sent)
+        assertEquals(1, site.bank.releases)
     }
 
     @Test fun closingAnAcknowledgedReviewNotifiesTheSiteAndDropsEveryAction() {

@@ -54,7 +54,7 @@ class BrowserTransactionTest {
         listOf(0, 1, 65, 70, 105, bytes.lastIndex).forEach { assertFails { f.parse(bytes.copyOf(it)) } }
     }
 
-    @Test fun onlySupportedInstructionsAndNoLookupTablesOrAdditionalSigners() = runTest {
+    @Test fun unsupportedInstructionsUnverifiedLookupTablesAndAdditionalSignersAreRefused() = runTest {
         val proposal = f.proposal()
         val send = proposal.innerInstructions().single()
         val extra = TransactionInstruction(f.key(109), send.accounts, byteArrayOf(1))
