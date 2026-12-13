@@ -141,8 +141,11 @@ async function rig(t: TestContext) {
 
 test("OAuth acceptance: discovery, wallet login, PKCE, member-bound access, rotation and revocation", async t => {
   const r = await rig(t);
-  OAuthProtectedResourceMetadataSchema.parse((await r.call("/.well-known/oauth-protected-resource")).json);
-  OAuthAuthorizationServerMetadataSchema.parse((await r.call("/.well-known/oauth-authorization-server")).json);
+  const resource = OAuthProtectedResourceMetadataSchema.parse((await r.call("/.well-known/oauth-protected-resource")).json);
+  const authorization = OAuthAuthorizationServerMetadataSchema.parse((await r.call("/.well-known/oauth-authorization-server")).json);
+  assert.deepEqual(resource.scopes_supported, ["read"]);
+  assert.deepEqual(authorization.scopes_supported, ["read", "write"]);
+  assert.equal(r.host.challenge, `Bearer resource_metadata="${issuer}/.well-known/oauth-protected-resource", scope="read"`);
   const flow = await r.tokens();
   assert.equal(flow.token.token_type, "Bearer");
   const authenticated = McpPrincipalSchema.parse(await r.host.authenticate(`Bearer ${flow.token.access_token}`));
@@ -167,6 +170,57 @@ test("OAuth acceptance: discovery, wallet login, PKCE, member-bound access, rota
   await assert.rejects(r.host.authenticate(`Bearer ${revocable.token.access_token}`), /Connect your wallet/);
 });
 
+test("a read grant stays read on refresh and a returning client must still obtain explicit consent", async t => {
+  const r = await rig(t);
+  const flow = await r.tokens("read");
+  assert.equal(flow.token.scope, "read");
+  const refresh = new URLSearchParams({ grant_type: "refresh_token", client_id: flow.registration.client_id,
+    refresh_token: flow.token.refresh_token!, scope: "read write" });
+  const denied = await r.call("/oauth/token", "POST", refresh);
+  assert.equal(denied.status, 400);
+  assert.equal(denied.json.error, "invalid_scope");
+  refresh.delete("scope");
+  const rotated = await r.call("/oauth/token", "POST", refresh);
+  assert.equal(rotated.status, 200);
+  assert.equal(OAuthTokenResponseSchema.parse(rotated.json).scope, "read");
+  const again = await r.start("read write", flow.registration);
+  assert.match(again.page.text, /Allow proposal access/);
+  assert.equal(r.coreStore.db.prepare("SELECT COUNT(*) AS n FROM mcp_grants").get()?.n, 1);
+});
+
+test("declining a fresh or pending request returns state, consumes consent and prevents a late grant", async t => {
+  const r = await rig(t);
+  for (const pending of [false, true]) {
+    const { path, csrf } = await r.start("read");
+    const url = `${path}/complete`;
+    const decline = { csrf, decision: "deny" };
+    assert.equal((await r.call(url, "POST", { ...decline, csrf: "wrong" })).status, 403);
+    assert.equal((await r.call(url, "POST", decline, { origin: "https://wrong.example" })).status, 403);
+    assert.equal((await r.call(url, "POST", { ...decline, proof: {} })).status, 400);
+    assert.equal((await r.call(url, "POST", { csrf, decision: "approve" })).status, 400);
+    const message = pending ? (await r.call(`${path}/challenge`, "POST", { csrf, address: key, multisig })).json.message as string : "";
+    const response = await r.call(url, "POST", decline);
+    assert.equal(response.status, 200);
+    const resume = new URL(response.json.redirect, issuer);
+    assert.equal(resume.origin, issuer);
+    assert.match(resume.pathname, /^\/oauth\/authorize\//);
+    const resumed = await r.call(response.json.redirect);
+    assert.equal(resumed.status, 303);
+    const target = new URL(resumed.headers.location!);
+    assert.equal(target.origin + target.pathname, callback);
+    assert.equal(target.searchParams.get("state"), "client-csrf-state");
+    assert.equal(target.searchParams.get("error"), "access_denied");
+    assert.equal(target.searchParams.has("code"), false);
+    if (pending) {
+      const proof = { address: key, message, signature: encodeBase58(sign(null, Buffer.from(message), wallet.privateKey)) };
+      assert.ok((await r.call(url, "POST", { csrf, proof })).status >= 400);
+    }
+    for (const table of ["mcp_login", "mcp_grants", "mcp_activity", "sessions"]) {
+      assert.equal(r.coreStore.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n, 0);
+    }
+  }
+});
+
 test("write scope is refused without a stored active, on-chain, Initiate-only agent", async t => {
   const r = await rig(t);
   for (const fault of ["active", "chainMember", "elevated"] as const) {
@@ -189,6 +243,9 @@ test("wallet consent names the app, requested scopes, wallet review and wallet-w
     const { page, registration } = await r.start(scope);
     const html = page.text;
     assert.ok(html.includes("Treasury client"));
+    assert.ok(html.includes(new URL(callback).origin));
+    assert.ok(!html.includes(callback));
+    assert.ok(html.includes('id="cancel"'));
     assert.ok(html.includes(registration.client_id.slice(0, 5) + "…" + registration.client_id.slice(-5)));
     assert.match(html, /access to one squadron/);
     assert.equal(html.includes("<strong>Read</strong>"), scope.includes("read"));
@@ -344,6 +401,11 @@ test("login page escapes client text, blocks framing and inline scripts, and ser
   const flow = await r.start("read");
   assert.match(String(flow.page.headers["content-security-policy"]), /frame-ancestors 'none'/);
   assert.match(String(flow.page.headers["content-security-policy"]), /script-src 'self'/);
+  const styles = /<style>([\s\S]+?)<\/style>/.exec(flow.page.text)![1]!;
+  const hash = createHash("sha256").update(styles).digest("base64");
+  assert.ok(String(flow.page.headers["content-security-policy"]).includes(`style-src 'sha256-${hash}'`));
+  assert.equal(flow.page.headers["referrer-policy"], "no-referrer");
+  assert.equal(flow.page.headers["cache-control"], "no-store");
   const script = await r.call("/oauth/assets/login.js");
   assert.equal(script.status, 200);
   assert.match(script.text, /solana:signIn/); assert.match(script.text, /solana:signMessage/);
@@ -402,6 +464,7 @@ test("login script executes both Wallet Standard signIn and signMessage output s
     const nodes: Record<string, unknown> = {
       main: { dataset: { uid: "interaction", csrf: "csrf" } }, "#status": status,
       "#wallet": { value: "0", append() {}, querySelector() {} }, "#multisig": { value: multisig },
+      "#cancel": { disabled: false, addEventListener() {} },
       "#connect": { disabled: false, addEventListener(_name: string, listener: () => Promise<void>) { click = listener; } },
     };
     const paths: string[] = [];

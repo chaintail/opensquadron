@@ -6,7 +6,7 @@ Start with a rehearsal squadron you can read. Keep your wallet in control of app
 
 - [ ] In your trusted OpenSquadron app, open **AI apps → With wallet**. Copy the verified server address ending in `/mcp`. For example, a deployment with the API at `https://app.example.org` would use `https://app.example.org/mcp`. Check the exact address with your operator if the app cannot verify it.
 - [ ] In a workspace that allows custom connections, open [ChatGPT Plugins](https://chatgpt.com/plugins). Use **+ → Add custom MCP server**. Give it a recognizable name and description. Choose the public HTTPS connection, paste the complete address, and select OAuth. See [OpenAI's connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt) if your workspace uses a different interface.
-- [ ] Review the requested access before creating the draft plugin. During sign-in, check the app, origin, member wallet, squadron and permissions. Approve the sign-in message only. Stop if a wallet requests a transaction or a site asks for a secret.
+- [ ] During sign-in, look for **Allow read access?** Check the requesting app and the return origin. Choose your member wallet and paste the rehearsal squadron address. Compare the client ID, squadron and Read permission with the wallet message. Approve the sign-in message only. Use **Cancel** if the app requests proposal access, a transaction or a secret.
 - [ ] Inspect the discovered tools. Start a new conversation and select this plugin. Check the three prompts below against the **same** squadron in OpenSquadron. If your account cannot add a custom connection, use the local checks below.
 
 ## Try three prompts
@@ -50,7 +50,21 @@ node tools/gates/mcp1/check.mjs --public-read
 
 Both checks give the returned treasury to an isolated local MCP Apps host. They compare the displayed total, liquid reserves and pending count at 320, 390 and 640 pixels. The receipt contains a hash of the structured card. These checks leave hosted OAuth, chart accuracy in another client and ChatGPT's own card rendering to the interactive checklist above. A failed public read must stay a failure. The offline example is a separate run.
 
+## Rehearse the hosted flow on loopback
+
+Run this check with Node 24, the repository dependencies, Playwright Chromium and OpenSSL 3. Use a [verified release directory](../../ops/deployment/README.md#prepare-the-two-releases) with `www/` and `SHA256SUMS`. Supply the manifest digest from the build record. The command verifies the files before serving them and accepts no remote endpoint.
+
+```sh
+node tools/gates/mcp1/hosted.mjs "$RELEASE_DIRECTORY" "$MANIFEST_SHA256"
+```
+
+The check reads the address from **AI apps** in the built web client. The MCP TypeScript SDK discovers the local API, registers a public client and requests Read using Streamable HTTP, OAuth and PKCE. A disposable Wallet Standard identity signs only exact local sign-in messages. The test uses a one-run TLS certificate, a separate callback origin and in-memory SQLite. RPC, membership, balances and decoded history are synthetic. There is no broadcast step.
+
+The check covers wallet refusal, cancellation during signing, the read grant, permission limits and recovery. It fetches both card resources over MCP and checks the rendered amounts, status, approval count and links inside sandboxed iframes. It also checks the web member session, OAuth renewal and deliberate removal with a controlled clock. Shared evidence should contain only the check names, build digest and result. Keep browser traces off.
+
+ChatGPT workspace access, public HTTPS routing, real wallet prompts and card rendering inside ChatGPT still need the interactive checklist above.
+
 ## Finish
 
 - [ ] Record the client, build, tool count, card shown, timestamp and any difference from the same reading in OpenSquadron. Keep tokens, signed messages and private balances out of shared evidence.
-- [ ] Remove the test connection under **AI apps → Paired apps**. Confirm a fresh private read requires a new authorization. Remove the draft plugin from the test client when finished.
+- [ ] In **AI apps → Paired apps**, sign in and hold **Remove** for the test app. This ends access across all squadrons for this wallet. Signing out of the web session alone leaves the app connected. Confirm a fresh private read requires new consent and remove the draft plugin from the test client.

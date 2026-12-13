@@ -20,7 +20,7 @@ import type { AccessOptions } from "./access.ts";
 import { ConfirmCodeStore } from "./confirm.ts";
 import { AuthStore, digest, secret } from "./store.ts";
 import { mountClientManagement } from "./clients.ts";
-import { loginPage } from "./page.ts";
+import { loginPage, styleSource } from "./page.ts";
 
 export { McpAuthError } from "./access.ts";
 export { ConfirmCodeStore } from "./confirm.ts";
@@ -124,7 +124,9 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
   });
   mountClientManagement(router, core, store);
   router.get(OAUTH_PATHS.protectedResource, (_req, res) => {
-    res.json({ resource, authorization_servers: [issuer], scopes_supported: [...MCP_SCOPES], bearer_methods_supported: ["header"], resource_name: "OpenSquadron" } satisfies OAuthProtectedResourceMetadata);
+    // MCP clients can request every advertised resource scope by default. Only a
+    // separate, explicit write request should present the agent permission.
+    res.json({ resource, authorization_servers: [issuer], scopes_supported: ["read"], bearer_methods_supported: ["header"], resource_name: "OpenSquadron" } satisfies OAuthProtectedResourceMetadata);
   });
   router.get(OAUTH_PATHS.authorizationServer, (_req, res) => {
     res.json({
@@ -173,8 +175,9 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
     store.db.prepare(`INSERT INTO mcp_login (uid, csrf_hash, expires_at) VALUES (?, ?, ?)
       ON CONFLICT(uid) DO UPDATE SET csrf_hash=excluded.csrf_hash, expires_at=excluded.expires_at, address=NULL, message=NULL, multisig=NULL`)
       .run(interaction.uid, digest(csrf), now() + 300_000);
-    res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-    res.type("html").send(loginPage(interaction.uid, csrf, client?.clientName ?? "Wallet connection", requested, String(interaction.params.client_id)));
+    res.setHeader("Content-Security-Policy", `default-src 'none'; script-src 'self'; style-src ${styleSource}; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+    const destination = new URL(String(interaction.params.redirect_uri)).origin;
+    res.type("html").send(loginPage(interaction.uid, csrf, client?.clientName ?? "Wallet connection", requested, String(interaction.params.client_id), destination));
   });
   const login = async (req: Request, res: Response) => {
     limit(req, "proof", 20);
@@ -200,12 +203,32 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
       nonce, issuedAt: new Date(now()).toISOString(), expirationTime: new Date(now() + 300_000).toISOString(), requestId: interaction.uid,
     };
     const message = `${input.domain} wants you to sign in with your Solana account:\n${key}\n\n${input.statement}\n\nURI: ${input.uri}\nVersion: 1\nChain ID: ${input.chainId}\nNonce: ${nonce}\nIssued At: ${input.issuedAt}\nExpiration Time: ${input.expirationTime}\nRequest ID: ${input.requestId}`;
-    store.db.prepare("UPDATE mcp_login SET address = ?, message = ?, multisig = ? WHERE uid = ?")
-      .run(key, message, multisig, interaction.uid);
+    const updated = store.db.prepare("UPDATE mcp_login SET address = ?, message = ?, multisig = ? WHERE uid = ? AND csrf_hash = ? AND expires_at > ?")
+      .run(key, message, multisig, interaction.uid, digest(req.body.csrf), now());
+    if (!updated.changes) throw new McpAuthError(403, "access_denied", "This wallet connection has expired.");
     res.json({ input, message });
   });
   router.post("/oauth/interaction/:uid/complete", express.json({ limit: "16kb" }), async (req, res) => {
     const { interaction, record, requested } = await login(req, res);
+    // Accept exactly one outcome for this page. A cancellation can supersede a
+    // pending wallet prompt, including during membership checks.
+    function claim(deny: boolean) {
+      const claimed = store.db.prepare(`DELETE FROM mcp_login WHERE uid = ? AND csrf_hash = ?
+        AND expires_at > ? AND (? OR message = ?) RETURNING uid`)
+        .get(interaction.uid, record.csrf_hash as string, now(), Number(deny), record.message as string | null);
+      if (!claimed) throw new McpAuthError(403, "access_denied", "This wallet connection has already been completed.");
+    }
+    if ("decision" in req.body) {
+      if (req.body.decision !== "deny" || Object.keys(req.body).length !== 2) {
+        throw new McpAuthError(400, "invalid_request", "Choose one connection decision.");
+      }
+      claim(true);
+      const redirect = await provider.interactionResult(req, res, {
+        error: "access_denied", error_description: "Connection declined.",
+      }, { mergeWithLastSubmission: false });
+      res.json({ redirect });
+      return;
+    }
     const proof = SessionRequestSchema.safeParse(req.body.proof);
     if (!proof.success || proof.data.address !== record.address || proof.data.message !== record.message) {
       throw new McpAuthError(401, "access_denied", "The wallet proof does not match this connection.");
@@ -215,9 +238,7 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
     core.store.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(digest(session.token));
     await access.member(session.address, record.multisig as Address);
     if (requested.includes("write")) await access.activeAgent(record.multisig as Address);
-    const claimed = store.db.prepare("DELETE FROM mcp_login WHERE uid = ? AND csrf_hash = ? RETURNING uid")
-      .get(interaction.uid, record.csrf_hash as string);
-    if (!claimed) throw new McpAuthError(403, "access_denied", "This wallet connection has already been completed.");
+    claim(false);
     const grant = new provider.Grant({ accountId: session.address, clientId: String(interaction.params.client_id) });
     grant.addOIDCScope(requested.join(" "));
     grant.addResourceScope(resource, requested.join(" "));
@@ -344,6 +365,6 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
 
   return { router, provider, authenticate, connection, assertAccess: access.assertAccess, draftResult, submitConfirmed,
     revokeGrant: async (id: string) => { await store.adapter("Grant").revokeByGrantId(id); },
-    challenge: `Bearer resource_metadata="${issuer}${OAUTH_PATHS.protectedResource}"`,
+    challenge: `Bearer resource_metadata="${issuer}${OAUTH_PATHS.protectedResource}", scope="read"`,
   };
 }

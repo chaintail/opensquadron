@@ -410,11 +410,13 @@ test("mounted MCP OAuth and Streamable HTTP routers answer at '/', refuse unauth
   const parsedPrm = OAuthProtectedResourceMetadataSchema.parse(prm.json);
   assert.equal(parsedPrm.resource, `${issuer}/mcp`);
   assert.deepEqual(parsedPrm.authorization_servers, [issuer]);
+  assert.deepEqual(parsedPrm.scopes_supported, ["read"]);
 
   const asMeta = await rawCall("/.well-known/oauth-authorization-server");
   assert.equal(asMeta.status, 200);
   const parsedAs = OAuthAuthorizationServerMetadataSchema.parse(asMeta.json);
   assert.equal(parsedAs.issuer, issuer);
+  assert.deepEqual(parsedAs.scopes_supported, ["read", "write"]);
 
   // 2. GET /mcp returns 405 and unauthenticated POST /mcp tool calls are refused with 401 + WWW-Authenticate.
   const getMcp = await rawCall("/mcp", "GET");
@@ -425,11 +427,12 @@ test("mounted MCP OAuth and Streamable HTTP routers answer at '/', refuse unauth
   const toolCall = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_squadrons", arguments: {} } };
   const unauth = await rawCall("/mcp", "POST", toolCall, mcpHeaders);
   assert.equal(unauth.status, 401);
-  assert.equal(unauth.headers["www-authenticate"], `Bearer resource_metadata="${issuer}/.well-known/oauth-protected-resource"`);
+  assert.equal(unauth.headers["www-authenticate"], `Bearer resource_metadata="${issuer}/.well-known/oauth-protected-resource", scope="read"`);
   assert.equal(unauth.json.error, "invalid_token");
 
   const badBearer = await rawCall("/mcp", "POST", toolCall, { ...mcpHeaders, authorization: `Bearer ${"a".repeat(40)}` });
   assert.equal(badBearer.status, 401);
+  assert.equal(badBearer.headers["www-authenticate"], unauth.headers["www-authenticate"]);
 
   // 3. Full OAuth 2.1 flow (including form-encoded /oauth/token) yields a bearer token that answers tools/list and tools/call.
   const reg = await rawCall("/oauth/register", "POST", { redirect_uris: [callback], client_name: "Connector test" }, { origin: issuer });
