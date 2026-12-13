@@ -13,7 +13,7 @@ import { supplyMarketAccounts } from "./creationLedger.ts";
 export const initial = 4_000_000n;
 const separate = 8_000_000n;
 
-export function sourceLedger(chain: RehearsalChainFixture) {
+export function sourceLedger(chain: RehearsalChainFixture, requestVault?: PublicKey) {
   const { svm, squad, voter1 } = chain;
   assert(svm.inner.getSigverify());
   const { multisigPda, vaultPda } = squad;
@@ -33,13 +33,15 @@ export function sourceLedger(chain: RehearsalChainFixture) {
   const index = BigInt(chain.proposalIndex) + 1n;
   const [transaction] = sqds.getTransactionPda({ multisigPda, index });
   const [proposal] = sqds.getProposalPda({ multisigPda, transactionIndex: index });
-  const recipients = [
+  const recipients = requestVault ? [
+    { key: requestVault, amount: "1.000001", raw: 1_000_001n },
+  ] : [
     { key: chain.recipient, amount: "2", raw: 2_000_000n },
     { key: Keypair.generate().publicKey, amount: "1.000001", raw: 1_000_001n },
   ];
   // Rebuild the complete expected inner and outer messages independently of the app.
   const transfers = recipients.flatMap(({ key, raw }) => {
-    const destination = getAssociatedTokenAddressSync(USDC, key);
+    const destination = getAssociatedTokenAddressSync(USDC, key, !!requestVault);
     return [
       createAssociatedTokenAccountIdempotentInstruction(vaultPda, destination, key, USDC),
       createTransferCheckedInstruction(source, USDC, destination, vaultPda, raw, 6),
@@ -72,7 +74,7 @@ export function sourceLedger(chain: RehearsalChainFixture) {
     assert(svm.inner.getSigverify());
     assert.equal(tokenAmount(svm, source), expectedBalance);
     assert.equal(tokenAmount(svm, other), separate);
-    for (const { key } of recipients) assert.equal(tokenAmount(svm, getAssociatedTokenAddressSync(USDC, key)), null);
+    for (const { key } of recipients) assert.equal(tokenAmount(svm, getAssociatedTokenAddressSync(USDC, key, !!requestVault)), null);
     const [ms] = sqds.accounts.Multisig.deserialize(svm.getAccount(multisigPda)!.data);
     assert.equal(ms.transactionIndex.toString(), String(created ? index : index - 1n));
     if (!created) {
