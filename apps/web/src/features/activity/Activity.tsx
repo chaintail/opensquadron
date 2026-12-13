@@ -9,7 +9,8 @@
  * columns that share their edges; every control at least 44 px touch; amounts, dollars and
  * signatures on one line down to 320 px. One filled action: Export CSV, and the hold in the sheet.
  *
- * Data comes only through the hooks of src/data/api. Every state is built here: loading (the real
+ * Proposal data comes through the hooks of src/data/api. The separate transfer inspector uses
+ * the configured RPC pair on demand. Every state is built here: loading (the real
  * rows as stand-ins), empty, empty under filters, error with retry, stale, watch-only (no Reclaim).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -27,6 +28,7 @@ import { Resume } from "../overview/Resume.tsx";
 import { useLabels } from "./useLabels.ts";
 import { download } from "./download.ts";
 import { fileName, paymentFileName, paymentsCsv, toCsv, toJson } from "./export.ts";
+import { VaultTransfers } from "./VaultTransfers.tsx";
 import { BatchNotice } from "./BatchNotice.tsx";
 import { LabelSheet } from "./LabelSheet.tsx";
 import {
@@ -392,6 +394,9 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
             ) : null}
             {canUseLedger && filtered && shown.length > 0 ? <span className="s15-meta__note os-t-caption os-faint">{W.exportNote}</span> : null}
           </>
+        ) : null}
+        {squadron.data && !squadronFailure.failed && !wrongSquadron ? (
+          <VaultTransfers snapshot={squadron.data} multisig={multisig} filter={vault} />
         ) : null}
       </div>
       {old || (showingLedger && head?.before) ? (
