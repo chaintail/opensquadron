@@ -120,8 +120,11 @@ export {
   buildWithdraw,
   createPhoenixVenue,
   marketsFromChain,
+  phoenixIdleBalance,
   positions,
+  positionsWithEvidence,
   quote,
   settlement,
   status,
 } from './builders.ts';
+export type { PhoenixIdleBalance } from './builders.ts';
