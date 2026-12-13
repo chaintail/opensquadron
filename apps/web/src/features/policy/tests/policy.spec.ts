@@ -49,7 +49,7 @@ async function settleHold(page: Page): Promise<Locator> {
   return btn;
 }
 
-async function signIn(page: Page) {
+async function signIn(page: Page, attempts = 1) {
   const action = page.getByTestId("s23-sign");
   await expect(action).toHaveText("Sign in to review");
   await action.click();
@@ -66,7 +66,7 @@ async function signIn(page: Page) {
   await expect(action).toHaveText(/^Review /);
   await expect(page.getByTestId("s23-sign-sheet")).toHaveCount(0);
   const counts = await page.evaluate(() => window.__s23.host.counters);
-  expect(counts).toMatchObject({ sessionRequests: 1, signedLogins: 1, policyPrompts: 0, puts: 0, posts: 0, publicAuth: 0, violations: 0 });
+  expect(counts).toMatchObject({ sessionRequests: attempts, signedLogins: attempts, policyPrompts: 0, puts: 0, posts: 0, publicAuth: 0, violations: 0 });
 }
 
 async function review(page: Page) {
@@ -549,6 +549,36 @@ for (const change of ["replacement", "changed-votes", "disconnected", "reconnect
     await expect(page.getByTestId("s23-version")).toHaveText("v3");
   });
 }
+
+test("an interrupted policy hold leaves the same account a clear path to a fresh sign-in", async ({ page }) => {
+  await open(page, "pending", "&actor=treasurer");
+  await review(page);
+  const button = await settleHold(page);
+  await button.focus();
+  await page.keyboard.down("Space");
+  try {
+    await page.evaluate(() => { window.__s23.disconnect(); window.__s23.reconnect(); });
+    await expect(page.getByTestId("s23-sign-sheet")).toHaveCount(0);
+  } finally { await page.keyboard.up("Space"); }
+  await expect(page.getByTestId("s23-version")).toHaveText("v3");
+  const sign = page.getByTestId("s23-sign");
+  await expect(sign).toHaveText("Sign in to review");
+  const toast = page.getByTestId("s23-toast");
+  await expect(toast).toContainText("Your sign-in ended");
+  await expect(toast).toBeInViewport({ ratio: 1 });
+  if (!isDesktop(page)) {
+    const notice = await box(toast);
+    expect(notice.y + notice.height).toBeLessThanOrEqual((await box(sign)).y);
+  }
+  expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({ policyPrompts: 0, puts: 0, posts: 0 });
+  await signIn(page, 2);
+  await sign.click();
+  await hold(page);
+  await expect(page.getByTestId("s23-version")).toHaveText("v4");
+  expect(await page.evaluate(() => window.__s23.host.counters)).toMatchObject({ signedLogins: 2, policyPrompts: 1, puts: 0, posts: 1 });
+  await expect(toast).toHaveText("Policy v4 is active");
+  await expect(toast).toHaveCount(0, { timeout: 6_000 });
+});
 
 test("a revoked grant cannot retry a write without a new sign-in and review", async ({ page }) => {
   await open(page, "default");
