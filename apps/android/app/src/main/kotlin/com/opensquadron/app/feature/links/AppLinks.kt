@@ -29,11 +29,17 @@ sealed interface AppLink {
     /** Canonical app-scheme URI (`opensquadron://s/...`). */
     val appUri: String
 
-    /** Canonical HTTPS URI (`https://<webHost>/s/...`) used for sharing and S03 QR hand-off. */
-    fun httpsUri(webHost: String = BuildConfig.WEB_HOST): String {
-        val host = AppLinks.normalizeHost(webHost)
-            ?: throw IllegalArgumentException("Invalid web host: $webHost")
-        return "https://$host$path"
+    /** Only the public address and proposal number belong in a share, regardless of the caller. */
+    fun httpsUri(): String {
+        require(AppLinks.parseAddress(multisig.value) == multisig)
+        val webPath = when (this) {
+            is Squadron -> path
+            is Proposal -> {
+                require(AppLinks.parseIndex(index.value) == index)
+                "/s/${multisig.value}/proposals/${index.value}"
+            }
+        }
+        return "https://${BuildConfig.WEB_HOST}$webPath"
     }
 
     /** Opens squadron overview (S05) for [multisig]. */
@@ -74,9 +80,9 @@ object AppLinks {
     const val MAX_URI_LENGTH = 256
 
     private val appSquadronPath = Regex("^/([^/]+)/?$")
-    private val appProposalPath = Regex("^/([^/]+)/p/([^/]+)/?$")
+    private val appProposalPath = Regex("^/([^/]+)/p/([^/]+)$")
     private val httpsSquadronPath = Regex("^/s/([^/]+)/?$")
-    private val httpsProposalPath = Regex("^/s/([^/]+)/(?:p|proposals)/([^/]+)/?$")
+    private val httpsProposalPath = Regex("^/s/([^/]+)/(?:p|proposals)/([^/]+)$")
     private val hostPattern = Regex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$")
 
     /** True when the activity was brought back from Recents with its original launch intent. */
@@ -105,6 +111,10 @@ object AppLinks {
         return parse(Intent.ACTION_VIEW, trimmed, allowedHosts)
     }
 
+    /** Proposal QR and paste accept exactly what the share view emits, including its trusted origin. */
+    fun sharedProposal(raw: String): AppLink.Proposal? =
+        (parse(Intent.ACTION_VIEW, raw) as? AppLink.Proposal)?.takeIf { it.httpsUri() == raw }
+
     /** Parses an `ACTION_VIEW` URI string against [allowedHosts]. Returns null for any invalid input. */
     fun parse(
         action: String?,
@@ -120,12 +130,14 @@ object AppLinks {
         } catch (_: Exception) {
             return null
         }
-        if (uri.rawUserInfo != null || uri.port != -1) return null
+        if (uri.rawUserInfo != null || uri.port != -1 || uri.rawQuery != null || uri.rawFragment != null) return null
         val rawPath = uri.rawPath ?: return null
         if ('%' in rawPath) return null
 
         val scheme = uri.scheme ?: return null
         val host = uri.host ?: return null
+        // URI.port alone accepts a dangling colon. Never discard unparsed authority bytes.
+        if (uri.rawAuthority != host) return null
         return when {
             scheme == AppLink.APP_SCHEME -> {
                 if (host != AppLink.APP_HOST) return null
@@ -133,8 +145,7 @@ object AppLinks {
             }
             scheme == "https" -> {
                 val normalizedAllowed = allowedHosts.mapNotNull(::normalizeHost).toSet()
-                val normalizedHost = normalizeHost(host) ?: return null
-                if (normalizedHost !in normalizedAllowed) return null
+                if (host !in normalizedAllowed) return null
                 parseSegments(rawPath, httpsSquadronPath, httpsProposalPath)
             }
             else -> null
@@ -147,10 +158,10 @@ object AppLinks {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
 
     /** Builds a plain-text share intent carrying the canonical HTTPS URL for [link]. */
-    fun shareIntent(link: AppLink, webHost: String = BuildConfig.WEB_HOST): Intent =
+    fun shareIntent(link: AppLink): Intent =
         Intent(Intent.ACTION_SEND)
             .setType("text/plain")
-            .putExtra(Intent.EXTRA_TEXT, link.httpsUri(webHost))
+            .putExtra(Intent.EXTRA_TEXT, link.httpsUri())
 
     /**
      * Resolves [link] against the registered [features] using each feature's declared [Feature.links]
@@ -189,9 +200,9 @@ object AppLinks {
     }.getOrNull()
 
     internal fun parseIndex(raw: String): U64? = runCatching {
-        val index = U64(raw)
+        require(raw.length in 1..20 && raw[0] in '1'..'9' && raw.all { it in '0'..'9' })
         require(raw.toULongOrNull() != null)
-        index
+        U64(raw)
     }.getOrNull()
 
     internal fun normalizeHost(raw: String): String? {

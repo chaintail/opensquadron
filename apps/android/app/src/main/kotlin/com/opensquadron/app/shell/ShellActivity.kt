@@ -8,7 +8,6 @@ import androidx.activity.enableEdgeToEdge
 import com.opensquadron.app.BuildConfig
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.AppLockGate
-import com.opensquadron.app.push.PushIntents
 import com.opensquadron.app.feature.notifications.MemberAlertLifecycle
 import com.opensquadron.app.shell.generated.ShellRegistry
 import com.opensquadron.app.shell.theme.OsTheme
@@ -21,8 +20,8 @@ class ShellActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // Hold member taps for verification after unlock, before navigation can use any extras.
-        PushIntents.forActivity(this, intent)?.let { setIntent(it) }
+        // Restored state already contains any waiting destination. Never replay a consumed VIEW.
+        setIntent(if (savedInstanceState == null) navigationIntent(this, intent) else launcherIntent(intent))
         // Register the wallet activity result launcher before STARTED, as AndroidX requires.
         walletLauncher = ComponentActivityWalletLauncher(this).also(MwaWalletTransport.Main::attach)
         setContent {
@@ -36,7 +35,7 @@ class ShellActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
-        val normalized = PushIntents.forActivity(this, intent) ?: intent
+        val normalized = navigationIntent(this, intent)
         setIntent(normalized)
         super.onNewIntent(normalized)
     }

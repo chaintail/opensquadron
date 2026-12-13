@@ -95,6 +95,21 @@ internal fun pendingAction(
         .firstOrNull { pending.findConflict(target.multisig, target.index, it, signer) != null }
 }
 
+/** Looking up a link only reads local conflict state. Reconciliation requires the returned action. */
+internal fun pendingCheck(
+    pending: PendingSubmissionStore,
+    target: ProposalTarget,
+    signer: Address?,
+    holder: SignFlowStateHolder,
+    current: () -> Boolean,
+): (() -> Unit)? {
+    if (signer == null) return null
+    val previous = pendingAction(pending, target, signer) ?: return null
+    return {
+        if (current()) holder.checkPending(target.multisig, target.index, previous, signer)
+    }
+}
+
 @Composable
 private fun ProposalJourney(target: ProposalTarget, session: SquadronSession, nav: ShellNavigator) {
     val context = LocalContext.current.applicationContext
@@ -155,11 +170,9 @@ private fun ProposalJourney(target: ProposalTarget, session: SquadronSession, na
         if (!holder.state.value.sessionActive && !currentSession()) session.directory.walletChanged()
     }
     if (!unlocked) return
-    LaunchedEffect(Unit) {
-        if (holder.state.value.phase == SignPhase.Idle) {
-            pendingAction(pending, target, session.member)?.let { action ->
-                holder.selectAction(target.multisig, target.index, action)
-            }
+    val checkPending = remember(revision, visible, open) {
+        pendingCheck(pending, target, session.member, holder) {
+            resumed && AppLock.Main.state.value != LockState.Locked && currentSession()
         }
     }
     LaunchedEffect(visible, open) {
@@ -168,17 +181,18 @@ private fun ProposalJourney(target: ProposalTarget, session: SquadronSession, na
             delay(1_000)
         }
     }
-    ReviewScreen(target, session, nav, open, revision) { review, action ->
+    ReviewScreen(target, session, nav, open, revision, checkPending) { review, action ->
         if (holder.state.value.phase == SignPhase.Idle && review.target == target && resumed &&
             action in review.choices(session.member, System.currentTimeMillis())
         ) {
             if (!currentSession()) {
                 session.directory.walletChanged()
+            } else if (pendingAction(pending, target, session.member) != null) {
+                // A receipt appeared during review. Require a separate tap even in this race.
+                revision++
             } else {
-                val previous = pendingAction(pending, target, session.member)
-                reviewed = review.takeIf { previous == null }
-                holder.selectAction(target.multisig, target.index, previous ?: action,
-                    reviewed?.projection, reviewed?.snapshot)
+                reviewed = review
+                holder.selectAction(target.multisig, target.index, action, review.projection, review.snapshot)
             }
         }
     }

@@ -186,7 +186,9 @@ object ConnectFeature : Feature {
                 }
             }
             if (pending == null && !switching && !confirm) {
-                OsButton("Watch an address", { watching = true }, Modifier.testTag("s01-watch"), wide = true)
+                Panel {
+                    NavRow("Open link or QR", "Review a proposal or watch a squadron", "s01-watch") { watching = true }
+                }
                 TextButton(onClick = {
                     try {
                         context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/chaintail/opensquadron")))

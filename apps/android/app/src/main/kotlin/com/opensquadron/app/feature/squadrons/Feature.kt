@@ -116,7 +116,9 @@ object SquadronsFeature : Feature, SquadronHeader {
                         Column(Modifier.weight(1f)) { Heading("Squadrons") }
                         TextButton(onClick = { refresh++ }, modifier = Modifier.testTag("s03-refresh")) { Text("Refresh") }
                     }
-                    OsButton("Add squadron", { adding = true }, Modifier.testTag("s03-add"), tone = ButtonTone.Pass, wide = true)
+                    Panel {
+                        NavRow("Open link or QR", "Proposal or squadron", "s03-add") { adding = true }
+                    }
                     if (create != null) {
                         OsButton("Create a squadron", { nav.open(create.route) }, Modifier.testTag("s03-create"), wide = true)
                     }
@@ -156,8 +158,8 @@ internal fun Welcome(
 ) {
     Panel(Modifier.testTag("s03-empty")) {
         Text("Open a squadron", style = MaterialTheme.typography.headlineMedium)
-        Note("Follow a Solana multisig by address, link or QR code. No wallet needed.")
-        OsButton("Open by address or QR", onAdd, Modifier.testTag("s03-add"), tone = ButtonTone.Pass, wide = true)
+        Note("Review a proposal or follow a squadron by link, QR image or address. No wallet needed.")
+        OsButton("Open link or QR", onAdd, Modifier.testTag("s03-add"), tone = ButtonTone.Pass, wide = true)
         if (onCreate != null) {
             OsButton("Create a squadron", onCreate, Modifier.testTag("s03-create"), wide = true)
         }

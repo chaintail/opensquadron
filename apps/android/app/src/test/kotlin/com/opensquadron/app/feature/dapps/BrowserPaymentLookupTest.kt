@@ -96,6 +96,30 @@ class BrowserPaymentLookupTest {
         }
     }
 
+    @Test fun secondaryAtExtensionSlotCannotReachNativeReviewUntilBothBanksAdvance() = runBlocking<Unit> {
+        val site = PairedPayments.sol()
+        val bank = site.bank
+        val pair = site.rpc as PaymentPair
+        // Identical data on both endpoints. At its own bank the secondary cannot use the new entries yet.
+        val extension = bank.hash.slot
+        pair.primarySlot = extension + 1
+        pair.secondSlot = extension
+        bank.rows[ids.first()] = bank.rows[ids.first()]!!.change {
+            ByteBuffer.wrap(it).order(ByteOrder.LITTLE_ENDIAN).putLong(12, extension)
+            it[20] = 0
+        }
+        site.offer()
+        val proof = assertNotNull(site.request.lookups)
+        assertEquals(extension + 1, proof.slot)
+        assertFailsWith<opensquadron.chaincore.rpc.RpcProtocolException> { site.preview() }
+        assertEquals(0, bank.simulations)
+        assertEquals(0, bank.walletCalls)
+        assertEquals(0, bank.sent)
+        assertNull(site.visit.receipt)
+        pair.secondSlot = extension + 1
+        proof.verify(pair.verified(proof.keys, proof.slot))
+    }
+
     @Test fun unavailableIncompleteInactiveAndUnverifiedTablesStopBeforePaymentReview() = runBlocking<Unit> {
         val changes: List<PaymentPair.() -> Unit> = listOf(
             { bank.rows[ids.first()] = null },

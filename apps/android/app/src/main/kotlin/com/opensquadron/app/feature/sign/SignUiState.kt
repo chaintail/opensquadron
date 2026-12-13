@@ -384,6 +384,8 @@ sealed interface SignPhase {
         fun isOtherMember(connectedSigner: Address?): Boolean =
             pendingSigner != null && connectedSigner != null && pendingSigner != connectedSigner
     }
+    /** A previous or unassigned submission was checked without requesting a new transaction. */
+    data class CheckedSubmission(val detail: String, val signature: Sig? = null) : SignPhase
     data class Result(val outcome: SignResultOutcome) : SignPhase
     data class Error(val message: String) : SignPhase
 }
