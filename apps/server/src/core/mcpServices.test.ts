@@ -708,12 +708,30 @@ test("invalid transfer requests cannot produce a card or capability", async () =
   const f = fixture();
   const base = { multisig: f.multisig, mint: "SOL", to: f.key, amount: "1" };
   for (const change of [
-    { vaultIndex: 4 }, { to: f.vault }, { to: f.multisig }, { to: "1".repeat(44) }, { to: "1".repeat(32) }, { memo: "swap\u202eUSD" },
+    { vaultIndex: 4 }, { to: f.vault }, { to: f.multisig }, { to: "1".repeat(44) }, { to: "1".repeat(32) },
     { amount: "0" }, { amount: "-1" }, { amount: "0.0000000001" }, { amount: "10.000000001" },
     { mint: USDC_MINT, amount: "0.0000001" }, { amount: "18446744073709551616" },
   ]) await assert.rejects(f.tools.draft_transfer({ ...base, ...change }, f.context), refusal("invalidDraft"));
   f.reader.rpc.getSolBalance = async () => ({ value: "10000000000", observedAt: now, source: "chain", stale: false, slot: f.state.slot - 1 });
   await assert.rejects(f.tools.draft_transfer(base, f.context), refusal("stale"));
+});
+
+test("wallet transfers preserve UTF-8 through 64 code units and refuse any memo Send would edit or reject", async () => {
+  const f = fixture();
+  const base = { multisig: f.multisig, mint: "SOL", to: f.key, amount: "1" };
+  for (const memo of [
+    "x".repeat(65), "x".repeat(200), "x".repeat(63) + "🪴", " invoice", "invoice ", "invoice\u00a0", "  ",
+    "a\u2028b", "a\u2029b", "a\ud83db", "a\udc00b", "a\nb", "a\tb", "a\u0082b", "swap\u202eUSD", "a\u2066b",
+  ]) {
+    await assert.rejects(f.tools.draft_transfer({ ...base, memo }, f.context), refusal("unsupportedTransferMemo"));
+  }
+  assert.deepEqual(f.calls, []);
+  for (const memo of ["Café + tea 🪴 & 8% VAT", "ä".repeat(62) + "🪴", "a  b", "e\u0301", "abc\u00a0def"]) {
+    const args = { ...base, memo };
+    const card = await f.tools.draft_transfer(args, f.context);
+    draftReview(card, { tool: "draft_transfer", args });
+    assert.deepEqual(card.actions[1], { kind: "memo", detail: memo });
+  }
 });
 
 test("transfer drafts reject mistaken vault addresses, token accounts and balances outside the source account", async () => {
@@ -778,7 +796,33 @@ test("a missing swap quote offers only the exact request to reprice in the app",
   assert.deepEqual(draft.actions, []);
   assert.ok(draft.findings.some(f => f.check === "swap.quote" && /fresh quote/.test(f.title)));
   await assert.rejects(f.tools.draft_swap({ ...args, buyMint: "SOL" }, f.context), refusal("invalidDraft"));
-  await assert.rejects(f.tools.draft_swap({ ...args, maxSlippageBps: 2500 }, f.context), refusal("invalidDraft"));
+  await assert.rejects(f.tools.draft_swap({ ...args, maxSlippageBps: 2500 }, f.context), refusal("unsupportedSwapSlippage"));
+});
+
+test("wallet swap drafts reject unreviewable terms before reads and never change a refused quote", async () => {
+  const f = fixture();
+  const request = { multisig: f.multisig, sellMint: "SOL", buyMint: USDC_MINT, sellAmount: "0.25" };
+  const attempts: (number | undefined)[] = [];
+  f.reader.quoteSwap = async input => {
+    attempts.push(input.maxSlippageBps);
+    throw new Error("Provider does not support this limit");
+  };
+  for (const maxSlippageBps of [201, 500, 10000]) {
+    await assert.rejects(f.tools.draft_swap({ ...request, maxSlippageBps }, f.context), refusal("unsupportedSwapSlippage"));
+  }
+  for (const bad of [-1, 0.5, 45.1, "45", null, NaN, Infinity]) {
+    await assert.rejects(f.tools.draft_swap({ ...request, maxSlippageBps: bad as number }, f.context), refusal("invalidDraft"));
+  }
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(attempts, []);
+  for (const limit of [0, 1, 10, 40, 45, 50, 100, 150, 199, 200, undefined]) {
+    const args = limit === undefined ? request : { ...request, maxSlippageBps: limit };
+    const card = await f.tools.draft_swap(args, f.context);
+    draftReview(card, { tool: "draft_swap", args });
+    assert.deepEqual(card.actions, []);
+    assert.equal(card.findings.find(finding => finding.check === "swap.quote")?.inputs.maxSlippageBps, String(limit ?? 50));
+  }
+  assert.deepEqual(attempts, [0, 1, 10, 40, 45, 50, 100, 150, 199, 200, 50]);
 });
 
 test("perp review decodes a real Jupiter open and never invents collateral or slippage", async () => {
