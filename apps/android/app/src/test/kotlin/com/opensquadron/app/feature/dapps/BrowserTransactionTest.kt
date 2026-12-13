@@ -54,14 +54,14 @@ class BrowserTransactionTest {
         listOf(0, 1, 65, 70, 105, bytes.lastIndex).forEach { assertFails { f.parse(bytes.copyOf(it)) } }
     }
 
-    @Test fun onlyOneSupportedInstructionAndNoLookupTablesOrAdditionalSigners() = runTest {
+    @Test fun onlySupportedInstructionsAndNoLookupTablesOrAdditionalSigners() = runTest {
         val proposal = f.proposal()
         val send = proposal.innerInstructions().single()
         val extra = TransactionInstruction(f.key(109), send.accounts, byteArrayOf(1))
         val key = send.accounts.last().copy(isSigner = true)
         val signer = TransactionInstruction(send.programId, listOf(send.accounts.first(), key), send.data)
         val readonly = TransactionInstruction(send.programId, send.accounts.map { it.copy(isWritable = false) }, send.data)
-        listOf(listOf(send, send), listOf(extra, send), listOf(extra), listOf(signer), listOf(readonly))
+        listOf(List(5) { send }, listOf(extra, send), listOf(extra), listOf(signer), listOf(readonly))
             .forEach { ix -> assertFails { f.parse(f.packet(instructions = ix)) } }
         val lookup = AddressLookupTable(f.key(78), listOf(proposal.recipient))
         val bytes = SolanaWire.v0(proposal.vault, f.key(56), listOf(send), listOf(lookup)).wire
