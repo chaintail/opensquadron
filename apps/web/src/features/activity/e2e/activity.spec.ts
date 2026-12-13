@@ -805,12 +805,36 @@ test.describe("paged activity", () => {
       contentType: "text/javascript",
       body: `import { createLocalStack as local } from "/src/features/activity/fixture/local.ts";
         import { historyProvider } from "/src/features/proposals/tests/historyFixture.ts";
+        import { LiveDataError } from "/src/data/live/errors.ts";
         let stack;
         export function createLocalStack() {
           if (stack) return stack;
           const original = historyProvider(window.historyFixture);
           return stack = { port: local().port, provider: {
             async read(hook, params, ctx) {
+              const delay = window.archiveDelay;
+              if (delay && hook === "useSquadron") {
+                delay.groups++;
+                const result = await original.read(hook, params, ctx);
+                if (delay.change && delay.attempts >= 2) return { ...result, threshold: result.threshold + 1 };
+                return result;
+              }
+              if (delay && hook === "useProposals" && ctx.archiveProgress) {
+                delay.attempts++;
+                if (delay.retry && delay.attempts === 1) {
+                  ctx.archiveProgress({ phase: "transactions", checked: 49, total: 51 });
+                  const error = new LiveDataError("RATE_LIMITED", "Wait");
+                  error.retryAt = Date.now() + 45000;
+                  throw error;
+                }
+                if (delay.attempts === (delay.retry ? 2 : 1)) {
+                  ctx.archiveProgress({ phase: "indexes", checked: 10, total: 125 });
+                  await new Promise((resolve, reject) => {
+                    window.archiveReady = resolve;
+                    ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason), { once: true });
+                  });
+                }
+              }
               if (hook === "useProposals" && ctx.archiveProgress && window.pauseNextArchive) {
                 window.pauseNextArchive = false;
                 ctx.archiveProgress({ phase: "indexes", checked: 100, total: 1001 });
@@ -934,6 +958,53 @@ test.describe("paged activity", () => {
     await expect(page.getByTestId("s15-earlier")).toHaveCount(0);
     await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
     expect((await state(page)).requests).not.toContain("51");
+  });
+
+  async function delayed(page: Page, retry: boolean, change = false) {
+    await setup(page);
+    await page.evaluate(opts => Object.assign(window, { archiveDelay: { ...opts, attempts: 0, groups: 0 } }) && true, { retry, change });
+    await page.getByTestId("s15-read-all").click();
+    if (retry) {
+      await expect(page.getByTestId("s15-ledger")).toContainText("Retrying");
+      await page.clock.fastForward(61_001);
+    }
+    await page.waitForFunction(() => "archiveReady" in window);
+    await browsingOnly(page);
+  }
+  const finish = (page: Page) => page.evaluate(() => (window as unknown as { archiveReady: () => void }).archiveReady());
+  const attempts = (page: Page) => page.evaluate(() => (window as unknown as {
+    archiveDelay: { attempts: number; groups: number } }).archiveDelay);
+
+  test("an automatic retry arriving after expiry renews only the expired group", async ({ page }) => {
+    await delayed(page, true);
+    await finish(page);
+    await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+    expect(await attempts(page)).toMatchObject({ attempts: 2, groups: 1 });
+    expect((await state(page)).completed).toBe(1);
+  });
+
+  test("a retry reports its own progress and a changed group needs a matching fresh scan", async ({ page }) => {
+    await delayed(page, true, true);
+    await expect(page.getByTestId("s15-history-progress")).toContainText("10 of 125");
+    await finish(page);
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+    expect(await attempts(page)).toMatchObject({ attempts: 3, groups: 1 });
+    expect((await state(page)).completed).toBe(2);
+  });
+
+  test("a read taking over a minute stays visible and explains why actions need a refresh", async ({ page }) => {
+    await delayed(page, false);
+    await page.clock.fastForward(61_001);
+    await finish(page);
+    await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    await expect(page.getByTestId("s15-slow-history")).toContainText("over a minute");
+    await browsingOnly(page);
+    expect(await attempts(page)).toMatchObject({ attempts: 1, groups: 0 });
+    await page.getByTestId("s15-refresh").click();
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
+    await expect(page.getByTestId("s15-slow-history")).toHaveCount(0);
+    expect((await state(page)).completed).toBe(2);
   });
 
   test("full history after leaving Activity open refreshes the squadron and ledger together", async ({ page }) => {
