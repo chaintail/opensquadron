@@ -22,7 +22,7 @@ const OUT = process.env.E2E_REHEARSAL_OUTPUT_DIR ?? join(tmpdir(), "opensquadron
 
 export default defineConfig({
   testDir: ".",
-  testMatch: /rehearsal-approve\.spec\.ts$/,
+  testMatch: /rehearsal-(?:approve|payment)\.spec\.ts$/,
   outputDir: OUT,
   fullyParallel: false,
   forbidOnly: !!process.env.CI,

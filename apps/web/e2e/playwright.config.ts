@@ -21,7 +21,7 @@ const OUT = process.env.E2E_OUTPUT_DIR ?? join(tmpdir(), "opensquadron-e2e-resul
 export default defineConfig({
   testDir: ".",
   testMatch: /.*\.spec\.ts$/,
-  testIgnore: /rehearsal-approve\.spec\.ts$/,
+  testIgnore: /rehearsal-(?:approve|payment)\.spec\.ts$/,
   outputDir: OUT,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

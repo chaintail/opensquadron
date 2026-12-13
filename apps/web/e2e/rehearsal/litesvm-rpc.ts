@@ -226,6 +226,9 @@ export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
     const method = req.method ?? "";
     const params = Array.isArray(req.params) ? req.params : [];
     const slot = Number(svm.getClock().slot);
+    // Model one skipped slot before this snapshot, then one block for each slot we advance.
+    // Block heights equal to slots are rejected by the app's plausibility check.
+    const blockHeight = slot - 1;
 
     const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
     const err = (code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
@@ -269,12 +272,25 @@ export async function startRehearsalChain(): Promise<RehearsalChainFixture> {
             context: { slot },
             value: {
               blockhash: svm.latestBlockhash(),
-              lastValidBlockHeight: slot + 150,
+              lastValidBlockHeight: blockHeight + 150,
             },
           });
         }
-        case "getBlockHeight": {
+        // Both providers must corroborate height before a live send can reach the wallet.
+        case "getEpochInfo": {
+          const slotsInEpoch = 432_000;
+          return ok({
+            absoluteSlot: slot,
+            blockHeight,
+            epoch: Math.floor(slot / slotsInEpoch),
+            slotIndex: slot % slotsInEpoch,
+            slotsInEpoch,
+          });
+        }
+        case "getSlot":
           return ok(slot);
+        case "getBlockHeight": {
+          return ok(blockHeight);
         }
         case "getBalance": {
           const key = new PublicKey(String(params[0] ?? ""));

@@ -364,6 +364,10 @@ test.describe("fixture user flows", () => {
       const header = page.getByTestId("app-header");
       for (const path of ["/", "/create"]) {
         await openFixturePage(page, path);
+        // A lazy-loaded pushed screen replaces the first-paint brand with its Back control.
+        // Measure the actual route's header, never the detached placeholder between renders.
+        if (path === "/create") await expect(header.getByTestId("shell-back")).toBeVisible();
+        else await expect(header.locator(".os-top__start.os-only-p .os-wordmark")).toBeVisible();
         const start = header.locator(".os-top__start.os-only-p > *").first();
         const end = header.locator(".os-top__end > *").first();
         await expect(start).toBeVisible();
