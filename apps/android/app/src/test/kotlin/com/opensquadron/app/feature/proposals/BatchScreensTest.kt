@@ -11,7 +11,6 @@ import com.opensquadron.app.feature.sign.SignFlowAction
 import com.opensquadron.app.shell.theme.OsTheme
 import kotlin.test.*
 import kotlinx.coroutines.awaitCancellation
-import opensquadron.chaincore.model.Address
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -92,7 +91,8 @@ class BatchScreensTest {
         list.performScrollToNode(hasText("Next items"))
         compose.onAllNodesWithText("Next items")[0].performScrollTo().performClick()
         compose.onNodeWithText("Progress unavailable").assertExists()
-        compose.onNodeWithTag("batch-problem").assertTextContains("Item 7 is missing or closed.", substring = true)
+        compose.onNodeWithTag("batch-problem")
+            .assert(hasAnyDescendant(hasText("Item 7 is missing or closed.", substring = true)))
         compose.onNodeWithTag("batch-progress").assertDoesNotExist()
         compose.onNodeWithTag("batch-item-6").assertDoesNotExist()
         compose.mainClock.advanceTimeBy(50_000)
@@ -118,7 +118,7 @@ class BatchScreensTest {
         f.records[f.tx] = f.records.getValue(f.tx).edited { it.putInt(87, 4) }
         val updated = f.review()
         compose.runOnIdle { review = updated; checking = false }
-        compose.onNodeWithTag("batch-problem").assertTextContains("changed", substring = true)
+        compose.onNodeWithTag("batch-problem").assert(hasAnyDescendant(hasText("changed", substring = true)))
         compose.onNodeWithTag("batch-progress").assertDoesNotExist()
         compose.onNodeWithTag("batch-item-1").assertDoesNotExist()
         noWalletControls()

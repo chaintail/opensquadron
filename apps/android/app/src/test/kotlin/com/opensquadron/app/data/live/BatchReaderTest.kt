@@ -49,7 +49,11 @@ class BatchReaderTest {
             assertNull(data.nextInOrder)
             assertEquals(ran.toInt(), data.items.count { data.itemState(it.ordinal) == "Executed" })
             if (status == "cancelled") assertEquals("Stopped by cancellation", data.itemState(4))
-            if (status == "draft") assertTrue(data.items.isEmpty())
+            if (status == "draft") {
+                assertTrue(data.items.isEmpty())
+                f.records[f.proposal] = f.records.getValue(f.proposal).edited { it.putLong(49, -1L) }
+                assertIs<DetailRead.Problem>(f.load())
+            }
         }
     }
 

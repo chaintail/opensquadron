@@ -52,7 +52,10 @@ internal class BatchFixture(size: Long = 7L, executed: Long = 3L, status: String
 
     init {
         records[ms] = Record(bytes("multisig_rent_none"))
-        records[proposal] = Record(bytes("proposal_$status"))
+        // The SDK draft vector deliberately encodes -1 to exercise signed i64 decoding.
+        // A supported UnixMs is needed to exercise progress on an actual draft.
+        val voting = Record(bytes("proposal_$status"))
+        records[proposal] = if (status == "draft") voting.edited { it.putLong(49, 1_700_000_000L) } else voting
         records[tx] = Record(bytes("batch")).edited {
             it.putInt(83, size.toInt())
             it.putInt(87, executed.toInt())
