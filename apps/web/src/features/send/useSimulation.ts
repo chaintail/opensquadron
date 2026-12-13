@@ -21,8 +21,8 @@ const PAUSE_MS = 350;
 
 const IDLE: Simulation = { state: "idle" };
 
-export function useSimulation(rpc: DeviceRpc | null, input: TransferInput | null): { simulation: Simulation; again: () => void } {
-  const key = input === null ? null : JSON.stringify(input);
+export function useSimulation(rpc: DeviceRpc | null, input: TransferInput | null, revision: string): { simulation: Simulation; again: () => void } {
+  const key = input === null ? null : JSON.stringify([input, revision]);
   // Each result carries the input it was made for. The render that follows a change of input sees
   // "idle" at once, before the effect below runs, so nothing can pair new input with an old plan.
   const [tagged, setTagged] = useState<{ key: string | null; rpc: DeviceRpc | null; simulation: Simulation }>({ key, rpc, simulation: IDLE });
