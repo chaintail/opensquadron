@@ -236,3 +236,19 @@ test("a single usable index still allows a scoped roster and overview, never a s
   await assert.rejects(provider.read("useHealth", { multisig }, context()), /indexed connections/);
   await assert.rejects(readDecisions(provider, multisig, context().signal), /indexed connections/);
 });
+
+test("only full Activity reads report paired scan work, including sparse archives", async () => {
+  for (const data of [ledger(55), testSource()]) {
+    const phases: string[] = [];
+    const ctx = { ...context(), archiveProgress: (step: { phase: string }) => { phases.push(step.phase); } };
+    await data.provider.read("useProposals", { multisig }, { ...ctx, decisionsOnly: true });
+    assert.equal(phases.length, 0);
+    await data.provider.read("useProposals", { multisig }, ctx);
+    assert.ok(phases.includes("transactions"));
+    assert.equal(phases.at(-1), "final");
+    const aborter = new AbortController();
+    await assert.rejects(data.provider.read("useProposals", { multisig }, {
+      signal: aborter.signal, archiveProgress: () => aborter.abort(new Error("User stopped history")),
+    }), /User stopped history/);
+  }
+});
