@@ -8,6 +8,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
@@ -18,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -29,6 +32,7 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import com.opensquadron.app.feature.links.AppLink
+import com.opensquadron.app.feature.links.AppLinks
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,10 +44,13 @@ private const val MAX_BYTES = 12 * 1024 * 1024
 private const val MAX_SIDE = 1600
 private const val QR_PIXELS = 512
 
-internal fun qrPixels(address: Address): IntArray {
-    val matrix = QRCodeWriter().encode(AppLink.Squadron(address).httpsUri(), BarcodeFormat.QR_CODE, QR_PIXELS, QR_PIXELS)
-    return IntArray(QR_PIXELS * QR_PIXELS) { index ->
-        if (matrix[index % QR_PIXELS, index / QR_PIXELS]) Color.BLACK else Color.WHITE
+internal fun qrPixels(address: Address): IntArray = qrPixels(AppLink.Squadron(address), QR_PIXELS)
+
+internal fun qrPixels(link: AppLink, side: Int): IntArray {
+    require(side in 96..MAX_SIDE)
+    val matrix = QRCodeWriter().encode(link.httpsUri(), BarcodeFormat.QR_CODE, side, side)
+    return IntArray(side * side) { index ->
+        if (matrix[index % side, index / side]) Color.BLACK else Color.WHITE
     }
 }
 
@@ -52,13 +59,15 @@ internal fun readQr(
     height: Int,
     pixels: IntArray,
     parse: (String) -> Address? = ::parseSquadron,
-): Address? {
+): Address? = decodeQr(width, height, pixels, parse)
+
+internal fun <T : Any> decodeQr(width: Int, height: Int, pixels: IntArray, parse: (String) -> T?): T? {
     if (width !in 1..MAX_SIDE || height !in 1..MAX_SIDE || pixels.size != width * height) return null
     val source = RGBLuminanceSource(width, height, pixels)
     for (image in listOf(source, source.invert())) {
         try {
             val text = QRCodeReader().decode(BinaryBitmap(HybridBinarizer(image))).text
-            return if (text.length <= 256) parse(text) else null
+            return if (text.length <= AppLinks.MAX_URI_LENGTH) parse(text) else null
         } catch (_: ReaderException) {
             continue
         }
@@ -66,7 +75,7 @@ internal fun readQr(
     return null
 }
 
-private fun imageFrom(resolver: ContentResolver, uri: Uri): Bitmap? {
+internal fun imageFrom(resolver: ContentResolver, uri: Uri): Bitmap? {
     if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
     val bytes = resolver.openInputStream(uri)?.use { input ->
         val out = ByteArrayOutputStream()
@@ -94,10 +103,19 @@ private fun imageFrom(resolver: ContentResolver, uri: Uri): Bitmap? {
 
 @Composable
 internal fun SquadronQr(address: Address) {
-    val image = remember(address) {
-        Bitmap.createBitmap(qrPixels(address), QR_PIXELS, QR_PIXELS, Bitmap.Config.ARGB_8888).asImageBitmap()
+    PublicLinkQr(AppLink.Squadron(address), "QR code for this squadron", Modifier.testTag("s03-qr"))
+}
+
+/** ZXing chooses a whole-pixel module width, including the white quiet zone, at the displayed size. */
+@Composable
+internal fun PublicLinkQr(link: AppLink, description: String, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth().aspectRatio(1f)) {
+        val side = constraints.maxWidth.coerceIn(96, MAX_SIDE)
+        val image = remember(link, side) {
+            Bitmap.createBitmap(qrPixels(link, side), side, side, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }
+        Image(image, description, Modifier.fillMaxWidth().aspectRatio(1f), filterQuality = FilterQuality.None)
     }
-    Image(image, "QR code for this squadron", Modifier.fillMaxWidth().testTag("s03-qr"))
 }
 
 @Composable
@@ -107,6 +125,15 @@ internal fun QrInput(
     tag: String = "s03-add",
     invalid: String = "Couldn’t read a squadron QR code. Try a closer photo or paste the address.",
     onAddress: (Address) -> Unit,
+) = QrReader(enabled, parse, tag, invalid, onAddress)
+
+@Composable
+internal fun <T : Any> QrReader(
+    enabled: Boolean,
+    parse: (String) -> T?,
+    tag: String,
+    invalid: String,
+    onResult: (T) -> Unit,
 ) {
     val resolver = LocalContext.current.contentResolver
     val scope = rememberCoroutineScope()
@@ -125,7 +152,7 @@ internal fun QrInput(
                         if (w !in 1..MAX_SIDE || h !in 1..MAX_SIDE) return@runInterruptible null
                         val pixels = IntArray(w * h)
                         bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-                        readQr(w, h, pixels, parse)
+                        decodeQr(w, h, pixels, parse)
                     } finally {
                         bitmap.recycle()
                     }
@@ -138,7 +165,7 @@ internal fun QrInput(
                 busy = false
             }
             if (result == null) problem = invalid
-            else onAddress(result)
+            else onResult(result)
         }
     }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { photo ->

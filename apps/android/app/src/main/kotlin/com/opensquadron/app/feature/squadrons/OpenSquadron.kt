@@ -21,6 +21,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import com.opensquadron.app.auth.AppLock
 import com.opensquadron.app.auth.LockState
+import com.opensquadron.app.feature.links.AppLink
 import com.opensquadron.app.feature.links.AppLinks
 import com.opensquadron.app.feature.settings.SettingsFeature
 import com.opensquadron.app.shell.Placement
@@ -52,6 +53,10 @@ fun SquadronLink(raw: String, nav: ShellNavigator) {
     OpenSquadron(rememberSquadronSession(), nav, initial = address, onDismiss = nav::back)
 }
 
+/** A public proposal URL is never reduced to its address or resolved against the selected squadron. */
+internal fun parseLookup(text: String): AppLink? =
+    AppLinks.sharedProposal(text) ?: parseSquadron(text)?.let { AppLink.Squadron(it) }
+
 @Composable
 internal fun OpenSquadron(
     session: SquadronSession,
@@ -60,6 +65,9 @@ internal fun OpenSquadron(
     searchFirst: Boolean = false,
     onDismiss: () -> Unit,
 ) {
+    val lock by AppLock.Main.state.collectAsState()
+    if (lock == LockState.Locked) return
+    var proposal by remember(session, initial) { mutableStateOf<AppLink.Proposal?>(null) }
     var preview by remember(initial, session.member) { mutableStateOf(initial) }
     var text by remember { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
@@ -68,14 +76,31 @@ internal fun OpenSquadron(
     fun close() {
         when {
             opened || initial != null -> onDismiss()
+            proposal != null -> proposal = null
             preview != null -> preview = null
             searching -> searching = false
             else -> onDismiss()
         }
     }
+    fun choose(link: AppLink?) {
+        invalid = link == null
+        when (link) {
+            is AppLink.Proposal -> {
+                proposal = link
+                text = link.httpsUri()
+            }
+            is AppLink.Squadron -> {
+                text = link.multisig.value
+                preview = link.multisig
+            }
+            null -> Unit
+        }
+    }
     BackHandler { close() }
     val address = preview
+    val invite = proposal
     when {
+        invite != null -> ProposalPreview(invite, session, nav, ::close)
         address != null -> {
             SquadronPreview(
                 address = address,
@@ -99,13 +124,10 @@ internal fun OpenSquadron(
         }
         searching && session.member != null -> DiscoveryPage(session, session.member, ::close) { preview = it }
         else -> Page {
-            fun submit() {
-                preview = parseSquadron(text)
-                invalid = preview == null
-            }
-            Heading("Open a squadron")
+            fun submit() = choose(parseLookup(text))
+            Heading("Open a link or address")
             Panel {
-                Note("Enter the multisig address or an OpenSquadron link. You can watch without a wallet.")
+                Note("Paste a proposal link, squadron link or Solana multisig address. You can also use a QR screenshot.")
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it; invalid = false },
@@ -115,11 +137,13 @@ internal fun OpenSquadron(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                     keyboardActions = KeyboardActions(onGo = { submit() }),
                     isError = invalid,
-                    supportingText = if (invalid) ({ Text("Enter a Solana address or squadron link.") }) else null,
+                    supportingText = if (invalid) ({ Text("Enter a Solana address or an OpenSquadron link.") }) else null,
                 )
-                OsButton("Check address", ::submit, Modifier.testTag("s01-watch-open"),
+                OsButton("Check details", ::submit, Modifier.testTag("s01-watch-open"),
                     tone = ButtonTone.Pass, wide = true, enabled = text.isNotBlank())
-                QrInput(enabled = true) { text = it.value; preview = it; invalid = false }
+                QrReader(enabled = true, parse = ::parseLookup, tag = "s03-add",
+                    invalid = "Couldn’t read a proposal or squadron QR code. Try another image or paste the link.",
+                    onResult = ::choose)
             }
             if (session.member != null) {
                 Panel {
@@ -128,6 +152,33 @@ internal fun OpenSquadron(
             }
             TextButton(onClick = ::close) { Text("Cancel") }
         }
+    }
+}
+
+@Composable
+internal fun ProposalPreview(link: AppLink.Proposal, session: SquadronSession, nav: ShellNavigator, close: () -> Unit) {
+    val route = AppLinks.resolveRoute(link, ShellRegistry.features)
+    Page {
+        Heading("Proposal #${link.index.value}")
+        Panel(Modifier.testTag("lookup-proposal")) {
+            Note("Squadron address · Solana mainnet")
+            KeyText(link.multisig.value, full = true)
+            when (session.active) {
+                null -> Note("You can review this proposal without saving the squadron.")
+                link.multisig -> Note("This is your current squadron.")
+                else -> Note("This is a different squadron. Your selection won’t change.")
+            }
+        }
+        Note(if (session.member == null) "Read only. No wallet is connected."
+            else "Opening the proposal won’t cast a vote or request a signature.")
+        if (route == null) {
+            Message("Proposal review is unavailable.")
+        } else {
+            OsButton("Review proposal", {
+                if (AppLock.Main.state.value != LockState.Locked) nav.open(route)
+            }, Modifier.testTag("lookup-review"), tone = ButtonTone.Pass, wide = true)
+        }
+        TextButton(onClick = close, modifier = Modifier.testTag("lookup-change")) { Text("Change link") }
     }
 }
 
