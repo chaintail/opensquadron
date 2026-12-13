@@ -422,7 +422,7 @@ export class Transport {
         if (response.status === 429) throw await rateLimited(endpoint, response);
         throw new HttpError(response.status);
       }
-      const parsed = parseWire(await response.text());
+      const parsed = parseWire(await response.text(), pending.some(item => item.request.method === 'getTransaction'));
       const replies = pending.length === 1 ? [parsed] : array(parsed);
       const byId = new Map<number, Record<string, unknown>>();
       for (const reply of replies) {
