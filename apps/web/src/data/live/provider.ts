@@ -221,13 +221,13 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
     }
     async function decode(proposal: ProposalView): Promise<ProposalView> {
       if (proposal.kind === "config") {
-        // The ConfigTransaction itself, read from both endpoints, worded against the squadron as it
-        // stands now (members, threshold and spending limits); the proposer's rights raise their flags.
+        // Verify status, staleness and the transaction together. Only a change
+        // that can still take effect should be projected against today's settings.
         const squadron = await snapshot(proposal.multisig);
         const { transaction, read } = await loadProposalContext(rpc, proposal, {
           minContextSlot: squadron.slot, expectedTransactionIndex: squadron.transactionIndex, signal,
         });
-        const decoded = decodeConfigTransaction(transaction, squadron);
+        const decoded = decodeConfigTransaction(transaction, squadron, { proposal });
         if (decoded.index !== proposal.index) throw new LiveDataError("INVALID_DATA", "Config transaction index mismatch");
         return { ...proposal, read, actions: decoded.actions, flags: [...proposal.flags, ...decoded.flags] };
       }
