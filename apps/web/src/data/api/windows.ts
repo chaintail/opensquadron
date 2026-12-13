@@ -41,13 +41,7 @@ export function combineHistory(pages: readonly Page[]) {
   return [...byIndex.values()].sort((a, b) => BigInt(a.index) > BigInt(b.index) ? -1 : 1);
 }
 
-export async function readRoster(provider: DataProvider, signal: AbortSignal) {
-  signal.throwIfAborted();
-  const missing = new Set<string>();
-  const rows = await provider.read("useSquadrons", {}, { signal, unavailableSquadron: key => missing.add(key) });
-  signal.throwIfAborted();
-  return { rows, unavailable: [...missing] };
-}
+export { readRoster } from "./roster.ts";
 
 /** Read all non-terminal proposals, including approvals that predate a configuration change.
  * A provider without the optimization can still return the full archive. */

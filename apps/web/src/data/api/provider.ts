@@ -1,5 +1,6 @@
 import type { ProposalHistoryProgress, ProposalRangeEvidence } from "@opensquadron/squads";
 import type { BatchReview } from "./batch.ts";
+import type { RosterDiscovery } from "./roster.ts";
 import type { Address, DataHookName, DataHookParams, DataHookResult, ValuedBalance } from "@opensquadron/contracts";
 
 /** A projection of the paired token-account read, never a source instruction or signing approval. */
@@ -40,6 +41,8 @@ export interface DataReadContext {
   };
   /** Only roster UIs that can explain partial membership opt into per-squadron failures. */
   unavailableSquadron?: (multisig: string) => void;
+  /** Optional address-search coverage. Never supplied on ordinary useSquadrons reads. */
+  discovery?: RosterDiscovery;
 }
 
 /** Read projections only. Signing must freshly read and compare both RPC endpoints on device. */

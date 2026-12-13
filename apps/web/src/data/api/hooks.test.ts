@@ -36,6 +36,50 @@ test("cache identity covers provider, hook and every contract parameter", async 
   } finally { client.clear(); }
 });
 
+test("roster searches require explicit activation and discard cancelled or superseded browser results", async () => {
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("./roster-check.ts", import.meta.url))],
+    bundle: true, write: false, format: "iife", platform: "browser", define: { "process.env.NODE_ENV": '"production"' },
+    logLevel: "silent",
+  });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(6_000);
+    await page.route("**/*", route => route.abort());
+    await page.setContent('<div id="root"></div>');
+    await page.addScriptTag({ content: bundle.outputFiles[0]!.text });
+    const mount = async (person: number, source: number, count: number) => {
+      await page.evaluate(([person, source]) => window.rosterGate.mount(person!, source!), [person, source]);
+      await page.waitForFunction(count => window.rosterGate.calls.length === count &&
+        window.rosterGate.roster?.data?.length === 1 && !window.rosterGate.roster.searching, count);
+    };
+    const advance = async (next = 21) => {
+      await page.evaluate(() => { window.rosterGate.roster!.advance(); window.rosterGate.roster!.advance(); });
+      await page.waitForFunction(next => window.rosterGate.roster?.progress?.next === next, next);
+    };
+    await mount(0, 0, 1);
+    await advance();
+    await page.evaluate(() => window.rosterGate.roster!.cancelSearch());
+    await page.waitForFunction(() => !window.rosterGate.roster?.searching);
+    await page.evaluate(() => window.rosterGate.finish());
+    assert.deepEqual(await page.evaluate(() => window.rosterGate.calls), ["initial", "next"]);
+    await advance();
+    await page.evaluate(() => window.rosterGate.finish());
+    await page.waitForFunction(() => window.rosterGate.roster?.data?.length === 2);
+    await advance(41);
+    await mount(1, 0, 5);
+    await page.evaluate(() => { window.rosterGate.finish(); window.rosterGate.oldAdvance(); });
+    await advance();
+    await mount(1, 1, 7);
+    await page.evaluate(() => { window.rosterGate.finish(); window.rosterGate.oldAdvance(); });
+    await page.waitForFunction(() => window.rosterGate.aborted === 3);
+    assert.deepEqual(await page.evaluate(() => window.rosterGate.calls),
+      ["initial", "next", "next", "next", "initial", "next", "initial"]);
+    assert.equal(await page.evaluate(() => window.rosterGate.leaks), 0);
+  } finally { await browser.close(); }
+});
+
 test("hooks require an explicitly selected data provider", () => {
   function Probe() { useSquadrons(); return null; }
   assert.throws(() => renderToString(createElement(Probe)), /DataProviderRoot/);

@@ -4,6 +4,8 @@ import { createFixtureProvider, createFixtureData, FIXTURE_MULTISIG } from "../f
 import { combineHistory, historyPage, ledgerLifetime, readRoster, readDecisions, readAccountBalances, readVenueAccounts } from "./windows.ts";
 import { TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
 import type { AccountBalance, DataProvider, DataReadContext } from "./provider.ts";
+import { nextSearch } from "./roster.ts";
+import type { RosterSearch } from "./roster.ts";
 
 const signal = new AbortController().signal;
 const source = createFixtureProvider();
@@ -57,6 +59,82 @@ test("only an opted-in roster can receive separate unavailable keys, and cancell
   const ctrl = new AbortController();
   await assert.rejects(readRoster(intercept(() => ctrl.abort()), ctrl.signal), { name: "AbortError" });
   await assert.rejects(historyPage(source, FIXTURE_MULTISIG, null, ctrl.signal), { name: "AbortError" });
+});
+
+test("available rosters explicitly request discovery coverage, strict reads do not", async () => {
+  const contexts: DataReadContext[] = [];
+  const provider = intercept(context => contexts.push(context));
+  await provider.read("useSquadrons", {}, { signal });
+  await readRoster(provider, signal);
+  assert.equal("discovery" in contexts[0]!, false);
+  assert.equal("discovery" in contexts[1]!, true);
+});
+
+const rosterOwner = { mode: "wallet" as const, key: createFixtureData().snapshot.members[0]!.key };
+const initialSearch = { owner: rosterOwner, window: { start: 0, next: 20, end: 20, limit: 512, pageSize: 20 } };
+
+test("a partial continuation keeps its verified rows, and retry starts at the missed layout", async () => {
+  const first = await readRoster(intercept(ctx => ctx.discovery!.report(initialSearch)), signal);
+  assert.equal(nextSearch(first.search), "next");
+  const missing = createFixtureData().snapshot.members[1]!.key;
+  const cause = new Error("Provider busy");
+  const data = createFixtureData();
+  data.snapshot.multisig = data.snapshot.members[2]!.key;
+  const other = createFixtureProvider(data);
+  const partial = await readRoster({ read(name, params, ctx) {
+    const { request } = ctx.discovery!;
+    assert.equal(request.kind, "next");
+    ctx.unavailableSquadron!(missing);
+    ctx.discovery!.report({ ...initialSearch, memberError: cause, window: { ...initialSearch.window, start: 20, next: 23, end: 40 } });
+    return other.read(name, params, ctx);
+  } }, signal, { previous: first, advance: true });
+  assert.deepEqual(partial.rows.map(r => r.multisig), [FIXTURE_MULTISIG, data.snapshot.multisig]);
+  assert.equal(nextSearch(partial.search), "retry");
+  assert.equal(partial.search?.memberError, cause);
+  assert.deepEqual(partial.unavailable, [missing]);
+  const after = await readRoster(intercept(ctx => {
+    assert.equal(ctx.discovery!.request.kind, "retry");
+    ctx.discovery!.exclude(data.snapshot.multisig);
+    ctx.discovery!.report({ ...initialSearch, window: { ...initialSearch.window, start: 23, next: 40, end: 40 } });
+  }), signal, { previous: partial, advance: true });
+  assert.equal(nextSearch(after.search), "next");
+  assert.deepEqual(after.rows, first.rows);
+  assert.deepEqual(after.unavailable, [missing]);
+  await readRoster(intercept(ctx => {
+    const request = ctx.discovery!.request;
+    assert.equal(request.kind, "recheck");
+    assert.deepEqual(request.addresses, [FIXTURE_MULTISIG, missing]);
+    ctx.discovery!.report(request.previous);
+  }), signal, { previous: after });
+});
+
+test("a direct-only retry preserves member coverage and a reached rank cap offers no further scan", async () => {
+  const owner = { ...rosterOwner, mode: "watch" as const };
+  const search = { owner, window: { start: 0, next: 6, end: 6, limit: 6, pageSize: 20 } };
+  const first = await readRoster(intercept(ctx => ctx.discovery!.report({ ...search, directError: new Error() })), signal);
+  assert.equal(nextSearch(first.search), "retry");
+  const done = await readRoster(intercept(ctx => ctx.discovery!.report({ ...search, direct: "matched" })), signal,
+    { expected: owner, previous: first, advance: true });
+  assert.equal(nextSearch(done.search), undefined);
+  await assert.rejects(readRoster(source, signal, { previous: done, advance: true }), /No further/);
+});
+
+test("a roster never joins mismatched owners, skipped positions or unreported pages", async () => {
+  const first = await readRoster(intercept(ctx => ctx.discovery!.report(initialSearch)), signal);
+  const attempts: RosterSearch[] = [
+    { ...initialSearch, owner: { ...rosterOwner, mode: "watch" } },
+    { ...initialSearch, owner: { ...rosterOwner, key: FIXTURE_MULTISIG } },
+    ...[{ start: 21 }, { end: 42, next: 42 }, { limit: 511 }, { next: 31 }, { pageSize: 21 }, { next: Infinity }]
+      .map(delta => ({ ...initialSearch, window: { ...initialSearch.window, start: 20, next: 40, end: 40, ...delta } })),
+  ];
+  for (const state of attempts) await assert.rejects(readRoster(intercept(ctx => ctx.discovery!.report(state)), signal,
+    { previous: first, advance: true }));
+  await assert.rejects(readRoster(source, signal, { previous: first, advance: true }), /Missing discovery/);
+  await assert.rejects(readRoster(source, signal, { expected: null, previous: first, advance: true }), /account changed/);
+  const delayed = new AbortController();
+  const pending = readRoster(intercept(ctx => ctx.discovery!.report(initialSearch)), delayed.signal);
+  delayed.abort();
+  await assert.rejects(pending, { name: "AbortError" });
 });
 
 test("strict pending reads have no page or partial coverage and accept older providers", async () => {
