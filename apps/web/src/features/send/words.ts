@@ -9,7 +9,7 @@ export const WORDS = {
   paste: "Paste address",
   scan: "Scan QR",
   addressBook: "Contacts and members",
-  newRecipient: "New recipient",
+  newRecipient: "Check recipient",
   memo: "Memo",
   optional: "Optional · public on Solana",
   preview: "Proposal preview",
