@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import type { SquadronOverview } from "@opensquadron/contracts";
 import { Button, Glyph, MoneyDisplay, SourceChip, ToneTag, clock } from "@opensquadron/ui-web";
 import { Link, ReadErrorText, readWait, shortAddress, useIdentity, useStickyParams } from "../../app/index.ts";
-import { useAvailableSquadrons, useOverview } from "../../data/api/index.ts";
+import { useOverview } from "../../data/api/index.ts";
 import { PRICE_FRESH_MS } from "../../data/market/prices.ts";
 import { SavedCreation } from "../squadrons/SavedCreation.tsx";
 import { recentPendingSummary } from "../squadrons/pendingSummary.ts";
 import { UnavailableSquadrons } from "../squadrons/UnavailableSquadrons.tsx";
+import { DiscoveryCoverage, useKeySquadrons } from "../squadrons/DiscoveryCoverage.tsx";
 import { useBook } from "../squadrons/useBook.ts";
 import { readLinks } from "./links.ts";
 import { featuredAddress, homeTarget, treasuryFacts } from "./model.ts";
@@ -67,13 +68,15 @@ function Welcome() {
   );
 }
 
-function Alternatives({ returning, connected }: { returning: boolean; connected: boolean }) {
+function Alternatives({ returning, connected, matches }: { returning: boolean; connected: boolean; matches: number }) {
   return (
     <nav className="lp-options" aria-label="Squadron options">
       {returning ? (
         <Link to="/squadrons" className="os-card lp-choice" data-testid="landing-switch">
           <span className="lp-icon"><Glyph name="updown" /></span>
-          <span><strong className="os-t-label">Switch squadrons</strong><span className="os-t-body-small os-muted">Choose another or add by address.</span></span>
+          <span><strong className="os-t-label">Switch squadrons</strong><span className="os-t-body-small os-muted">
+            {matches > 1 ? `View ${matches} matches or add by address.` : "Choose another or add by address."}
+          </span></span>
           <Glyph name="right" />
         </Link>
       ) : !connected ? (
@@ -201,10 +204,11 @@ export function Landing() {
   const featured = featuredAddress(links.squadron, network);
   // The overview can load directly from a saved address, even if key discovery is offline.
   const discover = !book.added.some((key) => !book.archived.includes(key)) && (!featured || identity.mode !== "none");
-  const list = useAvailableSquadrons({ enabled: discover });
+  const list = useKeySquadrons(discover);
   const failure = readWait(list);
   const available = discover && !failure.failed;
   const missing = available ? list.unavailable.filter(key => !book.archived.includes(key)) : [];
+  const matches = available && list.search ? list.data?.filter(item => !book.archived.includes(item.multisig)).length ?? 0 : 0;
   const configured = featured && !missing.includes(featured) ? featured : undefined;
   const target = homeTarget(book, available ? list.data ?? [] : [], multisig, configured, identity.mode !== "none");
   const returning = target !== undefined && target.kind !== "featured";
@@ -212,7 +216,7 @@ export function Landing() {
   return (
     <div className="lp-home" data-testid="landing">
       {returning ? treasury : <Welcome />}
-      <Alternatives returning={returning} connected={identity.mode === "wallet"} />
+      <Alternatives returning={returning} connected={identity.mode === "wallet"} matches={matches} />
       {!returning && identity.mode === "none" && !book.current && !book.added.length ? <PaymentExample /> : null}
       {discover && failure.failed ? (
         <Problem failure={failure} text="Couldn’t refresh your squadron list." retry={() => void list.refetch()} />
@@ -221,6 +225,7 @@ export function Landing() {
       ) : null}
       {!returning ? treasury : null}
       <UnavailableSquadrons query={list} addresses={missing} names={book.names} testId="landing-unavailable" />
+      {available ? <DiscoveryCoverage query={list} testId="landing-search" /> : null}
       <nav className="lp-links os-t-body-small" aria-label="Resources" data-testid="landing-links">
         {configured && configured !== target?.multisig && !book.archived.includes(configured) ? (
           <Link to={`/s/${configured}`} data-testid="landing-open-live">Featured squadron <Glyph name="right" /></Link>
