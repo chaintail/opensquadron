@@ -1,4 +1,4 @@
-.pd-batch, .pd-item, .pd-batch-items {
+.pd-batch, .pd-item, .pd-batch-vote, .pd-batch-items {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--spacing-3);
@@ -12,7 +12,7 @@
   outline-offset: var(--spacing-1);
 }
 .pd-batch-items { padding: 0; margin: 0; list-style: none; }
-.pd-item { padding: var(--spacing-3); }
+.pd-item, .pd-batch-vote { padding: var(--spacing-3); }
 .pd-item :is(.pd-ix, .pd-raw) { margin: 0; }
 .pd-batch :is(nav, .pd-item-head, .pd-batch-find, label) {
   display: flex;

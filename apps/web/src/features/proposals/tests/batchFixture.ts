@@ -2,6 +2,7 @@
  * a heading. No wallet transaction is built. Raw examples are compact messages. */
 import { PublicKey } from "@solana/web3.js";
 import type { DataHookName, DataHookParams, DataHookResult, ProposalView, VerifiedRead } from "@opensquadron/contracts";
+import { batchVersion } from "../../../data/api/batch.ts";
 import { BATCH_WINDOW } from "../../../data/api/index.ts";
 import type { BatchItem, DataProvider, DataReadContext } from "../../../data/api/index.ts";
 import { createFixtureData, createFixtureProvider, FIXTURE_USDC } from "../../../data/fixture/index.ts";
@@ -12,8 +13,16 @@ export interface BatchSteering {
   size?: number;
   executed?: number;
   stale?: boolean;
+  role?: "agent" | "nonvoter" | "removed";
+  approved?: string[];
+  rejected?: string[];
+  cancellations?: string[];
+  formerVoter?: boolean;
+  missingProof?: boolean;
+  headerFailure?: boolean;
   delay?: number;
   missing?: number;
+  parentMissingDuringPage?: boolean;
   disagreement?: boolean;
   listDisagreement?: boolean;
   itemMismatch?: number;
@@ -82,13 +91,24 @@ export function batchProvider(state: BatchSteering): DataProvider {
   const account = (address: string, hash = "a") => ({ address, dataHash: hash.repeat(64), slot: 135 });
   const header = (changed = false): VerifiedRead => ({
     endpoints: ["https://one.invalid/private", "https://two.invalid/hidden"], match: !state.disagreement,
-    accounts: [account(p.multisig), account(p.pdas.proposal), account(p.pdas.transaction, changed ? "b" : "a")],
+    accounts: [account(p.multisig), account(p.pdas.proposal), account(p.pdas.transaction, changed ? "b" : "a")]
+      .slice(state.missingProof ? 1 : 0),
   });
   p.kind = "batch";
   p.actions = [];
   p.flags = [];
   p.stale = !!state.stale;
   p.status = state.status ?? "approved";
+  if (p.stale) data.snapshot.staleTransactionIndex = p.index;
+  const controller = data.snapshot.members.find(m => m.key === KEYS.controller)!;
+  if (state.role === "agent") controller.kind = "agent";
+  if (state.role === "nonvoter") controller.vote = false;
+  if (state.role === "removed") data.snapshot.members = data.snapshot.members.filter(m => m !== controller);
+  if (state.formerVoter) data.snapshot.members.find(m => m.key === KEYS.director)!.vote = false;
+  p.rejectCutoff = data.snapshot.members.filter(m => m.vote).length - data.snapshot.threshold + 1;
+  p.approved = state.approved ?? (p.status === "active" || p.status === "draft" ? [] : p.approved);
+  p.rejected = state.rejected ?? [];
+  p.cancelled = state.cancellations ?? [];
   p.statusAt = OBSERVED_AT;
   p.vaultIndex = data.snapshot.vaults[0]!.index;
   p.read = header();
@@ -109,13 +129,17 @@ export function batchProvider(state: BatchSteering): DataProvider {
       }
       if (name !== "useProposal" || !("index" in params) || params.index !== p.index) return row;
       const batch = context.batchReview;
+      if (!batch && state.headerFailure) throw Object.assign(new Error("unavailable"), { code: "NOT_FOUND" });
       const read = header(!!state.change || !!batch && !!state.changedDuringRead);
       if (batch) {
         const { first } = batch;
         (state.requests ??= []).push(first);
         if (state.delay === first) await waitForRelease(state, context.signal);
         context.signal.throwIfAborted();
-        if (state.missing === first) throw Object.assign(new Error("sensitive-example"), { code: "NOT_FOUND" });
+        if (state.parentMissingDuringPage) throw Object.assign(new Error("unavailable"), { code: "NOT_FOUND" });
+        if (state.missing === first) throw Object.assign(new Error("sensitive-example"), {
+          code: "NOT_FOUND", batchVersion: batchVersion({ ...p, read }),
+        });
         if (state.error) throw new Error("https://one.invalid/private");
         const size = state.size ?? 12;
         const items = Array.from({ length: Math.min(BATCH_WINDOW, size - first + 1) },

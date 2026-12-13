@@ -19,7 +19,7 @@ test("batch pages use exact one-based u32 ordinals, including the final short gr
   assert.equal(itemNumber("7", 7), 7);
 });
 
-test("no batch projection or status turns one item into a proposal total, a share action or a vote", () => {
+test("batch items cannot supply a proposal total, ordinary signing dock or approval prompt", () => {
   assert.equal(kindWord(proposal), "Batch");
   assert.equal(actionHeading(proposal), "Review batch items");
   assert.equal(stripAmount(proposal), undefined);
@@ -28,7 +28,7 @@ test("no batch projection or status turns one item into a proposal total, a shar
     const p = { ...proposal, status, stale: false, executableAt: proposal.statusAt };
     assert.equal(needsYou(p, snapshot, creator, proposal.statusAt + 999_999), false);
     assert.equal(dockState(p, snapshot, creator, proposal.statusAt + 999_999).kind, "none");
-    assert.equal(executionBlock(p, snapshot), "Read-only batch");
+    assert.equal(executionBlock(p, snapshot), "Batch execution unavailable here");
     assert.ok(!approvalRows(p, snapshot, creator).some(r => r.state === "you"));
   }
 });
