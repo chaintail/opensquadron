@@ -77,7 +77,9 @@ test.describe("rehearsal approve with injected Ed25519 wallet", () => {
       await expect(page.getByTestId("s11-hold")).toContainText("Hold to approve", { timeout: 30_000 });
       await holdToConfirm(page);
 
-      await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 30_000 });
+      // The first vote in a two-member quorum must not suggest the whole proposal passed.
+      await expect(page.getByTestId("s11-result")).toContainText("Voted to approve", { timeout: 30_000 });
+      await expect(page.getByTestId("s11-result")).toContainText(/1\s+of\s+2/);
       await expect(page.getByTestId("s11-signature")).toBeVisible();
       expect(wallet.signedSignatures).toHaveLength(1);
       const signature = wallet.signedSignatures[0]!;
@@ -97,7 +99,8 @@ test.describe("rehearsal approve with injected Ed25519 wallet", () => {
         rentEpoch: 0,
       });
       const approvedAfter = decoded.approved.map((k) => k.toBase58());
-      expect(approvedAfter).toContain(chain.voter1.publicKey.toBase58());
+      expect(approvedAfter).toEqual([chain.voter1.publicKey.toBase58()]);
+      expect(decoded.status.__kind).toBe("Active");
 
       const receipt: RehearsalReceipt = {
         format: "opensquadron-rehearsal-approve-v1",
@@ -180,7 +183,8 @@ test.describe("rehearsal approve with injected Ed25519 wallet", () => {
     await expect(page.getByTestId("s11-hold")).toContainText("Hold to approve", { timeout: 30_000 });
     await holdToConfirm(page);
 
-    await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 60_000 });
+    // An existing vote may or may not make this the final approval. Check the account below.
+    await expect(page.getByTestId("s11-result")).toContainText(/Voted to approve|Approved/, { timeout: 60_000 });
     expect(wallet.signedSignatures).toHaveLength(1);
     const signature = wallet.signedSignatures[0]!;
     expect(signature).toMatch(/^[1-9A-HJ-NP-Za-km-z]{64,88}$/);
