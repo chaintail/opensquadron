@@ -212,13 +212,30 @@ test("Phoenix registered: setup, ready and choosable, data only, by its status",
   const gateMissing = { ...notOnboarded, reasons: [...notOnboarded.reasons, "G-X1b (proof/gates/x1b.json): gate evidence is missing"] };
   assert.equal(statusWord(gateMissing), "dataOnly");
   const off = venueRows(data.markets, { ...data.venueStatus, phoenix: gateMissing }, "phoenix");
-  assert.equal(registrationRow(off[1]!, "ready", false).word, "registered");
-  assert.equal(registrationRow(off[1]!, "missing", true).word, "needsSetup");
+  assert.equal(registrationRow(off[1]!, "ready", false).word, "unverified");
+  assert.equal(registrationRow(off[1]!, "missing", true).word, "unread");
   assert.equal(registrationRow(off[1]!, undefined, true).word, "unread");
-  assert.equal(registrationRow(off[1]!, "restricted", false).word, "needsSetup");
+  assert.equal(registrationRow(off[1]!, "restricted", false).word, "unverified");
+  assert.equal(registrationRow(off[1]!, "missing", false).word, "unverified");
   assert.deepEqual(off.map((r) => r.selected), [false, false, false]);
   // The server status alone cannot authorize a capabilities update.
-  assert.equal(statusWord({ ...notOnboarded, reasons: ["Vault Phoenix trader account lacks required trading capabilities", "Vault onboarding is required"] }), "dataOnly");
+  const restricted = { ...notOnboarded, reasons: ["Vault Phoenix trader account lacks required trading capabilities", "Vault onboarding is required"] };
+  assert.equal(statusWord(restricted), "dataOnly");
+  const denied = venueRows(data.markets, { phoenix: restricted }, "phoenix")[1]!;
+  assert.equal(registrationRow(denied, "restricted", false).word, "updateAccess");
+  assert.equal(registrationRow(denied, "missing", false).word, "disagreement");
+  const missing = venueRows(data.markets, { phoenix: notOnboarded }, "phoenix")[1]!;
+  assert.equal(registrationRow(missing, "missing", false).word, "needsSetup");
+  assert.equal(registrationRow(missing, "restricted", false).word, "disagreement");
+  assert.equal(registrationRow(missing, "ready", false).word, "disagreement");
+  assert.equal(registrationRow({ ...missing, market: null }, "missing", false).word, "paused");
+  assert.equal(registrationRow({ ...denied, market: { ...denied.market!, active: false } }, "restricted", false).word, "paused");
+  assert.equal(registrationRow(chosen[1]!, "ready", true).word, "unread");
+  assert.equal(registrationRow(chosen[1]!, "ready", true).selected, false);
+  const noSol = venueRows([{ ...missing.market!, symbol: "BTC" }], { phoenix: ready }, "phoenix")[1]!;
+  assert.equal(noSol.market, null);
+  assert.equal(noSol.choosable, false);
+  assert.equal(registrationRow(noSol, "missing", false).word, "paused");
   // Percolator stays out of the planner even when ready.
   const percReady = venueRows(data.markets, { ...data.venueStatus, percolator: ready });
   assert.equal(percReady.find((r) => r.venue === "percolator")!.choosable, false);

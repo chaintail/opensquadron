@@ -32,6 +32,8 @@ interface Checks extends ReceiptSession {
 export interface RegisterInput extends Checks {
   multisig: Address;
   feePayer: Address;
+  /** The member reviewed either registration with rent or a capability-only update. */
+  expected?: "missing" | "restricted";
   signTransaction(tx: VersionedTransaction): Promise<VersionedTransaction>;
   fetch?: OnboardingFetchFn;
   /** Fired just before the HTTP submit, including when its reply gets lost. */
@@ -93,6 +95,7 @@ export async function registerPhoenixVault(input: RegisterInput): Promise<Regist
   if (state.vault !== vault || !state.members.includes(feePayer)) throw new Error(CHANGED);
   const initial = await registrationState(rpc, vault);
   if (initial === "ready") throw new Error("This vault is already registered.");
+  if (input.expected && initial !== input.expected) throw new Error(CHANGED);
   const fetchFn: OnboardingFetchFn = (url, init) => {
     active();
     return (input.fetch ?? fetch)(url, { ...init, redirect: "error" });

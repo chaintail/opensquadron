@@ -118,7 +118,8 @@ interface VenueActions {
 }
 
 function RowControls({ row, actions }: { row: VenueRow; actions: VenueActions }) {
-  if (row.word === "unread" || row.word === "registered") return <Button small onClick={actions.retry}>{W.tryAgain}</Button>;
+  if (row.word === "unread" || row.word === "registered" || row.word === "disagreement" || row.word === "paused")
+    return <Button small onClick={actions.retry} testId={`s20-venue-${row.venue}-retry`}>{W.tryAgain}</Button>;
   if (row.choosable && !row.selected) {
     return (
       <Button small onClick={() => actions.onUse(row.venue)} aria-label={W.useLabel(row.name)} testId={`s20-venue-${row.venue}-use`}>
@@ -127,9 +128,9 @@ function RowControls({ row, actions }: { row: VenueRow; actions: VenueActions })
     );
   }
   if (row.selected && actions.several) return <span className="os-t-caption" data-testid={`s20-venue-${row.venue}-in-use`}>{W.inUse}</span>;
-  if (row.word === "needsSetup" && row.venue === "phoenix" && actions.onSetup) {
+  if ((row.word === "needsSetup" || row.word === "updateAccess") && row.venue === "phoenix" && actions.onSetup) {
     const setup = actions.onSetup;
-    return <Button small onClick={() => setup(row.venue)} testId={`s20-venue-${row.venue}-setup`}>{W.setUp}</Button>;
+    return <Button small onClick={() => setup(row.venue)} testId={`s20-venue-${row.venue}-setup`}>{row.word === "updateAccess" ? "Update access" : W.setUp}</Button>;
   }
   return null;
 }
@@ -238,6 +239,7 @@ function SignSheet({ state, venue, pending, onClose, onConfirm, onRetry }: { sta
                 <dt>Transfer to Phoenix</dt><dd>{prepared.action.amount} USDC</dd>
                 <dt>Trader account</dt><dd>{prepared.action.account}</dd>
               </> : <>
+                {venue === "phoenix" && <><dt>Trader account</dt><dd>{prepared.action.account}</dd></>}
                 <dt>Size</dt><dd>{prepared.quote.sizeBase} SOL short</dd>
                 <dt>Notional</dt><dd>{prepared.action.sizeUsd ?? multiply(prepared.quote.sizeBase, prepared.quote.expectedPrice)} USD</dd>
                 <dt>{venue === "phoenix" ? "Shared margin needed" : "Collateral"}</dt><dd>{prepared.quote.request.collateralUsd} USDC</dd>
@@ -252,7 +254,8 @@ function SignSheet({ state, venue, pending, onClose, onConfirm, onRetry }: { sta
               {venue === "jupiter" ? "A Jupiter keeper fills the order after execution." :
                 "The Phoenix order must fill within its limit at execution."} A rise in SOL can liquidate collateral. Fees and liquidation estimates can change.
             </p>}
-            {prepared && <p className="os-t-body">{W.payNote}</p>}
+            {prepared && <p className="os-t-body">{venue === "phoenix" && prepared.step === "open" ?
+              "This order uses existing shared Phoenix margin. Your wallet pays proposal rent and fees. Approval and execution are separate steps." : W.payNote}</p>}
             {prepared?.step === "deposit" ? <p className="os-t-body" style={{ margin: 0 }} data-testid="s20-deposit-first">{W.depositFirst}</p> : null}
           </>
         )}
@@ -290,27 +293,32 @@ type SetupState =
   | { phase: "closed" | "ready" | "building" | "signing" | "waiting" | "done" }
   | { phase: "failed"; message: string };
 
-function SetupSheet({ state, pending, payer, vault, onClose, onStart }: {
+function SetupSheet({ state, pending, payer, vault, repair, onClose, onStart }: {
   state: SetupState;
   pending: Receipt | null;
   payer: string | null;
   vault: string | undefined;
+  repair: boolean;
   onClose: () => void;
   onStart: () => void;
 }) {
   const open = state.phase !== "closed";
+  const title = repair ? "Update Phoenix access" : W.setupTitle;
+  const start = repair ? "Hold to update access" : W.setupStart;
   const busy = state.phase === "building" || state.phase === "signing" || state.phase === "waiting";
   const progress = state.phase === "building" ? W.setupBuilding : state.phase === "signing" ? W.setupSigning : state.phase === "waiting" ? W.setupWaiting : null;
   return (
-    <Sheet open={open} onClose={onClose} dismissible={!busy || Boolean(pending)} label={W.setupTitle} title={W.setupTitle} testId="s20-setup">
+    <Sheet open={open} onClose={onClose} dismissible={!busy || Boolean(pending)} label={title} title={title} testId="s20-setup">
       <div className="s20-sign">
-        <h3 className="os-t-heading" style={{ margin: 0 }}>{W.setupLine}</h3>
+        <h3 className="os-t-heading" style={{ margin: 0 }}>{pending ? "Check Vault 0’s Phoenix account" :
+          repair ? "Update trading permissions for Vault 0’s existing Phoenix trader" : W.setupLine}</h3>
         <dl className="s20-kv os-t-body">
           <dt>Vault 0</dt><dd>{vault}</dd>
           {pending ? <><dt>Signature</dt><dd>{pending.signature}</dd></> :
-            <><dt>Fee payer</dt><dd>{payer}</dd><dt>Position limit</dt><dd>32</dd></>}
+            <><dt>Fee payer</dt><dd>{payer}</dd>{!repair && <><dt>Position limit</dt><dd>32</dd></>}</>}
         </dl>
-        <p className="os-t-caption os-muted">{pending ? "Check the existing signature and finalized trader. No new signature is needed." : W.setupNote}</p>
+        <p className="os-t-caption os-muted">{pending ? "Check the existing signature and finalized trader. No new signature is needed." :
+          repair ? "Your wallet pays the network fee. No new account rent is required. Phoenix co-signs and submits. No vault funds move." : W.setupNote}</p>
         {progress ? <p className="os-t-body" role="status" style={{ margin: 0 }} data-testid="s20-setup-progress">{progress}</p> : null}
         {state.phase === "done" ? (
           <span className="s20-checked os-t-body" role="status" data-testid="s20-setup-done"><Glyph name="check" />{W.setupDone}</span>
@@ -325,7 +333,7 @@ function SetupSheet({ state, pending, payer, vault, onClose, onStart }: {
         ) : null}
         {state.phase !== "done" && !busy && (pending ?
           <Button tone="primary" wide onClick={onStart} testId="s20-setup-start">{W.setupCheck}</Button> :
-          <HoldCreate waitForSheet label={W.setupStart} accessible={W.setupStart} onConfirm={onStart} testId="s20-setup-start" />)}
+          <HoldCreate waitForSheet label={start} accessible={start} onConfirm={onStart} testId="s20-setup-start" />)}
       </div>
     </Sheet>
   );
@@ -370,7 +378,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     queryKey: ["phoenix-registration", session, multisig, vault0],
     queryFn: () => engine!.registration!(vault0!),
     enabled: Boolean(mainnet && engine?.registration && vault0),
-    staleTime: 45_000, retry: 1,
+    staleTime: 45_000, refetchInterval: 45_000, retry: 1,
   });
   const statusOpts = { enabled: vault0 !== undefined };
   const stJ = useVenueStatus({ venue: "jupiter", vault: vault0 }, statusOpts);
@@ -384,13 +392,18 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   const overviewFailed = readWait(overview).failed;
   const unread = VENUE_ORDER.filter((v) => {
     const q = statusReads[v];
-    return (!q.data && (readWait(q).failed || overviewFailed)) || (PLANNABLE.includes(v) && markets.isSuccess && !marketFor(markets.data ?? [], v));
+    if (overviewFailed || readWait(q).failed || q.failureReason) return true;
+    if (!PLANNABLE.includes(v)) return false;
+    const market = marketFor(markets.data ?? [], v);
+    return readWait(markets).failed || !!markets.failureReason || (markets.isSuccess &&
+      (!market || market.symbol !== "SOL" || !usable(market.mark, now)));
   });
   const [chosen, setChosen] = useState<VenueId>(DEFAULT_VENUE);
   // Keep an explicit selection even when its data goes stale. A new venue needs a new choice.
   const venue = suggestion?.args.venue ?? chosen;
   const rows = venueRows(markets.data ?? [], statuses, venue, unread).map((row): VenueRow => {
-    return engine?.registration ? registrationRow(row, registration.data, registration.isError || !mainnet) : row;
+    return !engine || engine.registration ? registrationRow(row, registration.data, registration.isError || !!registration.failureReason ||
+      !mainnet || (registration.data !== undefined && now - registration.dataUpdatedAt >= FRESH_MS)) : row;
   });
   const tradeReady = rows.some(r => r.selected);
 
@@ -481,7 +494,8 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     staleTime: 15_000, refetchInterval: 45_000,
   });
   const freshPrices = !!loaded && usable(loaded.priceReading, now) && usable(loaded.market.mark, now);
-  const quoteFresh = freshPrices && quote.data !== undefined && !quote.isPlaceholderData && quote.data.venue === venue &&
+  const quoteFresh = freshPrices && !loadError && !quote.isError && !quote.failureReason && quote.data !== undefined &&
+    !quote.isPlaceholderData && quote.data.venue === venue &&
     ratio === committedRatio && !!request && sameRequest(quote.data.request, request) &&
     (!handoff || exactOpenQuote(request, quote.data)) &&
     now - quote.data.observedAt < FRESH_MS && quote.data.observedAt <= now;
@@ -501,6 +515,11 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     !loadError && !quote.isError && !editing && whatIf === null);
   const [sign, setSign] = useState<SignState>({ phase: "closed" });
   const [setup, setSetup] = useState<SetupState>({ phase: "closed" });
+  const accountWord = rows.find(row => row.venue === "phoenix")?.word;
+  const availableSetup = accountWord === "needsSetup" ? "missing" : accountWord === "updateAccess" ? "restricted" : undefined;
+  const [reviewedSetup, setReviewedSetup] = useState<typeof availableSetup>();
+  const reviewValid = useRef(false);
+  const setupValid = useRef(false);
   const generation = useRef(0);
   const sendAbort = useRef<AbortController | null>(null);
   const invalidate = useCallback(() => {
@@ -517,6 +536,17 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   useLayoutEffect(() => {
     closeSign();
   }, [ratio, lev, venue, whatIf, editing, closeSign]);
+  useLayoutEffect(() => {
+    reviewValid.current = canCreate;
+    setupValid.current = !!reviewedSetup && reviewedSetup === availableSetup && inSquadron && walletReady;
+    // A failed refresh may retain cached query data. Remove the old review, including
+    // a hold already in progress. A sent transaction always keeps its receipt path.
+    if ((sign.phase === "ready" || sign.phase === "preparing") && (!canCreate ||
+        (sign.phase === "ready" && (!sameRequest(sign.prepared.quote.request, request) ||
+          now - sign.prepared.quote.observedAt >= FRESH_MS)))) closeSign();
+    if (!setupReceipt.pending && (setup.phase === "ready" || setup.phase === "failed") && !setupValid.current) closeSetup();
+  }, [canCreate, setupReceipt.pending, reviewedSetup, availableSetup, inSquadron, walletReady,
+    sign, request, now, closeSign, setup.phase, closeSetup]);
   const isCurrent = (run: number) => generation.current === run && walletReady && !!me &&
     adapter?.connected && adapter.publicKey?.toBase58() === me && currentSuggestion(location, multisig, "open");
   const prepare = async () => {
@@ -550,8 +580,8 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   const confirm = async () => {
     const signTransaction = wallet.signTransaction;
     if (sign.phase !== "ready" || !engine || !signTransaction || !walletReady || receipt.blocked) return;
-    if (!loaded || !freshPrices || !currentSuggestion(location, multisig, "open") ||
-        (handoff && (!canCreate || !request || !exactOpenQuote(request, sign.prepared.quote)))) {
+    if (!loaded || !canCreate || !reviewValid.current || !request || !sameRequest(request, sign.prepared.quote.request) ||
+        !currentSuggestion(location, multisig, "open") || (handoff && !exactOpenQuote(request, sign.prepared.quote))) {
       setSign({ phase: "failed", failure: { kind: "error", message: "Prices expired. Refresh the hedge and review again." } });
       return;
     }
@@ -568,7 +598,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
           const result = await submitHedgeProposal({
             rpc: engine.rpc(), broadcast: engine.broadcastPair?.(), prepared, signTransaction, settings,
             now: engine.now, pollMs: engine.confirmPollMs, signal: abort.signal,
-            current: () => Boolean(isCurrent(mine) && (entry ? receipt.matches(entry) : receipt.active() &&
+            current: () => Boolean(isCurrent(mine) && (entry ? receipt.matches(entry) : receipt.active() && reviewValid.current &&
               usable(loaded.priceReading, Date.now()) && usable(loaded.market.mark, Date.now()))),
             onSigned: ({ signature, lastValidBlockHeight }) => {
               const pending: Receipt = { signature, lastValidBlockHeight, index: prepared.index, step: prepared.step,
@@ -593,14 +623,20 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
       if (mine === generation.current) setSign({ phase: "failed", failure: { kind: "send", message: errorMessage(e) } });
     }
   };
-  const openSetup = () => setSetup({ phase: "ready" });
+  const openSetup = () => {
+    if (!setupReceipt.pending && !availableSetup) return;
+    setReviewedSetup(setupReceipt.pending ? undefined : availableSetup);
+    setSetup({ phase: "ready" });
+  };
   const runSetup = async () => {
-    if (!engine || !mainnet || !vault0 || setupReceipt.problem || (!setupReceipt.pending && !(walletReady && me && inSquadron))) return;
+    if (!engine || !mainnet || !vault0 || setupReceipt.problem ||
+        (!setupReceipt.pending && (!setupValid.current || !me || !reviewedSetup))) return;
     const mine = ++generation.current;
     const abort = new AbortController();
     sendAbort.current = abort;
     let pending = setupReceipt.pending;
-    const current = () => mine === generation.current && (pending ? setupReceipt.matches(pending) : !!isCurrent(mine) && setupReceipt.active());
+    const current = () => mine === generation.current && (pending ? setupReceipt.matches(pending) :
+      !!isCurrent(mine) && setupValid.current && setupReceipt.active());
     const update = (next: SetupState) => { if (mine === generation.current) setSetup(next); };
     update({ phase: pending ? "waiting" : "building" });
     try {
@@ -610,7 +646,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
         try {
           if (pending) await confirmPhoenixRegistration({ ...run, ...pending });
           else await registerPhoenixVault({
-            ...run, multisig, feePayer: me!,
+            ...run, multisig, feePayer: me!, expected: reviewedSetup!,
             signTransaction: async tx => {
               if (!wallet.signTransaction) throw new Error(W.setupNoSigner);
               update({ phase: "signing" });
@@ -646,7 +682,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
       setChosen(venue);
       if (!desktop) resultRef.current?.scrollIntoView({ block: "start" });
     }, retry: retryLoad,
-    ...(inSquadron && walletReady && !setupReceipt.problem ? { onSetup: openSetup } : {}),
+    ...(inSquadron && walletReady && !setupReceipt.problem && !setupReceipt.pending ? { onSetup: openSetup } : {}),
   };
 
   // phone dock: shown after the first marker move while the card's button is off screen
@@ -785,12 +821,15 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
               {p && p.request === null ? W.pickRatio : W.createProposal}
             </Button>
           )}
-          {loaded && (!tradeReady || !freshPrices) && <div className="s20-between os-t-caption">
-            {!freshPrices ? "Price expired. This is a preview." : "Choose a ready venue or refresh its status."}
-            <Button small onClick={retryLoad}>Refresh</Button>
+          {loaded && (!tradeReady || !freshPrices || loadError || (request && !quoteFresh && !quote.isFetching && !quote.isError)) &&
+            <div className="s20-between os-t-caption">
+            {loadError ? "Read failed. These figures are a preview." : !freshPrices ? "Price expired. This is a preview." :
+              !tradeReady ? "Choose a ready venue or refresh its status." : "Refresh the quote before review."}
+            <Button small onClick={() => { retryLoad(); if (request) void quote.refetch(); }}>Refresh</Button>
           </div>}
           <p className="s20-note os-t-caption">If SOL rises, the short can lose its collateral. Carry and liquidation are estimates.</p>
-          <p className="s20-note os-t-caption">{W.payNote}</p>
+          <p className="s20-note os-t-caption">{venue === "phoenix" ?
+            "Phoenix uses shared margin. A shortfall needs a separate deposit proposal. Your wallet pays proposal rent and fees." : W.payNote}</p>
         </div>
       </div>
     </section>
@@ -979,7 +1018,8 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
       ) : null}
 
       <SignSheet state={sign} pending={receipt.blocked} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
-      <SetupSheet state={setup} pending={setupReceipt.pending} payer={me} vault={vault0} onClose={closeSetup} onStart={() => void runSetup()} />
+      <SetupSheet state={setup} pending={setupReceipt.pending} payer={me} vault={vault0} repair={reviewedSetup === "restricted"}
+        onClose={closeSetup} onStart={() => void runSetup()} />
     </div>
   );
 }
