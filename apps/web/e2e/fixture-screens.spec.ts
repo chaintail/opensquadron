@@ -201,11 +201,11 @@ test.describe("fixture user flows", () => {
     }));
     await openFixturePage(page, "/s/" + FIXTURE_MULTISIG);
     const title = page.locator("#s05-needs-title");
-    const badge = page.getByRole("navigation", { name: "Main", exact: true }).locator('[aria-label$="your attention"]');
-    await expect(badge).toHaveText("2");
+    const proposals = page.getByRole("navigation", { name: "Main", exact: true }).getByRole("link", { name: /^Proposals\b/ });
+    await expect(proposals).toHaveAccessibleName("Proposals, 2 proposals need your attention");
     await expect(title).toContainText("2");
     await page.clock.fastForward("01:01");
-    await expect(badge).toHaveText("3");
+    await expect(proposals).toHaveAccessibleName("Proposals, 3 proposals need your attention");
     await expect(title).toContainText("3");
     await page.getByTestId("s05-all-proposals").click();
     await expect(page.getByTestId("s09-tab-needs-count")).toHaveText("3");
@@ -266,12 +266,20 @@ test.describe("fixture user flows", () => {
     // S20 Hedge Planner reacts to ratio input
     await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/hedge`);
     await expect(page.getByTestId("s20")).toBeVisible();
-    const beforeNotional = await page.getByTestId("s20-result-notional").textContent();
+    // This fixture lacks a complete SOL balance. Only a hypothetical amount can be priced.
+    await expect(page.getByTestId("s20-result-wait")).toHaveText("Tracked SOL is unavailable.");
+    await page.getByTestId("s20-exposure-edit").click();
+    const amount = page.getByRole("textbox", { name: "SOL held, what-if amount" });
+    await amount.fill("2");
+    await amount.press("Enter");
+    await expect(page.getByTestId("s20-create")).toHaveCount(0);
+    const notional = page.getByTestId("s20-result-notional");
+    await expect(notional).toBeVisible();
+    const beforeNotional = await notional.textContent();
     await page.getByTestId("s20-ratio-input").fill("75");
     await page.getByTestId("s20-ratio-input").dispatchEvent("input");
     await expect(page.getByTestId("s20-ratio-value")).toContainText("75");
-    const afterNotional = await page.getByTestId("s20-result-notional").textContent();
-    expect(afterNotional).not.toBe(beforeNotional);
+    await expect(notional).not.toHaveText(beforeNotional!);
 
     // S21 Risk
     await openFixturePage(page, `/s/${FIXTURE_MULTISIG}/risk`);
