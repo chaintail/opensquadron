@@ -48,11 +48,22 @@
   font-weight: var(--font-weight-semibold);
 }
 .s05-hero__head {
+  flex-wrap: wrap;
   justify-content: space-between;
+  row-gap: 0;
   min-height: var(--layout-touch-target);
   margin-bottom: var(--spacing-1);
 }
-.s05-hero__head > a { flex: none; }
+.s05-links {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-3);
+}
+.s05-links > .s05-link {
+  min-height: var(--layout-touch-target);
+  white-space: nowrap;
+}
 .s05-select {
   min-height: var(--layout-touch-target);
   border: 0;
@@ -132,6 +143,9 @@
   min-height: var(--layout-touch-target);
 }
 .s05-action {
+  /* The card switches themes immediately. Transitioning text separately would
+     leave the outgoing color on the new background during the press animation. */
+  transition-property: scale;
   display: inline-flex;
   flex-direction: column;
   align-items: center;

@@ -310,7 +310,7 @@ test("vault selector: a sheet with one row per vault; a vault shows its own valu
   await page.getByTestId("s05-vault-select").click();
   const sheet = page.getByRole("dialog", { name: "Choose vault" });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole("option")).toHaveText([/All vaults/, /Vault 0/, /Vault 1/]);
+  await expect(sheet.getByRole("option")).toHaveText([/Tracked vaults/, /Vault 0/, /Vault 1/]);
   await sheet.getByRole("option", { name: /Vault 1/ }).click();
   await expect(page.getByTestId("s05-nav")).toHaveAttribute("aria-label", "$3,004.98");
   await expect(page.getByTestId("s05-vault-select")).toContainText("Reserve");
@@ -346,7 +346,7 @@ test("keyboard selection opens the real receive sheet at the selected vault and 
   const selector = page.getByTestId("s05-vault-select");
   await selector.focus();
   await page.keyboard.press("Enter");
-  const all = page.getByRole("option", { name: /All vaults/ });
+  const all = page.getByRole("option", { name: /Tracked vaults/ });
   await all.focus();
   await page.keyboard.press("End");
   await expect(page.getByRole("option", { name: /Vault 1/ })).toBeFocused();
@@ -391,7 +391,8 @@ test("partial valuation names exclusions and keeps access to assets", async ({ p
   await expect(page.getByTestId("s05-day-change")).not.toContainText("today");
   await page.getByTestId("s05-assets").click();
   await expect(page.getByTestId("s06")).toBeVisible();
-  await expect(page.getByTestId("s06-vault-context")).toContainText("all vaults");
+  expect(new URL(page.url()).searchParams.getAll("vault")).toEqual(["all"]);
+  await expect(page.getByTestId("s06-vault-total")).toHaveAttribute("aria-label", "$16,197.40");
 });
 
 test("the Risk screen’s saved spend is used on home", async ({ page }) => {

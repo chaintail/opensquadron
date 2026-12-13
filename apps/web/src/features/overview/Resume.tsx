@@ -3,6 +3,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { Glyph } from "@opensquadron/ui-web";
 import { Link, useIdentity, useSettings } from "../../app/index.ts";
 import { onWalletChange, walletCurrent } from "../connect/walletCurrent.ts";
+import type { Viewer } from "./model.ts";
 import { creationMatches, returnIndex, returnKeys, type ReturnKey } from "./returns.ts";
 import "./resume.css";
 
@@ -10,7 +11,9 @@ const nothing = () => null;
 
 /** A wallet can change accounts before the adapter or the shell notices. Retire the
  * old lookup on the first incompatible event, even if that address reconnects. */
-function useCreator(key: string | undefined) {
+export function useCurrentViewer(): Viewer {
+  const { identity, canSign } = useIdentity();
+  const key = identity.mode === "wallet" ? identity.key : undefined;
   const adapter = useWallet().wallet?.adapter;
   const account = useMemo(() => {
     let retired = false;
@@ -22,7 +25,8 @@ function useCreator(key: string | undefined) {
       read: () => !retired && key && walletCurrent(adapter, key) ? key : null,
     };
   }, [adapter, key]);
-  return useSyncExternalStore(account.subscribe, account.read, nothing);
+  const current = useSyncExternalStore(account.subscribe, account.read, nothing);
+  return { key: identity.mode === "watch" ? identity.key : current, canSign: canSign && current !== null };
 }
 
 function useReceipt(key: string | undefined, read: () => string | null) {
@@ -70,9 +74,12 @@ function CheckLink(props: CheckProps) {
 
 /** Same return path whether visiting the balance or looking for a past payment. */
 export const Resume = memo(function Resume({ multisig }: { multisig: string }) {
+  const viewer = useCurrentViewer();
+  return <ResumeLinks multisig={multisig} creator={viewer.canSign ? viewer.key : null} />;
+});
+
+export const ResumeLinks = memo(function ResumeLinks({ multisig, creator }: { multisig: string; creator: string | null }) {
   const { settings, pair } = useSettings();
-  const { identity } = useIdentity();
-  const creator = useCreator(identity.mode === "wallet" ? identity.key : undefined);
   const keys = returnKeys(settings.network, multisig, creator, pair.ok);
   const send = useIndex("send", keys.send);
   const swap = useIndex("swap", keys.swap);

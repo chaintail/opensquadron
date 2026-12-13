@@ -47,6 +47,7 @@ export const STRIPS_PHONE = 3;
 
 export const links = {
   overview: (m: string) => `/s/${m}`,
+  findVault: (m: string) => `/s/${m}/assets?findVault=1`,
   assets: (m: string, vault: number | null) => `/s/${m}/assets?vault=${vault ?? "all"}`,
   transfer: (m: string, vault: number | null) => `/s/${m}/send${vault === null ? "" : `?vault=${vault}`}`,
   swap: (m: string, vault: number | null) => `/s/${m}/swap${vault === null ? "" : `?vault=${vault}`}`,
@@ -488,12 +489,12 @@ export interface VaultRow {
   address: string;
   unpriced: number;
   priced: boolean;
-  valueUsd: Exact;
+  valueUsd?: Exact;
 }
 
-export function vaultRows(overview: SquadronOverview): VaultRow[] {
-  return overview.snapshot.vaults.map((v) => {
-    const held = holdingsOf(overview.balances, v.index).filter(isHolding);
+export function vaultRows(overview?: SquadronOverview, snapshot = overview?.snapshot): VaultRow[] {
+  return [...(snapshot?.vaults ?? [])].sort((a, b) => a.index - b.index).map((v) => {
+    const held = holdingsOf(overview?.balances ?? [], v.index).filter(isHolding);
     return {
       index: v.index,
       label: `Vault ${v.index}`,
@@ -501,7 +502,7 @@ export function vaultRows(overview: SquadronOverview): VaultRow[] {
       address: v.address,
       unpriced: new Set(held.filter((b) => b.valueUsd === undefined).map((b) => b.asset.mint)).size,
       priced: held.some((b) => b.valueUsd !== undefined),
-      valueUsd: sum(held.map((b) => b.valueUsd ?? "0")),
+      valueUsd: overview ? sum(held.map((b) => b.valueUsd ?? "0")) : undefined,
     };
   });
 }
