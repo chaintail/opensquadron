@@ -17,7 +17,7 @@ import { Sheet, Tag, shortKey, NBSP } from "@opensquadron/ui-web";
 import type { SimulationCheck } from "@opensquadron/contracts";
 import { navigate, readErrorLine, useSettings } from "../../app/index.ts";
 import { sameConnection, SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
-import { sum } from "@opensquadron/risk";
+import { fromRaw, sum } from "@opensquadron/risk";
 import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import {
@@ -301,7 +301,11 @@ export function CreateSheet(props: {
               <bdi className="os-t-mono-small s07-source-key" dir="ltr">{planned.vault}</bdi>
             </dd>
             {input.asset.mint !== "SOL" && <>
-              <dt>Source account</dt><dd className="os-t-mono-small">{planned.source}</dd>
+              <dt>Source account</dt><dd className="os-t-mono-small" data-testid="s07-review-source">{planned.source}</dd>
+              {input.reviewedSource && input.balanceRaw && <>
+                <dt>Associated balance</dt>
+                <dd data-testid="s07-review-balance">{shownAmount(fromRaw(input.balanceRaw, input.asset.decimals), symbol, input.asset.decimals)}</dd>
+              </>}
               <dt>Token</dt><dd data-testid="s07-review-identity">{assetIdentity(input.asset)}</dd>
               <dt>Token mint</dt><dd className="os-t-mono-small" data-testid="s07-review-mint">{input.asset.mint}</dd>
             </>}

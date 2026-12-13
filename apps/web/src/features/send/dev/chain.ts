@@ -4,7 +4,8 @@
  * derivation of its create key, so the bank derives its own multisig from that key and the screen
  * signs against it (`ChainState.multisig`).
  */
-import type { SquadronSnapshot, ValuedBalance } from "@opensquadron/contracts";
+import type { SquadronSnapshot } from "@opensquadron/contracts";
+import type { AccountBalance } from "../../../data/api/index.ts";
 import { createBank } from "./bank.ts";
 import type { BankMember } from "./bank.ts";
 import type { ChainState } from "../chain.ts";
@@ -16,7 +17,7 @@ export function devBanks(): ReadonlyMap<string, ReturnType<typeof createBank>> {
   return banks;
 }
 
-export function createDevChain(a: { snapshot: SquadronSnapshot; balances: ValuedBalance[]; key: string; vaultIndex: number }): ChainState {
+export function createDevChain(a: { snapshot: SquadronSnapshot; balances: readonly AccountBalance[]; key: string; vaultIndex: number }): ChainState {
   const id = `${a.snapshot.multisig}:${a.key}:${a.vaultIndex}`;
   let bank = banks.get(id);
   if (!bank) {
@@ -31,7 +32,9 @@ export function createDevChain(a: { snapshot: SquadronSnapshot; balances: Valued
       rentCollector: null,
       vaultIndex: a.vaultIndex,
       vaultLamports: BigInt(vault.find((b) => b.asset.mint === "SOL")?.amount ?? "0"),
-      tokens: vault.filter((b) => b.asset.mint !== "SOL").map((b) => ({ mint: b.asset.mint, decimals: b.asset.decimals, raw: BigInt(b.amount) })),
+      // The fixture bank seeds associated accounts only. A separate account must never overwrite one.
+      tokens: vault.filter(b => b.asset.mint !== "SOL" && (!b.tokenAccount || b.tokenAccount.associated))
+        .map(b => ({ mint: b.asset.mint, decimals: b.asset.decimals, raw: BigInt(b.amount) })),
     });
     banks.set(id, bank);
     if (typeof window !== "undefined") (window as unknown as { __opensquadronBanks?: unknown }).__opensquadronBanks = banks;

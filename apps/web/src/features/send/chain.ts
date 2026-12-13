@@ -20,7 +20,7 @@ export type ChainState =
   | { status: "needsPair" }
   | { status: "ready"; rpc: DeviceRpc; broadcast?: BroadcastPairClients; /** The multisig the device reads and signs against. */ multisig: Address };
 
-export function useChain(args: { multisig: Address; snapshot: SquadronSnapshot | undefined; balances: ValuedBalance[] | undefined; key: Address | null; vaultIndex?: number }): ChainState {
+export function useChain(args: { multisig: Address; snapshot: SquadronSnapshot | undefined; balances: readonly ValuedBalance[] | undefined; key: Address | null; vaultIndex?: number }): ChainState {
   const { pair } = useSettings();
   const device = useMemo<ChainState>(() => {
     if (!pair.ok) return { status: "needsPair" };

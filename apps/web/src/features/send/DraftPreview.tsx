@@ -1,7 +1,7 @@
 /** Read-only transfer handoff. No form, simulation, wallet connection or signing path mounts here. */
 import { useEffect, useState } from "react";
 import { Button, KitStyles, ToneTag } from "@opensquadron/ui-web";
-import { useBalances, useSquadron } from "../../data/api/index.ts";
+import { useAccountBalances, useSquadron } from "../../data/api/index.ts";
 import { assetIdentity, sendLabel } from "./model.ts";
 import { changedDraft, checkDraftSource, checkTransferDraft, expiredDraft } from "./transferDraft.ts";
 import type { TransferDraft, TransferTerms } from "./transferDraft.ts";
@@ -36,7 +36,7 @@ export function DraftPreview({ draft, hash, path, network, copy, fresh }: {
   const { terms, expiresAt } = draft;
   const { multisig, vaultIndex, mint, to, amount, memo } = terms;
   const squadron = useSquadron({ multisig });
-  const balances = useBalances({ multisig, vaultIndex });
+  const balances = useAccountBalances({ multisig, vaultIndex });
   const [now, setNow] = useState(Date.now);
   const [stop, setStop] = useState("");
   const expired = now >= expiresAt;
