@@ -102,9 +102,32 @@ function dataFor(name: string): FixtureData {
     for (const index of ["9", "10", "11"]) d.proposals.push({ ...six, index, statusAt: now - Number(index) * 60_000 });
   }
   if (name === "health") d.health = [...d.health, { check: "H4", verdict: "stop", title: "One key can approve alone", code: "HEALTH", inputs: {}, sources: [] }];
+  if (name.startsWith("window-")) {
+    d.snapshot.transactionIndex = "1001";
+    d.snapshot.staleTransactionIndex = name === "window-gap" ? "905" : "6";
+  }
   if (name.startsWith("sparse")) sparse(d);
   if (name === "sparse-mismatch") d.overview.balances.find(row => row.vaultIndex === 7)!.owner = CONTROLLER;
   return d;
+}
+
+/** The latest 50 slots may be empty, or the history provider may also have
+ * verified older open decisions. No complete-ledger response in these controls. */
+function proposalWindow(data: FixtureData, state: string) {
+  const row = (index: string) => data.proposals.find(p => p.index === index)!;
+  const closed = row("4");
+  const proposals = Array.from({ length: 50 }, (_, i) => ({ ...closed, index: String(1_001 - i) }));
+  if (state === "window-gap") proposals.length = 0;
+  if (state === "window-older") {
+    const approved = { ...row("5"), stale: true };
+    proposals.push({ ...row("6"), stale: true }, approved, {
+      ...row("1"), status: "approved", stale: true, executableAt: approved.executableAt, statusAt: approved.statusAt,
+    });
+  } else if (!control.recovered && (state === "window-open" || state === "window-blocked")) {
+    const active = row("6");
+    proposals[0] = { ...active, index: "1001", read: { ...active.read, match: state !== "window-blocked" } };
+  }
+  return createFixtureProvider({ ...data, proposals });
 }
 
 interface Control {
@@ -114,6 +137,7 @@ interface Control {
   held: (() => void)[];
 }
 const reads: Partial<Record<DataHookName, number>> = {};
+const historyRequests: string[] = [];
 const control: Control = { hold: ["loading", "hold-venue", "hold-price"].includes(state), fail: state === "unread", recovered: false, held: [] };
 
 function controlled(base: DataProvider): DataProvider {
@@ -124,11 +148,33 @@ function controlled(base: DataProvider): DataProvider {
       if (!control.recovered) {
         if (state === "rate" || state === "retrying") return Promise.reject(new LiveDataError("RATE_LIMITED", "Server read failed (429)"));
         if (state === "behind") return Promise.reject(new LiveDataError("ENDPOINT_BEHIND", "Waiting for chain"));
-        if ((["balance-error", "sparse-error", "sparse-no-read"].includes(state) && name === "useOverview") ||
+        if ((state === "window-unavailable" && (name === "useOverview" || name === "useHealth")) ||
+            (["balance-error", "sparse-error", "sparse-no-read"].includes(state) && name === "useOverview") ||
             (state === "sparse-no-read" && name === "useBalances") ||
             (state === "proposals-error" && name === "useProposals") ||
             (state === "health-error" && name === "useHealth") ||
             (state === "positions-error" && name === "usePositions")) return Promise.reject(new Error("Unavailable"));
+      }
+      if (state.startsWith("window-") && name === "useProposals") {
+        const checked = control.recovered || state === "window-older";
+        if (context.decisionsOnly) {
+          // The shell independently needs a complete decision set for a personal badge.
+          historyRequests.push("decisions");
+          if (!checked) throw new Error("Decision coverage unavailable");
+        } else {
+          historyRequests.push(context.history ? context.history.beforeIndex ?? "head" : "whole");
+          if (state === "window-gap" && context.history?.beforeIndex === "952") {
+            // The inbox can step past an empty 952..1001 range. No older page
+            // should be requested until the user asks for it.
+            context.history.report("902", false);
+            const prior = data.proposals.find(p => p.index === "5")!;
+            const proposals = [{ ...prior, index: "905", stale: true }];
+            return createFixtureProvider({ ...data, proposals }).read(name, params, context);
+          }
+          if (!context.history || context.history.beforeIndex !== null) throw new Error("Unexpected history request");
+          context.history.report("952", checked);
+        }
+        return proposalWindow(data, state).read(name, params, context);
       }
       const treasury = name === "useOverview" || (name === "usePositions" && state !== "hold-price");
       if (treasury && state === "slow-venue" && "multisig" in params && params.multisig === data.snapshot.multisig) {
@@ -152,6 +198,7 @@ declare global {
       recover(): void;
       client: QueryClient;
       reads: typeof reads;
+      historyRequests: string[];
       swapRegistered: boolean;
       changeAccount?(address: string | null, beforeAdapter?: boolean): void;
     };
@@ -160,6 +207,7 @@ declare global {
 window.__s05 = {
   client,
   reads,
+  historyRequests,
   swapRegistered: routes.some((r) => r.path === "/s/:multisig/swap"),
   release() {
     control.hold = false;
