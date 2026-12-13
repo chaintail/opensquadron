@@ -527,6 +527,90 @@ test.describe("rent reclaim", () => {
     });
   }
 
+  for (const when of ["ready", "wallet", "before broadcast", "receipt", "after broadcast"] as const) {
+    test("a same-tick account return retires the reclaim review · " + when, async ({ page }) => {
+      await boot(page, { steer: { receipts: [] } });
+      await open(page);
+      await ready(page);
+      const action = page.getByTestId("s15-reclaim-4");
+      const button = page.getByTestId("s15-hold");
+      await action.click();
+      await expect(button).toBeEnabled();
+
+      type Scope = {
+        __testWallet: { signed: number; prompts: number; cycles: number; cycle(to: string): void; pause: boolean; release(): void };
+        __opensquadronActivity: Steer;
+      };
+      const counts = () => page.evaluate(() => {
+        const app = window as unknown as Scope;
+        const { signed, prompts, cycles } = app.__testWallet;
+        const receipts = Object.keys(localStorage).filter(k => k.startsWith("opensquadron.reclaim.v1."));
+        return { signed, prompts, cycles, receipts: receipts.length, attempts: app.__opensquadronActivity.receipts };
+      });
+      await page.evaluate(async ({ when, other }) => {
+        const app = window as unknown as Scope;
+        const wallet = app.__testWallet;
+        if (when === "receipt") {
+          // Interrupt after storage commits, before the sender regains control.
+          const locks = navigator.locks;
+          const request = locks.request.bind(locks);
+          Object.defineProperty(locks, "request", { value: async (key: string, ...rest: unknown[]) => {
+            const saved = await Reflect.apply(request, locks, [key, ...rest]);
+            if (!wallet.cycles && key.startsWith("opensquadron.reclaim.v1.") && saved === true && localStorage.getItem(key)) wallet.cycle(other);
+            return saved;
+          } });
+        }
+        if (when === "ready") wallet.cycle(other);
+        if (when === "wallet") wallet.pause = true;
+        if (when === "before broadcast" || when === "after broadcast") {
+          const original = window.fetch.bind(window);
+          window.fetch = (input, init) => {
+            if (String(input) === "https://test-vault-b.invalid" && !wallet.cycles && wallet.signed &&
+                app.__opensquadronActivity.receipts!.length === (when === "before broadcast" ? 0 : 1)) wallet.cycle(other);
+            return original(input, init);
+          };
+        }
+        // Exercise the controls after React saw both account changes.
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      }, { when, other: CONTROLLER });
+      if (await button.isVisible()) await hold(page);
+      if (when === "wallet") {
+        await expect.poll(() => signed(page)).toBe(1);
+        await page.evaluate(other => {
+          const wallet = (window as unknown as Scope).__testWallet;
+          wallet.cycle(other);
+          wallet.pause = false;
+          wallet.release();
+        }, CONTROLLER);
+      }
+      await expect.poll(async () => (await counts()).cycles).toBe(1);
+      const sent = { hasWire: true, lookupOnly: false };
+      const result = page.getByTestId("s15-result");
+      const promptCount = when === "ready" ? 0 : 1;
+      if (when === "after broadcast") {
+        await expect(page.getByTestId("s15-pending")).toBeVisible();
+        expect(await counts()).toEqual({ signed: 1, prompts: 1, cycles: 1, receipts: 1, attempts: [sent] });
+        await page.getByTestId("s15-check").press("Enter");
+        await expect(result).toContainText("Rent reclaimed");
+        expect(await counts()).toEqual({ signed: 1, prompts: 1, cycles: 1, receipts: 0, attempts: [sent, { hasWire: false, lookupOnly: true }] });
+        return;
+      }
+      const retired = page.getByTestId("s15-retired");
+      await expect(retired.or(result)).toBeVisible({ timeout: 15_000 });
+      await expect.poll(counts).toEqual({ signed: promptCount, prompts: promptCount, cycles: 1, receipts: 0, attempts: [] });
+      await expect(retired).toContainText("Reclaim");
+      await expect(page.getByTestId("s15-done")).toBeFocused();
+      await expect(button).toHaveCount(0);
+      await page.getByTestId("s15-done").press("Enter");
+      await expect(action).toBeFocused();
+      await action.press("Enter");
+      await expect(button).toBeEnabled();
+      await hold(page);
+      await expect(result).toContainText("Rent reclaimed", { timeout: 15_000 });
+      expect(await counts()).toEqual({ signed: promptCount + 1, prompts: promptCount + 1, cycles: 1, receipts: 0, attempts: [sent] });
+    });
+  }
+
   test("a network switch keeps the reclaim receipt until a verified status-only retry", async ({ page }) => {
     await boot(page, { steer: { receipts: [] } });
     await open(page);

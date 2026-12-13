@@ -16,7 +16,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useWallet } from "@solana/wallet-adapter-react";
 import type { Address, PricePoint, ProposalView, Settlement } from "@opensquadron/contracts";
 import { Button, Chip, SourceChip, shortKey } from "@opensquadron/ui-web";
 import { errorMessage, explorerUrl, IdentityControl, Link, navigate, rateLimit, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
@@ -47,7 +46,7 @@ import { ActivitySkeleton, Frame, Group, LoadingHeader, LoadingRows } from "./Sk
 import { loadReclaimStack } from "./stack.ts";
 import type { ReclaimStack } from "./stack.ts";
 import { useReclaim } from "./useReclaim.ts";
-import type { PendingReclaim, SignTransaction } from "./useReclaim.ts";
+import type { PendingReclaim } from "./useReclaim.ts";
 import { W } from "./words.ts";
 import "./activity.css";
 
@@ -210,6 +209,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
 
   // ---- rent ----
   const [reclaiming, setReclaiming] = useState<string | null>(null);
+  const reclaimOpener = useRef<HTMLButtonElement | null>(null);
   const [reclaimed, setReclaimed] = useState<ReadonlySet<string>>(new Set());
   const [pendingReclaim, setPendingReclaim] = useState<Record<string, PendingReclaim>>({});
   const signerKey = identity.mode === "wallet" ? identity.key : null;
@@ -564,7 +564,11 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
                         status={statusWord(p)}
                         reclaimed={reclaimed.has(p.index)}
                         canSign={canSign}
-                        onReclaim={() => { if (readyForAction()) setReclaiming(p.index); }}
+                        onReclaim={button => {
+                          if (!readyForAction()) return;
+                          reclaimOpener.current = button;
+                          setReclaiming(p.index);
+                        }}
                       />
                     ))}
                   </ul>
@@ -602,7 +606,13 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
         onPendingChange={setPendingReclaimFor}
         nameOf={nameOf}
         explorer={explorer}
-        onClose={() => setReclaiming(null)}
+        onClose={() => {
+          const button = reclaimOpener.current;
+          setReclaiming(null);
+          requestAnimationFrame(() => {
+            if (button?.isConnected && document.activeElement === document.body) button.focus({ preventScroll: true });
+          });
+        }}
         onSettled={(index) => {
           setPendingReclaimFor(index, null);
           setReclaimed((s) => new Set(s).add(index));
@@ -650,17 +660,14 @@ function SheetFlow({ port, stackError, retryStack, multisig, proposal, pending, 
   nameOf: (key: Address) => string; explorer: (kind: "tx" | "address", value: string) => string; onClose: () => void; onSettled: (index: string) => void;
 }) {
   const { identity } = useIdentity();
-  const { signTransaction } = useWallet();
   const { settings } = useSettings();
   const signer = identity.mode === "wallet" ? { key: identity.key, wallet: identity.walletName } : null;
-  const sign = useMemo<SignTransaction | undefined>(() => (signTransaction ? (tx) => signTransaction(tx) : undefined), [signTransaction]);
   const { phase, confirm, retry } = useReclaim({
     port: open ? port : null,
     settings,
     multisig,
     index: proposal.index,
     signer: signer?.key ?? null,
-    signTransaction: sign,
     pending,
     onPendingChange,
     onSettled: () => onSettled(proposal.index),

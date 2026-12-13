@@ -129,6 +129,15 @@ export function ReclaimSheet(props: ReclaimSheetProps) {
         {connect}
       </div>
     );
+  } else if (phase.p === "retired") {
+    body = (
+      <div className="ac-stack">
+        <p className="os-t-body" role="alert" data-testid="s15-retired">
+          This wallet session ended or can’t sign. Close this review, reconnect your wallet and choose Reclaim again.
+        </p>
+        <Button autoFocus wide onClick={onClose} testId="s15-done">Close review</Button>
+      </div>
+    );
   } else if (phase.p === "checking" || phase.p === "ready" || phase.p === "blocked" || phase.p === "error") {
     body = (
       <div className="ac-stack">
