@@ -346,3 +346,24 @@ test("one vote and zero delay still require action, including at narrow width", 
   await review.click();
   await expect(page).toHaveURL(/\/proposals\?tab=active$/);
 });
+
+test("registered agent tags preserve permission bits after an unavailable profile recovers", async ({ page }) => {
+  let down = true;
+  await page.addInitScript(() => localStorage.setItem("opensquadron.settings.v1", JSON.stringify({
+    version: 1, network: "mainnet-beta", serverUrl: location.origin,
+  })));
+  await page.route("**/v1/squadrons/*/agent", route => down ? route.fulfill({ status: 503, json: {} }) :
+    route.fulfill({ json: { key: TREASURER, label: "Test agent", multisig: new URL(route.request().url()).pathname.split("/").at(-2),
+      state: "paused", mode: "rule", provider: "none", duties: ["watch"], createdAt: 123,
+      rentLamports: "3000000", proposalsCreated: 3 } }));
+  await open(page, "default");
+  const item = page.getByTestId(`s12-member-${TREASURER}`);
+  const access = await item.locator("ul").innerText();
+  await expect(page.getByTestId("s12-registration")).toContainText("Confirm who controls");
+  down = false;
+  await page.getByTestId("s12-registration").getByRole("button").click();
+  await expect(item).toHaveAttribute("data-kind", "agent");
+  await expect(item).toContainText("beyond proposing");
+  expect(await item.locator("ul").innerText()).toBe(access);
+  await expect(page.getByTestId("s12-registration")).toHaveCount(0);
+});
