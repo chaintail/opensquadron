@@ -43,7 +43,7 @@ import { PriceProbe, SettlementProbe } from "./Probes.tsx";
 import { ReclaimSheet } from "./ReclaimSheet.tsx";
 import type { ReclaimPort } from "./reclaim.ts";
 import { ActivityRowView, RentRowView } from "./Rows.tsx";
-import { ActivitySkeleton, Frame, Group } from "./Skeleton.tsx";
+import { ActivitySkeleton, Frame, Group, LoadingHeader, LoadingRows } from "./Skeleton.tsx";
 import { loadReclaimStack } from "./stack.ts";
 import type { ReclaimStack } from "./stack.ts";
 import { useReclaim } from "./useReclaim.ts";
@@ -332,13 +332,35 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   // mounted when its successful close invalidates the list queries.
   const rentTarget = reclaiming ? (ledger?.find((p) => p.index === reclaiming) ?? null) : null;
 
-  if (loading && !failed) return <ActivitySkeleton resume={<Resume multisig={multisig} />} />;
+  const title = useRef<HTMLHeadingElement>(null);
+  const returnFromRetry = useRef(false);
+  const retryRead = () => {
+    returnFromRetry.current = true;
+    retry();
+  };
+  useEffect(() => {
+    if (!returnFromRetry.current || checking || loading) return;
+    returnFromRetry.current = false;
+    // Only recover lost focus. A member may already be using the saved checks.
+    if (document.activeElement !== document.body || !title.current) return;
+    const button = title.current.closest(".s15-page")?.querySelector<HTMLButtonElement>(".s15-state--error button");
+    (button ?? title.current).focus();
+  }, [checking, loading, failed, refetchFailed]);
+
+  // Resume keeps its place in Frame so an open lookup survives the first successful read.
+  if (loading && !failed) return (
+    <Frame busy>
+      <LoadingHeader />
+      <Resume multisig={multisig} />
+      <LoadingRows />
+    </Frame>
+  );
 
   return (
     <Frame>
       <header className="s15-head">
         <div className="s15-export-heading">
-          <h1 className="s15-title os-t-title">{W.title}</h1>
+          <h1 ref={title} tabIndex={-1} id="s15-title" className="s15-title os-t-title">{W.title}</h1>
           {shown.length > 0 ? <ExportLabels id="s15-export-labels" disabled={!canUseLedger}
             checked={included === "activity"} onChange={choose("activity")} /> : null}
         </div>
@@ -451,14 +473,14 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
       ) : null}
 
       {failed ? (
-        <ErrorBlock text={wrongSquadron ? "The activity read returned a different squadron." : <ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.readError} />} onRetry={retry} />
+        <ErrorBlock text={wrongSquadron ? "The activity read returned a different squadron." : <ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.readError} />} onRetry={retryRead} />
       ) : (
         <>
           {refetchFailed ? <ErrorBlock
               text={rateLimit(shownFailure.error)
                 ? <><ReadErrorText error={shownFailure.error} retrying={shownFailure.retrying} fallback={W.refreshFailed} /> {W.showingBefore}</>
                 : W.refreshFailed}
-              onRetry={retry}
+              onRetry={retryRead}
               inline
             /> : null}
           {browsing && <HistoryControls query={history} screen="s15" onRefresh={retry} />}
@@ -512,11 +534,11 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
               </Button>
             </div>
           ) : (
-            <section className="s15-group" aria-label={W.title}>
-              <ul className="s15-list" data-testid="s15-list">
+            <div className="s15-group">
+              <ul className="s15-list" aria-label={W.executions} data-testid="s15-list">
                 {renderedRows}
               </ul>
-            </section>
+            </div>
           )}
 
           {browsing && shown.length > 10 && <HistoryControls query={history} screen="s15" end />}

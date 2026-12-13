@@ -685,6 +685,32 @@ test.describe("rent reclaim", () => {
   });
 });
 
+/** Inspect Chromium's real accessibility tree. This exercise has no live recovery banner. */
+async function loadingSemantics(page: Page) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    const { nodes } = await session.send("Accessibility.getFullAXTree");
+    const lookup = new Map(nodes.map(node => [node.nodeId, node]));
+    const active = nodes.filter(node => !node.ignored);
+    const busy = active.filter(node => node.properties?.some(p => p.name === "busy" && p.value.value));
+    const contents = (node: typeof nodes[number]): typeof nodes => [node, ...(node.childIds ?? []).flatMap(id => {
+      const child = lookup.get(id);
+      return child ? contents(child) : [];
+    })];
+    const recorded = busy.flatMap(contents).filter(node => !node.ignored);
+    const words = (items: typeof nodes) => items.filter(n => !n.ignored && n.role?.value === "StaticText")
+      .map(n => String(n.name?.value));
+    return {
+      labels: busy.map(n => [n.role?.value, n.name?.value]),
+      statuses: active.filter(n => n.role?.value === "status").flatMap(n => words(contents(n))).filter(v => /activity/i.test(v)),
+      controls: recorded.filter(n => ["button", "checkbox", "link", "radio"].includes(n.role?.value)).length,
+      text: words(recorded),
+    };
+  } finally {
+    await session.detach();
+  }
+}
+
 test.describe("states", () => {
   test("loading: the real layout with stand-ins, then the rows without a jump", async ({ page }, info) => {
     // Every read sleeps a minute on the page clock, so the stand-in stays until it has been measured,
@@ -702,6 +728,21 @@ test.describe("states", () => {
     let loadingRow = null as Awaited<ReturnType<typeof standIn.boundingBox>>;
     await expect.poll(async () => (loadingRow = await standIn.boundingBox()), { message: "the stand-in row has a box" }).not.toBeNull();
     expect(loadingRow!.height, "the stand-in row has a height").toBeGreaterThan(0);
+    const region = page.getByRole("region", { name: "Activity", exact: true });
+    await expect(region).toHaveAttribute("aria-busy", "true");
+    const lookup = region.locator(".resume-lookup summary");
+    await expect(lookup).toBeVisible();
+    const pending = await loadingSemantics(page);
+    expect(pending.labels).toEqual([["region", "Activity"]]);
+    expect(pending.statuses).toEqual(["Loading activity…"]);
+    expect(pending.controls).toBe(0);
+    expect(pending.text).toEqual(["Activity", "Find a saved execution"]);
+    await expect(region.getByRole("heading", { name: "Activity" })).toBeVisible();
+    await expect(region.getByRole("list")).toHaveCount(0);
+    await expect(region.getByRole("button")).toHaveCount(0);
+    await lookup.focus();
+    await page.getByTestId("s15-loading").locator("button").first().evaluate(b => b.focus());
+    await expect(lookup).toBeFocused();
     await shot(page, info, "loading");
     await page.evaluate(() => void ((globalThis as { __opensquadronActivity?: { delayMs?: number } }).__opensquadronActivity!.delayMs = 0));
     await page.clock.fastForward(60_000);
@@ -709,6 +750,27 @@ test.describe("states", () => {
     const realRow = await page.getByTestId("s15-row-4").boundingBox();
     // Same top edge: the stand-in is the real layout.
     expect(Math.abs(loadingRow!.y - realRow!.y)).toBeLessThanOrEqual(2);
+    await expect(region).not.toHaveAttribute("aria-busy", "true");
+    await expect(lookup).toBeFocused();
+    await expect(region.getByRole("list").first()).toBeVisible();
+    expect((await loadingSemantics(page)).statuses).toEqual([]);
+  });
+
+  test("a local execution lookup keeps its open form, input and focus when activity arrives", async ({ page }) => {
+    await boot(page, { steer: { delayMs: 60_000 } });
+    await open(page);
+    const summary = page.locator(".resume-lookup summary");
+    await expect(summary).toBeVisible();
+    await expect(page.getByTestId("s15-loading")).toBeVisible();
+    await summary.press("Enter");
+    const input = page.getByRole("textbox", { name: "Proposal number" });
+    await input.fill("195");
+    await page.evaluate(() => void ((globalThis as { __opensquadronActivity?: Steer }).__opensquadronActivity!.delayMs = 0));
+    await page.clock.fastForward(60_000);
+    await ready(page);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("195");
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
   });
 
   test("empty: nothing executed yet", async ({ page }, info) => {
@@ -716,6 +778,8 @@ test.describe("states", () => {
     await open(page);
     await expect(page.getByTestId("s15-empty")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("s15-export-csv")).toBeDisabled();
+    await expect(page.getByRole("region", { name: "Activity", exact: true })).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.getByTestId("s15-empty").getByRole("heading")).toHaveText("No executed proposals yet");
     await shot(page, info, "empty");
   });
 
@@ -724,10 +788,19 @@ test.describe("states", () => {
     await open(page);
     await expect(page.getByTestId("s15-error")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("s15-error")).toContainText("Could not read activity from either endpoint.");
+    const region = page.getByRole("region", { name: "Activity", exact: true });
+    await expect(region).not.toHaveAttribute("aria-busy", "true");
+    await expect(region.getByRole("alert")).toHaveCount(1);
+    await expect(page.getByTestId("s15-loading")).toHaveCount(0);
+    await expect(page.getByTestId("s15-empty")).toHaveCount(0);
+    await expect(page.getByTestId("s15-export-csv")).toBeDisabled();
     await shot(page, info, "error");
     await page.evaluate(() => void ((globalThis as { __opensquadronActivity?: { down?: boolean } }).__opensquadronActivity!.down = false));
-    await page.getByTestId("s15-retry").click();
+    await page.getByTestId("s15-retry").press("Enter");
     await ready(page);
+    await expect(region.getByRole("heading", { name: "Activity", exact: true })).toBeFocused();
+    await expect(region.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByTestId("s15-export-csv")).toBeEnabled();
   });
 
   test("stale: an old read shows its age and a refresh", async ({ page }, info) => {
@@ -1087,6 +1160,10 @@ test.describe("paged activity", () => {
     await expect(page.getByTestId("s15-ledger")).toContainText("Showing the previous read", { timeout: 20_000 });
     await expect(page.getByTestId("s15-count")).toHaveText("51 executions loaded");
     await expect(page.getByTestId("s15-row-1")).toBeVisible();
+    const region = page.getByRole("region", { name: "Activity", exact: true });
+    await expect(region).not.toHaveAttribute("aria-busy", "true");
+    await expect(region.getByRole("list").first()).toBeVisible();
+    await expect(page.getByTestId("s15-loading")).toHaveCount(0);
     await browsingOnly(page);
     // A user may return well after the failed read. Retry must refresh both clocks.
     await page.clock.setSystemTime(await page.evaluate(() => Date.now()) + 61_001);

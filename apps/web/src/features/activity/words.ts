@@ -6,6 +6,8 @@
  */
 export const W = {
   title: "Activity",
+  loading: "Loading activity…",
+  executions: "Executed proposals",
   exportCsv: "Export CSV",
   exportJson: "Export JSON",
   exportNote: "Exports follow the filters.",

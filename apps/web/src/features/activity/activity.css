@@ -21,6 +21,7 @@
   padding-bottom: var(--spacing-5);
 }
 .s15-head { display: contents; }
+.s15-lookup-space { grid-column: 1 / -1; min-height: var(--layout-touch-target); }
 .s15-export-heading, .s15-payment-export {
   display: flex;
   align-items: center;
