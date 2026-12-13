@@ -61,7 +61,8 @@ export function Access({ work }: { work: Workspace }) {
         ? "Hosted agents are available on mainnet. Your devnet vault still works independently."
         : memberUnavailable(s.reason)}</p>
       <div className="ag-links">
-        <Link to="/settings">Connection settings</Link><Link to={work.base + "/members"}>View members</Link>
+        <Link to={work.settings.network === "mainnet-beta" ? "/settings?help=server" : "/settings?help=rpc"}>Connection settings</Link>
+        <Link to={work.base + "/members"}>View members</Link>
       </div>
     </Section>;
   }
@@ -70,7 +71,7 @@ export function Access({ work }: { work: Workspace }) {
       {work.issue === "notOffered" ? <p>{agentError(work.status.error)}</p> :
         <Problem error={work.status.error} retry={() => void work.status.refetch()} />}
       <div className="ag-links">
-        <Link to={work.base + "/members"}>Review members</Link><Link to="/settings">Connection settings</Link>
+        <Link to={work.base + "/members"}>Review members</Link><Link to="/settings?help=server">Connection settings</Link>
       </div>
     </Section>;
   }
