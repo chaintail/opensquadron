@@ -50,7 +50,9 @@ Open a proposal to see its vault, recipients, amounts and current approval state
 
 *Real Jupiter Perps hedges executed from the vault, with both signers' approvals and two RPCs agreeing on the accounts.*
 
-Squads V4 members, permissions, thresholds, and time locks are enforced on-chain and managed in one place.
+Squads V4 enforces membership, permissions, thresholds and time locks on chain. The [approvals guide](docs/guides/approvals.md) explains how to stop a payment and why changing the time lock can affect payments already approved.
+
+The [transaction format guide](docs/guides/transaction-formats.md) covers legacy, v0 and v1 history, what to do if a record is missing, and which size limit applies when preparing a new proposal.
 
 <img src="docs/readme/members.jpg" alt="Squad members and on-chain settings" width="720">
 
