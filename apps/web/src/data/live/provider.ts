@@ -319,7 +319,9 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       });
     }
     function balances(multisig: Address, vaultIndex?: number) {
-      return once(`balances:${multisig}:${vaultIndex}`, async () => vaultBalances(await snapshot(multisig), rpc, listing, market, vaultIndex, clock, signal));
+      return once(`balances:${multisig}:${vaultIndex}`, async () =>
+        vaultBalances(await snapshot(multisig), rpc, listing, market, vaultIndex, clock, signal,
+          name === "useBalances" ? context.tokenAccounts : undefined));
     }
     async function projection(multisig: Address, monthlySpendUsd?: string) {
       if (monthlySpendUsd !== undefined) ExactSchema.parse(monthlySpendUsd);
