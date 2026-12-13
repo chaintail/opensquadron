@@ -4,6 +4,7 @@ import { Button, Glyph, MoneyDisplay, SourceChip, ToneTag, clock } from "@opensq
 import { Link, ReadErrorText, isAddress, readWait, shortAddress, useIdentity, useStickyParams } from "../../app/index.ts";
 import { useOverview, useSquadrons } from "../../data/api/index.ts";
 import { PRICE_FRESH_MS } from "../../data/market/prices.ts";
+import { SavedCreation } from "../squadrons/SavedCreation.tsx";
 import { useBook } from "../squadrons/useBook.ts";
 import { readLinks } from "./links.ts";
 import { homeTarget, treasuryFacts } from "./model.ts";
@@ -80,11 +81,16 @@ function Alternatives({ returning, connected }: { returning: boolean; connected:
           <Glyph name="right" />
         </Link>
       ) : null}
-      <Link to="/create" className="os-card lp-choice" data-testid="landing-create">
-        <span className="lp-icon"><Glyph name="plus" /></span>
-        <span><strong className="os-t-label">Create a squadron</strong><span className="os-t-body-small os-muted">Choose members and set approvals.</span></span>
-        <Glyph name="right" />
-      </Link>
+      <SavedCreation>{saved => (
+        <Link to="/create" className="os-card lp-choice" data-testid={saved ? "landing-resume-create" : "landing-create"}>
+          <span className="lp-icon"><Glyph name={saved ? "clock" : "plus"} /></span>
+          <span>
+            <strong className="os-t-label">{saved?.title ?? "Create a squadron"}</strong>
+            <span className="os-t-body-small os-muted">{saved?.detail ?? "Choose members and set approvals."}</span>
+          </span>
+          <Glyph name="right" />
+        </Link>
+      )}</SavedCreation>
     </nav>
   );
 }
