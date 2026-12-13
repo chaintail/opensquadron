@@ -207,6 +207,50 @@ test('a failed run is not cached', async () => {
   assert.equal(r.method, 'member-offset');
 });
 
+test('an interrupted member scan retains positive candidates but a retry reads missing positions', async () => {
+  const d = deps();
+  const load = d.rpc.getProgramAccounts.bind(d.rpc);
+  let calls = 0;
+  d.rpc.getProgramAccounts = async (program, filters) => {
+    if (++calls === 4) throw new Error('listing denied');
+    return load(program, filters);
+  };
+  const partial = await squads.discoverSquadrons(d, wallet);
+  assert.deepEqual(addresses(partial), [withNone.address]);
+  assert.equal(partial.attempts.at(-1)?.status, 'error');
+  const retry = await squads.discoverSquadrons(d, wallet);
+  assert.equal(retry.cached, false);
+  assert.deepEqual(addresses(retry), [withNone.address, withSome.address].sort());
+  assert.equal((await squads.discoverSquadrons(d, wallet)).cached, true);
+});
+
+test('a shared cache does not lend a result to another endpoint or a narrower plan', async () => {
+  const d = deps();
+  await squads.discoverSquadrons(d, wallet);
+  const otherRpc = new FixtureRpc([]);
+  Object.defineProperty(otherRpc, 'endpoint', { value: 'https://other.fixture.invalid/' });
+  const result = await squads.discoverSquadrons({ ...d, rpc: otherRpc }, wallet);
+  assert.deepEqual(addresses(result), []);
+  assert.equal(otherRpc.calls.getProgramAccounts, 20);
+  const smaller = { ...d, gate: { gate: 'G-D1', status: 'pass', limits: { maxRank: 1 } } };
+  await squads.discoverSquadrons(d, wallet);
+  assert.deepEqual(addresses(await squads.discoverSquadrons(smaller, wallet)), [withNone.address]);
+});
+
+test('abort during the last member lookup cannot publish or cache a result', async () => {
+  const d = deps();
+  const controller = new AbortController();
+  const load = d.rpc.getProgramAccounts.bind(d.rpc);
+  d.rpc.getProgramAccounts = async (program, filters) => {
+    const rows = await load(program, filters);
+    if (d.rpc.calls.getProgramAccounts === 20) controller.abort();
+    return rows;
+  };
+  await assert.rejects(squads.discoverSquadrons(d, wallet, { signal: controller.signal }));
+  assert.equal((await squads.discoverSquadrons(d, wallet)).cached, false);
+  await assert.rejects(squads.discoverSquadrons(d, wallet, { signal: controller.signal }));
+});
+
 test('concurrent calls for one wallet share one run', async () => {
   const d = deps();
   const [a, b] = await Promise.all([squads.discoverSquadrons(d, wallet), squads.discoverSquadrons(d, wallet)]);
@@ -218,6 +262,157 @@ test('an invalid wallet is rejected before any request', async () => {
   const d = deps();
   await assert.rejects(squads.discoverSquadrons(d, 'not-a-key'));
   assert.equal(d.rpc.calls.getProgramAccounts + d.rpc.calls.getAccounts, 0);
+});
+
+// Public addresses sorted by the bytes in the member list. The selected key
+// follows all prefix keys, so its actual in-account rank is deterministic.
+const lastKey = new PublicKey(new Uint8Array(32).fill(255));
+const lastWallet = lastKey.toBase58();
+function atRank(rank: number, withRent: boolean) {
+  const prefix = Array.from({ length: rank }, (_, i) => {
+    const bytes = new Uint8Array(32);
+    bytes[31] = i;
+    return new PublicKey(bytes);
+  });
+  return multisigAccount([...prefix, lastKey], withRent ? wallets[0]! : null);
+}
+
+test('manual member discovery checks both layouts beyond rank nine, without repeating earlier probes', async () => {
+  const early = atRank(1, true);
+  const later = atRank(10, false);
+  const last = atRank(19, true);
+  const alias = { ...later, address: noise.address };
+  const rpc = new FixtureRpc([early, later, alias, last]);
+  const load = rpc.getProgramAccounts.bind(rpc);
+  const offsets: number[] = [];
+  rpc.getProgramAccounts = async (program, filters) => {
+    const member = filters[1]!;
+    assert.ok('memcmp' in member);
+    offsets.push(member.memcmp.offset);
+    return load(program, filters);
+  };
+  const d = { rpc, cache: squads.createDiscoveryCache() };
+  const first = await squads.discoverSquadrons(d, lastWallet);
+  assert.deepEqual(addresses(first), [early.address]);
+  const window = first.attempts.at(-1)!.memberWindow!;
+  assert.deepEqual(window, { start: 0, next: 20, end: 20, limit: 512, pageSize: 20 });
+  const progress: number[] = [];
+  const second = await squads.discoverMemberPage(d, lastWallet, window.next, {
+    onProgress: w => progress.push(w.next),
+  });
+  assert.deepEqual(second.addresses, [later.address, last.address].sort());
+  assert.deepEqual(second.window, { start: 20, next: 40, end: 40, limit: 512, pageSize: 20 });
+  assert.equal(second.failure, undefined);
+  assert.deepEqual(progress, Array.from({ length: 20 }, (_, i) => 21 + i));
+  assert.deepEqual(offsets, Array.from({ length: 20 }, (_, i) =>
+    [squads.memberOffset('none', i), squads.memberOffset('some', i)]).flat());
+  assert.equal((await squads.discoverSquadrons(d, lastWallet)).cached, true);
+  rpc.store.delete(later.address);
+  assert.deepEqual((await squads.discoverMemberPage(d, lastWallet, 20)).addresses, [last.address]);
+  assert.equal(offsets.length, 60, 'manual pages are never cached');
+});
+
+test('an interrupted manual page preserves positives and the original private cause, retry finishes only that page', async () => {
+  const first = atRank(10, false);
+  const last = atRank(19, true);
+  const rpc = new FixtureRpc([first, last]);
+  const load = rpc.getProgramAccounts.bind(rpc);
+  const denial = Object.assign(new Error('HTTP 429 at private provider'), { retryAfterMs: 250 });
+  let calls = 0;
+  rpc.getProgramAccounts = async (program, filters) => {
+    if (++calls === 4) throw denial;
+    return load(program, filters);
+  };
+  const partial = await squads.discoverMemberPage({ rpc }, lastWallet, 20);
+  assert.deepEqual(partial.addresses, [first.address]);
+  assert.equal(partial.failure?.cause, denial);
+  assert.equal(partial.failure?.attempts[0]?.cause, denial);
+  assert.doesNotMatch(JSON.stringify(partial), /private provider|retryAfterMs/);
+  assert.deepEqual(partial.window, { start: 20, next: 23, end: 40, limit: 512, pageSize: 20 });
+  const retry = await squads.discoverMemberPage({ rpc }, lastWallet, partial.window.next);
+  assert.deepEqual(retry.addresses, [last.address]);
+  assert.equal(retry.window.next, 40);
+  assert.equal(calls, 21);
+});
+
+test('a member error before any result retains its issuer even if the history adapter is absent', async () => {
+  const d = deps();
+  const denial = Object.assign(new Error('HTTP 403 private provider'), { code: 'DENIED' });
+  d.rpc.getProgramAccounts = async () => { throw denial; };
+  await assert.rejects(squads.discoverSquadrons(d, wallet), (error: unknown) => {
+    assert.ok(error instanceof squads.DiscoveryError);
+    assert.equal(error.cause, denial);
+    assert.equal(error.attempts.at(-1)?.memberWindow?.next, 0);
+    assert.doesNotMatch(JSON.stringify(error), /private provider|DENIED/);
+    return true;
+  });
+  const first = await squads.discoverMemberPage(d, wallet, 0);
+  assert.equal(first.failure?.cause, denial);
+  assert.equal(first.window.next, 0);
+  assert.deepEqual(first.addresses, []);
+});
+
+test('endpoint rank and odd query limits constrain continuations at layout granularity', async () => {
+  const d = { ...deps(), gate: { gate: 'G-D1', status: 'pass', limits: { maxRank: 12 },
+    endpoints: { 'rpc.fixture.invalid': { limits: { maxRank: 4, maxQueries: 3 } } } } };
+  const first = await squads.discoverSquadrons(d, wallet);
+  let window = first.attempts.at(-1)!.memberWindow!;
+  assert.deepEqual(window, { start: 0, next: 3, end: 3, limit: 10, pageSize: 3 });
+  for (const next of [6, 9, 10]) {
+    const page = await squads.discoverMemberPage(d, wallet, window.next);
+    assert.equal(page.window.next, next);
+    if (next === 6) assert.deepEqual(page.addresses, [withSome.address]);
+    window = page.window;
+  }
+  await assert.rejects(squads.discoverMemberPage(d, wallet, 10), /cursor/);
+  assert.equal(d.rpc.calls.getProgramAccounts, 10);
+});
+
+test('manual search ends after both layouts at rank 255 and never exceeds 20 requests per page', async () => {
+  const last = atRank(255, true);
+  const d = { rpc: new FixtureRpc([last]), gate: { gate: 'G-D1', status: 'pass', limits: { maxQueries: 100 } } };
+  const full = await squads.discoverMemberPage(d, lastWallet, 480);
+  assert.equal(full.window.next, 500);
+  assert.equal(d.rpc.calls.getProgramAccounts, 20);
+  const tail = await squads.discoverMemberPage(d, lastWallet, 500);
+  assert.equal(tail.window.next, 512);
+  assert.deepEqual(tail.addresses, [last.address]);
+  for (const bad of [-1, 0.5, NaN, 512, Infinity]) await assert.rejects(squads.discoverMemberPage(d, lastWallet, bad), /cursor/);
+  await assert.rejects(squads.discoverMemberPage(d, 'bad', 0));
+  const gate = { gate: 'G-D1', status: 'pass', order: ['signature-history'] };
+  await assert.rejects(squads.discoverMemberPage({ ...d, gate }, lastWallet, 0), /unavailable/);
+  assert.equal(d.rpc.calls.getProgramAccounts, 32);
+});
+
+test('cancelling an explicit continuation stops before the next query', async () => {
+  const controller = new AbortController();
+  const d = deps();
+  const options = { signal: controller.signal, onProgress: (w: squads.MemberQueryWindow) => {
+    if (w.next === 23) controller.abort();
+  } };
+  await assert.rejects(squads.discoverMemberPage(d, wallet, 20, options), { name: 'AbortError' });
+  await assert.rejects(squads.discoverMemberPage(d, wallet, 20, options), { name: 'AbortError' });
+  assert.equal(d.rpc.calls.getProgramAccounts, 3);
+});
+
+test('a late failed refresh never removes a newer complete result', async () => {
+  const d = deps();
+  const load = d.rpc.getProgramAccounts.bind(d.rpc);
+  let reject!: (error: Error) => void;
+  const stalled = new Promise<AccountInfo[]>((_, fail) => { reject = fail; });
+  let first = true;
+  d.rpc.getProgramAccounts = async (program, filters) => {
+    if (first) { first = false; return stalled; }
+    return load(program, filters);
+  };
+  const gate = { gate: 'G-D1', status: 'pass', order: ['member-offset'] };
+  const slow = squads.discoverSquadrons({ ...d, gate }, wallet);
+  const fresh = await squads.discoverSquadrons({ ...d, gate }, wallet, { refresh: true });
+  assert.deepEqual(addresses(fresh), [withNone.address, withSome.address].sort());
+  reject(new Error('down'));
+  await assert.rejects(slow);
+  assert.equal((await squads.discoverSquadrons({ ...d, gate }, wallet)).cached, true);
+  assert.equal(d.rpc.calls.getProgramAccounts, 20);
 });
 
 test('G-D1 result: order, limits, endpoint overrides; only a pass counts; bad files are errors', () => {

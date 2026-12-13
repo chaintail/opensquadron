@@ -93,13 +93,19 @@ function hostOf(endpoint: string): string | null {
  * undefined/null when the file is missing. Endpoint-specific entries override the file's top level.
  */
 export function discoveryPlan(gate?: unknown, endpoint?: string): DiscoveryPlan {
+  return resolveDiscovery(gate, endpoint).plan;
+}
+
+/** The built-in rank limit applies to automatic discovery. An explicit gate
+ * limit also constrains every user-requested continuation on that endpoint. */
+export function resolveDiscovery(gate?: unknown, endpoint?: string) {
   const plan: DiscoveryPlan = { order: [...DEFAULT_ORDER], limits: { ...DEFAULT_LIMITS }, source: 'default' };
-  if (gate === undefined || gate === null) return plan;
+  if (gate === undefined || gate === null) return { plan, lastRank: 255 };
   if (!isRecord(gate)) throw new Error('G-D1 result must be an object');
   if (gate.gate !== 'G-D1') throw new Error('G-D1 result carries the wrong gate identity');
   if (!['pass', 'fail', 'skipped'].includes(gate.status as string)) throw new Error('G-D1 result status must be pass, fail or skipped');
   if (gate.kind === 'simulation') throw new Error('G-D1 simulation evidence cannot set discovery order');
-  if (gate.status !== 'pass') return plan;
+  if (gate.status !== 'pass') return { plan, lastRank: 255 };
   const top = section(gate, 'result');
   let own: Section = { limits: {} };
   if (gate.endpoints !== undefined) {
@@ -111,5 +117,5 @@ export function discoveryPlan(gate?: unknown, endpoint?: string): DiscoveryPlan 
   plan.order = own.order ?? top.order ?? plan.order;
   plan.limits = { ...plan.limits, ...top.limits, ...own.limits };
   plan.source = 'gate';
-  return plan;
+  return { plan, lastRank: own.limits.maxRank ?? top.limits.maxRank ?? 255 };
 }
