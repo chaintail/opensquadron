@@ -3,15 +3,16 @@ import { useEffect, useMemo, useState } from "react";
 import { Button, Glyph, Sheet, Tag } from "@opensquadron/ui-web";
 import { Link, ReadErrorText, readFailure, useIdentity, useStickyParams } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
-import { useSquadrons } from "../../data/api/index.ts";
+import { useAvailableSquadrons } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/useBehindRecheck.ts";
 import { ReadIssue } from "./ReadIssue.tsx";
-import { Field, Head, Line, List, Page, QrCode, RosterSkeleton, StaleBanner } from "../connect/bridge/ui.tsx";
+import { Field, Head, Line, List, MoreButton, Page, QrCode, RosterSkeleton, StaleBanner } from "../connect/bridge/ui.tsx";
 import { AddSheet } from "./AddSheet.tsx";
 import { archiveSquadron, addSquadron, confirmPendingSquadron, openSquadron, pendingSquadronOf, renameSquadron, restoreSquadron, roster, squadronLink } from "./book.ts";
 import { ExtraRow, Row, toRowModel } from "./Rows.tsx";
 import { SavedCreation } from "./SavedCreation.tsx";
 import { EarlierSquadrons } from "./EarlierSquadrons.tsx";
+import { UnavailableSquadrons } from "./UnavailableSquadrons.tsx";
 import type { RowModel } from "./Rows.tsx";
 import { classifySquadronsList } from "./state.ts";
 import { useBook } from "./useBook.ts";
@@ -19,7 +20,7 @@ import { useBook } from "./useBook.ts";
 type Action = { kind: "menu" | "rename" | "qr"; multisig: string } | null;
 
 export function Squadrons() {
-  const listing = useSquadrons();
+  const listing = useAvailableSquadrons();
   const { book, change, persistent, network } = useBook();
   const networkName = network === "mainnet-beta" ? "Mainnet" : "Devnet";
   const { identity } = useIdentity();
@@ -33,13 +34,17 @@ export function Squadrons() {
 
   const listed = listing.data ?? [];
   useEffect(() => {
-    if (!listing.isSuccess) return;
+    if (!listing.isSuccess || !listing.data) return;
     // Discovery is scoped to this key. Only an explicit choice saves an address to the device.
     const confirmed = listing.data.filter((item) => book.pending?.[item.multisig]);
     if (confirmed.length) change((b) => confirmed.reduce((updated, item) => confirmPendingSquadron(updated, item.multisig), b));
   }, [listing.isSuccess, listing.data, change, book.pending]);
 
-  const { active, archived } = roster(book, listed.map((i) => i.multisig));
+  const { active, archived } = roster(book, [...listed.map((i) => i.multisig), ...listing.unavailable]);
+  // An unavailable saved address must not also render as a second, seemingly healthy ExtraRow.
+  const missing = new Set(listing.unavailable);
+  const visible = active.filter(key => !missing.has(key));
+  const visibleArchived = archived.filter(key => !missing.has(key));
   const byKey = useMemo(() => new Map(listed.map((i) => [i.multisig, i])), [listed]);
   const currentKey = sticky.multisig ?? book.current;
   const open = (multisig: string) => change((b) => openSquadron(b.added.includes(multisig) ? b : addSquadron(b, multisig), multisig));
@@ -49,6 +54,13 @@ export function Squadrons() {
     setAction({ kind: "menu", multisig });
   };
   const confirmPending = (multisig: string) => change((b) => confirmPendingSquadron(b, multisig));
+  const unavailable = (keys: string[], testId: string) => (
+    <UnavailableSquadrons query={listing} testId={testId} names={book.names}
+      addresses={keys.filter(key => missing.has(key))}
+      controls={key => book.added.includes(key) ? (
+        <MoreButton label={`More for ${book.names[key] ?? shortAddress(key)}`} onClick={() => menu(key)} testId={`s03-row-${key}-more`} />
+      ) : null} />
+  );
 
   const renderRow = (multisig: string, isArchived: boolean) => {
     const item = byKey.get(multisig);
@@ -143,11 +155,13 @@ export function Squadrons() {
 
       <EarlierSquadrons key={network} />
 
-      {active.length > 0 ? <List label="Squadrons" testId="s03-list">{active.map((k) => renderRow(k, false))}</List> : null}
+      {visible.length > 0 ? <List label="Squadrons" testId="s03-list">{visible.map((k) => renderRow(k, false))}</List> : null}
+
+      {unavailable(active, "s03-unavailable")}
 
       {hasRows ? (
         <p className="ob-lede os-t-body-small">
-          {persistent ? `Opening a squadron saves it for ${networkName} on this device.` : `Couldn’t save the ${networkName} list. Changes last until you reload this page.`} Only authorized keys can sign.
+          {persistent ? `Opening a verified squadron saves it for ${networkName} on this device.` : `Couldn’t save the ${networkName} list. Changes last until you reload this page.`} Only authorized keys can sign.
         </p>
       ) : null}
 
@@ -158,7 +172,8 @@ export function Squadrons() {
             Archived
             <span className="os-t-mono-small os-faint">{archived.length}</span>
           </button>
-          {archivedOpen ? <List label="Archived">{archived.map((k) => renderRow(k, true))}</List> : null}
+          {archivedOpen && visibleArchived.length > 0 ? <List label="Archived">{visibleArchived.map((k) => renderRow(k, true))}</List> : null}
+          {archivedOpen ? unavailable(archived, "s03-archived-unavailable") : null}
         </section>
       ) : null}
 

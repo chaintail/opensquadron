@@ -334,7 +334,7 @@ test.describe("S03 squadrons", () => {
 for (const list of ["never", "error", "limited"] as const) {
   test(`manual import stays available when discovery is ${list}`, async ({ page }) => {
     await open(page, "/squadrons", { scenario: { list } });
-    if (list === "limited") await expect(page.getByTestId("s03-error")).toContainText("Too many requests");
+    if (list === "limited") await expect(page.getByTestId("s03-error")).toContainText(/The server is busy\. Retrying (in [1-3] seconds?|now)\./);
     if (list === "error") await expect(page.getByTestId("s03-error")).toContainText("still add", { timeout: 10_000 });
     await page.getByTestId("s03-add").focus();
     await page.keyboard.press("Enter");

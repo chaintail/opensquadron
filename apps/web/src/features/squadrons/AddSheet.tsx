@@ -8,7 +8,8 @@ import { Button, Glyph, Sheet, ToneTag } from "@opensquadron/ui-web";
 import type { SquadronListItem } from "@opensquadron/contracts";
 import { Link, navigate, readFailure, useSettings } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
-import { useSquadron, useSquadrons } from "../../data/api/index.ts";
+import { useAvailableSquadrons, useSquadron } from "../../data/api/index.ts";
+import { UnavailableSquadrons } from "./UnavailableSquadrons.tsx";
 import { useBehindRecheck } from "../../data/live/useBehindRecheck.ts";
 import { Chevron, Field, Line, List } from "../connect/bridge/ui.tsx";
 import { canScan, ScanView } from "../connect/bridge/scan.tsx";
@@ -82,7 +83,7 @@ export function Preview({ multisig, name, listed, onAdd, proposal, onClose, save
 }
 
 function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd: (multisig: string) => void }) {
-  const found = useSquadrons();
+  const found = useAvailableSquadrons();
   const state = classifyDiscover({ isPending: found.isPending, isError: found.isError, error: found.error, count: found.data?.length ?? 0 });
   useBehindRecheck(state.autoRecheck, () => found.refetch());
   const failure = readFailure(found);
@@ -100,8 +101,8 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
     );
   }
   const items = found.data ?? [];
-  if (state.kind === "empty") return <Line testId="s03-discover-empty">No squadrons for this key.</Line>;
-  return (
+  if (state.kind === "empty" && !found.unavailable.length) return <Line testId="s03-discover-empty">No squadrons for this key.</Line>;
+  return <>
     <List label="Find with my key" testId="s03-discover">
       {items.map((item: SquadronListItem) => {
         const added = listedKeys.includes(item.multisig);
@@ -119,7 +120,8 @@ function Discover({ listedKeys, onAdd }: { listedKeys: readonly string[]; onAdd:
         );
       })}
     </List>
-  );
+    <UnavailableSquadrons query={found} testId="s03-discover-unavailable" />
+  </>;
 }
 
 export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd }: {
