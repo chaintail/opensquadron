@@ -118,7 +118,7 @@ public struct SwapProposalComposer: Sendable {
         try quote.check(slot: effects.slot)
         try Task.checkCancellation()
         let review = ReviewedVaultProposal(
-            built: built, transfer: nil, blockhash: hash, threshold: record.threshold, timeLock: record.timeLock,
+            built: built, payments: nil, blockhash: hash, threshold: record.threshold, timeLock: record.timeLock,
             feeLamports: cost, transactionRentLamports: rents.0, proposalRentLamports: rents.1,
             creatorLamports: try VaultTransferPlanner.lamports(wallet), changes: changes, slot: slot, before: accounts
         )
