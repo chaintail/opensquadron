@@ -262,7 +262,7 @@ export function makeChainCtx(options: {
           accounts: accounts.map((a, idx) => ({
             address: list[idx]!,
             slot: a?.slot ?? recordingMeta.rpcSlot,
-            dataHash: createHash('sha256').update(a?.dataB64 ?? '').digest('hex'),
+            dataHash: createHash('sha256').update(Uint8Array.of(a ? 1 : 0)).update(Buffer.from(a?.dataB64 ?? '', 'base64')).digest('hex'),
           })),
         },
       };

@@ -16,6 +16,7 @@ import type {
   Reading,
   Settlement,
   Sig,
+  U64,
   VenueCapabilities,
   VenueStatus,
   VerifiedRead,
@@ -54,6 +55,7 @@ import {
 } from './accounts.ts';
 import type { ChainPerpAssetMapFull, ChainPerpMarketRisk, DecodedGlobalConfiguration, DecodedTrader } from './accounts.ts';
 import { decode, explainError } from './decode.ts';
+import { decodeBase64Strict } from './bytes.ts';
 import { kitToIx } from './kit.ts';
 import { createPhoenixOnboarding } from './onboarding.ts';
 import type { PhoenixOnboardingOptions } from './onboarding.ts';
@@ -329,18 +331,64 @@ function exactPriceTicks(priceUsd: Exact, tickSize: bigint, baseLotDecimals: num
   return floored;
 }
 
-/** Chain-only position reader: decodes the vault's Trader account and PerpAssetMap directly from chain. */
-export async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
-  const traderPda = phoenixTraderAddress(vault, 0, 0);
-  const marketAddresses = SYMBOLS.map((s) => PHOENIX_MARKETS[s]);
-  const accounts = await c.rpc.getAccounts([traderPda, PHOENIX_PERP_ASSET_MAP, ...marketAddresses]);
-  const traderAcc = accounts[0] ?? null;
-  if (!traderAcc) return [];
+export interface PhoenixIdleBalance {
+  readonly owner: Address;
+  readonly account: Address;
+  readonly slot: number;
+  readonly observedAt: number;
+  /** Non-negative raw USDC units at six decimals. Locked margin is part of equity. */
+  readonly amount: U64;
+  /** Signed equity in USD. This is not a promise of withdrawable funds. */
+  readonly valueUsd: Exact;
+}
+
+interface PhoenixPositionRead {
+  positions: PerpPosition[];
+  observedAt: number;
+  sourceAt?: number;
+}
+
+// Associate idle equity with the exact read returned through the venue registry. A second
+// query could race a fill and either omit the account or count the same margin twice.
+const idleByRead = new WeakMap<PhoenixPositionRead, PhoenixIdleBalance>();
+
+export function phoenixIdleBalance(read: PhoenixPositionRead, vault: Address): PhoenixIdleBalance | null {
+  const balance = idleByRead.get(read);
+  if (!balance) return null;
+  if (read.positions.length || balance.owner !== vault || balance.observedAt !== read.observedAt) {
+    throw new PhoenixWriteError('traderIdentityMismatch', 'Phoenix idle balance differs from the vault read');
+  }
+  return balance;
+}
+
+function positionKeys(vault: Address): Address[] {
+  return [phoenixTraderAddress(vault, 0, 0), PHOENIX_PERP_ASSET_MAP, ...SYMBOLS.map(s => PHOENIX_MARKETS[s])];
+}
+
+function positionRead(c: Ctx, vault: Address, accounts: (AccountInfo | null)[], verified: boolean): PhoenixPositionRead {
+  if (!Number.isSafeInteger(c.now) || c.now < 0) throw new Error('Invalid observation time');
+  const read: PhoenixPositionRead = { positions: [], observedAt: c.now };
+  const traderAcc = accounts[0];
+  if (traderAcc === null) return read;
+  if (!traderAcc || traderAcc.executable || !Number.isSafeInteger(traderAcc.slot) || traderAcc.slot < 0) {
+    throw new PhoenixWriteError('incompleteRead', 'Invalid Phoenix trader account evidence');
+  }
   const trader = decodeTrader(traderAcc);
-  if (trader.key !== traderPda || trader.authority !== vault) {
+  const expected = phoenixTraderAddress(vault, 0, 0);
+  if (trader.address !== expected || trader.key !== expected || trader.authority !== vault ||
+      trader.traderPdaIndex !== 0 || trader.traderSubaccountIndex !== 0) {
     throw new PhoenixWriteError('traderIdentityMismatch', 'Phoenix trader account authority does not match vault');
   }
-  if (trader.positions.every((p) => p.baseLotPosition === 0n)) return [];
+  if (trader.positions.every(p => p.baseLotPosition === 0n)) {
+    if (verified && trader.quoteLotCollateral !== 0n) {
+      idleByRead.set(read, Object.freeze({
+        account: expected, owner: vault, observedAt: c.now, slot: trader.slot,
+        amount: trader.quoteLotCollateral > 0n ? trader.quoteLotCollateral.toString() : '0',
+        valueUsd: scaled(trader.quoteLotCollateral, 6),
+      }));
+    }
+    return read;
+  }
   const assetMapAcc = accounts[1] ?? null;
   if (!assetMapAcc) throw new PhoenixWriteError('missingAssetMap', 'Phoenix PerpAssetMap account is missing');
   const assetMap = decodePerpAssetMapFull(assetMapAcc);
@@ -357,7 +405,37 @@ export async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]>
     }
   }
 
-  return buildPositionsFromChain(trader, assetMap, takerFeeMicroBySymbol).map((p) => PerpPositionSchema.parse(p));
+  read.positions = buildPositionsFromChain(trader, assetMap, takerFeeMicroBySymbol).map(p => PerpPositionSchema.parse(p));
+  return read;
+}
+
+/** Plain read for position visibility. Only the paired version below can supply idle equity. */
+export async function positions(c: Ctx, vault: Address): Promise<PerpPosition[]> {
+  return positionRead(c, vault, await c.rpc.getAccounts(positionKeys(vault)), false).positions;
+}
+
+export async function positionsWithEvidence(c: Ctx, vault: Address): Promise<PhoenixPositionRead> {
+  const keys = positionKeys(vault);
+  const { accounts, read } = await c.rpc.readVerified(keys);
+  if (!read.match || new URL(read.endpoints[0]).hostname === new URL(read.endpoints[1]).hostname) {
+    throw new PhoenixWriteError('endpointMismatch', 'Independent RPC endpoints disagreed on Phoenix chain accounts');
+  }
+  if (accounts.length !== keys.length || keys.some((key, i) => accounts[i] !== null && accounts[i]?.address !== key)) {
+    throw new PhoenixWriteError('incompleteRead', 'Incomplete verified Phoenix position read');
+  }
+  // Confirm the trader's existence tag and raw data against the paired receipt, including
+  // absence. A bad account proof cannot become a zero balance or an unregistered vault.
+  const trader = accounts[0];
+  const data = trader ? decodeBase64Strict(trader.dataB64) : new Uint8Array();
+  if (!data) throw new PhoenixWriteError('incompleteRead', 'Invalid Phoenix trader account bytes');
+  const tagged = new Uint8Array(data.length + 1);
+  tagged[0] = trader ? 1 : 0;
+  tagged.set(data, 1);
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', tagged)), x => x.toString(16).padStart(2, '0')).join('');
+  if (!read.accounts.some(a => a.address === keys[0] && a.dataHash === hash && (!trader || a.slot === trader.slot))) {
+    throw new PhoenixWriteError('incompleteRead', 'Phoenix trader differs from the verified receipt');
+  }
+  return positionRead(c, vault, accounts, true);
 }
 
 function chainCarryAprPct(market: ChainPerpMarketRisk): Exact {
@@ -1049,7 +1127,8 @@ export const settlement: PerpsVenue['settlement'] = async (c, _t, executeSig: Si
 };
 
 /** Creates the complete Phoenix `PerpsVenue` adapter (chain-only reads + web-only onboarding + write builders). */
-export function createPhoenixVenue(options: PhoenixOnboardingOptions = {}): PerpsVenue {
+type PhoenixVenue = PerpsVenue & { positionsWithEvidence: typeof positionsWithEvidence };
+export function createPhoenixVenue(options: PhoenixOnboardingOptions = {}): PhoenixVenue {
   const onboarding = createPhoenixOnboarding(options);
   return Object.freeze({
     id: 'phoenix' as const,
@@ -1059,6 +1138,7 @@ export function createPhoenixVenue(options: PhoenixOnboardingOptions = {}): Perp
     markets: marketsFromChain,
     quote,
     positions,
+    positionsWithEvidence,
     buildOpen,
     buildClose,
     buildCollateral,
@@ -1067,5 +1147,5 @@ export function createPhoenixVenue(options: PhoenixOnboardingOptions = {}): Perp
     settlement,
     decode,
     explainError,
-  } satisfies PerpsVenue);
+  } satisfies PhoenixVenue);
 }
