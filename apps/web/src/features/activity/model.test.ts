@@ -183,3 +183,37 @@ test("labels isolate accounts, watch mode, squadron and network and never silent
     assert.equal(store.get(key), invalid);
   }
 });
+
+test("payments use the full verified amount and retain every address for search", () => {
+  const send = proposal("2");
+  const transfer = send.actions.find(a => a.kind === "transfer")!;
+  const first = { ...transfer, amount: "0.000000001" };
+  const second = { ...transfer, to: data.snapshot.members[1]!.key, amount: "4" };
+  const of = (...actions: ProposalView["actions"]) => activityRows([{ ...send, status: "executed", actions }], inputs)[0]!;
+  const pair = of(first, second);
+  assert.equal(pair.title, "Send to 2 addresses");
+  assert.equal(pair.amount, "4.000000001");
+  assert.equal(pair.amountText, "4.000000001 SOL");
+  assert.equal(pair.counterpartyAddress, undefined);
+  assert.equal(pair.counterparty, "2 addresses");
+  const has = (search: string) => applyFilters([pair], { search, vault: "all", kind: "send" }).length > 0;
+  for (const search of [first.to, second.to, first.from, "4.000000001", "4", "Controller", "0.000000001", "#2"]) assert.ok(has(search), search);
+  assert.ok(!has("#4"));
+  assert.ok(!has(second.to.toLowerCase()));
+  const repeated = of(first, first);
+  assert.equal(repeated.repeatedDestination, true);
+  assert.equal(repeated.amountText, "0.000000002 SOL");
+  const fake = { ...second, asset: { mint: second.to, decimals: 6, symbol: "USDC" } };
+  const mixed = of(first, fake);
+  assert.equal(mixed.usd, null);
+  assert.equal(mixed.amountText, null);
+  assert.equal(mixed.counterparty, "2 destinations");
+  const token = of(fake);
+  assert.match(token.counterparty, /^Token account /);
+  assert.doesNotMatch(token.title, /USDC|Controller/);
+  assert.doesNotMatch(token.amountText!, /USDC/);
+  const bad = of(first, { ...second, from: first.to });
+  assert.equal(bad.amount, null);
+  assert.equal(bad.priceAt, null);
+  assert.equal(bad.payments?.length, 2);
+});

@@ -23,7 +23,7 @@ import { DataProviderRoot, useProposals, useSquadron } from "../../data/api/inde
 import { useAddressBook } from "../addressbook/store.ts";
 import { useLabels } from "./useLabels.ts";
 import { download } from "./download.ts";
-import { fileName, toCsv, toJson } from "./export.ts";
+import { fileName, paymentFileName, paymentsCsv, toCsv, toJson } from "./export.ts";
 import { LabelSheet } from "./LabelSheet.tsx";
 import {
   activityRows, applyFilters, contactsOf, groupByDay, KIND_FILTERS, KIND_WORD, executedOf, isKeeper, labelsKey, mintsOf, reclaimable, resolveKind, resolveVault, statusWord, titleOf,
@@ -265,6 +265,17 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
             >
               {searching ? "Close search" : "Search"}
             </button>
+            {shown.some(row => row.payments?.length) ? (
+              <button
+                type="button"
+                className="s15-find os-t-caption"
+                data-testid="s15-export-payments"
+                aria-label="Download payments CSV, one row per transfer in these results"
+                onClick={() => download(paymentFileName(multisig), "text/csv", paymentsCsv(shown))}
+              >
+                Payments CSV
+              </button>
+            ) : null}
             {filtered ? (
               <Button small onClick={resetFilters} testId="s15-clear">
                 {W.showAll}
@@ -274,7 +285,7 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
               <input
                 className="s15-input s15-search os-t-body"
                 data-testid="s15-search"
-                aria-label="Search activity by proposal number, label, token, address or signature"
+                aria-label="Search activity by proposal number, amount, label, token, address or signature"
                 type="search"
                 autoFocus
                 autoComplete="off"

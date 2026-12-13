@@ -239,7 +239,14 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
 .s15-find:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
 .s15-search { flex: 1 1 100%; min-width: 0; }
 .s15-legacy { display: grid; justify-items: start; overflow-wrap: anywhere; gap: var(--spacing-2); padding: var(--spacing-3); background: var(--color-surface-sunken); border-radius: var(--radius-md); }
-.s15-row__amount { font-variant-numeric: tabular-nums; text-align: end; }
+.s15-row__amount {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-inline-size: min(18rem, 49cqi);
+}
+.s15-row__basis { text-wrap: balance; }
 .s15-row__basis { display: block; color: var(--color-text-secondary); }
 .s15-row__vault { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .s15-row__title:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
