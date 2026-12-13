@@ -5,7 +5,8 @@
  * product file has a switch for it.
  */
 import { FIXTURE_MULTISIG, createFixtureData, createFixtureProvider } from "../../../../data/fixture/index.ts";
-import type { DataProvider } from "../../../../data/api/index.ts";
+import type { DataProvider, DataReadContext } from "../../../../data/api/index.ts";
+import { STORAGE_KEY } from "../../../../app/settings.ts";
 import { LiveDataError } from "../../../../data/live/index.ts";
 import { setNotifyClient } from "../../../notifications/client.ts";
 import { createFixtureClient } from "../../../notifications/fixtureClient.ts";
@@ -14,7 +15,7 @@ import type { DataHookName, DataHookParams, DataHookResult, SquadronListItem } f
 /** A second squadron's address (a valid base58 key that is not in the fixture). */
 export const SECOND_MULTISIG = "4Nd1mBQtrMJVYVfKGmTKgSdVSLX5oiGYJs6uHCsLC6dQ";
 
-export type ListCase = "one" | "two" | "empty" | "never" | "error" | "limited" | "switch" | "missing";
+export type ListCase = "one" | "two" | "empty" | "never" | "error" | "limited" | "switch" | "missing" | "partial" | "unavailable";
 
 /** How the Telegram link behaves: normal, a test message that is refused, a status read that never ends or fails. */
 export type NotifyCase = "ok" | "refusesTest" | "never" | "error" | "off" | "refusesUnlink" | "brokenLink" | "lateChannel";
@@ -27,7 +28,7 @@ export interface Scenario {
 declare global {
   interface Window {
     /** Set by a spec to make the next reads fail, to show a refresh that did not work. */
-    __scenario?: { failReads: boolean; oldKey?: boolean; release?: () => void; finishChannel?: () => void };
+    __scenario?: { failReads: boolean; oldKey?: boolean; release?: () => void; finishChannel?: () => void; rosterRecovered?: boolean };
   }
 }
 
@@ -61,10 +62,18 @@ export function createScenarioProvider(scenario: Scenario): DataProvider {
   };
 
   return {
-    async read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: { signal: AbortSignal }): Promise<DataHookResult<N>> {
+    async read<N extends DataHookName>(name: N, params: DataHookParams<N>, context: DataReadContext): Promise<DataHookResult<N>> {
       if (window.__scenario?.failReads) throw new Error("Offline");
       if (scenario.list === "missing") throw new Error("Set a second independent RPC endpoint in Connection settings.");
       if (name === "useSquadrons") {
+        if (scenario.list === "partial" || scenario.list === "unavailable") {
+          if (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}").network === "devnet") return [] as SquadronListItem[] as DataHookResult<N>;
+          if (!window.__scenario?.rosterRecovered) {
+            if (!context.unavailableSquadron || scenario.list === "unavailable") throw new Error("Roster unavailable");
+            context.unavailableSquadron(SECOND_MULTISIG);
+            return [first] as SquadronListItem[] as DataHookResult<N>;
+          }
+        }
         if (scenario.list === "switch" && window.__scenario) {
           const state = window.__scenario;
           if (!state.oldKey) return [second] as SquadronListItem[] as DataHookResult<N>;
