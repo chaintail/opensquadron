@@ -297,3 +297,37 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
 .s15-batches :is(a, summary) { min-height: 44px; align-content: center; cursor: pointer; }
 .s15-batches a { display: flex; flex-wrap: wrap; align-items: center; color: var(--color-you-base); }
 .s15-batches :focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }
+/* The read-only transfer sheet keeps long signatures selectable and amounts exact. */
+.s15-transfers, .s15-transfer-record { min-width: 0; overflow-wrap: anywhere; }
+.s15-transfers :is(h3, h4, p) { margin: 0; }
+.s15-transfers .os-t-caption { color: var(--color-text-secondary); }
+.s15-transfers :is(select, input) { min-width: 0; max-width: 100%; }
+.s15-transfer-key { user-select: all; }
+.s15-transfer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+}
+.s15-transfer-actions .os-btn { min-height: var(--layout-touch-target-ios); flex: 1 1 auto; }
+.s15-transfer-actions .os-btn[aria-pressed="true"] {
+  background: var(--color-surface-sunken);
+  box-shadow: inset 0 0 0 var(--stroke-focus) var(--color-line-strong);
+}
+.s15-transfer-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-2);
+  padding: var(--spacing-3);
+  background: var(--color-surface-sunken);
+  border-radius: var(--radius-md);
+}
+.s15-transfer-link { display: inline-flex; align-items: center; color: inherit; }
+.s15-transfer-earlier summary, .s15-transfer-link {
+  cursor: pointer;
+  min-height: var(--layout-touch-target-ios);
+  text-decoration: underline;
+}
+.s15-transfer-earlier > * + * { margin-top: var(--spacing-2); }
+.s15-transfers :is(h3, a, summary):focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }

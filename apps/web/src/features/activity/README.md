@@ -10,7 +10,7 @@ section and the numeric targets are in the header of `Activity.tsx`; both move t
 
 ## Read path
 
-Everything on the page comes through the hooks of `src/data/api`: `useSquadron`, `useProposals`,
+Proposal rows use the hooks of `src/data/api`, including `useSquadron`, `useProposals`,
 `usePriceHistory` (one read per distinct asset) and `useSettlement` (one per keeper hedge).
 `model.ts` decides every figure from the contract types. Money stays an exact decimal string and
 goes through `@opensquadron/risk`; a figure the data does not carry is a dash on screen and an empty
@@ -21,6 +21,30 @@ execution; the file names the time of that price in `usd_price_at`.
 label, vault, asset, amount, usd, usd_price_at, fill_signature`. `export.test.ts` holds the CSV of
 the fixture squadron to its executed proposals row for row, with a reader that does not share code
 with the writer.
+
+## Vault transfers
+
+Choose **Vault transfers** to inspect one account outside the proposal list. The vault filter
+also applies here. Token accounts load only on request, through `useAccountBalances` for that
+vault. Each option needs its own paired account evidence. Its slot describes that observation
+and cannot establish who held the account at the time of a payment.
+
+Paste one transaction signature or choose **Latest 3**. Both paths verify the configured
+providers' network and request finalized history. [Recent references](https://solana.com/developers/docs/rpc/http/getsignaturesforaddress)
+can include failed calls or unrelated activity. Each one needs its own paired
+[transaction read](https://solana.com/developers/docs/rpc/http/gettransaction). The inspector
+keeps the prior observation separate during refresh and stops after a provider outage or limit.
+
+An amount requires a successful transaction with explicit empty inner history, static keys,
+one signing payer and one direct [SOL transfer](https://docs.rs/solana-system-interface/latest/src/solana_system_interface/instruction.rs.html)
+or [checked token transfer](https://solana.com/developers/docs/tokens/basics/transfer-tokens).
+The checked token mint, precision and program must match the selected account. An instruction
+amount cannot establish net proceeds or fees. A vault transfer executed through an inner
+instruction, including via a Squads proposal, stays unclassified.
+
+Pasted signatures go only in POST bodies to the configured pair. Their explorer link opens
+the selected account. Recent references link to individual transactions after the paired read.
+Closing clears this view. It has no signing controls, automatic history scans or exports.
 
 ## Signing path (rent reclaim)
 
