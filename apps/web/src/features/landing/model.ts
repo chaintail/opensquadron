@@ -1,8 +1,14 @@
 import type { Address, SquadronListItem, SquadronOverview } from "@opensquadron/contracts";
 import { isAddress } from "../../app/address.ts";
+import type { Network } from "../../app/settings.ts";
 import { comparePriceExpiry } from "../../data/market/prices.ts";
 import { roster } from "../squadrons/book.ts";
 import type { Book } from "../squadrons/book.ts";
+
+/** The public Mainnet preview must never follow the viewer into Devnet. */
+export function featuredAddress(address: string | undefined, network: Network) {
+  return network === "mainnet-beta" && address && isAddress(address) ? address : undefined;
+}
 
 export interface HomeTarget {
   multisig: Address;

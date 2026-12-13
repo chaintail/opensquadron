@@ -1,8 +1,10 @@
 /** Run with the connect/e2e config and the same isolated development provider as the switcher. */
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { expectReadable } from "../../../../e2e/support/readability.ts";
 import { createFixtureData, FIXTURE_MULTISIG, FIXTURE_OBSERVED_AT } from "../../../data/fixture/index.ts";
 import { go, open, shot, smallTargets } from "../../connect/e2e/harness/open.ts";
+import { SECOND_MULTISIG } from "../../connect/e2e/harness/scenarios.ts";
 import { BOOK_KEY, addSquadron, emptyBook, openSquadron, renameSquadron, serializeBook } from "../../squadrons/book.ts";
 
 test.beforeEach(async ({ page }) => {
@@ -103,6 +105,64 @@ test("saved squadron and switcher work without waiting for discovery", async ({ 
   await enter(page, "overview", `/s/${FIXTURE_MULTISIG}`, "s05");
   await go(page, "/");
   await enter(page, "switch", "/squadrons", "s03");
+});
+
+test("partial discovery retains the public overview and links the other address without saving it", async ({ page, isMobile }) => {
+  await open(page, "/", { scenario: { list: "partial" } });
+  await expect(page.getByTestId("landing-overview")).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}`);
+  await expect(page.getByTestId("landing-nav")).toHaveAttribute("aria-label", "$16,587.43");
+  await expect(page.getByTestId("landing-error")).toHaveCount(0);
+  const issue = page.getByTestId("landing-unavailable");
+  await expect(issue).toContainText(SECOND_MULTISIG);
+  await expect(issue).not.toContainText(/Reserve Crew|approvals?|pending|\$|Healthy/i);
+  for (const width of isMobile ? [390, 320] : [1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expectReadable(issue);
+    }
+  }
+  const direct = issue.getByRole("link", { name: /Read directly/ });
+  await direct.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(`/s/${SECOND_MULTISIG}`);
+  await expect(page.getByTestId("s05")).toBeVisible();
+  expect(await page.evaluate(key => localStorage.getItem(key), BOOK_KEY)).toBeNull();
+});
+
+test("retry from Home restores a watched key’s full list without changing the open treasury", async ({ page }) => {
+  await open(page, "/connect", { scenario: { list: "partial" } });
+  await page.getByTestId("s01-watch").click();
+  await page.getByTestId("s01-watch-input").fill(FIXTURE_MULTISIG);
+  await page.getByTestId("s01-watch-open").click();
+  await expect(page.getByTestId("s01-unavailable")).toBeVisible();
+  await go(page, "/");
+  const issue = page.getByTestId("landing-unavailable");
+  await expect(page.getByRole("heading", { name: /Halyard Treasury/ })).toBeVisible();
+  await expect(issue).toContainText(SECOND_MULTISIG);
+  await page.evaluate(() => { window.__scenario!.rosterRecovered = true; });
+  await issue.getByRole("button", { name: "Retry list" }).click();
+  await expect(issue).toHaveCount(0);
+  await expect(page.getByTestId("landing-overview")).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}`);
+  await enter(page, "switch", "/squadrons", "s03");
+  await expect(page.getByTestId(`s03-row-${SECOND_MULTISIG}`)).toContainText("Reserve Crew");
+});
+
+test("Home clears the last network’s preview and unavailable addresses on a switch", async ({ page }) => {
+  await open(page, "/", { scenario: { list: "partial" } });
+  await expect(page.getByTestId("landing-unavailable")).toContainText(SECOND_MULTISIG);
+  await go(page, "/settings");
+  await page.getByTestId("s02-network").click();
+  await page.getByRole("combobox", { name: "Network" }).selectOption("devnet");
+  await page.getByRole("button", { name: "Save connection" }).click();
+  await expect(page.getByTestId("s02-network")).toContainText("Devnet");
+  await go(page, "/");
+  const landing = page.getByTestId("landing");
+  await expect(landing).toBeVisible();
+  await expect(landing).not.toContainText("Looking for squadrons");
+  await expect(landing).not.toContainText("Halyard Treasury");
+  await expect(landing).not.toContainText(SECOND_MULTISIG);
+  for (const id of ["landing-unavailable", "landing-hero", "landing-open-live"]) await expect(page.getByTestId(id)).toHaveCount(0);
 });
 
 test("loading and unavailable discovery leave setup usable", async ({ page }) => {

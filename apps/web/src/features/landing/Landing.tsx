@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import type { SquadronOverview } from "@opensquadron/contracts";
 import { Button, Glyph, MoneyDisplay, SourceChip, ToneTag, clock } from "@opensquadron/ui-web";
-import { Link, ReadErrorText, isAddress, readWait, shortAddress, useIdentity, useStickyParams } from "../../app/index.ts";
-import { useOverview, useSquadrons } from "../../data/api/index.ts";
+import { Link, ReadErrorText, readWait, shortAddress, useIdentity, useStickyParams } from "../../app/index.ts";
+import { useAvailableSquadrons, useOverview } from "../../data/api/index.ts";
 import { PRICE_FRESH_MS } from "../../data/market/prices.ts";
 import { SavedCreation } from "../squadrons/SavedCreation.tsx";
+import { UnavailableSquadrons } from "../squadrons/UnavailableSquadrons.tsx";
 import { useBook } from "../squadrons/useBook.ts";
 import { readLinks } from "./links.ts";
-import { homeTarget, treasuryFacts } from "./model.ts";
+import { featuredAddress, homeTarget, treasuryFacts } from "./model.ts";
 import type { HomeTarget } from "./model.ts";
 import "./landing.css";
 
@@ -16,7 +17,6 @@ const links = readLinks({
   VITE_REPO_URL: import.meta.env.VITE_REPO_URL,
   VITE_APK_URL: import.meta.env.VITE_APK_URL,
 });
-const configured = links.squadron && isAddress(links.squadron) ? links.squadron : undefined;
 
 /** Three keys converging on a shared vault. Decorative, never an approval status. */
 function VaultArt() {
@@ -189,13 +189,17 @@ function Treasury({ target }: { target: HomeTarget }) {
 
 export function Landing() {
   const { identity } = useIdentity();
-  const { book } = useBook();
+  const { book, network } = useBook();
   const { multisig } = useStickyParams();
+  const featured = featuredAddress(links.squadron, network);
   // The overview can load directly from a saved address, even if key discovery is offline.
-  const discover = !book.added.some((key) => !book.archived.includes(key)) && (!configured || identity.mode !== "none");
-  const list = useSquadrons({}, { enabled: discover });
+  const discover = !book.added.some((key) => !book.archived.includes(key)) && (!featured || identity.mode !== "none");
+  const list = useAvailableSquadrons({ enabled: discover });
   const failure = readWait(list);
-  const target = homeTarget(book, list.data ?? [], multisig, configured, identity.mode !== "none");
+  const available = discover && !failure.failed;
+  const missing = available ? list.unavailable.filter(key => !book.archived.includes(key)) : [];
+  const configured = featured && !missing.includes(featured) ? featured : undefined;
+  const target = homeTarget(book, available ? list.data ?? [] : [], multisig, configured, identity.mode !== "none");
   const returning = target !== undefined && target.kind !== "featured";
   const treasury = target ? <Treasury key={target.multisig} target={target} /> : null;
   return (
@@ -208,6 +212,7 @@ export function Landing() {
         <p role="status" className="os-t-body-small os-muted">Looking for squadrons…</p>
       ) : null}
       {!returning ? treasury : null}
+      <UnavailableSquadrons query={list} addresses={missing} names={book.names} testId="landing-unavailable" />
       <nav className="lp-links os-t-body-small" aria-label="Resources" data-testid="landing-links">
         {configured && configured !== target?.multisig && !book.archived.includes(configured) ? (
           <Link to={`/s/${configured}`} data-testid="landing-open-live">Featured squadron <Glyph name="right" /></Link>

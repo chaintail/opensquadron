@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { createFixtureData, FIXTURE_MULTISIG } from "../../data/fixture/index.ts";
 import { addSquadron, archiveSquadron, emptyBook, openSquadron, renameSquadron, seedBook } from "../squadrons/book.ts";
 import { httpsUrl, readLinks } from "./links.ts";
-import { homeTarget, treasuryFacts } from "./model.ts";
+import { featuredAddress, homeTarget, treasuryFacts } from "./model.ts";
 
 const fixture = createFixtureData();
 const other = fixture.snapshot.vaults[0]!.address;
@@ -33,6 +33,12 @@ test("a first visit needs no data, proof address or wallet", () => {
   assert.equal(homeTarget(emptyBook(), [], undefined, undefined, false), undefined);
   assert.equal(homeTarget(emptyBook(), [], other, "invalid", false), undefined);
   assert.equal(homeTarget(emptyBook(), [], undefined, undefined, true), undefined);
+});
+
+test("a configured public preview stays on Mainnet", () => {
+  assert.equal(featuredAddress(FIXTURE_MULTISIG, "mainnet-beta"), FIXTURE_MULTISIG);
+  assert.equal(featuredAddress("invalid", "mainnet-beta"), undefined);
+  assert.equal(featuredAddress(FIXTURE_MULTISIG, "devnet"), undefined);
 });
 
 test("a public preview is separate from discovery with a key", () => {
