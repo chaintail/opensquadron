@@ -9,7 +9,7 @@ import {
   useOpenIdentity, useParams, usePushedScreen, useSettings,
 } from "../../app/index.ts";
 import { useChain } from "../send/chain.ts";
-import { networkFee, PROPOSAL_RENT } from "../send/model.ts";
+import { networkFee } from "../send/model.ts";
 import { forgetSubmission, readSubmission, recoveryProblem } from "../send/pending.ts";
 import { Actions, FullKey, VaultChanges } from "./Details.tsx";
 import { ImportSheet } from "./ImportSheet.tsx";
@@ -163,7 +163,7 @@ function ImportForm({ multisig, network, requested, request }: {
     const tooLong = value.length > MAX_PASTE_CHARS;
     // No maxLength. Silently truncating a paste could leave a different, valid transaction.
     setText(tooLong ? "" : value);
-    setNotice(tooLong ? "Transaction too long. Paste one transfer of up to 1,232 bytes." : "");
+    setNotice(tooLong ? "Transaction too long. Paste one transaction of up to 1,232 bytes." : "");
   }
 
   async function read(selected?: File) {
@@ -314,6 +314,7 @@ function ImportForm({ multisig, network, requested, request }: {
         </div>
         <Button small onClick={() => { setDeclined(true); request.onReject(); }} testId="s14-decline">Decline</Button>
         <FullKey label={`Vault ${request.vaultIndex}`} address={request.vaultAddress} />
+        <p className="os-t-caption">Your wallet signs only the proposal. The site gets its status and number. Approval and execution are separate.</p>
       </section>}
       {differentVault && <div role="alert" className="im-note im-note--stop" data-testid="s14-app-vault-changed">
         The connected vault doesn’t match the site request. Decline and reconnect the site.
@@ -382,7 +383,7 @@ function ImportForm({ multisig, network, requested, request }: {
                   <Button small disabled={!reading && !notice && !text} onClick={() => { update(""); textarea.current?.focus(); }} testId="s14-clear">{WORDS.clear}</Button>
                 </div>
               </div>
-              <p className="os-t-caption im-aside" id={`${textId}-help`}>Base58, base64 or binary file · 1,232 bytes max. Decoded on this device.</p>
+              <p className="os-t-caption im-aside" id={`${textId}-help`}>One transaction · Base58, base64 or binary · 1,232 bytes max. Decoded on this device.</p>
               {notice && <p className="im-msg os-t-caption" role="alert" data-testid="s14-input-error">{notice}</p>}
             </div>
           </>}
@@ -399,7 +400,7 @@ function ImportForm({ multisig, network, requested, request }: {
           </div>}
           {analysis && pasted.kind === "ok" && <div className="im-does" aria-live="polite" data-testid="s14-does">
             <h2 className="os-t-label im-label">{WORDS.whatItDoes}</h2>
-            <Actions analysis={analysis} planned={done?.planned} signatures={pasted.signatures} />
+            <Actions analysis={analysis} planned={done?.planned} check={check} tooLarge={size === null} signatures={pasted.signatures} />
             {(analysis.restriction || (check && !confirmed)) && <p className="im-aside os-t-caption" data-testid="s14-unmeasured">{WORDS.unmeasured}</p>}
             {check && !confirmed && <div className="im-note im-note--stop" role="alert" data-testid="s14-simfailed">
               <p className="os-t-label">{STATES.simulationFailed}</p>
@@ -414,11 +415,11 @@ function ImportForm({ multisig, network, requested, request }: {
           <dl className="im-rows">
             <div className="im-row" data-testid="s14-preview-fee">
               <dt className="os-t-body">{WORDS.fee}</dt>
-              <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : `${networkFee(done?.priorityFee)}${NBSP}SOL`}</dd>
+              <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : done?.proposalRent ? `${networkFee(done.priorityFee)}${NBSP}SOL` : "—"}</dd>
             </div>
             <div className="im-row" data-testid="s14-preview-rent">
-              <dt className="os-t-body">{WORDS.rent}<span className="os-t-caption im-note-line">{WORDS.rentNote}</span></dt>
-              <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : `≈${NBSP}${PROPOSAL_RENT}${NBSP}SOL`}</dd>
+              <dt className="os-t-body">{WORDS.rent}{done?.proposalRent && <span className="os-t-caption im-note-line">{WORDS.rentNote}</span>}</dt>
+              <dd className="os-t-body" data-numeric="">{loading ? <Skel /> : done?.proposalRent ? `${done.proposalRent}${NBSP}SOL` : "—"}</dd>
             </div>
             <div className="im-row" data-testid="s14-preview-pasted">
               <dt className="os-t-body">{request ? "Requested transaction" : WORDS.pasted}</dt>
@@ -447,7 +448,7 @@ function ImportForm({ multisig, network, requested, request }: {
               </div>
             ) : (
               <div className="im-split">
-                <Button tone="primary" wide disabled={!ready} onClick={() => begin(false)} testId="s14-create">{WORDS.create}</Button>
+                <Button tone="primary" wide disabled={!ready} onClick={() => begin(false)} testId="s14-create">{WORDS.review}</Button>
                 {canApprove && <div className="im-menuwrap">
                   <button type="button" ref={menu} className="os-btn os-btn--primary im-chevron" disabled={!ready}
                     aria-label={STATES.moreOptions} aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => setMenuOpen((o) => !o)}

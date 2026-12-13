@@ -8,7 +8,7 @@ import { sum } from "@opensquadron/risk";
 import { TREASURER as creator, RECIPIENT as first } from "./check/constants.ts";
 import { createBank } from "./dev/bank.ts";
 import {
-  accountRent, carriedTransfer, carriedTransfers, planTransfer, plannedFor, prepareCreate, recheckForWallet, SendStop, simulatePlanned,
+  accountRent, carriedTransfer, carriedTransfers, planTransfer, plannedFor, prepareCreate, proposalDeposit, recheckForWallet, SendStop, simulatePlanned,
 } from "./engine.ts";
 import type { TransferInput } from "./engine.ts";
 import { blank, chosen, evaluate } from "./payments.ts";
@@ -155,6 +155,33 @@ test("tampering with a simulated instruction, a delivery, an owner or the checke
   const data = read(associatedTokenAddress(second, mint))!.data;
   data[32] = data[32]! ^ 1;
   await assert.rejects(verify(), SendStop);
+  assert.equal(sent.length, 0);
+});
+
+test("the shared proposal rent check needs both fresh Squads accounts at the reviewed address", async () => {
+  const { rpc, input, sent } = scenario();
+  const plan = await planTransfer(rpc, input);
+  const { read } = plan;
+  const made = await prepareCreate(rpc, input, plan, false);
+  assert.ok(made.ok);
+  const { multisig } = input;
+  const verify = (client: Rpc) => proposalDeposit(client, { multisig }, { read }, made.value.prepared);
+  assert.equal(await verify(rpc), made.value.proposalRent);
+  type Result = Awaited<ReturnType<Rpc["simulate"]>>;
+  for (const change of [
+    (result: Result) => { result.accounts!.reverse(); },
+    (result: Result) => { result.accounts![1]!.owner = creator; },
+    (result: Result) => { result.accounts![0]!.slot--; },
+    (result: Result) => { result.accounts![1]!.executable = true; },
+    (result: Result) => { result.accounts![1]!.lamports = "0"; },
+    (result: Result) => { result.accounts!.pop(); },
+  ]) {
+    await assert.rejects(verify({ ...rpc, simulate: async (tx, options) => {
+      const result = await rpc.simulate(tx, options);
+      change(result);
+      return result;
+    } }), SendStop);
+  }
   assert.equal(sent.length, 0);
 });
 

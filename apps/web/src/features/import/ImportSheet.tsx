@@ -9,8 +9,8 @@ import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { forgetSubmission, readSubmission, RECEIPT_REQUIRED, reserveSubmission } from "../send/pending.ts";
 import { isEndpointMismatch, toTransaction, verifiedReply } from "../send/engine.ts";
-import type { DeviceRpc, Prepared } from "../send/engine.ts";
-import { networkFee, PROPOSAL_RENT } from "../send/model.ts";
+import type { DeviceRpc, PreparedTransfer as Prepared } from "../send/engine.ts";
+import { networkFee } from "../send/model.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { Actions, FullKey, VaultChanges } from "./Details.tsx";
 import { broadcastPreparedImport, ImportStop, prepareImport, recheckImport } from "./plan.ts";
@@ -243,13 +243,13 @@ export function ImportSheet(props: {
         <p className="os-t-body">{alsoApprove ? "Create this proposal and cast your approval." : "Create this proposal for member review."} Execution is a separate step.</p>
         <FullKey label="Squadron" address={input.multisig} />
         <FullKey label={`Vault ${input.vaultIndex}`} address={planned.analysis.vault} />
-        <Actions analysis={planned.analysis} planned={planned} signatures={signatures} />
+        <Actions analysis={planned.analysis} planned={planned} check={check} signatures={signatures} />
         <VaultChanges planned={planned} check={check} />
         <dl className="im-kv os-t-caption">
           <dt>{WORDS.fee}</dt><dd>{networkFee(value.checked.computeBudget.priorityFeeLamports)}{NBSP}SOL</dd>
-          <dt>{WORDS.rent}</dt><dd>≈{NBSP}{PROPOSAL_RENT}{NBSP}SOL</dd>
+          <dt>{WORDS.rent} (simulated)</dt><dd>{value.proposalRent}{NBSP}SOL</dd>
         </dl>
-        <FullKey label={`Signed and paid by ${walletName}`} address={input.creator} />
+        <FullKey label={`Proposal signer and fee payer · ${walletName}`} address={input.creator} />
       </>}
       {phase.at === "ready" && <HoldCreate label={holdLabel} accessible={holdLabel} onConfirm={() => void sign(phase.value)} waitForSheet testId="s14-hold" />}
       {phase.at === "checking" && <div className="os-block" role="status" data-testid="s14-rechecking">Rechecking accounts and simulation…</div>}

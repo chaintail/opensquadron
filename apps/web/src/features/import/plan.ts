@@ -2,22 +2,23 @@
 import { TransactionMessage } from "@solana/web3.js";
 import type { VersionedMessage } from "@solana/web3.js";
 import { verifiedReadPreimage } from "@opensquadron/contracts";
-import type { Address, DecodedAction, InnerPlan, Ix, RiskFlag, Rpc, SignIntent, SimulationCheck, SquadronSnapshot, VerifiedRead } from "@opensquadron/contracts";
+import type { AccountInfo, Address, DecodedAction, InnerPlan, Ix, RiskFlag, Rpc, SignIntent, SimulationCheck, SquadronSnapshot, VerifiedRead } from "@opensquadron/contracts";
 import { decodeInstructions, decodeStoredMessage, decompileStoredMessage, EndpointMismatchError, simulateInnerAsVault } from "@opensquadron/decode";
 import { createSquadsWriteBuilders, squadronSnapshot } from "@opensquadron/squads";
 import { encodeVaultMessage, PACKET_DATA_SIZE, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import type { TxRefusal } from "@opensquadron/txcheck";
 import { broadcastTransaction } from "../../data/live/broadcast.ts";
 import type { BroadcasterConfig, BroadcastPairClients, BroadcastResult } from "../../data/live/broadcast.ts";
-import { compactMessage } from "../send/engine.ts";
-import type { DeviceRpc, Prepared } from "../send/engine.ts";
+import { compactMessage, proposalDeposit, SendStop } from "../send/engine.ts";
+import type { DeviceRpc, Prepared, PreparedTransfer } from "../send/engine.ts";
 
 import { compare } from "@opensquadron/risk";
 import { checkEndpointPair, forgetSharedReads } from "@opensquadron/solana";
 import { VAULT_RESERVE_LAMPORTS } from "../send/model.ts";
 import { readWire } from "./parse.ts";
-import { fromB64, inspectTransfer, restrictionFor, sameInstructions, SYSTEM } from "./review.ts";
+import { accountOwner, fromB64, inspectTransfer, restrictionFor, sameInstructions, SYSTEM, systemDestination } from "./review.ts";
 import type { Recipient } from "./review.ts";
+import { creationAccounts, nativeEffectsMatch } from "./payments.ts";
 
 export { EndpointMismatchError, PACKET_DATA_SIZE };
 
@@ -217,20 +218,55 @@ async function requireCurrent(rpc: Rpc, input: ImportInput, planned: PlannedImpo
 
 export async function simulateImport(rpc: Rpc, planned: PlannedImport, feePayer: Address): Promise<SimulationCheck> {
   if (planned.input.creator !== feePayer) changed();
-  const creates = planned.recipients.some((dest) => dest.createsAccount);
-  const { vault, message, actions } = planned.analysis;
-  const check = await simulateInnerAsVault(rpc, {
-    vault, feePayer, message, encoding: "compact", actions: actions.filter((action) => action.kind === "transfer"),
-    balances: creates ? [{ account: vault, asset: { mint: "SOL", decimals: 9 } }] : [],
+  const created = creationAccounts(planned.recipients);
+  const { vault, message, actions, instructions } = planned.analysis;
+  const payments = actions.filter(action => action.kind === "transfer");
+  const targets = new Set([vault, ...created]);
+  for (const payment of payments) if (payment.asset.mint === "SOL") targets.add(payment.to);
+
+  // Keep the post-simulation bytes from the very same call that yields the balance
+  // deltas. A matching token credit alone cannot tell us who would own the account.
+  const post = new Map<Address, AccountInfo>();
+  const measured: Rpc = {
+    ...rpc,
+    getLatestBlockhash: rpc.getLatestBlockhash.bind(rpc),
+    readVerified: rpc.readVerified.bind(rpc),
+    async simulate(tx, options) {
+      const result = await rpc.simulate(tx, options);
+      for (const item of result.accounts ?? []) if (item) post.set(item.address, item);
+      return result;
+    },
+  };
+  const check = await simulateInnerAsVault(measured, {
+    vault, feePayer, message, encoding: "compact",
+    // A native transfer and ATA rent share the same SOL source. Measure all native
+    // balances together and require the exact per-address equation below.
+    actions: created.length ? payments.filter(p => p.asset.mint !== "SOL") : payments,
+    balances: created.length ? [...targets].map(account => ({ account, asset: { mint: "SOL", decimals: 9 } })) : [],
     read: planned.read,
   });
-  if (check.verdict === "confirmed") {
-    const sol = check.diffs.find((d) => d.account === vault && d.asset.mint === "SOL");
-    if (sol && compare(sol.after, VAULT_RESERVE_LAMPORTS) < 0)
-      return { ...check, verdict: "unconfirmed", reason: "insufficientFunds" };
-    if (creates && (!sol || compare(sol.before, sol.after) <= 0)) return { ...check, verdict: "contradicted" };
+  if (check.verdict !== "confirmed") return check;
+  const contradicted = (): SimulationCheck => ({ ...check, verdict: "contradicted" });
+  const sol = check.diffs.find(d => d.account === vault && d.asset.mint === "SOL");
+  if (sol && compare(sol.after, VAULT_RESERVE_LAMPORTS) < 0)
+    return { ...check, verdict: "unconfirmed", reason: "insufficientFunds" };
+  if (created.length && !nativeEffectsMatch(check, vault, payments, created)) return contradicted();
+  let index = 0;
+  for (const [i, action] of actions.entries()) {
+    if (action.kind !== "transfer") continue;
+    const dest = planned.recipients[index++];
+    const recipient = post.get(action.to);
+    if (!dest || dest.account !== action.to || !recipient) return contradicted();
+    if (action.asset.mint === "SOL") {
+      if (!systemDestination(recipient) || dest.owner !== action.to) return contradicted();
+    } else {
+      const source = post.get(action.from);
+      const program = instructions[i]!.programId;
+      if (!source || accountOwner(source, program, action.asset.mint) !== vault ||
+          accountOwner(recipient, program, action.asset.mint) !== dest.owner) return contradicted();
+    }
   }
-  return check;
+  return index === planned.recipients.length ? check : contradicted();
 }
 
 function intentFor(input: ImportInput, planned: PlannedImport, alsoApprove: boolean): SignIntent {
@@ -242,7 +278,7 @@ function intentFor(input: ImportInput, planned: PlannedImport, alsoApprove: bool
   };
 }
 
-export type PrepareResult = { ok: true; value: Prepared } | { ok: false; refusal: TxRefusal } | { ok: false; stop: ImportStop };
+export type PrepareResult = { ok: true; value: PreparedTransfer } | { ok: false; refusal: TxRefusal } | { ok: false; stop: ImportStop };
 
 /**
  * Builds the proposal transaction and checks it against the intent made from what the screen
@@ -267,26 +303,36 @@ export async function prepareImport(rpc: Rpc, input: ImportInput, planned: Plann
   const value = { prepared, checked: result.tx, intent };
   if (wireSize(value) > PACKET_DATA_SIZE) return { ok: false, stop: new ImportStop("tooLarge", "This does not fit one transaction.") };
   if (!carriedActions(value, current)) changed();
-  return { ok: true, value };
+  const proposalRent = await proposalDeposit(rpc, input, current, prepared).catch(rentError);
+  return { ok: true, value: { ...value, proposalRent, wireHash: sha256Hex(value.checked.bytes) } };
+}
+
+function rentError(error: unknown): never {
+  if (error instanceof SendStop) throw new ImportStop("changed", error.message);
+  throw error;
 }
 
 /** The hold can outlive the proposal, account state or simulation. Verify everything again before the wallet. */
 export async function recheckImport(
   rpc: Rpc, input: ImportInput, planned: PlannedImport, alsoApprove: boolean,
-  reviewed: SimulationCheck, value: Prepared, broadcast?: BroadcastPairClients,
+  reviewed: SimulationCheck, value: PreparedTransfer, broadcast?: BroadcastPairClients,
 ): Promise<void> {
-  if (reviewed.scope !== "innerAsVault" || reviewed.verdict !== "confirmed") changed("Simulate as the vault again.");
+  if (reviewed.scope !== "innerAsVault" || reviewed.verdict !== "confirmed" ||
+      sha256Hex(value.checked.bytes) !== value.wireHash || b64(value.checked.bytes) !== value.prepared.txB64)
+    changed("Simulate as the vault again.");
   forgetSharedReads();
   const latest = await simulateImport(rpc, planned, input.creator);
   if (latest.scope !== "innerAsVault" || latest.verdict !== "confirmed" || JSON.stringify(latest.diffs) !== JSON.stringify(reviewed.diffs))
     changed("The simulation changed or could not be verified. Review again.");
+  if (await proposalDeposit(rpc, input, planned, value.prepared).catch(rentError) !== value.proposalRent)
+    changed("The proposal rent changed. Review the payments again.");
   if (broadcast && (await broadcast.checkBlockhashExpiry(value.prepared.lastValidBlockHeight)).state !== "valid")
     changed("The proposal may have expired. Review again for a new blockhash.");
   const current = await requireCurrent(rpc, input, planned, alsoApprove);
   const intent = intentFor(input, current, alsoApprove);
   const verified = verifyPrepared(value.prepared, input.creator, intent);
   if (!verified.ok || JSON.stringify(value.intent) !== JSON.stringify(intent) ||
-      sha256Hex(verified.tx.bytes) !== sha256Hex(value.checked.bytes) ||
+      sha256Hex(verified.tx.bytes) !== value.wireHash ||
       !carriedActions({ ...value, checked: verified.tx }, current)) changed();
 }
 

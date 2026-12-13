@@ -56,7 +56,7 @@ export function checkRequest(request: AppRequest, network: string): RequestCheck
   const pasted = typeof transaction === "string" ? readPasted(transaction) : null;
   if (pasted?.kind !== "ok" || pasted.envelope !== "transaction" || pasted.format !== "base64" ||
       btoa(String.fromCharCode(...pasted.bytes)) !== transaction)
-    return { ok: false, message: "Ask the site for a complete unsigned transaction in canonical base64." };
+    return { ok: false, message: "Ask the site for one complete unsigned transaction in canonical base64. It can contain several payments." };
   if (pasted.signatures !== 0) return { ok: false, message: "This request already contains a signature. Ask for an unsigned transaction." };
   if (pasted.message.staticAccountKeys[0]?.toBase58() !== vaultAddress)
     return { ok: false, message: "The requesting site must use this vault as the transaction fee payer." };

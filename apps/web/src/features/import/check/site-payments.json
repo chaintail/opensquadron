@@ -1,0 +1,43 @@
+{
+  "purpose": "Local unsigned program test. Each wire value is a separate encoding of the same single request.",
+  "multisig": "2G8of7MVKUrFsMTFS1vJjzk4DfmcPmyxMqj2h5inTJ25",
+  "createKey": "4LJfXPQHiY2koXGY7MnNuBup1czAkFAcy15uQQooD18f",
+  "vaultIndex": 0,
+  "vault": "12K4CbNMXzBdVAFCYdfCJFJjnx67XCq9oDdWcRx2UDYY",
+  "mint": "SOL",
+  "decimals": 9,
+  "payments": [
+    {
+      "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "raw": "123456789",
+      "amount": "0.123456789"
+    },
+    {
+      "recipient": "23EQtusmKFptZsjmRE8U2SW68zuu8PkHDBCdfMBirVNy",
+      "raw": "200000001",
+      "amount": "0.200000001"
+    },
+    {
+      "recipient": "969M1eW7A2cCtiF16vihQ8fw3vniFJ3yzB4pCTozxnzw",
+      "raw": "300000007",
+      "amount": "0.300000007"
+    },
+    {
+      "recipient": "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+      "raw": "123456789",
+      "amount": "0.123456789"
+    }
+  ],
+  "totalRaw": "746913586",
+  "total": "0.746913586",
+  "legacy": {
+    "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAEFAFX+8Fwzwz2NBzs8HqgeWEmjIUp2Fy13rGGi1iGBo/1nUgVcILPp2HRmVt33OFVQf4erbYdSPkx2p/o2CWqZ6w9uA3Yyp2BVS2uQYyIybhwtlNg0gsedaDTT55cxd3xieC7Vz61qPCPijR4s6+VbCaHUhyXh7FOWtoWxIXWDyVwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmBAQCAAEMAgAAABXNWwcAAAAABAIAAgwCAAAAAcLrCwAAAAAEAgADDAIAAAAHo+ERAAAAAAQCAAEMAgAAABXNWwcAAAAA",
+    "transactionSha256": "60f3f05b1e1fc216aaa56b67bbc067ad3ed7a78305bae02a55a270c4abf3f518",
+    "compactSha256": "b076e043956e93f6d3e4a9a47f8bad4ab7e63c592fa9acc36ba396057d4f7a83"
+  },
+  "v0": {
+    "transaction": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQABBQBV/vBcM8M9jQc7PB6oHlhJoyFKdhctd6xhotYhgaP9Z1IFXCCz6dh0Zlbd9zhVUH+Hq22HUj5Mdqf6NglqmesPbgN2MqdgVUtrkGMiMm4cLZTYNILHnWg00+eXMXd8Yngu1c+tajwj4o0eLOvlWwmh1Icl4exTlraFsSF1g8lcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHCAkKCwwNDg8QERITFBUWFxgZGhscHR4fICEiIyQlJgQEAgABDAIAAAAVzVsHAAAAAAQCAAIMAgAAAAHC6wsAAAAABAIAAwwCAAAAB6PhEQAAAAAEAgABDAIAAAAVzVsHAAAAAAA=",
+    "transactionSha256": "e1e5ffe9e30a8e748a5dc7db6618a4163ff22dd36b3b20a990dca43616edcabf",
+    "compactSha256": "b076e043956e93f6d3e4a9a47f8bad4ab7e63c592fa9acc36ba396057d4f7a83"
+  }
+}
