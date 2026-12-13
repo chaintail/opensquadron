@@ -33,6 +33,7 @@ async function boot(
   scenario: Scenario = {},
   wallet: "wallet" | "signAndSendOnly" | "watch" | "none" = "wallet",
   time?: number,
+  delayMs?: number,
 ) {
   await page.context().route("**/*", (r) => (new URL(r.request().url()).hostname === "127.0.0.1" ? r.continue() : r.abort()));
   await page.clock.install({ time });
@@ -45,6 +46,7 @@ async function boot(
     await attachTestEd25519Wallet(page, kp, {
       name: "Test wallet",
       signTransaction: wallet === "wallet",
+      ...(delayMs === undefined ? {} : { delayMs }),
     });
   }
   if (wallet === "watch") await page.addInitScript((k) => window.localStorage.setItem("opensquadron.watch.v1", k), CONTROLLER);
@@ -568,4 +570,35 @@ test("phone review expands every action above a stable hold and preserves the re
   await expand.tap();
   await checkReview();
   expect(await signed(page)).toBe(0);
+});
+
+test("lifting a real touch after the wallet opens does not tap Back or invalidate a signature", async ({ page }, info) => {
+  if (info.project.name !== "phone") return;
+  await boot(page, {}, "wallet", undefined, 6_000);
+  await visit(page, `/s/${RECORDED}/proposals/6/sign/approve`);
+  const button = page.getByTestId("s11-hold");
+  await expect(button).toBeEnabled({ timeout: 20_000 });
+  await expect(page.getByTestId("s11-expand")).toBeVisible();
+  await page.evaluate(() => {
+    document.addEventListener("click", event => {
+      const el = event.target as Element;
+      document.documentElement.dataset.lastTap = el.closest("button")?.dataset.testid ?? el.tagName;
+    }, { capture: true, once: true });
+  });
+  const session = await page.context().newCDPSession(page);
+  const rect = (await button.boundingBox())!;
+  const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+  await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  try {
+    await expect(page.getByTestId("s11-wallet")).toBeVisible();
+  } finally {
+    await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await session.detach();
+  }
+  await page.clock.runFor(450);
+  expect(await page.evaluate(() => document.documentElement.dataset.lastTap)).not.toBe("s11-back");
+  await expect(page.getByTestId("s11-wallet")).toBeVisible({ timeout: 500 });
+  await page.clock.runFor(6_000);
+  await expect(page.getByTestId("s11-result")).toContainText("Approved", { timeout: 15_000 });
+  expect(await signed(page)).toBe(1);
 });
