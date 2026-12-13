@@ -12,6 +12,9 @@ import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Button, IconButton, KitStyles, NBSP, shortKey } from "@opensquadron/ui-web";
 import { Glyph } from "@opensquadron/ui-web";
 import { useProposals, useSquadron } from "../../data/api/index.ts";
+import { useAgentRoles } from "../../data/live/useAgentRoles.ts";
+import { useGrantReview } from "./GrantReview.tsx";
+import { authorityKeys } from "../../data/live/agentAuthority.ts";
 import { navigate, ReadErrorText, readWait, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { ErrorRow, oldRead, useNow } from "../members/shared.tsx";
 import { W } from "../members/words.ts";
@@ -44,11 +47,12 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
   const squadron = useSquadron({ multisig });
   const proposals = useProposals({ multisig });
   const now = Math.max(useNow(5_000), Date.now());
-  const hook = squadron.data?.multisig === multisig ? squadron.data : undefined;
+  const roles = useAgentRoles(multisig, squadron.data);
+  const hook = roles.snapshot;
 
   const known = useMemo<Known>(
-    () => ({ agentKeys: hook?.members.filter((m) => m.kind === "agent").map((m) => m.key) ?? [], vaultIndexes: hook?.vaults.map((v) => v.index) ?? [0] }),
-    [hook],
+    () => ({ agentKeys: roles.known, vaultIndexes: hook?.vaults.map((v) => v.index) ?? [0] }),
+    [hook, roles.known],
   );
   const deviceState = useDevice({ multisig, snapshot: hook, key });
   const device = deviceState.status === "ready" ? deviceState.device : null;
@@ -102,6 +106,7 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
   const leaving: Address | null = draft.kind === "remove" ? draft.removeKey : null;
   const flags = key && snapshot && shown.length > 0 ? configProposalFlags(key, snapshot) : [];
 
+  const grants = useGrantReview(roles, authorityKeys(shown), key);
   const stop: string | null =
     identity.mode === "watch" ? C.watchOnly
     : identity.mode === "none" ? C.walletNeeded
@@ -110,7 +115,7 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
     : deviceState.status === "needsPair" ? C.needPair
     : disagree || chain.state.status === "mismatch" ? C.endpointsDisagree
     : chain.state.status === "error" ? C.loadFailed
-    : null;
+    : grants.problem;
 
   const ready = complete && built.ok && shown.length > 0 && read && stop === null && device !== null && key !== null;
   const disabled = loading || failed || !snapshot;
@@ -200,6 +205,7 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
             ) : stop !== null ? (
               <div className="os-block wc-stop" role="status" data-testid="wc-stop">
                 {chain.state.status === "error" ? <ReadErrorText error={chain.state.error} fallback={stop} /> : stop}
+                {stop === grants.problem && grants.controls}
                 {chain.state.status === "error" || chain.state.status === "mismatch" ? (
                   <Button small onClick={chain.again} testId="wc-read-again">
                     {C.readAgain}

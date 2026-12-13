@@ -10,6 +10,7 @@
  * the actions are decoded again from the checked bytes and must be those shown; only then does the
  * hold unlock.
  */
+import { grantProblem } from "../../data/live/agentAuthority.ts";
 import { VersionedTransaction } from "@solana/web3.js";
 import type { AccountInfo, Address, ConfigAction, PreparedTx, Rpc, SignIntent, SignatureStatus, SquadronSnapshot } from "@opensquadron/contracts";
 import { EndpointMismatchError } from "@opensquadron/decode";
@@ -169,7 +170,7 @@ export function fromArgs(a: Extract<CheckedTx["squads"][number]["decoded"], { na
 export async function prepareCreate(device: Device, known: Known, input: CreateInput, reviewed?: SquadronSnapshot): Promise<PrepareResult> {
   const fresh = await readState(device, known, reviewed?.slot);
   if (reviewed && !sameControlState(reviewed, fresh)) return { ok: false, stop: new ChangeStop("changed", "The account or a spending limit changed. Refresh and review it again.") };
-  await validateTerms(device, fresh, input);
+  await validateTerms(device, fresh, input, known);
   const again = withCleanup(input.entered, fresh);
   if (JSON.stringify(again) !== JSON.stringify(input.shown)) return { ok: false, stop: new ChangeStop("changed", "The squadron changed since it was shown.") };
   const index = (BigInt(fresh.transactionIndex) + 1n).toString();
@@ -201,7 +202,7 @@ export async function prepareCreate(device: Device, known: Known, input: CreateI
 }
 
 /** Confirm the selected mint and intended allowance PDA, never a symbol from catalog metadata. */
-async function validateTerms(device: Device, state: SquadronSnapshot, input: CreateInput) {
+async function validateTerms(device: Device, state: SquadronSnapshot, input: CreateInput, known: Known) {
   if (state.configAuthority !== null) throw new ChangeStop("changed", "This multisig has a config authority. Members cannot change its settings by proposal.");
   const signer = state.members.find((m) => m.key === input.creator);
   if (signer?.kind !== "human" || !signer.initiate || (input.alsoApprove && !signer.vote)) {
@@ -228,6 +229,9 @@ async function validateTerms(device: Device, state: SquadronSnapshot, input: Cre
       throw new ChangeStop("changed", "The mint or its precision changed. Review the token amount again.");
     }
   }
+  // A new member may already be a registered agent even before appearing in the on-chain roster.
+  const denied = grantProblem(input.shown, known.agentKeys);
+  if (denied) throw new ChangeStop("changed", denied);
 }
 
 /** Simulate the exact final transaction on both endpoints, preserving its actual blockhash. */
@@ -262,7 +266,7 @@ export async function recheckCreate(device: Device, known: Known, input: CreateI
       !verifyPrepared(value.prepared, input.creator, value.intent).ok) {
     throw new ChangeStop("changed", "The reviewed proposal changed. Close this sheet and refresh.");
   }
-  await validateTerms(device, current, input);
+  await validateTerms(device, current, input, known);
   const debit = await payerCost(device, value.prepared, input.creator, current.slot);
   if (debit !== value.debitLamports) throw new ChangeStop("changed", "The wallet cost changed. Review it again.");
 }

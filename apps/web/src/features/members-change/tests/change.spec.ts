@@ -708,3 +708,41 @@ function checkSent(sent: Sent, action: "config.create" | "config.createAndApprov
   const result = verifyPrepared(prepared, creator, { action, multisig: sent.multisig, vaultIndex: null, transactionIndex: "1", payloadHash: hash });
   expect(result.ok, result.ok ? "" : result.refusal.message).toBe(true);
 }
+
+test.describe("registered agent permissions", () => {
+  for (const failed of [false, true]) test(failed ? "recheck an unavailable service" : "protect a paused key before it joins", async ({ page }) => {
+    let outage = failed;
+    let lookups = 0;
+    await page.addInitScript(() => localStorage.setItem("opensquadron.settings.v1", JSON.stringify({
+      version: 1, network: "mainnet-beta", rpcPrimary: null, rpcSecondary: null,
+      serverUrl: location.origin, explorer: "solscan",
+    })));
+    await page.route("**/v1/squadrons/*/agent", async route => {
+      lookups++;
+      if (outage) return route.fulfill({ status: 502, json: {} });
+      return route.fulfill({ json: { key: NEW_KEY, label: "Test agent", multisig: MULTISIG, state: "paused",
+        mode: "rule", provider: "none", duties: ["watch"], createdAt: 123, rentLamports: "3000000", proposalsCreated: 3 } });
+    });
+    await open(page);
+    await page.getByTestId("wc-add-key").fill(NEW_KEY);
+    const stop = page.getByTestId("wc-stop");
+    if (outage) {
+      await expect(stop).toContainText("Couldn’t check");
+      await expect(page.getByTestId("wc-create")).toHaveCount(0);
+      await stop.getByRole("button", { name: "I verified who controls this key" }).click();
+      await expect(page.getByTestId("wc-create")).toBeEnabled();
+      await page.getByTestId("wc-add-key").fill(NEW_KEY.slice(0, 9));
+      await expect(page.getByTestId("wc-create")).toBeDisabled();
+      await page.getByTestId("wc-add-key").fill(NEW_KEY);
+      await expect(stop).toContainText("Couldn’t check");
+      outage = false;
+      await stop.getByRole("button", { name: "Retry" }).click();
+    }
+    await expect(stop).toContainText("An agent can propose only");
+    expect(lookups).toBeGreaterThan(0);
+    await expect(page.getByTestId("wc-create")).toHaveCount(0);
+    await page.getByTestId("wc-propose-only").click();
+    await deviceReady(page);
+    await expect(page.getByTestId("wc-create")).toBeEnabled();
+  });
+});
