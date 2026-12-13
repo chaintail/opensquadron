@@ -11,11 +11,23 @@ import type { DataProvider } from "../../../data/api/index.ts";
 import { VERIFIED_USDC_MINT } from "../../../data/live/tokens.ts";
 import { AGENT, CONTROLLER, DIRECTOR, MULTISIG, NEW_KEY, TREASURER } from "../../members-change/tests/constants.ts";
 import { accessSnapshot, SECOND } from "./accessFixture.ts";
+import { createPeriodFixture, providers } from "./periodFixture.ts";
 
-installSigningNetwork();
-registerMobileWallet();
 const state = new URLSearchParams(window.location.search).get("state") ?? "default";
 const data = createFixtureData();
+if (state === "period") {
+  const { chain, request } = createPeriodFixture();
+  const original = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    if (url.origin === location.origin) return original(input, init);
+    if (url.origin === providers.rpcPrimary || url.origin === providers.rpcSecondary) return request(input, init);
+    return Promise.reject(new Error("Offline test"));
+  };
+  data.snapshot = structuredClone(chain.snapshot);
+  Object.assign(window, { periodChain: chain });
+} else installSigningNetwork();
+registerMobileWallet();
 const payer = (window as unknown as { __sendWallet?: { testPayer?: string } }).__sendWallet?.testPayer;
 if (payer) data.snapshot.members.find(m => m.key === CONTROLLER)!.key = payer;
 const initial = data.snapshot.spendingLimits[0]!;
@@ -47,5 +59,5 @@ const source: DataProvider = {
   },
 };
 
-window.history.replaceState(null, "", `/s/${MULTISIG}/limits${window.location.search}`);
+window.history.replaceState(null, "", `/s/${state === "period" ? data.snapshot.multisig : MULTISIG}/limits${window.location.search}`);
 createRoot(document.getElementById("root")!).render(<App dataProvider={source} />);

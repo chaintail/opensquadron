@@ -3,6 +3,7 @@ import { amountText } from "../members/model.ts";
 import { W } from "../members/words.ts";
 import { windowNote } from "./model.ts";
 import type { AccessRow, Viewer } from "./access.ts";
+import { PeriodCheck, type PeriodSource } from "./PeriodCheck.tsx";
 
 function KeyLine({ children }: { children: string }) {
   return <span dir="ltr" className="s31-key os-t-mono-small">{children}</span>;
@@ -20,8 +21,9 @@ function KeyName({ party, viewer, searching }: {
 }
 
 /** The program only rolls a window forward when somebody spends. Avoid projecting today's balance. */
-export function LimitCard({ row, vault, viewer, searching, onRemove }: {
+export function LimitCard({ row, vault, viewer, searching, period, onRemove }: {
   row: AccessRow;
+  period: PeriodSource;
   vault: string | undefined;
   viewer: Viewer | null;
   searching: boolean;
@@ -47,9 +49,10 @@ export function LimitCard({ row, vault, viewer, searching, onRemove }: {
           <strong>{amountText(item.mint, item.remaining)}</strong>
         </div>
         {item.period !== "oneTime" ? <p className="os-t-caption">The record only resets on use in a new period. Check the period and vault funds separately.</p>
-          : left === 0n ? <p className="os-t-caption">This one-time cap is exhausted.</p>
-          : <p className="os-t-caption">The vault may hold less than the remaining cap.</p>}
+          : left === 0n ? <p className="os-t-caption">This one-time cap is exhausted. It never resets.</p>
+          : <p className="os-t-caption">This cap never resets. The vault may hold less than the remaining cap.</p>}
       </div>
+      <PeriodCheck source={period} item={item} index={index} />
       <dl className="s31-facts os-t-body-small">
         <dt>Spenders</dt>
         <dd data-testid={`s31-spenders-${index}`}>{spenders.map(party => (

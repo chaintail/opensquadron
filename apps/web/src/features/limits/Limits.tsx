@@ -75,7 +75,8 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
     : !eligible || (verified && !canPropose(verified, account, canSign)) ? C.cannotPropose
     : source.status === "needsPair" ? C.needPair
     : checking ? "Checking limits with both endpoints…" : null;
-  const refresh = () => { void query.refetch(); chain.again(); };
+  const [refreshId, setRefreshId] = useState(0);
+  const refresh = () => { setRefreshId(id => id + 1); void query.refetch(); chain.again(); };
   const startReview = (action: ConfigAction, precision?: Precision) => {
     if (!verified || !canEdit || !account || !device || pending || (draft && sessionChanged(draft))) return;
     if (grantProblem([action], roles.known)) return;
@@ -124,7 +125,7 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
         <div className="s31-grid">
           <div className="s31-stack">
             <div className="s31-coverage os-t-caption" data-testid="s31-coverage">
-              {!verified && !incomplete && <p>{checking ? "Checking limits with both endpoints…" : "These limits haven’t been compared across two endpoints."}</p>}
+              {!verified && !incomplete && <p>{checking ? "Checking limits with both endpoints…" : "The full list hasn’t been compared across two endpoints. Each check verifies one limit."}</p>}
               <div role="status">
                 {roles.status === "checking" ? "Checking agent registration…"
                   : roles.status === "unavailable" ? <span className="s31-risk">Couldn’t check registration. Labels can include past agents. Some agent keys may be unmarked.</span>
@@ -136,6 +137,8 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
             </div>
             {snapshot.spendingLimits.length ? (
               <LimitList snapshot={snapshot} names={names} agents={roles.known} viewer={viewer} uncertain={uncertain}
+                period={{ snapshot, refresh, blocked: incomplete || checking || query.isFetching || roles.status === "checking",
+                  revision: [refreshId, query.dataUpdatedAt, roles.status, ...roles.known].join(":") }}
                 onRemove={canEdit && !pending ? address => startReview({ op: "removeSpendingLimit", spendingLimit: address }) : null} />
             ) : (
               <section className="os-card s31-empty" data-testid="s31-empty">

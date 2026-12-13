@@ -14,7 +14,7 @@
   gap: var(--spacing-2);
 }
 .s31-coverage, .s31-open, .s31-results { color: var(--color-text-secondary); }
-.s31-coverage .sx-link, .s31-open .sx-link { display: flex; min-height: var(--layout-touch-target); }
+.s31-coverage .sx-link, .s31-open .sx-link, .s31-meter .sx-link { display: flex; min-height: var(--layout-touch-target); }
 .s31-finder { container-type: inline-size; }
 .s31-shortcuts { display: flex; gap: var(--spacing-1); flex-wrap: wrap; }
 .s31-results { row-gap: var(--spacing-1); }
