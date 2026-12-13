@@ -294,6 +294,20 @@ function BlockView({
           ) : null}
         </div>
       );
+    case "pendingNetwork":
+      return (
+        <div className="sg-error" data-testid="s11-pending-network">
+          <StatusBlock glyph="bang" wrap testId="s11-blocked">
+            {b.title}
+            <br />
+            {b.detail}
+          </StatusBlock>
+          {b.choice ? <p className="sg-sigkey os-t-mono" data-testid="s11-signature">{shortKey(b.choice.signature)}</p> : null}
+          <Button tone="secondary" wide onClick={onRetry} testId="s11-recheck">
+            {b.choice?.label ?? "Check again"}
+          </Button>
+        </div>
+      );
     case "signingInOtherTab":
       return (
         <div className="sg-error" data-testid="s11-other-tab">

@@ -97,6 +97,7 @@ export type Block =
   | { kind: "unknown"; title: string; detail: string }
   | { kind: "unsupportedWallet"; title: string; detail: string }
   | { kind: "pendingCorrupt"; title: string; detail: string }
+  | { kind: "pendingNetwork"; title: string; detail: string; choice?: { label: string; signature: Sig } }
   | { kind: "pendingPersist"; title: string; detail: string; hasSignedTx: boolean; signature?: Sig }
   | { kind: "signingInOtherTab"; title: string; detail: string }
   | { kind: "refused"; message: string }
