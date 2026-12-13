@@ -108,3 +108,15 @@ export function proposalViews(multisig: Address, page: U64[], result: Awaited<Re
   });
   return views;
 }
+
+/** Match the projection without trusting decoder labels or simulation metadata. */
+export function assertSameProposal(current: ProposalView | undefined, view: ProposalView): asserts current is ProposalView {
+  if (!current || current.kind !== view.kind || current.creator !== view.creator ||
+      current.innerMessageB64 !== view.innerMessageB64 || current.status !== view.status ||
+      current.statusAt !== view.statusAt || current.stale !== view.stale || current.threshold !== view.threshold ||
+      current.rejectCutoff !== view.rejectCutoff || current.executableAt !== view.executableAt || current.vaultIndex !== view.vaultIndex ||
+      (['approved', 'rejected', 'cancelled'] as const).some(field => current[field].length !== view[field].length ||
+        current[field].some((key, i) => key !== view[field][i]))) {
+    throw new Error('Proposal context differs from the selected view');
+  }
+}

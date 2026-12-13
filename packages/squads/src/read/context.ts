@@ -4,7 +4,7 @@ import { VerifiedReadSchema, verifiedDataHash } from '@opensquadron/contracts';
 import type { AccountInfo, Address, ProposalView, ReadOptions, Rpc, U64, VerifiedRead } from '@opensquadron/contracts';
 import { signingLookupTable } from '@opensquadron/solana';
 import { decodeMultisig, requireAddress } from './accounts.ts';
-import { pageAddresses, proposalViews, samePair, verified, withReadSignal } from './page.ts';
+import { assertSameProposal, pageAddresses, proposalViews, samePair, verified, withReadSignal } from './page.ts';
 import { u64 } from './pdas.ts';
 
 type TableReadOptions = ReadOptions & { signal?: AbortSignal };
@@ -144,13 +144,6 @@ export async function loadProposalContext(
     throw new Error('Squadron transaction index differs from the proposal context');
   }
   const [current] = proposalViews(view.multisig, [view.index], result, result.floor);
-  if (!current || current.kind !== view.kind || current.creator !== view.creator ||
-      current.innerMessageB64 !== view.innerMessageB64 || current.status !== view.status ||
-      current.statusAt !== view.statusAt || current.stale !== view.stale || current.threshold !== view.threshold ||
-      current.rejectCutoff !== view.rejectCutoff || current.executableAt !== view.executableAt || current.vaultIndex !== view.vaultIndex ||
-      (['approved', 'rejected', 'cancelled'] as const).some(field => current[field].length !== view[field].length ||
-        current[field].some((key, i) => key !== view[field][i]))) {
-    throw new Error('Proposal context differs from the selected view');
-  }
+  assertSameProposal(current, view);
   return { transaction: result.accounts[2]!, lookupTables: result.lookupTables, read: result.read };
 }
