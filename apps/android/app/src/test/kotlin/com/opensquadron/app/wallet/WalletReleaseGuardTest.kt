@@ -10,6 +10,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import opensquadron.chaincore.model.SignAction
 import org.junit.Test
 
 class WalletReleaseGuardTest {
@@ -60,12 +62,18 @@ class WalletReleaseGuardTest {
         },
     ).sign(prepared, intent, SignRoute.SignOnly)
 
-    private suspend fun preferSignOnly(record: () -> Boolean) = WalletBridge(
-        transport, TransactionVerifier { _, _, _ -> events += "verify"; VerifierVerdict.Pass(bytes) },
-        store, beforeRelease = { _, _ -> events += "guard"; true },
-    ).sign(prepared, intent, SignRoute.PreferSignOnly) {
-        events += "record"
-        record()
+    private suspend fun preferSignOnly(record: () -> Boolean): SignOutcome {
+        val rejection = WalletTestData.signIntent(action = SignAction.V_reject)
+        val guard = WalletSendGuard { tx, declaration ->
+            assertTrue(tx === prepared && declaration === rejection)
+            events += "record"
+            record()
+        }
+        val bridge = WalletBridge(
+            transport, TransactionVerifier { _, _, _ -> events += "verify"; VerifierVerdict.Pass(bytes) },
+            store, beforeRelease = { _, _ -> events += "guard"; true },
+        )
+        return withContext(guard) { bridge.sign(prepared, rejection, SignRoute.PreferSignOnly) }
     }
 
     @Test fun renewedCapabilitiesRequiringWalletSendReserveTheExactHandoffBeforeRelease() = runTest {
