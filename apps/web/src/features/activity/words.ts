@@ -96,11 +96,12 @@ export const W = {
 
 export const VENUE_WORDS = { jupiter: "Jupiter Perps", percolator: "Percolator", phoenix: "Phoenix" } as const;
 
-export const KIND_FILTERS = ["all", "send", "swap", "hedge", "settings"] as const;
+export const KIND_FILTERS = ["all", "send", "swap", "hedge", "settings", "batch"] as const;
 export const KIND_WORD: Record<(typeof KIND_FILTERS)[number], string> = {
   all: W.kindAll,
   send: W.kindSend,
   swap: W.kindSwap,
   hedge: W.kindHedge,
   settings: W.kindSettings,
+  batch: "Batch",
 };

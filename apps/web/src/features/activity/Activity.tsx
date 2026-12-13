@@ -27,9 +27,10 @@ import { Resume } from "../overview/Resume.tsx";
 import { useLabels } from "./useLabels.ts";
 import { download } from "./download.ts";
 import { fileName, paymentFileName, paymentsCsv, toCsv, toJson } from "./export.ts";
+import { BatchNotice } from "./BatchNotice.tsx";
 import { LabelSheet } from "./LabelSheet.tsx";
 import {
-  activityRows, applyFilters, contactsOf, groupByDay, KIND_FILTERS, KIND_WORD, executedOf, isKeeper, labelsKey, mintsOf, reclaimable, resolveKind, resolveVault, statusWord, titleOf,
+  activityRows, applyFilters, batchesToCheck, contactsOf, groupByDay, KIND_FILTERS, KIND_WORD, executedOf, isKeeper, labelsKey, mintsOf, reclaimable, resolveKind, resolveVault, statusWord, titleOf,
   vaultOptions,
 } from "./model.ts";
 import type { ActivityRow } from "./model.ts";
@@ -165,6 +166,10 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   const [searching, setSearching] = useState(false);
   const [term, setTerm] = useState("");
   const shown = useMemo(() => applyFilters(rows, { kind, vault, search: term }), [rows, kind, vault, term]);
+  const batches = useMemo(() => proposals?.filter(p => p.kind === "batch" &&
+    (p.status === "approved" || p.status === "cancelled" || p.status === "executed")) ?? [], [proposals]);
+  const pendingBatches = useMemo(() => batchesToCheck(batches, { kind, vault, search: term }), [batches, kind, vault, term]);
+  const batchOnly = pendingBatches.length > 0 && shown.length === 0;
   const filtered = kind !== "all" || vault !== "all" || term.trim() !== "";
   const resetFilters = () => {
     const next = new URLSearchParams(search);
@@ -228,6 +233,8 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
     if (needAll) void full.refetch({ cancelRefetch: false });
   };
   const ready = !loading && !failed && squadron.data !== undefined && proposals !== undefined;
+  const showFilters = ready && (rows.length > 0 || browsing || filtered || batches.length > 0);
+  const batchScope = ready && (pendingBatches.length > 0 || shown.some(row => row.kind === "batch"));
   const proposalAt = showingLedger ? full.dataUpdatedAt : history.firstPageAt;
   const updatedAt = Math.min(squadron.dataUpdatedAt, proposalAt);
   const old = ready && !freshLedger(now, squadron.dataUpdatedAt, proposalAt);
@@ -245,20 +252,20 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
       <header className="s15-head">
         <h1 className="s15-title os-t-title">{W.title}</h1>
         <div className="s15-actions">
-          <Button tone="primary" glyph="down" onClick={() => exportAs("csv")} disabled={!canUseLedger || shown.length === 0} testId="s15-export-csv">
+          <Button tone="primary" glyph="down" onClick={() => exportAs("csv")} disabled={!canUseLedger || shown.length === 0} aria-describedby={batchScope ? "s15-batch-export-scope" : undefined} testId="s15-export-csv">
             {W.exportCsv}
           </Button>
-          <Button onClick={() => exportAs("json")} disabled={!canUseLedger || shown.length === 0} testId="s15-export-json">
+          <Button onClick={() => exportAs("json")} disabled={!canUseLedger || shown.length === 0} aria-describedby={batchScope ? "s15-batch-export-scope" : undefined} testId="s15-export-json">
             {W.exportJson}
           </Button>
         </div>
       </header>
 
       <Resume multisig={multisig} />
-      {ready && (rows.length > 0 || browsing || filtered) ? (
+      {showFilters ? (
         <div className="s15-filters">
           <div className="s15-chips" role="group" aria-label={W.filterKind} data-testid="s15-kind">
-            {KIND_FILTERS.filter((k) => k !== "all").map((k) => (
+            {KIND_FILTERS.filter((k) => k !== "all" && (k !== "batch" || batches.length > 0 || kind === k)).map((k) => (
               <Chip key={k} pressed={kind === k} onClick={() => setFilter("kind", kind === k ? "all" : k)} testId={`s15-kind-${k}`}>
                 {KIND_WORD[k]}
               </Chip>
@@ -277,9 +284,10 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
       ) : null}
 
       <div className="s15-meta">
-        {ready && (rows.length > 0 || browsing || filtered) ? (
+        {showFilters ? (
           <>
-            <span role="status" className="s15-meta__count os-t-caption" data-testid="s15-count">{verified ? W.count(shown.length, rows.length) : W.loaded(shown.length, rows.length)}</span>
+            <span role="status" className="s15-meta__count os-t-caption" data-testid="s15-count">{batchOnly
+              ? "No fully executed proposals shown" : verified ? W.count(shown.length, rows.length) : W.loaded(shown.length, rows.length)}</span>
             <button
               type="button"
               className="s15-find os-t-caption"
@@ -366,7 +374,8 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
                 else setRequested(true);
               }}>{needAll ? "Retry full history" : "Read full history"}</Button>}
           </div>}
-          {rows.length === 0 ? (
+          {batchScope && <BatchNotice pending={pendingBatches} />}
+          {batchOnly ? null : rows.length === 0 && !filtered ? (
             <div className="s15-state" data-testid="s15-empty">
               <h2 className="os-t-heading">{verified ? W.emptyTitle : "No executions in the loaded history"}</h2>
               <p className="os-t-body os-muted">{W.emptyLine}</p>
@@ -407,7 +416,8 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
               {squadron.data?.rentCollector === null ? (
                 <p className="s15-note os-t-body" data-testid="s15-rent-none">{W.rentNoCollector}</p>
               ) : rent.length === 0 ? (
-                <p className="s15-note os-t-body" data-testid="s15-rent-empty">{W.rentNone}</p>
+                <p className="s15-note os-t-body" data-testid="s15-rent-empty">{batches.length > 0
+                  ? "No eligible rent to reclaim here. Batch rent can’t be reclaimed in this app." : W.rentNone}</p>
               ) : (
                 <>
                   <p className="s15-note os-t-body" data-testid="s15-rent-line">

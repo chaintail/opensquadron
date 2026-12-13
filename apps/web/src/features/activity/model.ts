@@ -16,7 +16,7 @@ import { KIND_FILTERS, KIND_WORD, VENUE_WORDS, W } from "./words.ts";
 
 // ---- kinds ----
 
-export type Kind = "send" | "swap" | "hedge" | "settings" | "other";
+export type Kind = "batch" | "send" | "swap" | "hedge" | "settings" | "other";
 export type KindFilter = (typeof KIND_FILTERS)[number];
 export { KIND_FILTERS, KIND_WORD };
 
@@ -28,6 +28,7 @@ export function leadAction(p: Pick<ProposalView, "actions">): DecodedAction | un
 }
 
 export function kindOf(p: ProposalView): Kind {
+  if (p.kind === "batch") return "batch";
   if (p.kind === "config") return "settings";
   switch (leadAction(p)?.kind) {
     case "transfer":
@@ -193,24 +194,28 @@ export interface RowInputs {
 }
 
 export function isKeeper(p: ProposalView): boolean {
-  return p.actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
+  return p.kind !== "batch" && p.actions.some((a) => (a.kind === "perp.open" || a.kind === "perp.close") && a.settle === "keeper");
 }
 
 export function titleOf(p: ProposalView): string {
+  if (p.kind === "batch") return "Batch #" + p.index;
   const a = leadAction(p);
   return paymentReview(p.actions)?.heading ?? (a ? proposalDescription(a).title : `#${p.index}`);
 }
 
 export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
-  const lead = leadAction(p);
-  const payments = paymentReview(p.actions);
+  // A batch header has no action-level ledger. Even an available first item
+  // is neither the total movement nor evidence of a settlement for the batch.
+  const batch = p.kind === "batch";
+  const lead = batch ? undefined : leadAction(p);
+  const payments = batch ? null : paymentReview(p.actions);
   const moved = payments ? payments.total : movedBy(lead);
   const worth = usdAt(moved, p.statusAt, input.prices);
-  const who = payments && payments.destinations > 1
+  const who = batch ? { text: "Separate items" } : payments && payments.destinations > 1
     ? { text: payments.destinations + (payments.lines.every(a => a.asset.mint === "SOL") ? " addresses"
       : payments.lines.every(a => a.asset.mint !== "SOL") ? " token accounts" : " destinations") }
     : counterpartyOf(payments?.lines[0] ?? lead, input.contacts, input.snapshot);
-  const settlement = input.settlements[p.index];
+  const settlement = batch ? undefined : input.settlements[p.index];
   const symbol = moved ? assetName(moved.asset) : null;
   const vault = p.vaultIndex === undefined ? undefined : input.snapshot.vaults.find((v) => v.index === p.vaultIndex);
   return {
@@ -247,6 +252,7 @@ export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
 export function mintsOf(proposals: readonly ProposalView[]): string[] {
   const out: string[] = [];
   for (const p of proposals) {
+    if (p.kind === "batch") continue;
     const payments = paymentReview(p.actions);
     const moved = payments ? payments.total : movedBy(leadAction(p));
     if (moved && !out.includes(moved.asset.mint)) out.push(moved.asset.mint);
@@ -271,6 +277,20 @@ export interface Filters {
   kind: KindFilter;
   vault: VaultFilter;
   search?: string;
+}
+
+/** Approved and cancelled batch headers cannot tell us whether money moved.
+ * Keep them out of executed rows, and let the exact review check progress. */
+export function batchesToCheck(proposals: readonly ProposalView[], f: Filters): ProposalView[] {
+  if (f.kind !== "all" && f.kind !== "batch") return [];
+  const term = f.search?.trim() ?? "";
+  return proposals.filter(p => {
+    if (p.kind !== "batch" || (p.status !== "approved" && p.status !== "cancelled")) return false;
+    if (f.vault !== "all" && p.vaultIndex !== f.vault) return false;
+    if (!term) return true;
+    if (/^#?\d+$/.test(term)) return p.index === term.replace(/^#/, "");
+    return ("batch " + p.status).includes(term.toLowerCase());
+  }).sort((a, b) => b.statusAt - a.statusAt || (BigInt(b.index) < BigInt(a.index) ? -1 : 1));
 }
 
 export function applyFilters(rows: readonly ActivityRow[], f: Filters): ActivityRow[] {
