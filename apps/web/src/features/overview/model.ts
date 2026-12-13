@@ -342,7 +342,24 @@ export function checksOf(p: ProposalView): CheckModel[] {
     if (keeper) out.push({ tone: "pass", text: "Request simulated" }, { tone: "none", text: "Fill by keeper" });
     else out.push({ tone: "pass", text: "Simulated as vault" });
   }
-  return out.slice(0, 3);
+  // Preserve every hard stop before filling the remaining chip slots with cautions.
+  // The blocked card can present more than three reasons as a single text line.
+  const stops = out.filter(c => c.tone === "stop");
+  return stops.length >= 3 ? stops : [...stops, ...out.filter(c => c.tone !== "stop")].slice(0, 3);
+}
+
+/** Keep one clear blocked state and spell out the reasons beneath it. */
+export function blockedReasons(s: StripModel): string | undefined {
+  const end = s.end;
+  if (end?.type !== "text" || end.tone !== "stop") return;
+  const reasons = new Set<string>();
+  for (const check of s.checks) {
+    if (check.tone === "none" || check.tone === "pass" || check.text === end.text) continue;
+    const text = check.text === "Contradicted" || check.text === FLAG_TITLES.SIMULATION_CONTRADICTED
+      ? "Simulation mismatch" : check.text;
+    reasons.add(text);
+  }
+  return [...reasons].join(" · ");
 }
 
 function formationOf(p: ProposalView, snapshot: SquadronSnapshot, yourTurn: boolean): FormationInput {

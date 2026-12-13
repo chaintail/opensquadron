@@ -120,6 +120,7 @@ internal class SwapWorkflow(
     private val pendingConfig: (String) -> Boolean = { false },
     private val pendingSend: (String) -> Boolean = { false },
     private val now: () -> Long = SystemClock::elapsedRealtime,
+    private val pendingPosition: (String) -> Boolean = { false },
 ) {
     companion object {
         fun live(context: Context, scope: SwapScope, active: (SwapScope) -> Boolean): SwapWorkflow {
@@ -132,28 +133,23 @@ internal class SwapWorkflow(
             val app = context.applicationContext
             val settings = DeviceGovernanceJournal(app)
             val transfers = DeviceTransferJournal(app)
+            val positions = DeviceSwapJournal(app, positions = true)
             return SwapWorkflow(scope, DualTransferRpc(pair), JupiterClient, DeviceSwapWallet(app), submitter,
                 DeviceSwapJournal(app), active, { settings.load(JournalKey.Config(it)) != null },
-                { transfers.load(it) != null })
+                { transfers.load(it) != null }, pendingPosition = { positions.load(it) != null })
         }
     }
 
-    suspend fun pending() = withContext(Dispatchers.IO) { journal.load(scope.multisig.value) }
+    private val release = VaultSubmission(scope, rpc, wallet, submitter, journal, active, ::available)
+    suspend fun pending() = release.pending()
+    fun owns(attempt: PendingSwap) = release.owns(attempt)
+    suspend fun reconcile(attempt: PendingSwap) = release.reconcile(attempt)
 
     private suspend fun available(multisig: String) = withContext(Dispatchers.IO) {
         ensureTransfer(multisig == scope.multisig.value && journal.load(multisig) == null, SWAP_PENDING)
         ensureTransfer(!pendingConfig(multisig), CONFIG_PENDING)
         ensureTransfer(!pendingSend(multisig), SEND_PENDING)
-    }
-
-    fun owns(attempt: PendingSwap) = scope.member?.value == attempt.proposal.creator &&
-        scope.multisig.value == attempt.proposal.multisig && active(scope) && scope.endpoints == rpc.pair
-
-    private suspend fun update(attempt: PendingSwap, expected: PendingSwap?, next: PendingSwap?) {
-        withContext(Dispatchers.IO) {
-            ensureTransfer(owns(attempt), WRONG_WALLET)
-            journal.update(attempt.proposal.multisig, expected, next)
-        }
+        ensureTransfer(!pendingPosition(multisig), POSITION_PENDING)
     }
 
     private fun requireScope(expected: SwapScope) {
@@ -211,29 +207,73 @@ internal class SwapWorkflow(
 
     suspend fun submit(review: SwapReview, progress: (String) -> Unit = {}): SwapResult {
         requireScope(review.quote.order.scope)
+        return release.submit(review.envelope, review.block, review.state.pinned.slot, STALE_ROUTE, progress,
+            { review.current(now()) }) { step, slot ->
+            current(review, beforeWallet = step == ReviewCheck.BeforeWallet, slot, refresh = step != ReviewCheck.Authorized)
+        }
+    }
+}
+
+internal enum class ReviewCheck { BeforeWallet, Authorized, Signed }
+
+/** Swaps and position requests share only the release of a verified vault proposal.
+ * Each workflow has its own journal, immutable plan and independent evidence checks. */
+internal class VaultSubmission(
+    private val scope: SwapScope,
+    private val rpc: TransferRpc,
+    private val wallet: SwapWallet,
+    private val submitter: TransferSubmitter,
+    private val journal: SwapJournal,
+    private val active: (SwapScope) -> Boolean,
+    private val available: suspend (String) -> Unit,
+) {
+    suspend fun pending() = withContext(Dispatchers.IO) { journal.load(scope.multisig.value) }
+
+    fun owns(attempt: PendingSwap) = scope.member?.value == attempt.proposal.creator &&
+        scope.multisig.value == attempt.proposal.multisig && active(scope) && scope.endpoints == rpc.pair
+
+    private suspend fun update(attempt: PendingSwap, expected: PendingSwap?, next: PendingSwap?) {
+        withContext(Dispatchers.IO) {
+            ensureTransfer(owns(attempt), WRONG_WALLET)
+            journal.update(attempt.proposal.multisig, expected, next)
+        }
+    }
+
+    suspend fun submit(
+        envelope: SwapEnvelope, block: RecentHash, minSlot: Long, stale: String,
+        progress: (String) -> Unit, current: () -> Boolean,
+        checkReview: suspend (ReviewCheck, Long) -> Long,
+    ): SwapResult {
+        val proposal = envelope.proposal
+        ensureTransfer(scope.endpoints == rpc.pair && proposal.multisig == scope.multisig.value &&
+            proposal.creator == scope.member?.value && proposal.vaultIndex == scope.vaultIndex &&
+            envelope.blockhash == block.hash && envelope.prepared().lastValidBlockHeight == block.expires &&
+            active(scope) && current(), stale)
         val key = JournalKey.Config(scope.multisig.value).key
         ensureTransfer(ProposalReservations.take(key), IN_PROGRESS)
         try {
             available(scope.multisig.value)
             progress("Checking balances, fees and simulations…")
-            val slot = current(review, beforeWallet = true, review.state.pinned.slot)
-            val attempt = PendingSwap(review.proposal, review.block.expires, slot)
+            val slot = checkReview(ReviewCheck.BeforeWallet, minSlot)
+            ensureTransfer(slot >= minSlot, CHANGED)
+            val attempt = PendingSwap(envelope.proposal, block.expires, slot)
             // A crash while the external wallet is open is a pending result, never permission to try twice.
             update(attempt, null, attempt)
             val signing = currentCoroutineContext()
-            fun canRelease() = signing[kotlinx.coroutines.Job]?.isActive == true && active(scope) && review.current(now())
+            fun canRelease() = signing[kotlinx.coroutines.Job]?.isActive == true && active(scope) && current()
             if (!canRelease()) {
                 update(attempt, attempt, null)
-                throw SendStop(STALE_ROUTE)
+                throw SendStop(stale)
             }
             progress("Waiting for the wallet…")
             var checkedSlot: Long? = null
             var refused: String? = null
-            val result = wallet.sign(review.envelope, ::canRelease) {
+            val result = wallet.sign(envelope, ::canRelease) {
                 try {
                     signing.ensureActive()
-                    val authorized = current(review, beforeWallet = false, slot, refresh = false)
-                    ensureTransfer(canRelease(), STALE_ROUTE)
+                    val authorized = checkReview(ReviewCheck.Authorized, slot)
+                    ensureTransfer(canRelease(), stale)
+                    ensureTransfer(authorized >= slot, CHANGED)
                     checkedSlot = authorized
                     true
                 } catch (failure: Exception) {
@@ -258,10 +298,11 @@ internal class SwapWorkflow(
             }
             val signed = try {
                 val authorized = checkedSlot ?: throw SendStop(refused ?: CHANGED)
-                ensureTransfer(canRelease(), STALE_ROUTE)
-                val signature = withContext(Dispatchers.Default) { verifiedSignature(review.envelope, result) }
+                ensureTransfer(canRelease(), stale)
+                val signature = withContext(Dispatchers.Default) { verifiedSignature(envelope, result) }
                 progress("Checking the signed proposal…")
-                val finalSlot = current(review, beforeWallet = false, authorized)
+                val finalSlot = checkReview(ReviewCheck.Signed, authorized)
+                ensureTransfer(finalSlot >= authorized, CHANGED)
                 attempt.copy(signature = signature, minSlot = finalSlot)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -273,7 +314,7 @@ internal class SwapWorkflow(
             update(attempt, attempt, signed)
             signing.ensureActive()
             progress("Submitting proposal #${signed.proposal.index}…")
-            ensureTransfer(canRelease(), STALE_ROUTE)
+            ensureTransfer(canRelease(), stale)
             try {
                 val sent = submitter.sendSigned(result.transaction())
                 if (sent !is SendResult.Sent || sent.signature != signed.signature) return SwapResult.Pending(signed)
@@ -296,7 +337,7 @@ internal class SwapWorkflow(
         val key = JournalKey.Config(attempt.proposal.multisig).key
         if (!ProposalReservations.take(key)) return SwapResult.Pending(attempt)
         try {
-            ensureTransfer(pending() == attempt, "Swap status changed. Refresh this screen.")
+            ensureTransfer(pending() == attempt, "Proposal status changed. Refresh this screen.")
             return check(attempt)
         } finally {
             ProposalReservations.release(key)
@@ -326,7 +367,7 @@ internal class SwapWorkflow(
         val roster = multisigAccount(accounts[p.multisig], p.multisig)
         if (accounts[p.transactionAddress] != null && accounts[p.proposalAddress] != null) {
             ensureTransfer(BigInteger(roster.transactionIndex) >= BigInteger(p.index), STOP)
-            if (!accounts.matchesSwap(p, creating = false)) {
+            if (!accounts.matchesVaultReceipt(p, creating = false, STOP)) {
                 ensureTransfer(expired, STOP)
                 update(attempt, attempt, null)
                 return SwapResult.Stopped("Another proposal used this number. Check history and review again.")

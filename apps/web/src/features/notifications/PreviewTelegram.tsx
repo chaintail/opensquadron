@@ -138,7 +138,7 @@ export default function PreviewTelegram({ scope, prefs, change }: Preferences) {
       <div className="os-card ob-channel" data-testid="s26-off">
         <span className="os-t-label">Telegram unavailable</span>
         <Line>{settings.serverUrl ? "This server doesn’t offer Telegram for this wallet." : "No OpenSquadron server is configured."}</Line>
-        <Link className="ob-link os-t-label" to="/settings">Connection settings</Link>
+        <Link className="ob-link os-t-label" to="/settings?help=server">Server setup</Link>
       </div>
     );
   }

@@ -140,9 +140,15 @@ function Outcome({ probes }: { probes: PairProbes }) {
 export function useEndpointCheck() {
   const { pair } = useSettings();
   const [editing, setEditing] = useState<Which | null>(null);
-  const { result, run } = useProbe<PairProbes>();
+  const { result, run } = useProbe<PairProbes | [Probe]>();
   const testing = result === "testing";
-  const probes = result && result !== "testing" ? result : undefined;
+  const results = result && result !== "testing" ? result : undefined;
+  const probes = results?.length === 2 ? results : undefined;
+  const single = results?.length === 1 ? results[0] : undefined;
+  const testPrimary = () => {
+    if (pair.ok || pair.problem !== "secondMissing" || testing) return;
+    void run(async signal => [await probeEndpoint(pair.pair[0], post, { signal })]);
+  };
   const test = () => {
     const [first, second] = pair.pair;
     if (!pair.ok || !second || testing) return;
@@ -151,7 +157,7 @@ export function useEndpointCheck() {
       probeEndpoint(second, post, { signal }),
     ]));
   };
-  return { editing, setEditing, probes, testing, test };
+  return { editing, setEditing, probes, single, testing, test, testPrimary };
 }
 
 export type EndpointCheck = ReturnType<typeof useEndpointCheck>;
@@ -159,12 +165,12 @@ export type EndpointCheck = ReturnType<typeof useEndpointCheck>;
 export function Endpoints({ check }: { check: EndpointCheck }) {
   const { pair } = useSettings();
   const [first, second] = pair.pair;
-  const { editing, setEditing, probes, testing, test } = check;
+  const { editing, setEditing, probes, single, testing, test, testPrimary } = check;
 
   return (
     <Group title="RPC endpoints">
       <List label="RPC endpoints">
-        <EndpointRow which={1} url={first} probe={probes?.[0]} testing={testing} onEdit={() => setEditing(1)} />
+        <EndpointRow which={1} url={first} probe={probes?.[0] ?? single} testing={testing} onEdit={() => setEditing(1)} />
         <EndpointRow which={2} url={second} probe={probes?.[1]} testing={testing} onEdit={() => setEditing(2)} />
       </List>
       <div className="ob-check-rpc">
@@ -177,10 +183,20 @@ export function Endpoints({ check }: { check: EndpointCheck }) {
           </>
         ) : (
           <>
-            <Line tone="review" testId="s02-rpc-result">
+            <Line tone={single && !single.ok ? "stop" : "review"} testId="s02-rpc-result" live>
+              {single ? (single.ok ? "Endpoint 1 responded. " : failure(1, single) + " ") : ""}
               {second ? sameProvider : "Add a second provider so OpenSquadron can verify account data."}
             </Line>
-            <Button tone="primary" onClick={() => setEditing(2)} testId="s02-rpc-setup">Set up endpoint 2</Button>
+            <div className="s02-primary-actions">
+              {!second && <Button onClick={testPrimary} disabled={testing} testId="s02-primary-test">
+                {testing ? "Testing…" : "Test endpoint 1"}
+              </Button>}
+              {single && !single.ok ? (
+                <Button tone="primary" onClick={() => setEditing(1)} testId="s02-primary-edit">Edit endpoint 1</Button>
+              ) : (
+                <Button tone="primary" onClick={() => setEditing(2)} testId="s02-rpc-setup">Set up endpoint 2</Button>
+              )}
+            </div>
           </>
         )}
       </div>

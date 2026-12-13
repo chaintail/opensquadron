@@ -97,6 +97,7 @@ test("wrong issuer keeps removal available without recommending the address", as
 test("custom server gets no session or background discovery", async ({ page, baseURL }) => {
   const { app, stats } = await launch(page, baseURL!, "custom");
   await expect(page.getByTestId("s27-no-server")).toContainText("custom");
+  await expect(page.getByRole("link", { name: "Server setup" })).toHaveAttribute("href", "/settings?help=server");
   await expect(page.getByTestId("s27-sign-in")).toHaveCount(0);
   expect(app.stats.signed).toBe(0);
   expect(stats.public + stats.reads).toBe(0);

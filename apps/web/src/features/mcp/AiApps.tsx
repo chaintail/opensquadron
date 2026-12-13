@@ -230,7 +230,7 @@ function Connections({ address, connections }: { address: string; connections: R
         <div className="s27-main">
           {!supported ? (
             <Notice testId="s27-no-server" title="Could not read paired apps." body={memberUnavailable(session.reason)}
-              action={<Link to="/settings" className="ob-link os-t-label">Settings</Link>} />
+              action={<Link to="/settings?help=server" className="os-btn os-btn--line">Server setup</Link>} />
           ) : verified ? <AddressCard address={address} />
             : discovery.isPending ? <RosterSkeleton rows={1} testId="s27-discovery-loading" /> : (
               <Notice testId="s27-unverified" title="Couldn’t verify the AI server." body="Check your connection before adding this address to a new app."

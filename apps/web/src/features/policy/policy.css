@@ -382,8 +382,19 @@
   color: var(--color-verdict-stop);
 }
 .pl-error b {
-  flex: 1;
+  flex: 1 1 15rem;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pl-error__actions {
+  display: flex;
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+  align-items: center;
+}
+.pl-error__actions .os-btn,
+.pl-why .os-btn {
+  min-height: 44px;
 }
 
 /* ---------- edit mode ---------- */

@@ -4,7 +4,7 @@ import { Button, Glyph, Sheet, Tag } from "@opensquadron/ui-web";
 import { Link, ReadErrorText, readFailure, useIdentity, useStickyParams } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useSquadrons } from "../../data/api/index.ts";
-import { useBehindRecheck } from "../../data/live/index.ts";
+import { useBehindRecheck } from "../../data/live/useBehindRecheck.ts";
 import { ReadIssue } from "./ReadIssue.tsx";
 import { Field, Head, Line, List, Page, QrCode, RosterSkeleton, StaleBanner } from "../connect/bridge/ui.tsx";
 import { AddSheet } from "./AddSheet.tsx";

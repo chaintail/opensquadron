@@ -2,7 +2,7 @@
 import { readFailure } from "../../app/index.ts";
 import { ReadIssue } from "./ReadIssue.tsx";
 import { useSquadrons } from "../../data/api/index.ts";
-import { useBehindRecheck } from "../../data/live/index.ts";
+import { useBehindRecheck } from "../../data/live/useBehindRecheck.ts";
 import { Line, List, RosterSkeleton } from "../connect/bridge/ui.tsx";
 import { Row, toRowModel } from "./Rows.tsx";
 import { addSquadron, openSquadron } from "./book.ts";

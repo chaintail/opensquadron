@@ -61,21 +61,25 @@ internal interface SwapJournal {
     fun update(multisig: String, expected: PendingSwap?, next: PendingSwap?)
 }
 
-internal class DeviceSwapJournal(context: Context) : SwapJournal {
+internal const val POSITION_PENDING = "A position proposal needs a status check. Open Positions to check it."
+
+/** Each workflow owns a separate receipt namespace and checks the others before reserving an index. */
+internal class DeviceSwapJournal(context: Context, private val positions: Boolean = false) : SwapJournal {
+    private val kind = if (positions) "position" else "swap"
     private val directory = SquadronDirectory(context.applicationContext)
-    private val prefs = context.applicationContext.getSharedPreferences("swap-receipts", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences("$kind-receipts", Context.MODE_PRIVATE)
     private fun key(multisig: String) = "$SOLANA_MAINNET/$multisig"
 
     override fun load(multisig: String): PendingSwap? = synchronized(lock) {
         try {
             prefs.getString(key(multisig), null)?.let { PendingSwap.decode(it, multisig) }
         } catch (_: Exception) {
-            throw SendStop("The saved swap receipt is unreadable. Check proposal history before trying again.")
+            throw SendStop("The saved $kind receipt is unreadable. Check proposal history before trying again.")
         }
     }
 
     override fun update(multisig: String, expected: PendingSwap?, next: PendingSwap?) = synchronized(lock) {
-        ensureTransfer(load(multisig) == expected, SWAP_PENDING)
+        ensureTransfer(load(multisig) == expected, if (positions) POSITION_PENDING else SWAP_PENDING)
         val current = directory.session()
         val rows = listOfNotNull(expected, next)
         ensureTransfer(rows.isNotEmpty() && current.active?.value == multisig &&
@@ -84,7 +88,7 @@ internal class DeviceSwapJournal(context: Context) : SwapJournal {
             expected.signature == null && next.signature != null && expected.expires == next.expires &&
             expected.minSlot <= next.minSlot)
         ensureTransfer(prefs.edit().putString(key(multisig), next?.encode()).commit(),
-            "Couldn’t save the swap receipt. Check storage before trying again.")
+            "Couldn’t save the $kind receipt. Check storage before trying again.")
     }
 
     private companion object { val lock = Any() }

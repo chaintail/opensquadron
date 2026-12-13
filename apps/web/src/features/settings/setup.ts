@@ -82,7 +82,25 @@ export type EndpointNumber = 1 | 2;
 export type PairProbes = [Probe, Probe];
 type RpcHelp = Guidance & { edit?: EndpointNumber; limited?: boolean; denied?: boolean };
 
-export function rpcHelp(network: string, pair: PairResult, probes?: PairProbes): RpcHelp {
+export function primaryHelp(network: string, probe: Probe): RpcHelp {
+  const next = "Add a second independent provider to verify account data before signing.";
+  if (probe.ok) return {
+    status: "Endpoint 1 responded",
+    detail: "One public account was readable. " + next,
+    edit: 2,
+  };
+  const retry = probe.denied ? `Check your access settings or use a ${network} provider that accepts browser requests.`
+    : probe.limited ? "Wait before testing again or switch providers."
+    : `Check the URL, connection and browser access for ${network}.`;
+  return {
+    status: probe.denied ? "Endpoint 1 refused access" : probe.limited ? "Endpoint 1 rate limited" : "Endpoint 1 failed",
+    detail: retry + " " + next,
+    edit: 1,
+  };
+}
+
+export function rpcHelp(network: string, pair: PairResult, probes?: PairProbes, single?: Probe): RpcHelp {
+  if (!pair.ok && pair.problem === "secondMissing" && single) return primaryHelp(network, single);
   if (!pair.ok) return {
     status: pair.problem === "secondMissing" ? "One provider set" : "Check your providers",
     detail: `RPC providers read Solana accounts. Add an independent second ${network} provider to check the data before you sign. Two subdomains of one provider count as one.`,

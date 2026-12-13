@@ -332,7 +332,7 @@ test.describe("S27 AI apps", () => {
   test("no server: the page says it cannot read, and offers Settings", async ({ page }) => {
     await member(page, {}, { server: "", wallet: false });
     await expect(page.getByTestId("s27-no-server")).toContainText("Could not read paired apps.");
-    await expect(page.getByTestId("s27-no-server").getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
+    await expect(page.getByTestId("s27-no-server").getByRole("link", { name: "Server setup" })).toHaveAttribute("href", "/settings?help=server");
     await expect(page.getByTestId("s27-address")).toHaveCount(0);
   });
 
