@@ -30,7 +30,9 @@ import opensquadron.chaincore.rpc.SolanaRpc
 import com.opensquadron.app.data.api.DataRepositories
 import com.opensquadron.app.data.api.MarketRepository
 import com.opensquadron.app.data.api.PositionRepository
-import com.opensquadron.app.data.api.ProposalRepository
+import com.opensquadron.app.data.api.PagedProposalRepository
+import com.opensquadron.app.data.api.ProposalCursor
+import com.opensquadron.app.data.api.ProposalPage
 import com.opensquadron.app.data.api.RepositoryResult
 import com.opensquadron.app.data.api.RiskRepository
 import com.opensquadron.app.data.api.SquadronRepository
@@ -109,7 +111,11 @@ class LiveRepositories(
     )
     private val server = ServerApiClient(config.serverBaseUrl, serverTransport)
 
-    private val proposalRepository = object : ProposalRepository {
+    private val proposalRepository = object : PagedProposalRepository {
+        override suspend fun page(multisig: Address, cursor: ProposalCursor?): RepositoryResult<ProposalPage> = runIo {
+            chain.loadProposalPage(multisig, cursor, agentKeys, memberLabels)
+        }
+
         override suspend fun list(multisig: Address): RepositoryResult<List<ProposalView>> = runIo {
             chain.loadProposals(multisig)
         }
