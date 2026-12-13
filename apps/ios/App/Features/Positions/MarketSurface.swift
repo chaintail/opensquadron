@@ -54,12 +54,32 @@ struct MarketSurface: View {
     @ObservedObject var data: TreasuryDataStore
     let nav: ShellNavigator
     @State private var snapshot: MarketSnapshot?
+    @State private var trip: PositionTrip?
+    @State private var next: String?
 
     var body: some View {
         let source = MarketSource(data: data)
         TimelineView(.periodic(from: .now, by: 10)) { tick in
             let now = data.referenceNowMs ?? KitTime.unixMs(tick.date)
             List {
+                if page == .positions, let target = data.target {
+                    Section {
+                        Button { trip = PositionTrip(target.multisig, mode: .inventory) } label: {
+                            Label("Check positions by vault", systemImage: "building.columns")
+                                .frame(minHeight: TreasuryStyle.target)
+                        }
+                        .kitTestId("position-inventory")
+                        Button { trip = PositionTrip(target.multisig, mode: .hedge) } label: {
+                            Label("Plan a SOL hedge", systemImage: "arrow.down.right.and.arrow.up.left")
+                                .frame(minHeight: TreasuryStyle.target)
+                        }
+                        .kitTestId("position-hedge")
+                    } header: {
+                        Text("Jupiter · Direct on-chain checks")
+                    } footer: {
+                        Text("Review a full close or estimate a new SOL short against USDC. Only a proposing member can send a proposal.")
+                    }
+                }
                 if data.hasError {
                     TreasuryReadIssue(data: data, screen: page.rawValue, open: { nav.open($0) })
                 }
@@ -77,7 +97,7 @@ struct MarketSurface: View {
                         if page == .positions {
                             PositionsList(
                                 venue: venue, multisig: snapshot.source.overview.snapshot.multisig.value,
-                                account: account, now: now, nav: nav
+                                account: account, now: now, nav: nav, open: { trip = $0 }
                             )
                         } else {
                             switch snapshot.risk {
@@ -94,6 +114,19 @@ struct MarketSurface: View {
             .refreshable { await data.refresh(multisig: nil) }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $trip, onDismiss: {
+            if let next {
+                self.next = nil
+                nav.open(next)
+            }
+        }) { item in
+            let slots = (data.overview?.snapshot.vaults ?? []).compactMap { UInt8(exactly: $0.index) }
+            JupiterPlanner(trip: item, vaults: slots) { route in
+                guard item.multisig == data.target?.multisig else { return }
+                next = route
+                trip = nil
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button {
@@ -123,6 +156,10 @@ struct MarketSurface: View {
             }
             if page == .risk && (issue == .incomplete || issue == .prices || issue == .fees) {
                 Button("Review positions") { nav.open("positions") }.frame(minHeight: TreasuryStyle.target)
+            }
+            if page == .positions, let address = data.target?.multisig, let url = PositionTrip.website(address) {
+                Link("Review other venues on the web", destination: url)
+                    .frame(minHeight: TreasuryStyle.target)
             }
             Button("Valuation settings") { nav.open("settings") }.frame(minHeight: TreasuryStyle.target)
             Button("Open vault assets") { nav.open("assets") }.frame(minHeight: TreasuryStyle.target)
