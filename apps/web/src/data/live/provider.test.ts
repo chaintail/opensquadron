@@ -406,6 +406,41 @@ test("a squadron with an empty vault (just created, nothing funded) reads as an 
   assert.deepEqual(listed.map(s => s.multisig), [LIVE_MULTISIG]);
 });
 
+for (const quote of ["missing", "stale"] as const) {
+  test(`a ${quote} SOL price permits only the provably empty new vault, never even one lamport`, async () => {
+    const source = testSource();
+    const vault = source.store.get(LIVE_VAULT)!;
+    source.store.delete(LIVE_VAULT);
+    const list = source.rpc.getTokenBalances;
+    source.rpc.getTokenBalances = async () => [];
+    const provider = createLiveProvider({
+      ...source.options,
+      treasury: async input => liveTreasuryProjection(input),
+      market: { ...source.options.market!, async prices() {
+        if (quote === "missing") throw new Error("No price service");
+        return { SOL: { value: "12", source: "pyth", observedAt: 1, stale: true, endpoint: "https://price.test" } };
+      } },
+    });
+    const empty = await provider.read("useOverview", liveParams.useOverview, context());
+    assert.equal(empty.navUsd, "0");
+    assert.deepEqual(empty.exposure, []);
+    assert.deepEqual(empty.balances.map(b => [b.asset.mint, b.amount, b.valueUsd, b.sharePct]), [["SOL", "0", undefined, undefined]]);
+    assert.equal((await provider.read("useRisk", liveParams.useRisk, context())).navUsd, "0");
+
+    source.store.set(LIVE_VAULT, { ...vault, lamports: "1" });
+    await assert.rejects(provider.read("useOverview", liveParams.useOverview, context()), /Fresh prices/);
+    await assert.rejects(provider.read("useRisk", liveParams.useRisk, context()), /Fresh prices/);
+    source.store.delete(LIVE_VAULT);
+    source.rpc.getTokenBalances = list;
+    await assert.rejects(provider.read("useOverview", liveParams.useOverview, context()), /Fresh prices/);
+    source.rpc.getTokenBalances = async () => { throw new Error("Token discovery failed"); };
+    await assert.rejects(provider.read("useOverview", liveParams.useOverview, context()), /Token discovery failed/);
+    source.rpc.getTokenBalances = async () => [];
+    source.venue.positions = async () => { throw new Error("Position discovery failed"); };
+    await assert.rejects(provider.read("useOverview", liveParams.useOverview, context()), /Position discovery failed/);
+  });
+}
+
 /** Adds a vault token account of an unlisted mint (the rehearsal squadron's OTK) to a test source. */
 function withUnlistedToken(source: ReturnType<typeof testSource>) {
   const mint = new PublicKey(Uint8Array.from({ length: 32 }, () => 91)).toBase58();
