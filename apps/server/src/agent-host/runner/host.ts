@@ -76,7 +76,7 @@ import {
 import type { DraftStepSigner, GuardedSignature } from "@opensquadron/agent/server";
 import { canReplacePendingPolicy, checkPolicy, checkPolicyThreshold } from "@opensquadron/policy";
 import type { PolicySignature } from "@opensquadron/policy";
-import { loadProposalHistory, squadronSnapshot } from "@opensquadron/squads";
+import { loadProposalHistory, loadSquadron, squadronSnapshot } from "@opensquadron/squads";
 import { HttpError } from "../../core/errors.ts";
 import { validateAgentSquadrons } from "../../core/config.ts";
 import type { CoreServices } from "../../core/app.ts";
@@ -323,6 +323,8 @@ export interface AgentHostOptions {
   keys: AgentKeyServiceLike | null;
   store?: AgentHostStore;
   source?: TreasurySource;
+  /** Additional observed vaults. This does not authorize new proposal sources. */
+  readVaultIndexes?: readonly number[];
   coingecko?: MarketData;
   /** Composite or single market source passed to the proposal auditor and briefing fallback. */
   market?: AuditMarketSource | CompositeMarket;
@@ -813,6 +815,7 @@ export class AgentHost {
   readonly #auditRpc: AuditReadOnlyRpc;
   readonly #keys: AgentKeyServiceLike | null;
   readonly #source: TreasurySource;
+  readonly #readVaultIndexes: number[];
   readonly #coingecko: MarketData | undefined;
   readonly #market: AuditMarketSource | CompositeMarket | undefined;
   readonly #auditCoingeckoSource: AuditCoinGeckoSource | undefined;
@@ -910,7 +913,13 @@ export class AgentHost {
     this.#cmc = options.cmc;
     this.#webOrigin = options.webOrigin ?? core.config.siwsOrigin;
     this.#auditLoadProposals = options.auditLoadProposals;
-    this.#auditLoadSquadron = options.auditLoadSquadron;
+    this.#readVaultIndexes = [...new Set(options.readVaultIndexes ?? [])];
+    if (this.#readVaultIndexes.some(index => !Number.isInteger(index) || index < 0 || index > 255)) {
+      throw new Error("Invalid READ_VAULT_INDEXES");
+    }
+    this.#auditLoadSquadron = options.auditLoadSquadron ?? (this.#readVaultIndexes.length
+      ? (rpc, multisig) => loadSquadron(rpc as Rpc, multisig, { vaultIndexes: this.#readVaultIndexes })
+      : undefined);
     this.#auditTokenCheckOptions = options.auditTokenCheckOptions;
     this.#auditSimulate = options.auditSimulate;
     this.#briefingIntervalMs = options.briefingIntervalMs ?? DEFAULT_BRIEFING_INTERVAL_MS;
@@ -1076,6 +1085,7 @@ export class AgentHost {
       });
     };
     this.#source = options.source ?? createAgentTreasurySource(this.#wrapRpcForContext(this.#rpc, this.#watchContext), {
+      vaultIndexes: this.#readVaultIndexes,
       agentKeyFor: (multisig) => this.#keys?.get(multisig)?.address,
       ...(this.#venues.length > 0 ? { venues: this.#venues } : {}),
       now: this.#now,
@@ -2343,7 +2353,8 @@ export class AgentHost {
           const price = b.price ?? prices[b.asset.mint];
           return price ? { ...b, price } : b;
         });
-        return { balances, positions: read.positions, observedAt: read.observedAt };
+        return { balances, positions: read.positions, observedAt: read.observedAt,
+          ...(read.idleEquity !== undefined ? { idleEquity: read.idleEquity } : {}) };
       },
       policy: () => this.store.getActivePolicy(multisig),
       ...(auditMarket ? { market: auditMarket } : {}),
@@ -2514,6 +2525,7 @@ export class AgentHost {
       rpc: this.#rpc,
       ...(this.#secondaryRpc ? { secondaryRpc: this.#secondaryRpc } : {}),
       source: this.#source,
+      readVaultIndexes: this.#readVaultIndexes,
       policy: () => this.store.getActivePolicy(multisig),
       noActivePolicyReason: async (snapshot) => {
         const pending = this.store.getPendingPolicy(multisig, this.#now());

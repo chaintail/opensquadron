@@ -208,6 +208,7 @@ export function createServerAgentHost(
 
   const host = createAgentHost(core, {
     ...options,
+    readVaultIndexes: options.readVaultIndexes ?? env.READ_VAULT_INDEXES?.split(",").map(value => Number(value.trim())) ?? [],
     allowedSquadrons,
     rpc,
     ...(secondaryRpc ? { secondaryRpc } : {}),

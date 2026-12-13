@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { TOKEN_PROGRAM_IDS } from "@opensquadron/contracts";
 import type {
-  Address, Ctx, PerpsVenue, RpcClient, SquadronSnapshot, ValuedBalance,
+  Address, PerpsVenue, RpcClient, SquadronSnapshot, ValuedBalance,
 } from "@opensquadron/contracts";
 import type { SwapPlanner, TreasurySource } from "@opensquadron/agent";
 import { keylessAsset } from "@opensquadron/market";
@@ -19,6 +19,7 @@ import {
   buildClose, buildOpen, buildOuterPrelude, createJupiterReader, decode, explainError, settlement,
 } from "@opensquadron/venue-jupiter";
 import { createVenueRegistry, type RegisteredVenue } from "@opensquadron/venues";
+import { readPortfolioPositions } from "../../routes/read/portfolio.ts";
 
 const DEFAULT_SWAP_GATE_PATH = fileURLToPath(new URL("../../../../../proof/gates/s1.json", import.meta.url));
 const DEFAULT_GATES_DIR = fileURLToPath(new URL("../../../../../proof/gates/", import.meta.url));
@@ -38,7 +39,7 @@ export function createAgentTreasurySource(
   options: ChainTreasurySourceOptions = {},
 ): TreasurySource {
   const now = options.now ?? Date.now;
-  const venues = options.venues ?? [createJupiterReader()];
+  const venues = options.venues?.length ? options.venues : [createJupiterReader()];
 
   return {
     async snapshot(multisig: Address): Promise<SquadronSnapshot> {
@@ -120,19 +121,9 @@ export function createAgentTreasurySource(
     return { balances: rows.flat(), observedAt: checkedTreasuryTime({ observedAt: oldest }, now()) };
   }
 
-  async function positionsWithEvidence(snapshot: SquadronSnapshot) {
-    const ctx: Ctx = { rpc, now: now() };
-    const all = await Promise.all(venues.flatMap(venue => snapshot.vaults.map(async vault => {
-      const read = venue.positionsWithEvidence ? await venue.positionsWithEvidence(ctx, vault.address)
-        : { positions: await venue.positions(ctx, vault.address), observedAt: ctx.now };
-      if (read.positions.some(p => p.owner !== vault.address)) throw new Error("Position owner mismatch.");
-      checkedTreasuryTime(read, now());
-      return read;
-    })));
-    const complete = now();
-    const observedAt = Math.min(checkedTreasuryTime({ observedAt: ctx.now }, complete),
-      ...all.map(r => checkedTreasuryTime(r, complete)));
-    return { positions: all.flatMap(r => r.positions), observedAt };
+  function positionsWithEvidence(snapshot: SquadronSnapshot) {
+    // Portfolio visibility is independent of the registry allowed to build proposals.
+    return readPortfolioPositions(rpc, snapshot, venues, now);
   }
 }
 

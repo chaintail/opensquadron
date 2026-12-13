@@ -142,6 +142,18 @@ agent creator, squadron, proposal index and stored proposal record. The hosted s
 reports this association for review. OpenSquadron separately verifies the creation
 transaction, run memo and stored plan.
 
+Portfolio totals cover the known vaults, supported Jupiter markets and each
+vault's primary Phoenix trader. `get_positions` lists open legs. A trader with
+no open leg can still hold margin or debt. The treasury card names that signed
+amount by vault. Only USDC in vaults counts toward runway in this projection.
+Missing or conflicting venue evidence prevents a complete valuation.
+
+`READ_VAULT_INDEXES` names additional vaults for the hosted reads, briefings,
+audits and policy monitoring. Use comma-separated indexes from 0 through 255.
+Only vault 0 and vaults identified by spending limits are discovered automatically.
+An extra monitored vault outside the independently verified proposal scope
+keeps the watch advisory. The run explains why no proposal was sent.
+
 `analyze_proposal` uses the same payment share as the proposal review route and agent
 auditor. It includes net equity at the venues covered by the read service and checks
 the age of all observations after market lookups. Missing or stale account evidence

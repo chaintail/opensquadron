@@ -20,7 +20,7 @@ import { breaches, checkPolicyThreshold } from "@opensquadron/policy";
 import { checkedTreasuryTime, compare } from "@opensquadron/risk";
 import {
   SQUADS_PROGRAM_ID, accountFilters, decodeMultisig, decodeSquadsAccount, loadProposals, proposalPda, proposalStatus,
-  spendingLimitView, squadronSnapshot,
+  spendingLimitView, squadronSnapshot, vaultPda,
 } from "@opensquadron/squads";
 import { isTxRefusedError, transactionPda } from "@opensquadron/txcheck";
 import { guardRefusal } from "../guard/index.ts";
@@ -1107,6 +1107,15 @@ export class AgentRunner {
         throw new Error("Treasury snapshot multisig does not match verified on-chain multisig.");
       }
       const effectiveSnapshot = verifiedSnapshot ?? snapshot;
+      const observed = opts.readVaultIndexes ?? [];
+      if (observed.some(index => !snapshot.vaults.some(vault =>
+        vault.index === index && vault.address === vaultPda(multisig, index)))) {
+        throw new TreasuryReadError("A configured vault was missing from the treasury read. Monitoring is incomplete. No proposal was sent.");
+      }
+      const readOnly = observed.filter(index => !verifiedSnapshot?.vaults.some(vault => vault.index === index));
+      const coverageNote = readOnly.length
+        ? `Monitoring includes read-only vaults (${readOnly.join(", ")}). These vaults are outside the verified proposal scope. No proposal was sent.`
+        : undefined;
 
       // 2. Load and cryptographically verify the ACTIVE member-signed policy against the verified snapshot (AG-18).
       const policy = await withAbort(Promise.resolve(opts.policy()), signal, deadlineMs);
@@ -1542,13 +1551,13 @@ export class AgentRunner {
         signal,
         deadlineMs,
       );
-      const hedge = typeof opts.hedge === "function" ? opts.hedge(this.#now()) : opts.hedge;
+      const hedge = coverageNote ? undefined : typeof opts.hedge === "function" ? opts.hedge(this.#now()) : opts.hedge;
       const tools = await withAbort(
         sizeOptions({
           policy,
           treasury,
           market,
-          ...(opts.swap ? { swap: opts.swap } : {}),
+          ...(opts.swap && !coverageNote ? { swap: opts.swap } : {}),
           ...(hedge ? { hedge } : {}),
           ...(opts.toolsConfig ? { config: opts.toolsConfig } : {}),
           extras: { agentProposalsToday: proposalsToday },
@@ -1606,7 +1615,7 @@ export class AgentRunner {
           ? market.provider !== "coingecko" ? "No current CoinGecko prices. Proposal sizing was skipped."
             : "A complete, current treasury valuation could not be verified. Proposal sizing was skipped."
           : undefined;
-        const advisoryNote = [thresholdWaitingReason, refusedSummary, valuationNote, ...attemptNotes, ...lookupNotes]
+        const advisoryNote = [coverageNote, thresholdWaitingReason, refusedSummary, valuationNote, ...attemptNotes, ...lookupNotes]
           .filter((part): part is string => part !== undefined && part.length > 0)
           .join(" ");
         const record = AgentRunRecordSchema.parse({
@@ -1643,7 +1652,7 @@ export class AgentRunner {
         return record;
       };
 
-      if (tools.status === "advised" || tools.options.length === 0) {
+      if (coverageNote || tools.status === "advised" || tools.options.length === 0) {
         return recordAdvised([], policyApproval.state === "approved");
       }
 

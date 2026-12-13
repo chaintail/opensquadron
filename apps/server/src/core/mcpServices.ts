@@ -79,7 +79,7 @@ async function analyze(reader: HostedTools, multisig: Address, index: string, co
     if (!treasury) throw new Error("Unavailable treasury");
     const finished = reader.now();
     requireCurrent(treasury, finished);
-    calculateTreasuryValuation(snapshot, treasury.balances, treasury.positions, finished);
+    calculateTreasuryValuation(snapshot, treasury.balances, treasury.positions, finished, {}, undefined, treasury.idleEquity);
   } catch {
     finding("balances.unavailable", "Fresh vault balances or net venue equity are unavailable.");
   }

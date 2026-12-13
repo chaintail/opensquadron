@@ -21,7 +21,7 @@ import { computeInputsHash, signProposalOnly } from "@opensquadron/agent/server"
 import type { SwapPlanRequest } from "@opensquadron/agent";
 import { policySigningMessage, preparePolicy } from "@opensquadron/policy";
 import { fromRaw } from "@opensquadron/risk";
-import { accountFilters, loadProposals, loadSquadron } from "@opensquadron/squads";
+import { accountFilters, loadProposals, loadSquadron, vaultPda } from "@opensquadron/squads";
 import { advance, approve, createVaultTransaction, makeSvm, propose, requireSuccess, sendV0, setupMultisig, systemTransferData } from "@opensquadron/testkit";
 import type { Svm } from "@opensquadron/testkit";
 import { SQUADS_PROGRAM_ID, decodeTransactionAccount, parseTransaction, squadsInstructionName } from "@opensquadron/txcheck";
@@ -30,6 +30,8 @@ import { AgentHost, AgentStateViewSchema, type AgentKeyServiceLike } from "../ag
 import { localRpc } from "../watcher/test-rpc.ts";
 import { fakeTelegram } from "../notify/fakeTelegram.spec.ts";
 import { createServerAgentHost } from "./agent.ts";
+import { createConfiguredPerpsVenues } from "../agent-host/runner/index.ts";
+import { historyRpc } from "../agent-host/runner/tests/history-rpc.ts";
 import { Auth } from "./auth.ts";
 import { encodeBase58 } from "./base58.ts";
 import { loadConfig, startServer } from "./index.ts";
@@ -231,6 +233,30 @@ function thinBalances(vault0: Address): ValuedBalance[] {
     { holder: "vault", vaultIndex: 0, owner: vault0, asset: { mint: THIN_MINT, symbol: "THIN", decimals: 5 }, amount: "700000000000" },
   ];
 }
+
+test("hosted briefing uses additional vaults from the same read configuration exactly once", async t => {
+  const { multisig, rpc } = historyRpc(0n, []);
+  const env = { AGENT_SQUADRONS: multisig, READ_VAULT_INDEXES: "255, 0, 255" };
+  const config = baseConfig(env);
+  const store = new Store(":memory:");
+  t.after(() => store.close());
+  const core = { config, store, env, auth: new Auth(config, store, async () => null, () => NOW) };
+  const seen: string[] = [];
+  rpc.getSolBalance = async owner => {
+    seen.push(owner);
+    return { value: "0", source: "chain", observedAt: NOW, stale: false };
+  };
+  rpc.getTokenBalances = async () => [];
+  const venues = createConfiguredPerpsVenues().map(venue => ({
+    ...venue, positions: async () => [], positionsWithEvidence: async () => ({ positions: [], observedAt: NOW }),
+  }));
+  const host = createServerAgentHost(core, { rpc, env, venues, now: () => NOW, keys: null, log() {} });
+  host.store.saveProfile(multisig, { duties: ["briefing"], updatedAt: NOW });
+  await host.pollAll();
+  assert.deepEqual(seen.sort(), [vaultPda(multisig, 0), vaultPda(multisig, 255)].sort());
+  assert.equal((await host.briefingStore.latest(multisig))?.briefing.nav.navUsd, "0.00");
+  await host.close();
+});
 
 test("server starts and stops cleanly without an agent key and shares one host with agent routes", { timeout: 20_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "os-agent-off-"));

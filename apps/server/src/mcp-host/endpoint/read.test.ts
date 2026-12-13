@@ -48,6 +48,35 @@ test('treasury aggregates identical mints, includes venue equity once, filters b
   assert.equal((await handlers.get_exposure({ multisig: snapshot.multisig }, context)).structuredContent.navUsd, '55');
 });
 
+test('adapter honors paired idle evidence, including debt and expiration during policy evaluation', async () => {
+  const idle = { venue: 'phoenix' as const, owner: snapshot.vaults[0]!.address, account: snapshot.createKey,
+    slot: snapshot.slot, observedAt: now - 60_000, amount: '50000000', valueUsd: '50' };
+  let rows = [idle];
+  let time = now;
+  const input = { multisig: snapshot.multisig };
+  const reader = source({
+    positions: async () => assert.fail('lost venue evidence'),
+    positionsWithEvidence: async () => ({ positions: [], idleEquity: rows, observedAt: now }),
+  });
+  const handlers = createReadToolHandlers({ ...options, source: reader, now: () => time });
+  const card = (await handlers.get_treasury(input, context)).structuredContent;
+  assert.equal(card.navUsd, '80');
+  assert.equal(card.liquidReservesUsd, '30');
+  assert.equal(card.allocation.find(line => line.asset.startsWith('Phoenix margin'))?.valueUsd, '50');
+  assert.deepEqual((await handlers.get_positions(input, context)).structuredContent.positions, []);
+  rows = [{ ...idle, amount: '0', valueUsd: '-10' }];
+  assert.equal((await handlers.get_exposure(input, context)).structuredContent.navUsd, '20');
+  rows = [idle, idle];
+  await assert.rejects(handlers.get_treasury(input, context));
+  rows = [idle];
+  const stalled = createReadToolHandlers({ ...options, source: reader, now: () => time, evaluations: async () => {
+    await new Promise(resolve => setImmediate(resolve));
+    time++;
+    return [];
+  } });
+  await assert.rejects(stalled.get_treasury(input, context));
+});
+
 test('an incomplete or conflicting fee basis cannot become a treasury total', async () => {
   for (const extras of [{}, { accruedFeesUsd: '1', equityUsd: '86' }]) {
     const raw = { ...position, owner: snapshot.vaults[0]!.address, collateralUsd: '20', unrealizedPnlUsd: '5' };
