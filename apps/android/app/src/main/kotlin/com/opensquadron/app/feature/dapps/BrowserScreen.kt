@@ -47,6 +47,13 @@ internal fun BrowserScreen(
     val call = visit.pending
     val blocked = visit.blocked
     val receipt = visit.receipt
+    LaunchedEffect(visible, receipt) {
+        if (visible && receipt != null) {
+            val recent = visit.outcome(receipt)
+            if (recent != null) delay(visit.results.remaining(recent))
+            visit.expire(receipt)
+        }
+    }
     LaunchedEffect(visible, web) {
         visit.visible = visible
         if (visible) web?.onResume() else web?.onPause()
@@ -59,7 +66,7 @@ internal fun BrowserScreen(
     Column(Modifier.fillMaxSize().imePadding()) {
         BrowserBar(visit, browser::back, browser::forward, browser::reload, close)
         if (visit.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (receipt != null) {
+        if (visible && receipt != null && visit.outcome(receipt) != null) {
             WebsiteOutcome(receipt) { viewProposal(receipt) }
         }
         visit.notice?.let { notice ->
@@ -86,16 +93,16 @@ internal fun BrowserScreen(
             web != null -> AndroidView(factory = { web }, modifier = Modifier.fillMaxWidth().weight(1f))
         }
     }
-    if (call != null) key(call) { NativeRequest(visit, session, call, openSwap) }
+    if (call != null) key(call) { NativeRequest(visit, session, call, openSwap, close) }
 }
 
 @Composable
 internal fun WebsiteOutcome(receipt: ProposalReceipt, view: () -> Unit) {
     val kind = if (receipt.swap) "Swap" else "Send"
     Column(Modifier.padding(horizontal = OsSpacing.lg).testTag("apps-outcome")) {
-        Text(if (receipt.confirmed) "Proposal #${receipt.index} created" else "Proposal #${receipt.index} pending",
+        Text(if (receipt.confirmed) "Proposal #${receipt.index} created" else "$kind confirmation pending",
             style = MaterialTheme.typography.titleMedium)
-        Note(if (receipt.confirmed) "Members still need to approve and execute it."
+        Note(if (receipt.confirmed) "The site may show an error. Creating a proposal doesn’t move funds."
             else "Confirmation is unknown. Check $kind before trying again.")
         TextButton(onClick = view, modifier = Modifier.testTag("apps-outcome-action")) {
             Text(if (receipt.confirmed) "View proposal" else "Check $kind")
@@ -167,6 +174,7 @@ private fun NativeRequest(
     session: SquadronSession,
     call: SiteCall,
     openSwap: (SeparateSwap?) -> Unit,
+    close: () -> Unit,
 ) {
     LaunchedEffect(call) {
         delay((call.expires - SystemClock.elapsedRealtime()).coerceAtLeast(1))
@@ -234,6 +242,7 @@ private fun NativeRequest(
     ) {
         when {
             connect && !consenting -> ConsentPanel(visit, cancel) { consenting = true }
+            visit.duplicate -> DuplicateRequest(close)
             swap != null -> {
                 val app = LocalContext.current.applicationContext
                 val workflow = remember(swap) {
@@ -257,6 +266,13 @@ private fun NativeRequest(
             }
         }
     }
+}
+
+@Composable
+internal fun DuplicateRequest(close: () -> Unit) {
+    Heading("Check the last request")
+    Note("This request matches one you just reviewed. Check its status in Apps before trying again.")
+    OsButton("Back to Apps", close, Modifier.testTag("apps-repeat-close"), wide = true)
 }
 
 @Composable
