@@ -360,6 +360,7 @@ function Card({ row, api }: { row: RowView; api: CloseApi }) {
 
 function VenueSection({ view, api, wide }: { view: VenueView; api: CloseApi; wide: boolean }) {
   const titleId = `s19-h-${view.venue}`;
+  const noteId = view.valuationNote && !api.skeleton ? `s19-valuation-${view.venue}` : undefined;
   return (
     <section className="s19-venue" data-testid={`s19-venue-${view.venue}`} aria-labelledby={titleId}>
       <div className="s19-vh">
@@ -370,18 +371,18 @@ function VenueSection({ view, api, wide }: { view: VenueView; api: CloseApi; wid
         </div>
         {view.markReading ? <SourceChip reading={view.markReading} now={Date.now()} freshMs={MARK_FRESH_MS} /> : null}
       </div>
-      {view.valuationNote && !api.skeleton && (
-        <div className="s19-explain os-t-caption" data-testid={`s19-valuation-${view.venue}`}>
+      <dl className="s19-metrics" aria-describedby={noteId}>
+        {view.metrics.map((m) => (
+          <MetricCell key={m.label} m={m} venue={view.venue} />
+        ))}
+      </dl>
+      {noteId && (
+        <div className="s19-explain os-t-caption" id={noteId} data-testid={noteId}>
           <p>{view.valuationNote}</p>
           {view.rows.some(row => row.exists && row.mark === null) &&
             <Button tone="line" small onClick={api.refresh}>Refresh prices</Button>}
         </div>
       )}
-      <dl className="s19-metrics">
-        {view.metrics.map((m) => (
-          <MetricCell key={m.label} m={m} venue={view.venue} />
-        ))}
-      </dl>
       {wide ? (
         <div className="os-card s19-table">
           <div className="os-table-wrap" role="region" aria-labelledby={titleId} tabIndex={0}>

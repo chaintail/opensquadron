@@ -58,7 +58,8 @@ export const positionsCss = String.raw`
 .s19-table .os-table th:first-child,.s19-table .os-table td:first-child{padding-left:${v("space.3")};width:100%}
 .s19-table .os-table th:last-child,.s19-table .os-table td:last-child{padding-right:${v("space.3")}}
 .s19-table .os-table td{vertical-align:middle}
-.s19-table .os-table td small{text-align:inherit;white-space:nowrap}
+.s19-table .os-table td small{text-align:inherit;white-space:normal;text-wrap:balance}
+.s19-table .os-table td small>*{white-space:nowrap}
 .s19-mkt{display:flex;flex-direction:column;align-items:flex-start;gap:${v("space.1")};min-width:0}
 .s19-mkt__top{display:flex;flex-wrap:wrap;align-items:center;gap:${v("space.1")}}
 .s19-mkt b{font-weight:var(--font-weight-bold)}
@@ -126,6 +127,7 @@ export const positionsCss = String.raw`
 .s19-skel :is(.s19-v,small),.s19-skel :is(.s19-v,small) *{color:transparent !important;user-select:none}
 
 @media ${DESKTOP}{
+  .s19-head{flex-direction:row;align-items:baseline;flex-wrap:wrap;gap:${v("space.1")} ${v("space.3")}}
   .s19-head p{display:block}
   .s19-metrics{grid-template-columns:repeat(4,minmax(0,1fr));gap:0 ${v("space.5")}}
   .s19-table{display:block;padding:0}
