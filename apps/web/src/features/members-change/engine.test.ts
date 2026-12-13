@@ -335,3 +335,38 @@ test("FIX-SEND2: config proposal broadcasts through the shared broadcaster, watc
   assert.ok(rebuilt.ok);
   assert.equal(rebuilt.value.intent.transactionIndex, "2");
 });
+
+test("a hosted agent that looked like a normal member cannot receive direct spending authority", async () => {
+  const { device } = world();
+  const cap: ConfigAction = { op: "addSpendingLimit", createKey: NEW_KEY, vaultIndex: 0, mint: "SOL",
+    amount: "300000", period: "day", members: [DIRECTOR, AGENT], destinations: [CONTROLLER] };
+  const input = { creator: CONTROLLER, entered: [cap], shown: [cap], alsoApprove: false, precision: { mint: "SOL", decimals: 9 } };
+  const empty = { ...known, agentKeys: [] };
+  const state = await readState(device, empty);
+  assert.equal(state.members.find(m => m.key === AGENT)?.kind, "human");
+  const changed = await prepareCreate(device, known, input, state);
+  assert.equal(changed.ok, false);
+  assert.match(show(changed), /changed/);
+  await assert.rejects(prepareCreate(device, known, input), /cap, vault|agent can propose only/);
+});
+
+test("membership authority is checked before the prompt and after wallet return, even for a new key", async () => {
+  const { device } = world();
+  const add: ConfigAction = { op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: true, execute: false } };
+  const input = { creator: CONTROLLER, entered: [add], shown: [add], alsoApprove: false };
+  const made = await prepareCreate(device, known, input);
+  assert.ok(made.ok, show(made));
+  await recheckCreate(device, known, input, made.value);
+  const changed = { ...known, agentKeys: [...known.agentKeys, NEW_KEY] };
+  await assert.rejects(recheckCreate(device, changed, input, made.value), /agent can propose only/);
+  await assert.rejects(prepareCreate(device, { ...known, agentKeys: [NEW_KEY] }, input), /agent can propose only/);
+});
+
+test("agent protections allow removal and propose-only membership without a server", async () => {
+  const { device } = world();
+  const make = (action: ConfigAction) => prepareCreate(device, { ...known, agentKeys: [...known.agentKeys, NEW_KEY] },
+    { creator: CONTROLLER, entered: [action], shown: [action], alsoApprove: false });
+  await assert.rejects(make({ op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: false, execute: true } }), /agent can propose only/);
+  assert.ok((await make({ op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: false, execute: false } })).ok);
+  assert.ok((await make({ op: "removeMember", oldMember: AGENT })).ok);
+});
