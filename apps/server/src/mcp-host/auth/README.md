@@ -17,8 +17,16 @@ Tables use an `mcp_` prefix and preserve core's schema version.
 The router serves protected-resource metadata, authorization-server metadata, public client
 registration, authorization, token exchange and `/oauth/revoke`. Registration permits HTTPS and
 loopback HTTP callback URLs, accepts the frozen public-client metadata only, and never fetches
-client URLs. Every connection requests a fresh wallet login. The page discovers Wallet Standard
-wallets, uses `solana:signIn`, and falls back to `solana:signMessage`. The user selects a squadron;
+client URLs. The bearer challenge and protected resource advertise `read` so clients following
+the [MCP scope selection rules](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization#scope-selection-strategy)
+can start without requesting proposal access. The authorization server also supports explicit
+`write` requests. Every connection requests fresh consent, even with an existing login.
+
+The page shows the app name, client ID prefix and suffix, callback origin and requested
+permissions. Cancel consumes the interaction and returns `access_denied` and the original
+state through the OAuth provider. It works while a wallet prompt is pending. The page
+discovers Wallet Standard wallets, uses `solana:signIn`, and falls back to `solana:signMessage`.
+The user selects a squadron and
 the exact signed message binds the interaction, client, permissions, squadron, nonce, origin and
 expiry. Core verifies the Ed25519 proof and replay nonce. The temporary core session is removed
 immediately and its token is never returned. Login requests also require the interaction cookie,
