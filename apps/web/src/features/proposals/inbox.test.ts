@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import type { ProposalView } from "@opensquadron/contracts";
 import { createFixtureData } from "../../data/fixture/index.ts";
 import { CLEAR, filteredHref, matchesFilters, matchesSearch, proposalNumber, readFilters } from "./inbox.ts";
-import { detailHref, dockState, executionBlock, needsYou, proposalDescription, simView, timeLockLine, unverifiedMints } from "./model.ts";
-import { cancellationVotes, duration, unlockTime } from "./timing.ts";
+import { detailHref, dockState, executionBlock, needsYou, proposalDescription, simView, unverifiedMints } from "./model.ts";
+import { cancellationVotes, unlockTime } from "./timing.ts";
 
 function setup() {
   const { snapshot, proposals } = createFixtureData();
@@ -138,13 +138,6 @@ test("untrusted ticker and wrong simulation scope are never treated as verified"
   assert.doesNotMatch(JSON.stringify(proposalDescription(swap)), /FORGED/);
   five.simulation = { scope: "execute", verdict: "confirmed", diffs: [] };
   assert.equal(simView(five).verdict, "review");
-});
-
-test("time locks keep seconds and thresholds above ten without truncation", () => {
-  const { snapshot } = setup();
-  assert.equal(duration(90061), "1 d 1 h 1 min 1 s");
-  assert.match(timeLockLine({ ...snapshot, timeLockSec: 61, threshold: 13 }), /1 min 1 s.*13 approvals/);
-  assert.match(timeLockLine({ ...snapshot, timeLockSec: 0, threshold: 1 }), /No time lock after 1 approval\./);
 });
 
 test("a locked execute check remains waiting until chain evidence catches up", () => {

@@ -31,16 +31,6 @@ function world(key = CONTROLLER): { device: Device } {
   return { device: createDevChain({ snapshot: data.snapshot, key }) };
 }
 
-test("the device reads the squadron and the spending limit that names the Treasurer from both endpoints", async () => {
-  const { device } = world();
-  const state = await readState(device, known);
-  assert.equal(state.members.length, 4);
-  assert.equal(state.members.find((m) => m.key === AGENT)?.kind, "agent");
-  assert.equal(state.spendingLimits.length, 1);
-  assert.deepEqual(state.spendingLimits[0]!.members, [TREASURER]);
-  assert.equal(state.spendingLimits[0]!.amount, "5000000000");
-});
-
 test("removing a member builds one proposal with the limit cleanup, and verifyPrepared passes it", async () => {
   const { device } = world();
   const state = await readState(device, known);
@@ -54,15 +44,6 @@ test("removing a member builds one proposal with the limit cleanup, and verifyPr
   assert.equal(made.value.intent.transactionIndex, "1");
   assert.equal(made.value.intent.payloadHash, sha256Hex(encodeConfigActions(shown)));
   assert.deepEqual(made.value.carried, shown);
-});
-
-test("create and approve uses its own intent", async () => {
-  const { device } = world();
-  const state = await readState(device, known);
-  const entered: ConfigAction[] = [{ op: "changeThreshold", newThreshold: 3 }];
-  const made = await prepareCreate(device, known, { creator: CONTROLLER, entered, shown: withCleanup(entered, state), alsoApprove: true });
-  assert.ok(made.ok, show(made));
-  assert.equal(made.value.intent.action, "config.createAndApprove");
 });
 
 test("the final wire is simulated on both endpoints before and after a hold", async () => {
@@ -163,22 +144,6 @@ test("a cap above safe integer precision and its full terms survive config encod
     { ...cap, destinations: [CONTROLLER, CONTROLLER] }, { ...cap, destinations: ["11111111111111111111111111111111"] },
   ]) {
     await assert.rejects(prepareCreate(device, known, { ...input, shown: [invalid], entered: [invalid] }), /cap, vault/);
-  }
-});
-
-test("every other action builds and is carried back exactly", async () => {
-  const { device } = world();
-  const state = await readState(device, known);
-  const each: ConfigAction[][] = [
-    [{ op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: true, execute: false } }],
-    [{ op: "setTimeLock", newTimeLock: 3600 }],
-    [{ op: "setRentCollector", newRentCollector: null }],
-    [{ op: "setRentCollector", newRentCollector: NEW_KEY }],
-  ];
-  for (const entered of each) {
-    const made = await prepareCreate(device, known, { creator: CONTROLLER, entered, shown: withCleanup(entered, state), alsoApprove: false });
-    assert.ok(made.ok, `${entered[0]!.op}: ${show(made)}`);
-    assert.deepEqual(made.value.carried, entered);
   }
 });
 

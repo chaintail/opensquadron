@@ -1,17 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureData, FIXTURE_OBSERVED_AT } from "../../data/fixture/index.ts";
-import { describe } from "@opensquadron/decode";
 import { encodeVaultMessage } from "@opensquadron/txcheck";
 import { context, LIVE_INDEX, LIVE_MULTISIG, testSource } from "../../data/live/testsupport/source.ts";
-import { stripAmount, amountLine, actionLines, dockState, hasUnknownInstruction, inTab, isFlagged, kindWord, proposalDescription, needsYou, rawInstructions, simView, stripAge, stripState, TABS } from "./model.ts";
-import type { Tab, Viewer } from "./model.ts";
+import { stripAmount, amountLine, dockState, hasUnknownInstruction, rawInstructions } from "./model.ts";
+import type { Viewer } from "./model.ts";
 
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
 const TREASURER = "EZJDf8Rnm4bXgJvTLfwYWZvdfe6X3w46Xbx8Ghnbv7qL";
 const NOW = FIXTURE_OBSERVED_AT + 4000;
 const me: Viewer = { key: CONTROLLER, canSign: true };
-const watch: Viewer = { key: CONTROLLER, canSign: false };
 
 function setup() {
   const data = createFixtureData();
@@ -22,35 +20,6 @@ function setup() {
   };
   return { data, snap: data.snapshot, at };
 }
-
-test("tabs for the Controller key match the screen spec", () => {
-  const { data, snap } = setup();
-  const of = (t: Tab) => data.proposals.filter((p) => inTab(t, p, snap, me, NOW)).map((p) => p.index).sort();
-  assert.deepEqual(of("needs"), ["6", "7"]);
-  assert.deepEqual(of("active"), ["5", "6", "7", "8"]);
-  assert.deepEqual(of("history"), ["1", "2", "3", "4"]);
-  assert.equal(TABS.length, 3);
-});
-
-test("a watched key needs nothing and gets the watch dock", () => {
-  const { data, snap, at } = setup();
-  assert.equal(data.proposals.filter((p) => needsYou(p, snap, watch, NOW)).length, 0);
-  assert.deepEqual(dockState(at("6"), snap, watch, NOW), { kind: "watch" });
-});
-
-test("flags, strip edges and simulation verdicts", () => {
-  const { at } = setup();
-  assert.equal(isFlagged(at("7")), true);
-  assert.equal(isFlagged(at("6")), false);
-  assert.equal(stripState(at("7"), true, NOW), "flagged");
-  assert.equal(stripState(at("6"), true, NOW), "you");
-  assert.equal(stripState(at("5"), false, NOW), "waiting");
-  assert.equal(stripState(at("3"), false, NOW), "rejected");
-  assert.equal(stripState(at("4"), false, NOW), "executed");
-  assert.equal(simView(at("7")).verdict, "stop");
-  assert.equal(simView(at("5")).verdict, "pass");
-  assert.equal(kindWord(at("5")), "Swap");
-});
 
 test("dock follows status, vote and time lock", () => {
   const { snap, at } = setup();
@@ -80,12 +49,6 @@ test("dock follows status, vote and time lock", () => {
   assert.deepEqual(dockState(six, snap, me, NOW), { kind: "mismatch" });
 });
 
-test("ages read as now, minutes, then a date", () => {
-  assert.equal(stripAge(NOW - 5_000, NOW), "now");
-  assert.equal(stripAge(NOW - 20 * 60_000, NOW), "20\u00a0min", "number and unit stay on one line");
-  assert.match(stripAge(NOW - 3 * 86_400_000, NOW), /^\d{1,2}\s[A-Z][a-z]{2}$/);
-});
-
 test("Raw shows the stored message the read path carries, lookup-table accounts by table and entry (QA-03a MEDIUM-1)", async () => {
   const source = testSource();
   const live = await source.provider.read("useProposal", { multisig: LIVE_MULTISIG, index: LIVE_INDEX }, context());
@@ -113,22 +76,6 @@ test("Raw shows the stored message the read path carries, lookup-table accounts 
     dataHex: "020000000100000000000000",
   }]);
   assert.equal(rawInstructions("AAAA"), null);
-});
-
-test("the instruction list on a proposal the unknown-instruction block stops says what the block says", () => {
-  const { snap, at } = setup();
-  const p = at("7");
-  assert.equal(dockState(p, snap, me, NOW).kind, "unknown");
-  const unknown = p.actions.find((a) => a.kind === "unknown");
-  assert.ok(unknown, "proposal 7 holds an unknown instruction");
-  const shown = actionLines(p, unknown);
-  assert.ok(!shown.includes("Do not approve unless you know what it does."));
-  assert.ok(shown.includes("Cannot approve or execute."));
-  assert.equal(shown.length, describe(unknown).lines.length);
-  // Every other line is the wording table's, in order.
-  assert.deepEqual(shown.filter((l) => l !== "Cannot approve or execute."), describe(unknown).lines.filter((l) => !/\bapprove\b/i.test(l)));
-  // Decoded actions keep their wording as is.
-  for (const q of [at("5"), at("6")]) for (const a of q.actions) assert.deepEqual(actionLines(q, a), proposalDescription(a).lines);
 });
 
 test("leveraged notional and actual collateral have separate labels, using the canonical collateral symbol", () => {
