@@ -149,8 +149,8 @@ public struct StripCheck: Hashable, Sendable {
 }
 
 /// A proposal row formatted for stock iOS inset grouped lists: a thin semantic leading bar,
-/// metadata separated by space (never dots), a headline title up to 2 lines, and an optional
-/// amount, trailing indicator and check row.
+/// metadata separated by space, a headline, and an optional amount, indicator and check row.
+/// A payment may need more than two lines at accessibility sizes.
 public struct FlightStrip<End: View>: View {
     let state: StripState
     let index: String
@@ -194,12 +194,12 @@ public struct FlightStrip<End: View>: View {
             Text(KitNumber.keepUnits(title))
                 .font(.headline.monospacedDigit())
                 .foregroundStyle(state.finished ? .secondary : .primary)
-                .lineLimit(2)
+                .lineLimit(amount == nil ? 2 : nil)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
             if hasFoot { foot }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .padding(.leading, 12)
         .overlay(alignment: .leading) {
             Capsule()
@@ -252,16 +252,27 @@ public struct FlightStrip<End: View>: View {
 
     private var foot: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                if let amount {
-                    Text(amount)
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                        .fixedSize()
+            if let amount {
+                // Measure both labels at full size. If either doesn't fit, give
+                // the entire width to the exact figure and move status below it.
+                let figure = Text(verbatim: amount)
+                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.primary)
+                    .lineLimit(nil)
+                    .multilineTextAlignment(.leading)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) {
+                        figure.fixedSize()
+                        Spacer(minLength: 0)
+                        end.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        figure.fixedSize(horizontal: false, vertical: true)
+                        end.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                 }
-                Spacer(minLength: 0)
-                end
+            } else {
+                end.frame(maxWidth: .infinity, alignment: .trailing)
             }
             if !checks.isEmpty {
                 KitFlow(spacing: 10, rowSpacing: 4) {

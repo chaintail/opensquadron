@@ -85,7 +85,9 @@ struct VaultPaymentPlan {
     ) throws -> VerifiedVaultPayments {
         let asset = input.balance
         let failure = VaultProposalError.simulation
-        guard built.request == request, let vault = after[asset.vault], VaultTransferPlanner.system(vault)
+        let vault = after[asset.vault]
+        guard built.request == request, VaultTransferPlanner.system(vault),
+              vault != nil || (asset.tokenProgram != nil && before[asset.vault] == nil)
         else { throw failure }
         let vaultBalance = try VaultTransferPlanner.lamports(vault)
         let actions = built.decoded.actions

@@ -3,6 +3,80 @@ import Foundation
 import XCTest
 
 final class VaultPaymentTests: XCTestCase {
+    func testTenKeyProviderLimitKeepsAllFourDebitsAndCreditsInOnePairedRead() async throws {
+        let wire = PaymentWire.four
+        let bank = try VaultPaymentBank(wire)
+        let rpc = try bank.client()
+        let composer = try bank.composer()
+        let input = try wire.request(wire.balance(wire.initial()), member: ProposedPaymentBytes.creator)
+        let review = try await composer.preparePayments(input)
+        try await composer.revalidate(review)
+        await bank.recordProposal()
+        let built = review.built
+        let result = try await rpc.readVerified(
+            [wire.multisig, built.transactionAddress, built.proposalAddress], commitment: .confirmed
+        )
+        let tx = try XCTUnwrap(result.accounts[1])
+        let state = try VerifiedProposalState(
+            multisigAddress: wire.multisig, transactionIndex: built.transactionIndex,
+            transactionPda: built.transactionAddress, proposalPda: built.proposalAddress,
+            multisig: SquadsAccounts.decodeVerifiedMultisig(XCTUnwrap(result.accounts[0])),
+            proposal: SquadsAccounts.decodeVerifiedProposal(
+                XCTUnwrap(result.accounts[2]), multisig: wire.multisig, index: built.transactionIndex
+            ),
+            vaultTransaction: SquadsAccounts.decodeVerifiedVaultTransaction(
+                tx, multisig: wire.multisig, index: built.transactionIndex
+            ),
+            vaultTransactionData: tx.decodedData(), lookupTables: [], resolvedInstructions: wire.resolved,
+            accountRead: result.read, lookupTableRead: nil
+        )
+        let proof = try await StoredPaymentReview.read(state: state, actions: wire.actions, rpc: rpc, minimum: tx.slot)
+        XCTAssertEqual(proof.accountRentLamports, 8_157_120)
+        XCTAssertEqual(proof.summary.total, "10 USDC")
+        let batches = await bank.batches
+        let moving = Set([wire.vault, wire.mint, wire.source] + wire.destinations)
+        let owners = Set(wire.recipients)
+        XCTAssertTrue(batches.allSatisfy { $0.count <= 10 })
+        XCTAssertTrue(batches.contains { owners.isSubset(of: $0) })
+        let destinations = Set(wire.destinations)
+        let payments = batches.filter { !destinations.isDisjoint(with: $0) }
+        XCTAssertGreaterThanOrEqual(payments.count, 8)
+        XCTAssertTrue(payments.allSatisfy { moving.isSubset(of: $0) })
+        for fault in [VaultPaymentBank.Fault.vaultDrift, .oldAuxiliary] {
+            await bank.change(fault)
+            do {
+                _ = try await StoredPaymentReview.read(state: state, actions: wire.actions, rpc: rpc, minimum: tx.slot)
+                XCTFail("Combined inconsistent account reads for \(fault)")
+            } catch { XCTAssertEqual(error as? VaultProposalError, .changed) }
+        }
+    }
+
+    func testSinglePaymentToExistingTokenAccountNeedsNoNewVaultSOLAccount() throws {
+        let wire = PaymentWire.spl
+        var before = try wire.initial()
+        before[wire.vault] = nil
+        let line = try wire.request(wire.balance(before)).lines[1]
+        let input = try VaultPaymentRequest([line])
+        let plan = try VaultPaymentPlan(input, accounts: before, reserve: wire.reserve)
+        let built = try VaultProposalBuilder.build(plan.request, transactionIndex: wire.transactionIndex, blockhash: wire.blockhash)
+        let destination = wire.destinations[1]
+        let after = try [
+            wire.source: wire.token(wire.source, owner: wire.vault, count: 499_999_999),
+            destination: wire.token(destination, owner: line.recipient, count: 5_000_001)
+        ]
+        let checked = try plan.verify(built, before: before, after: after, accountRent: 0, creatorFee: 0)
+        XCTAssertEqual(checked.lines.count, 1)
+        XCTAssertEqual(checked.accountRentLamports, 0)
+        let transfer = try XCTUnwrap(wire.resolved.last)
+        let action = try XCTUnwrap(wire.actions.last)
+        let repeated = try StoredPaymentReview(
+            vault: wire.vault, payloadHash: "test", instructions: [transfer, transfer], actions: [action, action],
+            accounts: before, reserve: wire.reserve, rentByProgram: [:]
+        )
+        XCTAssertEqual(repeated.summary.total, "0.000002 USDC")
+        XCTAssertThrowsError(try wire.proof(before), "New token accounts still require sufficient SOL")
+    }
+
     func testPlansRecreateWebCompactAndNativeProposalOnlySDKBytes() throws {
         for (wire, length) in [(PaymentWire.sol, 581), (.spl, 752), (.four, 1_035)] {
             let accounts = try wire.initial()

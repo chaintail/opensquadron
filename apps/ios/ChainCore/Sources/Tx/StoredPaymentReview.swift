@@ -29,15 +29,22 @@ public struct StoredPaymentReview: Equatable, Sendable {
         let keys = Set(state.resolvedInstructions.flatMap(\.accounts).map(\.pubkey)).union([vault])
         guard !keys.contains(state.transactionPda), !keys.contains(state.proposalPda),
               !keys.contains(state.multisigAddress), keys.count <= 100 else { throw VaultProposalError.changed }
-        let result = try await rpc.readVerified(keys.sorted(), commitment: .confirmed, minContextSlot: minimum)
-        guard result.read.match, result.read.endpoints == state.accountRead.endpoints,
-              result.accounts.count == keys.count else { throw VaultProposalError.changed }
-        var accounts: [String: RpcAccountInfo] = [:]
-        for account in result.accounts.compactMap({ $0 }) {
-            guard account.slot >= minimum, keys.contains(account.address), accounts[account.address] == nil
-            else { throw VaultProposalError.changed }
-            accounts[account.address] = account
+        var spending = Set(state.resolvedInstructions.flatMap(\.accounts).filter(\.isWritable).map(\.pubkey))
+        var sources = Set<String>()
+        for action in actions {
+            if case .transfer(let row) = action {
+                sources.insert(row.from.value)
+                spending.formUnion([row.from.value, row.to.value])
+                if row.asset.mint.value != "SOL" { spending.insert(row.asset.mint.value) }
+            }
         }
+        let result = try await VaultPaymentAccounts.read(
+            rpc: rpc, keys: keys, spending: spending, anchors: sources.union([vault]), minimum: minimum
+        )
+        guard result.endpoints == state.accountRead.endpoints,
+              result.accounts.values.allSatisfy({ $0.slot >= minimum && keys.contains($0.address) })
+        else { throw VaultProposalError.changed }
+        let accounts = result.accounts
         let reserve = try await rpc.verifiedRent(byteCount: 0)
         var rent: [String: UInt64] = [:]
         for ix in state.resolvedInstructions where ix.programId == DecodePrograms.associatedToken {
@@ -60,9 +67,10 @@ public struct StoredPaymentReview: Equatable, Sendable {
         accounts: [String: RpcAccountInfo], reserve: UInt64, rentByProgram: [String: UInt64]
     ) throws {
         let failure = VaultProposalError.changed
+        let vaultInfo = accounts[vault]
         guard let summary = VaultPaymentSummary(actions), summary.payments.count >= 2,
               !summary.hasOtherActions, instructions.count == actions.count,
-              let vaultInfo = accounts[vault], VaultTransferPlanner.system(vaultInfo) else { throw failure }
+              VaultTransferPlanner.system(vaultInfo) else { throw failure }
         self.summary = summary
         self.vault = vault
         self.payloadHash = payloadHash
