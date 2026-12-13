@@ -74,6 +74,15 @@ test("the tracked total, source, receive address and metrics identify sparse cov
   await expect(page.getByTestId("s05-send")).toHaveCount(0);
   await page.getByTestId("s05-find").click();
   await expect(page).toHaveURL(new RegExp(`${ROOT}/assets\\?findVault=1$`));
+  const input = page.getByTestId("find-vault-index");
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue("");
+  await expect(page.getByTestId("find-vault-save")).toBeDisabled();
+  await input.fill("7");
+  await expect(page.getByTestId("find-vault-address")).toHaveText(vaultPda(MULTISIG, 7));
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith("opensquadron.vaults.")))).toEqual([]);
 });
 
 test("a wallet switch clears the old address sheet, local selection and member-only actions", async ({ page }) => {

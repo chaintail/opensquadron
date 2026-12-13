@@ -451,7 +451,7 @@ function Strip({ s, testId }: { s: StripModel; testId: string }) {
 }
 
 export function NeedsYou({
-  model, multisig, skeleton, connected, onConnect, uncertain, cached,
+  model, multisig, skeleton, connected, onConnect, uncertain, cached, incomplete,
 }: {
   model: NeedsModel | null;
   multisig: string;
@@ -460,6 +460,7 @@ export function NeedsYou({
   onConnect: () => void;
   uncertain: boolean;
   cached: boolean;
+  incomplete: boolean;
 }) {
   const watch = model?.mode === "watch";
   const strips = model?.strips ?? [];
@@ -467,17 +468,18 @@ export function NeedsYou({
   const pending = !cached && !watch && model?.actionableCount;
   const title = cached ? "Saved proposals" : skeleton || !strips.length ? "Proposals"
     : pending ? "Needs you" : watch && !flags ? "Open proposals" : "For review";
-  const history = model?.openCount === 0 && !uncertain && !skeleton;
+  const unknown = uncertain || cached;
+  const history = model?.openCount === 0 && !unknown && !skeleton && !incomplete;
   return (
     <aside className="s05-needs" data-testid="s05-needs" aria-busy={skeleton || undefined} aria-labelledby="s05-needs-title">
       <SectionHead
         variant="list"
         title={title}
-        count={!skeleton && strips.length > 0 ? pending || strips.length : undefined}
+        count={!skeleton && !incomplete && !cached && strips.length > 0 ? pending || strips.length : undefined}
         countTone={pending ? "you" : undefined}
         action={
           <TextLink to={history ? links.history(multisig) : links.proposals(multisig)} testId="s05-all-proposals">
-            {history ? "View history" : "All proposals"}
+            {history ? "View history" : incomplete ? "View proposals" : "All proposals"}
           </TextLink>
         }
         id="s05-needs-title"
@@ -490,6 +492,11 @@ export function NeedsYou({
             <Glyph name="right" />
           </button>
         </div>
+      ) : null}
+      {!skeleton && incomplete ? (
+        <p role="status" className={strips.length ? "s05-connect" : "os-card s05-quiet"} data-testid="s05-open-incomplete">
+          Older proposals may still need a vote or execution.
+        </p>
       ) : null}
       {skeleton ? (
         <div className="s05-loading os-card" data-testid="s05-needs-skeleton-0">
@@ -509,10 +516,10 @@ export function NeedsYou({
             />
           ))}
         </RouterArea>
-      ) : (
-        <div className="os-card s05-quiet" data-testid={uncertain ? "s05-incomplete" : "s05-empty"}>
-          <Glyph name={uncertain ? "clock" : "check"} />
-          {uncertain ? "Some checks are incomplete." : model?.openCount ? "No proposals need your vote or execution." : "No open proposals."}
+      ) : incomplete ? null : (
+        <div className="os-card s05-quiet" data-testid={unknown ? "s05-incomplete" : "s05-empty"}>
+          <Glyph name={unknown ? "clock" : "check"} />
+          {unknown ? "Some checks are incomplete." : model?.openCount ? "No proposals need your vote or execution." : "No open proposals."}
         </div>
       )}
     </aside>

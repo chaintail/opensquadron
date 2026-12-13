@@ -4,7 +4,7 @@ import type { ProposalView } from "@opensquadron/contracts";
 import { Button, clock } from "@opensquadron/ui-web";
 import { routes } from "../../app/discover.ts";
 import { navigate, rateLimit, readWait, useLocation, useOpenIdentity, useParams, useSettings } from "../../app/index.ts";
-import { useBalances, useHealth, useOverview, usePositions, useProposals, useSquadron } from "../../data/api/index.ts";
+import { useBalances, useHealth, useOverview, usePositions, useProposalHead, useSquadron } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
 import { usePriceChecks } from "../../data/market/PriceSource.tsx";
 import { PriceNotice } from "../market/PriceComparison.tsx";
@@ -35,7 +35,9 @@ function useQueueTime(proposals: readonly ProposalView[] | undefined) {
 function useReadings(multisig: string) {
   const overview = useOverview({ multisig });
   const squadron = useSquadron({ multisig });
-  const proposals = useProposals({ multisig });
+  // A first window can already include older open decisions. Browsing and
+  // revalidating earlier history belong to the proposal inbox.
+  const proposals = useProposalHead({ multisig });
   const health = useHealth({ multisig });
   const positions = usePositions({ multisig });
   return { overview, proposals, health, positions, squadron };
@@ -237,6 +239,7 @@ function Home({ multisig, queries, viewer }: { multisig: string; queries: Return
             skeleton={queueBusy}
             connected={canSign}
             cached={cachedQueue}
+            incomplete={proposals.data !== undefined && !proposals.checkedOpen}
             onConnect={openIdentity}
             uncertain={reads.proposals.failed || reads.health.failed || !health.data || reads.proposals.paused || reads.health.paused}
           />
