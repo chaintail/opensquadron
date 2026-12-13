@@ -4,6 +4,8 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -14,7 +16,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import com.opensquadron.app.feature.assets.Holding
 import com.opensquadron.app.feature.links.AppLink
@@ -59,6 +63,7 @@ internal fun Review(
     submit: () -> Unit,
     source: ImportedTransfer? = null,
     otherNames: Map<String, String> = emptyMap(),
+    confirmedRepeat: ((String) -> Unit)? = null,
 ) {
     val state = review.state
     val draft = state.draft
@@ -70,7 +75,12 @@ internal fun Review(
             elapsed = SystemClock.elapsedRealtime()
         }
     }
-    val active = review.current(elapsed) && source?.current() != false
+    val repeated = p.additional?.repeatedRequest
+    val recipients = p.payments.distinctBy { it.recipient }.size
+    var acknowledged by remember(review, source) { mutableStateOf(false) }
+    fun activeRequest() = review.requestActive() && source?.matches(p) != false &&
+        (repeated == null || (source?.requestHash == repeated && confirmedRepeat != null))
+    val active = review.current(elapsed) && activeRequest()
     val token = p.asset as? TransferAsset.Token
     val multi = p.payments.size > 1
     Heading("Review proposal #${p.index}")
@@ -82,7 +92,11 @@ internal fun Review(
         }
     }
     Panel(Modifier.testTag("s07-review")) {
-        Note(if (multi) "Total for ${p.payments.size} recipients" else "Recipient gets on execution")
+        Note(when {
+            repeated != null -> "Total for ${p.payments.size} payments · $recipients " + if (recipients == 1) "recipient" else "recipients"
+            multi -> "Total for ${p.payments.size} recipients"
+            else -> "Recipient gets on execution"
+        })
         Text(p.amountLabel(), style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = "tnum"))
         if (token != null) {
             Note(if (draft.holding.token2022) "Token-2022 mint" else "Token mint")
@@ -94,6 +108,12 @@ internal fun Review(
                 HorizontalDivider()
                 Text("${i + 1}. ${p.amountLabel(line.amountRaw)}", Modifier.testTag("s07-line-${i + 1}"),
                     style = MaterialTheme.typography.titleLarge)
+            }
+            val previous = p.payments.take(i).indexOfFirst { it.recipient == line.recipient }
+            if (previous >= 0) {
+                val exact = p.payments.take(i).indexOfFirst { it.recipient == line.recipient && it.amountRaw == line.amountRaw }
+                Message(if (exact >= 0) "Same amount and recipient as payment ${exact + 1}."
+                    else "Same recipient as payment ${previous + 1}.")
             }
             if (name != null) Text(name, style = MaterialTheme.typography.titleMedium)
             else ToneTag(TagTone.Review, "Unsaved recipient")
@@ -165,15 +185,37 @@ internal fun Review(
     val lock = state.roster.timeLock.takeIf { it > 0 }?.let { " and a $it-second time lock" }.orEmpty()
     Note("This creates a proposal. Execution requires $voteText$lock. You can vote separately.")
     if (active) {
+        if (repeated != null) {
+            Message("Repeated recipient. Execution will send every listed payment, including repeats.")
+            Row(
+                Modifier.fillMaxWidth().testTag("s07-repeat-ack")
+                    .toggleable(acknowledged, role = Role.Checkbox) { acknowledged = it },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm),
+            ) {
+                Checkbox(checked = acknowledged, onCheckedChange = null)
+                Text("I checked each repeated payment")
+            }
+        }
         HoldToConfirm(
             verb = HoldVerb.Propose,
-            objectName = if (multi) "${p.amountLabel()} to ${p.payments.size} recipients" else "${p.amountLabel()} to ${p.recipient}",
-            onConfirm = submit,
+            objectName = when {
+                repeated != null -> "${p.amountLabel()} in ${p.payments.size} payments to $recipients " +
+                    if (recipients == 1) "recipient" else "recipients"
+                multi -> "${p.amountLabel()} to ${p.payments.size} recipients"
+                else -> "${p.amountLabel()} to ${p.recipient}"
+            },
+            enabled = repeated == null || acknowledged,
+            onConfirm = {
+                if (review.current(SystemClock.elapsedRealtime()) && activeRequest()) {
+                    if (repeated == null) submit() else if (acknowledged) confirmedRepeat?.invoke(repeated)
+                }
+            },
             modifier = Modifier.fillMaxWidth().testTag("s07-create"),
         )
         Note("Review valid for ${((MAX_QUOTE_AGE_MS - (elapsed - review.reviewedAt)) + 999) / 1000} seconds.")
     } else {
-        Message(if (source?.current() == false) "This site request is no longer active." else EXPIRED)
+        Message(if (!activeRequest()) "This site request is no longer active." else EXPIRED)
     }
     OsButton(if (source != null) "Close" else "Edit transfer", edit, Modifier.testTag("s07-edit"), wide = true)
 }
