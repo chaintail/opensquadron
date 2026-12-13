@@ -66,7 +66,7 @@ test("a first visit offers setup and the exact recorded mainnet rehearsal withou
     if (isMobile) await proof.tap();
     else {
       await page.locator("main").focus();
-      for (const id of ["add", "connect", "create", "proof"]) {
+      for (const id of ["add", "connect", "create", "example", "proof"]) {
         await page.keyboard.press("Tab");
         await expect(page.getByTestId(`landing-${id}`)).toBeFocused();
       }

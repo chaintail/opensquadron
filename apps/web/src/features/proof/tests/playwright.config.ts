@@ -1,12 +1,13 @@
 /**
- * Build once with `npm -w @opensquadron/web run build` and run from the repository root with
+ * Run from the repository root with
  * `npx playwright test -c apps/web/src/features/proof/tests/playwright.config.ts`.
- * PROOF_DIST can point to an isolated production output directory instead of apps/web/dist.
+ * Builds in a temporary directory. To test a specific production output without
+ * changing it, set PROOF_DIST to its absolute path or a path relative to apps/web.
  */
 import { defineConfig } from "@playwright/test";
-import { fileURLToPath } from "node:url";
 
 const port = Number(process.env.PORT ?? 5342);
+if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid proof preview port");
 const origin = `http://127.0.0.1:${port}`;
 
 export default defineConfig({
@@ -27,11 +28,5 @@ export default defineConfig({
     { name: "desktop", use: { viewport: { width: 1280, height: 800 }, colorScheme: "light" } },
     { name: "phone", use: { viewport: { width: 390, height: 844 }, colorScheme: "dark", hasTouch: true, isMobile: true } },
   ],
-  webServer: {
-    command: `node ../../node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port ${port} --strictPort --outDir "$PROOF_DIST"`,
-    cwd: fileURLToPath(new URL("../../../../", import.meta.url)),
-    env: { PROOF_DIST: process.env.PROOF_DIST ?? "dist" },
-    url: origin,
-    reuseExistingServer: false,
-  },
+  globalSetup: "./proofPreview.ts",
 });

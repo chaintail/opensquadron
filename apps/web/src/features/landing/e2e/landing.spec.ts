@@ -148,6 +148,43 @@ test("retry from Home restores a watched key’s full list without changing the 
   await expect(page.getByTestId(`s03-row-${SECOND_MULTISIG}`)).toContainText("Reserve Crew");
 });
 
+test("Home keeps the watched treasury visible and links to the later matches after a retry", async ({ page }) => {
+  const storage = { "opensquadron.watch.v1": FIXTURE_MULTISIG };
+  await open(page, "/", { storage, scenario: { coverage: "interrupt" } });
+  const search = page.getByTestId("landing-search");
+  const link = page.getByTestId("landing-overview");
+  await expect(link).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}`);
+  await expect(search).toContainText("first 10 member positions");
+  const more = search.getByRole("button", { name: "Check next 10 positions" });
+  await more.focus();
+  await page.keyboard.press("Enter");
+  await expect(search).toContainText("Member search interrupted.");
+  await expect(search).toContainText("first 11 member positions");
+  await expect(search).not.toContainText("private message");
+  await expectReadable(search);
+  await search.getByRole("button", { name: "Retry member search" }).click();
+  await expect(search).toContainText("first 20 member positions");
+  await expect(link).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}`);
+  await expect(page.getByTestId("landing-switch")).toContainText("View 2 matches");
+  await enter(page, "switch", "/squadrons", "s03");
+  await expect(page.getByTestId(`s03-row-${SECOND_MULTISIG}`)).toContainText("Reserve Crew");
+  await expect(page.getByTestId("s03-search")).toContainText("first 20 member positions");
+  expect(await page.evaluate(() => window.__scenario?.pages)).toEqual(["initial", "next", "retry"]);
+  expect(await page.evaluate(key => localStorage.getItem(key), BOOK_KEY)).toBeNull();
+});
+
+test("a denied watch leaves Home's add-by-address route and a targeted retry available", async ({ page }) => {
+  await open(page, "/", { storage: { "opensquadron.watch.v1": FIXTURE_MULTISIG }, scenario: { coverage: "self" } });
+  const search = page.getByTestId("landing-search");
+  await expect(search).toContainText("watched address");
+  await expect(search).not.toContainText(/No matches|private message/);
+  await expect(page.getByTestId("landing-add")).toHaveAttribute("href", "/squadrons");
+  await search.getByRole("button", { name: "Retry address check" }).click();
+  await expect(page.getByTestId("landing-overview")).toHaveAttribute("href", `/s/${FIXTURE_MULTISIG}`);
+  await expect(page.getByTestId("landing-search")).not.toContainText("watched address");
+  expect(await page.evaluate(() => window.__scenario?.pages)).toEqual(["initial", "retry"]);
+});
+
 test("Home clears the last network’s preview and unavailable addresses on a switch", async ({ page }) => {
   await open(page, "/", { scenario: { list: "partial" } });
   await expect(page.getByTestId("landing-unavailable")).toContainText(SECOND_MULTISIG);
