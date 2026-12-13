@@ -4,12 +4,15 @@ import com.opensquadron.app.feature.proposals.ConfigRecordFixture.Companion.GRAN
 import com.opensquadron.app.feature.proposals.ConfigRecordFixture.Companion.REMOVE
 import com.opensquadron.app.feature.proposals.ConfigRecordFixture.Companion.THRESHOLD
 import com.opensquadron.app.feature.sign.SignRules
+import opensquadron.chaincore.decode.core.WordingRenderer
 import kotlin.test.*
 import opensquadron.chaincore.model.DecodedActionConfig
 import opensquadron.chaincore.model.ProposalStatus
 import org.junit.Test
 
 class ConfigRecordControlTest {
+    // This is the input that the live summary used for *every* status before recorded settings.
+    private fun projected(review: ProposalReview) = WordingRenderer().describe(review.proposal.actions.single()).lines
     private fun rendered(review: ProposalReview) =
         SignRules.toSummary(review.snapshot, projection = review.projection).actions.single().description.lines
 
@@ -21,9 +24,12 @@ class ConfigRecordControlTest {
         assertEquals(2, old.proposal.approved.size)
         assertContentEquals(old.snapshot.payload, later.snapshot.payload)
         assertEquals(old.snapshot.configActions, later.snapshot.configActions)
-        assertTrue(rendered(old).any { "2 spending limits" in it })
-        assertTrue(rendered(later).any { "1 spending limit" in it })
-        assertNotEquals(rendered(old), rendered(later))
+        assertTrue(projected(old).any { "2 spending limits" in it })
+        assertTrue(projected(later).any { "1 spending limit" in it })
+        assertNotEquals(projected(old), projected(later))
+        assertEquals(rendered(old), rendered(later))
+        assertTrue(active.limit in rendered(old))
+        assertTrue(rendered(old).none { "spending limits" in it || "After" in it })
         assertEquals(setOf(active.endpoints.primary, active.endpoints.secondary),
             active.calls.filter { it.second == "getProgramAccounts" }.map { it.first }.toSet())
     }
@@ -33,8 +39,10 @@ class ConfigRecordControlTest {
         val pending = ConfigRecordFixture(status = "active", actions = listOf(REMOVE)).review()
         assertTrue(pending.proposal.isOpen())
         assertFalse(completed.proposal.isOpen())
-        assertEquals(rendered(completed), rendered(pending))
-        assertTrue(rendered(completed).any { "the action fails" in it })
+        assertEquals(projected(completed), rendered(pending))
+        assertTrue(projected(completed).any { "the action fails" in it })
+        assertEquals(listOf("Spending limit account", "6o236GfdaRQC5U4nTv4zYaVhFZyjyiAGoM4fSNTDQyq6"),
+            rendered(completed))
         assertTrue(assertIs<DecodedActionConfig>(pending.proposal.actions.single()).after.contains("No change"))
     }
 
@@ -42,7 +50,8 @@ class ConfigRecordControlTest {
         for (status in listOf("rejected", "cancelled", "approved", "active", "draft")) {
             val record = ConfigRecordFixture(status, listOf(THRESHOLD), stale = true).review()
             assertFalse(record.proposal.isOpen())
-            assertTrue(rendered(record).any { "1 approval of 2 voters" in it })
+            assertTrue(projected(record).any { "1 approval of 2 voters" in it })
+            assertEquals(listOf("1 approval required"), rendered(record))
         }
         val active = ConfigRecordFixture("active", listOf(THRESHOLD)).review()
         assertTrue(active.proposal.isOpen())
