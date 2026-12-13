@@ -1,4 +1,6 @@
-import { Notifications } from "./Notifications.tsx";
+import { lazy } from "react";
+
+const Notifications = lazy(() => import("./Notifications.tsx").then(m => ({ default: m.Notifications })));
 
 export const path = "/notifications";
 export const title = "Notifications";
