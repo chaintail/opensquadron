@@ -4,6 +4,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
@@ -88,7 +89,8 @@ internal fun Review(
         Panel {
             Note("Requested by")
             Text(source.origin, style = MaterialTheme.typography.titleMedium)
-            Note("The site can request a proposal. Your wallet and the verified accounts decide what can be signed.")
+            Note("Solana Mainnet · Vault ${p.vaultIndex}")
+            Note("This site can request a proposal. The app shares its status, number and address only.")
         }
     }
     Panel(Modifier.testTag("s07-review")) {
@@ -188,7 +190,7 @@ internal fun Review(
         if (repeated != null) {
             Message("Repeated recipient. Execution will send every listed payment, including repeats.")
             Row(
-                Modifier.fillMaxWidth().testTag("s07-repeat-ack")
+                Modifier.fillMaxWidth().heightIn(min = OsSpacing.touchTarget).testTag("s07-repeat-ack")
                     .toggleable(acknowledged, role = Role.Checkbox) { acknowledged = it },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm),
