@@ -150,7 +150,7 @@ internal class DeviceAgentSource(
                         add(buildJsonObject {
                             put("encoding", "base64")
                             put("commitment", "finalized")
-                            put("maxSupportedTransactionVersion", 0)
+                            put("maxSupportedTransactionVersion", 1)
                         })
                     })
                 }
