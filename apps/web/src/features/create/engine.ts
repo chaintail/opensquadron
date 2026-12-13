@@ -16,7 +16,7 @@ import type { BlockhashExpiryDecision } from "@opensquadron/solana";
 import { EndpointMismatchError } from "@opensquadron/decode";
 import { rawToExact } from "@opensquadron/ui-web";
 import { createSquadsCreateBuilders, decodeSquadsAccount } from "@opensquadron/squads";
-import { programConfigPda, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
+import { programConfigPda, sha256Hex, vaultPda, verifyPrepared } from "@opensquadron/txcheck";
 import type { CheckedTx, TxRefusal } from "@opensquadron/txcheck";
 import { isEndpointBehindError } from "../../data/live/index.ts";
 import { isWalletKey, MAX_MEMBERS, multisigOf, shownHash } from "./model.ts";
@@ -65,22 +65,29 @@ export interface Fee {
 }
 
 /** A two-endpoint read that stops when the endpoints are the same host or disagree. */
-export async function verifiedRead(rpc: Rpc, addresses: Address[], minContextSlot = 0) {
-  const result = await rpc.readVerified(addresses, { commitment: "confirmed", minContextSlot });
+export async function verifiedRead(rpc: Rpc, addresses: Address[], minContextSlot = 0, signal?: AbortSignal) {
+  const options = { commitment: "confirmed" as const, minContextSlot, signal };
+  const result = await rpc.readVerified(addresses, options);
   const [a, b] = result.read.endpoints;
   if (!result.read.match || !a || !b || a === b || result.accounts.length !== addresses.length ||
     result.read.accounts.length !== addresses.length || addresses.some((key, index) => {
       const evidence = result.read.accounts[index];
       const account = result.accounts[index];
-      return !evidence || evidence.address !== key || !Number.isSafeInteger(evidence.slot) || evidence.slot < minContextSlot ||
-        account === undefined || (account !== null && (account.address !== key || account.slot !== evidence.slot));
+      if (!evidence || evidence.address !== key || !Number.isSafeInteger(evidence.slot) || evidence.slot < minContextSlot ||
+        account === undefined || (account !== null && (account.address !== key || account.slot !== evidence.slot))) return true;
+      // The receipt covers an existence tag and the exact account bytes, including ProgramConfig.
+      const data = account ? fromB64(account.dataB64) : new Uint8Array();
+      const tagged = new Uint8Array(1 + data.length);
+      tagged[0] = account ? 1 : 0;
+      tagged.set(data, 1);
+      return evidence.dataHash !== sha256Hex(tagged);
     })) throw new EndpointMismatchError();
   return result;
 }
 
 /** The creation fee in ProgramConfig, read on both endpoints. A mismatch is `EndpointMismatchError`. */
-export async function readCreationFee(rpc: Rpc): Promise<Fee> {
-  const { accounts } = await verifiedRead(rpc, [programConfigPda()]);
+export async function readCreationFee(rpc: Rpc, minSlot = 0, signal?: AbortSignal): Promise<Fee> {
+  const { accounts } = await verifiedRead(rpc, [programConfigPda()], minSlot, signal);
   const info = accounts[0];
   if (!info) throw new Error("ProgramConfig was not found.");
   const lamports = decodeSquadsAccount(info, "ProgramConfig").multisigCreationFee.toString();

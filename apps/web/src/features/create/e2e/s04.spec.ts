@@ -15,6 +15,7 @@ import type { createBank } from "../dev/chain.ts";
 import { shownHash } from "../model.ts";
 import { FOUNDER, READ_AT, SECOND, THIRD } from "./constants.ts";
 import { walletInit } from "./fakeWallet.ts";
+import { STORAGE_KEY } from "../../../app/settings.ts";
 
 const PAGE = "/src/features/create/e2e/harness.html";
 const phone = (info: TestInfo) => info.project.name === "phone";
@@ -284,12 +285,129 @@ test.describe("states", () => {
   test("a fee that fails to refresh keeps the last value and is marked Stale", async ({ page }) => {
     await open(page, { query: "?chain=flaky" });
     await expect(page.getByTestId("s04-fee")).toContainText("0.01 SOL");
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await expect(page.getByTestId("s04-create")).toBeEnabled();
+    expect(await feeReads(page)).toBe(1);
     // The first read answered; the next one, when the page comes back to the front, fails.
     await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
     await expect(page.getByTestId("s04-stale")).toContainText("The creation fee did not refresh. This is the last read.");
     await expect(page.getByTestId("s04-fee")).toContainText("0.01 SOL");
     await expect(page.getByTestId("s04-fee")).toHaveAttribute("data-state", "stale");
     await expect(page.getByTestId("s04-create")).toBeDisabled();
+    expect(await feeReads(page)).toBe(2);
+    await page.getByTestId("s04-name").fill("Editable draft");
+    await page.getByTestId("s04-stale").getByRole("button").click();
+    await expect(page.getByTestId("s04-stale")).toBeVisible();
+    expect(await feeReads(page)).toBe(3);
+    await expect(page.getByTestId("s04-create")).toBeDisabled();
+    await expect(page.getByTestId("s04-member-2-address")).toHaveValue(SECOND);
+    await expect(page.getByTestId("s04-name")).toHaveValue("Editable draft");
+    await noPrompt(page);
+  });
+});
+
+type FeeFixture = Window & {
+  __opensquadronCreateBanks: Map<string, ReturnType<typeof createBank>>;
+  __walletSigned?: number;
+  releaseFee: () => void;
+};
+
+const feeReads = (page: Page) => page.evaluate(key =>
+  (window as unknown as FeeFixture).__opensquadronCreateBanks.get(key)!.reads, FOUNDER);
+const changeFee = (page: Page) => page.evaluate(key =>
+  (window as unknown as FeeFixture).__opensquadronCreateBanks.get(key)!.setFee(10_000_001n), FOUNDER);
+const checkFee = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+
+async function noPrompt(page: Page) {
+  expect(await page.evaluate(() => (window as unknown as FeeFixture).__walletSigned ?? 0)).toBe(0);
+  expect(await sentTx(page)).toHaveLength(0);
+}
+
+test.describe("fee freshness", () => {
+  test("a late read cannot enable review or supply the previous estimate across a provider change", async ({ page }) => {
+    await open(page);
+    const fee = page.getByTestId("s04-fee");
+    const review = page.getByTestId("s04-create");
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await expect(review).toBeEnabled();
+    await page.evaluate(key => {
+      const fixture = window as unknown as FeeFixture;
+      const bank = fixture.__opensquadronCreateBanks.get(key)!;
+      const read = bank.rpc.readVerified;
+      let round = 0;
+      bank.rpc.readVerified = async (...args) => {
+        const result = await read(...args);
+        if (++round === 1) await new Promise<void>(resolve => { fixture.releaseFee = resolve; });
+        else if (round === 2) result.read.accounts[0]!.dataHash = "0".repeat(64);
+        return result;
+      };
+    }, FOUNDER);
+    await checkFee(page);
+    await expect(fee).toHaveAttribute("data-state", "refreshing");
+    await expect(fee).toContainText("0.01 SOL");
+    await expect(review).toBeDisabled();
+    await page.getByTestId("s04-name").fill("Still editable");
+    await page.evaluate(key => {
+      localStorage.setItem(key, JSON.stringify({ version: 1, network: "mainnet-beta", serverUrl: "",
+        rpcPrimary: "https://alpha.test", rpcSecondary: "https://bravo.test", explorer: "solscan" }));
+      window.dispatchEvent(new StorageEvent("storage", { key }));
+    }, STORAGE_KEY);
+    await expect(page.getByTestId("s04-error")).toContainText("Endpoints disagree");
+    await page.evaluate(() => (window as unknown as FeeFixture).releaseFee());
+    await expect(fee).toHaveAttribute("data-state", "error");
+    await expect(fee).not.toContainText("0.01 SOL");
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await expect(review).toBeDisabled();
+    await changeFee(page);
+    await page.getByTestId("s04-retry").click();
+    await expect(fee).toContainText("0.010000001 SOL");
+    await expect(review).toBeEnabled();
+    await noPrompt(page);
+  });
+
+  test("one lamport of drift between display and review requires a new review before any hold", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await expect(page.getByTestId("s04-fee")).toContainText("0.01 SOL");
+    await changeFee(page);
+    await page.getByTestId("s04-create").click();
+    await expect(page.getByText(/The creation fee changed/)).toBeVisible();
+    await expect(page.getByTestId("s04-hold")).toHaveCount(0);
+    await expect(page.getByTestId("s04-fee")).toContainText("0.010000001 SOL");
+    await expect(page.getByTestId("s04-member-2-address")).toHaveValue(SECOND);
+    await page.getByTestId("s04-create").click();
+    await expect(page.getByTestId("s04-sign-summary")).toContainText("0.010000001 SOL");
+    await noPrompt(page);
+  });
+
+  test("a failed refresh retires an already prepared hold while preserving the draft and last estimate", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("s04-member-2-address").fill(SECOND);
+    await page.getByTestId("s04-create").click();
+    await expect(page.getByTestId("s04-hold")).toBeVisible();
+    await page.evaluate(key => {
+      const bank = (window as unknown as FeeFixture).__opensquadronCreateBanks.get(key)!;
+      bank.rpc.readVerified = async () => { throw Error("Synthetic outage"); };
+    }, FOUNDER);
+    await checkFee(page);
+    await expect(page.getByTestId("s04-stale")).toBeVisible();
+    await expect(page.getByTestId("s04-fee")).toContainText("0.01 SOL");
+    await expect(page.getByTestId("s04-hold")).toHaveCount(0);
+    await expect(page.getByTestId("s04-create")).toBeDisabled();
+    await expect(page.getByTestId("s04-member-2-address")).toHaveValue(SECOND);
+    await noPrompt(page);
+  });
+
+  test("the pre-wallet check still rejects one lamport of drift after review", async ({ page }) => {
+    await open(page);
+    await threeMembers(page);
+    await page.getByTestId("s04-create").click();
+    await expect(page.getByTestId("s04-sign-summary")).toContainText("0.01 SOL");
+    await changeFee(page);
+    await hold(page, "s04-hold");
+    await expect(page.getByTestId("s04-sign-failed")).toContainText("cost or your balance changed");
+    await page.mouse.up();
+    await noPrompt(page);
   });
 });
 

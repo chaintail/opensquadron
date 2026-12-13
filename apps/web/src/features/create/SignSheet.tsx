@@ -13,6 +13,7 @@ import { BEHIND_RECHECK_DELAYS_MS, isEndpointBehindError } from "../../data/live
 import type { ChainState } from "./chain.ts";
 import { carriesSquadron, CreateStop, EndpointMismatchError, prepareCreation, signedWire, toBase64, toTransaction } from "./engine.ts";
 import type { Prepared } from "./engine.ts";
+import type { FeeState } from "./useFee.ts";
 import { quoteCreation } from "./quote.ts";
 import type { Quote } from "./quote.ts";
 import { claimReceipt, clearReceipt, loadReceipt, reconcile, sameReceipt } from "./recovery.ts";
@@ -46,6 +47,8 @@ export function SignSheet(props: {
   label: string;
   onCreated: (receipt: CreationReceipt) => void;
   onRecorded: (receipt: CreationReceipt | null) => void;
+  estimate: FeeState;
+  onFeeChange: (refresh: boolean) => void;
 }) {
   const wallet = useWallet();
   const { settings } = useSettings();
@@ -58,6 +61,9 @@ export function SignSheet(props: {
   const sending = useRef<AbortController | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const working = useRef(false);
+  const estimate = frozen.estimate.state === "ready" ? frozen.estimate.fee : null;
+  const pendingFee = props.estimate.state === "refreshing";
+  const feeSlot = useRef(estimate?.slot ?? 0);
   const stop = useCallback(() => {
     generation.current++;
     clearTimeout(timer.current);
@@ -76,6 +82,19 @@ export function SignSheet(props: {
       wallet.publicKey?.toBase58() !== args.creator || !sameConnection(settings, frozen.settings) || props.chain !== chain) close();
   }, [wallet, adapter, args.creator, settings, frozen.settings, props.chain, chain, close]);
 
+  // A failed or changed form estimate cannot leave an old hold active. Once
+  // the wallet opens, the independent post-wallet quote still gates broadcast.
+  useLayoutEffect(() => {
+    if (props.estimate.state === "ready") feeSlot.current = Math.max(feeSlot.current, props.estimate.fee.slot);
+    if (phase.at === "wallet" || phase.at === "sending") return;
+    if (pendingFee && phase.at !== "checking") return;
+    if (!estimate || props.estimate.state !== "ready") { close(); return; }
+    if (props.estimate.fee.lamports !== estimate.lamports) {
+      close();
+      frozen.onFeeChange(false);
+    }
+  }, [phase.at, pendingFee, estimate, props.estimate, frozen, close]);
+
   const current = useCallback((mine: number) => {
     if (mine !== generation.current) return false;
     if (adapter?.connected && adapter.publicKey?.toBase58() === args.creator && sameConnection(frozen.settings, loadSettings())) return true;
@@ -89,7 +108,7 @@ export function SignSheet(props: {
     working.current = false;
     setPhase({ at: "preparing" });
     const owner = { creator: args.creator, network: frozen.settings.network };
-    if (loadReceipt(owner) !== null) { close(); return; }
+    if (!estimate || loadReceipt(owner) !== null) { close(); return; }
     try {
       const made = await prepareCreation(rpc, args);
       if (!current(mine)) return;
@@ -97,17 +116,28 @@ export function SignSheet(props: {
         setPhase({ at: "stopped", message: made.ok ? ADDED.notCarried : made.refusal.message });
         return;
       }
-      const quote = await quoteCreation(rpc, endpoints, made.value);
-      if (current(mine)) setPhase({ at: "ready", value: made.value, quote });
+      const quote = await quoteCreation(rpc, endpoints, made.value, undefined, feeSlot.current);
+      if (!current(mine)) return;
+      if (quote.fee.lamports !== estimate.lamports) {
+        close();
+        frozen.onFeeChange(true);
+        return;
+      }
+      feeSlot.current = Math.max(feeSlot.current, quote.fee.slot);
+      setPhase({ at: "ready", value: made.value, quote });
     } catch (error) {
       if (!current(mine)) return;
       if (isEndpointBehindError(error) && attempt < BEHIND_RECHECK_DELAYS_MS.length) {
         timer.current = setTimeout(() => { if (current(mine)) void prepare(attempt + 1); }, BEHIND_RECHECK_DELAYS_MS[attempt]);
       } else setPhase({ at: "stopped", message: failure(error) });
     }
-  }, [rpc, endpoints, args, frozen, close, current]);
+  }, [rpc, endpoints, args, estimate, frozen, close, current]);
 
-  useEffect(() => { void prepare(); }, [prepare]);
+  useEffect(() => {
+    let live = true;
+    queueMicrotask(() => { if (live) void prepare(); });
+    return () => { live = false; };
+  }, [prepare]);
 
   async function sign(value: Prepared, quote: Quote) {
     if (working.current) return;
@@ -121,7 +151,8 @@ export function SignSheet(props: {
       if (state.state === "expired") throw new CreateStop("expired", "Blockhash expired.");
       if (state.state !== "valid") throw new EndpointMismatchError();
       if (!current(mine)) return false;
-      await quoteCreation(rpc, endpoints, value, quote);
+      const latest = await quoteCreation(rpc, endpoints, value, quote, feeSlot.current);
+      feeSlot.current = Math.max(feeSlot.current, latest.fee.slot);
       if (!current(mine)) return false;
       if (loadReceipt(owner) !== null) { close(); return false; }
       return true;
@@ -189,7 +220,8 @@ export function SignSheet(props: {
   return (
     <Sheet open onClose={close} label="Review squadron" title="Review squadron" meta={phase.at === "ready" ? shortKey(phase.value.multisig) : undefined} testId="s04-sign">
       {phase.at === "preparing" && <div className="s04-status" role="status" data-testid="s04-sign-preparing">Checking the members and costs with both providers…</div>}
-      {phase.at === "ready" && <Review value={phase.value} quote={phase.quote} network={frozen.settings.network}
+      {phase.at === "ready" && pendingFee && <p role="status">Checking the latest fee before you can sign…</p>}
+      {phase.at === "ready" && !pendingFee && <Review value={phase.value} quote={phase.quote} network={frozen.settings.network}
         walletName={walletName} onConfirm={() => void sign(phase.value, phase.quote)} />}
       {phase.at === "checking" && <div className="s04-status" role="status">Checking the latest cost and wallet balance…</div>}
       {phase.at === "wallet" && <div className="s04-status" role="status" data-testid="s04-sign-wallet">{ADDED.confirmInWallet(walletName)}. Closing this review cancels the request here.</div>}
