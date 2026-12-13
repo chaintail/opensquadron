@@ -15,7 +15,7 @@ import { Shell } from "./Shell.tsx";
 import { PriceSource } from "../data/market/PriceSource.tsx";
 import { DataProviderRoot } from "../data/api/index.ts";
 import type { DataProvider } from "../data/api/index.ts";
-import { createStartupProvider } from "./liveProvider.ts";
+import { createDeferredProvider } from "./deferredProvider.ts";
 import { rereadDelay, retryRead, retryReadDelay } from "./readError.ts";
 import { AgentRunReaderProvider } from "../panels/why/data.ts";
 import type { AgentRunReader } from "../panels/why/data.ts";
@@ -49,7 +49,7 @@ function AppData({ dataProvider, children }: { dataProvider?: DataProvider; chil
   const memberRef = useRef(member);
   memberRef.current = member;
   const key = JSON.stringify([settings.network, settings.rpcPrimary, settings.rpcSecondary, settings.serverUrl, watching]);
-  const provider = useMemo(() => dataProvider ?? createStartupProvider(settings, watching, () => memberRef.current),
+  const provider = useMemo(() => dataProvider ?? createDeferredProvider(settings, watching, () => memberRef.current),
     [dataProvider, settings.network, settings.rpcPrimary, settings.rpcSecondary, settings.serverUrl, watching]);
   // Remount atomically: neither cached data nor a late response survives a connection change.
   const data = <DataProviderRoot provider={provider}>{children}</DataProviderRoot>;

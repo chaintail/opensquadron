@@ -1,26 +1,16 @@
 /**
- * The faces of the look: OS Sans (words and figures), OS Mono (anything a machine can verify) and
- * Archivo (the word mark only), declared in @opensquadron/ui-tokens/tokens.css (`font.face`) with
- * `font-display: block` and loaded from the app's own origin; no request leaves it.
- *
- * No layout shift: the entry starts both downloads before the app's code loads and renders the
- * first frame once they are ready, so text is laid out in the real faces from the start. The wait
- * is capped at the browsers' block period (FONT_WAIT_MS); past it the app renders and the faces
- * arrive like any other `block` face.
+ * The header, welcome, navigation and Connect screen use these three OS Sans
+ * weights. Start them with the shell and leave the other local faces to CSS
+ * when a screen actually uses them. The word mark in index.html is an SVG.
  */
 import { tokens } from "@opensquadron/ui-tokens";
 
 export const FONT_WAIT_MS = 3000;
 
-/**
- * The CSS font shorthand that loads each file: one per weight file of a family (OS Sans ships a
- * file per weight), one for a variable file (its first weight fetches the whole range).
- */
-export const FONT_LOADS: readonly string[] = Object.values(tokens.font.face).flatMap((f) =>
-  Object.keys(f.files).map((weight) => `${weight.split(/[\s-]/)[0]} 1em "${f.name}"`),
-);
+const { regular, semibold, bold } = tokens.font.weight;
+export const FONT_LOADS = [regular, semibold, bold].map(weight => `${weight} 1em "${tokens.font.face.sans.name}"`);
 
-/** Starts loading every face now. Resolves when all are ready or after FONT_WAIT_MS. */
+/** Keep the original upper bound when a font file is slow or unavailable. */
 export function loadFonts(): Promise<void> {
   const fonts = typeof document === "undefined" ? undefined : document.fonts;
   if (!fonts) return Promise.resolve();
