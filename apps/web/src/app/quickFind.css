@@ -1,0 +1,198 @@
+/* Use the same surface and targets as the shell's other controls. */
+.os-find-launch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: var(--spacing-2);
+  padding: 0 var(--spacing-3);
+  min-height: var(--layout-touch-target-ios);
+  border-radius: var(--radius-pill);
+  color: var(--color-text-secondary);
+  background: var(--color-surface-raised);
+  box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-line-subtle);
+  font-family: var(--type-label-family);
+  font-size: var(--type-caption-size);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.os-find-launch > .os-glyph { width: var(--layout-icon-small); height: var(--layout-icon-small); }
+.os-find-launch kbd {
+  padding: 0 var(--spacing-1);
+  font-family: inherit;
+  font-weight: var(--font-weight-medium);
+  border-radius: var(--radius-tag);
+  background: var(--color-surface-inset);
+}
+.os-find-launch--phone {
+  justify-content: start;
+  width: 100%;
+  margin-top: var(--spacing-4);
+  padding: 0 var(--spacing-4);
+  min-height: var(--layout-control-height);
+  border-radius: var(--radius-md);
+  font-size: var(--type-body-size);
+}
+.os-find-launch--phone .os-glyph:last-child { margin-inline-start: auto; }
+.os-find-launch:is(:hover,:active) { background: var(--color-you-wash); color: var(--color-you-text); }
+.os-top:has(.os-find-launch) .os-crumb > :not(.os-crumb__sep) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.os-top:has(.os-find-launch) .os-crumb b { flex-shrink: 0; max-width: 100%; }
+@media (width < 1280px) {
+  .os-find-launch kbd { display: none; }
+}
+
+/* The sheet keeps a steady height while filtering. Only the matches scroll.
+   VisualViewport gives the portion above an on-screen keyboard. */
+.os-sheet[open]:has(.os-find) {
+  bottom: var(--find-bottom, 0px);
+}
+.os-sheet:has(.os-find) .os-sheet__panel {
+  height: min(82dvh, var(--layout-detail-max), calc(var(--find-view, 100dvh) - var(--spacing-4)));
+  overflow: hidden;
+}
+.os-sheet:has(.os-find) .os-sheet__body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding-top: 0;
+}
+.os-find {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+.os-find-scope,
+.os-find-keys {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  color: var(--color-text-secondary);
+}
+.os-find-scope { justify-content: space-between; }
+.os-find-scope > span {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+.os-find-scope > span > span { flex: none; }
+.os-find-scope button {
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+  min-width: var(--layout-touch-target-ios);
+  min-height: var(--layout-touch-target-ios);
+  color: var(--color-you-text);
+  font-weight: var(--font-weight-semibold);
+}
+.os-find-scope button:is(:hover,[aria-pressed=true]) { background: var(--color-you-wash); }
+.os-find-scope bdi {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.os-find-input {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  padding-inline-start: var(--spacing-3);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-inset);
+  color: var(--color-text-secondary);
+  box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-line-subtle);
+}
+.os-find-input:focus-within {
+  box-shadow: 0 0 0 var(--stroke-focus) var(--color-you-base);
+}
+.os-find-input > .os-glyph { width: var(--layout-icon); height: var(--layout-icon); }
+.os-find-input input {
+  min-width: 0;
+  width: 100%;
+  min-height: var(--layout-touch-target);
+  font-size: max(1rem, var(--type-body-size));
+  color: var(--color-text-primary);
+  outline: none;
+  background: transparent;
+}
+.os-find-input input::placeholder { color: var(--color-text-secondary); }
+.os-find-input button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--layout-touch-target);
+  height: var(--layout-touch-target);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+}
+.os-find-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  min-height: 0;
+  flex: 1;
+}
+.os-find-list:empty { flex: none; }
+.os-find-group {
+  padding: var(--spacing-3) var(--spacing-2) var(--spacing-1);
+  color: var(--color-text-secondary);
+  font-weight: var(--font-weight-semibold);
+}
+.os-find-row {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-3) var(--spacing-2);
+  min-height: var(--layout-touch-target);
+  width: 100%;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  text-align: start;
+}
+.os-find-row > .os-glyph { color: var(--color-text-secondary); margin-inline-start: auto; }
+.os-find-icon {
+  width: var(--spacing-6);
+  height: var(--spacing-6);
+  flex: none;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  background: var(--color-surface-inset);
+  color: var(--color-text-secondary);
+}
+.os-find-icon .os-glyph { width: var(--layout-icon); height: var(--layout-icon); }
+.os-find-item { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.os-find-item .os-t-caption, .os-find-empty p { color: var(--color-text-secondary); }
+.os-find-row:is(:hover,:active) { background: var(--color-pressed); }
+.os-find-row[aria-selected="true"] { background: var(--color-you-wash); }
+.os-find-row[aria-selected="true"] .os-find-icon {
+  color: var(--color-text-inverse);
+  background: var(--color-you-base);
+}
+.os-find-keys {
+  gap: var(--spacing-4);
+  padding-block-start: var(--spacing-2);
+  border-top: var(--stroke-hairline) solid var(--color-line-subtle);
+}
+.os-find-empty {
+  min-height: 0;
+  text-align: center;
+  padding-block: var(--spacing-5);
+  overflow: auto;
+}
+.os-find-empty p { margin-block: var(--spacing-2); }
+.os-find-tip { color: var(--color-text-secondary); }
+@media (width < 720px), (pointer: coarse), (height < 560px) {
+  .os-find-keys { display: none; }
+}
+@media (width >= 720px) {
+  .os-sheet:has(.os-find) .os-sheet__panel { max-height: min(86dvh, var(--layout-reading-max)); }
+}
+@media (width < 360px) {
+  .os-sheet:has(.os-find) .os-sheet__body { padding-inline: var(--spacing-3); }
+  .os-find-row { gap: var(--spacing-2); }
+}
