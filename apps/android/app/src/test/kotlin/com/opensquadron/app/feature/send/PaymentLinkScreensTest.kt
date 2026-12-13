@@ -74,12 +74,50 @@ class PaymentLinkScreensTest {
     private fun value(name: String) = tag(name).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
     private fun completeText(parent: String, value: String) {
         val node = compose.onNode(hasText(value) and hasAnyAncestor(hasTestTag(parent)), useUnmergedTree = true)
+        node.performScrollTo().assertIsDisplayed()
+        val observed = parent == "s07-review" || parent == "s07-request-note" && value.startsWith("Unverified")
+        if (observed) {
+            measured(node, parent, value, settled = false, report = true)
+            compose.mainClock.advanceTimeBy(500)
+            compose.waitForIdle()
+        }
+        measured(node, parent, value, settled = true, report = observed)
+    }
+
+    private fun measured(
+        node: SemanticsNodeInteraction, tag: String, value: String, settled: Boolean, report: Boolean,
+    ) {
         val layouts = mutableListOf<TextLayoutResult>()
-        node.performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
+        val text = node.fetchSemanticsNode()
+        val start = text.positionInRoot
+        // boundsInRoot includes the clips imposed by the sheet, page and scrolling ancestors.
+        val clip = text.boundsInRoot
+        assertEquals(value, layout.layoutInput.text.text)
+        assertTrue(layout.size.width > 0 && layout.size.height > 0 && layout.lineCount > 0)
         assertEquals(value.length, layout.getLineEnd(layout.lineCount - 1))
-        assertFalse(layout.hasVisualOverflow)
-        for (line in 0 until layout.lineCount) assertFalse(layout.isLineEllipsized(line))
+        for (line in 0 until layout.lineCount) {
+            assertFalse(layout.isLineEllipsized(line))
+            val end = layout.getLineEnd(line, visibleEnd = true)
+            assertTrue(end > layout.getLineStart(line))
+            val last = layout.getBoundingBox(end - 1)
+            val left = minOf(layout.getLineLeft(line), last.left)
+            val right = maxOf(layout.getLineRight(line), last.right)
+            val top = minOf(layout.getLineTop(line), last.top)
+            val bottom = maxOf(layout.getLineBottom(line), last.bottom)
+            val layoutOver = maxOf(-left, -top, right - layout.size.width, bottom - layout.size.height)
+            val clipOver = maxOf(clip.left - start.x - left, clip.top - start.y - top,
+                start.x + right - clip.right, start.y + bottom - clip.bottom)
+            val metric = "tag=$tag settled=$settled scale=${text.layoutInfo.density.fontScale} line=$line " +
+                "end=$end flag=${layout.hasVisualOverflow} layout=$layoutOver clip=$clipOver"
+            if (report) println("PAY_TEXT $metric")
+            // Native glyph bounds are fractional. The measured Compose rectangle uses whole pixels.
+            if (settled) {
+                assertTrue(right > left && bottom > top, metric)
+                assertTrue(layoutOver <= 1f && clipOver <= 1f, metric)
+            }
+        }
     }
     private fun render(night: Boolean = false, scale: Float = 1f, body: @Composable () -> Unit) {
         compose.setContent {
@@ -406,14 +444,19 @@ class PaymentLinkScreensTest {
             "pay.example") { true }
         clipboard.setPrimaryClip(ClipData.newPlainText("Other address", "solana:" + f.other + "?amount=1"))
         var closed = false
+        var fontScale by mutableFloatStateOf(1f)
         render {
-            Page {
-                ImportedTransferPanel(site, f.scope, f.rpc, rig.workflow, { it == f.scope }, { closed = true },
-                    { _, _, _ -> error("No submission") })
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                Page {
+                    ImportedTransferPanel(site, f.scope, f.rpc, rig.workflow, { it == f.scope }, { closed = true },
+                        { _, _, _ -> error("No submission") })
+                }
             }
         }
         waitFor("s07-review")
         compose.onNodeWithText("pay.example").performScrollTo().assertIsDisplayed()
+        completeText("s07-review", "2 USDC")
+        compose.runOnIdle { fontScale = 1.35f }
         completeText("s07-review", "2 USDC")
         for (tag in listOf("s07-amount", "s07-recipient", "s07-scan", "s07-paste", "s07-enter-request",
             "s07-payment-origin", "s07-request-copy")) compose.onNodeWithTag(tag).assertDoesNotExist()
