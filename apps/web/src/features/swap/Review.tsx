@@ -8,6 +8,7 @@ import { HoldCreate } from "../send/HoldCreate.tsx";
 import { VerdictChip } from "../intel/parts.tsx";
 import type { Market } from "./hooks.ts";
 import { bpsText, QUOTE_LIFETIME, unit } from "./model.ts";
+import { SellSource } from "./SellSource.tsx";
 import { prepareReview } from "./proposal.ts";
 import type { Review } from "./proposal.ts";
 import { CHANGED, EXPIRED, problem } from "./quote.ts";
@@ -43,7 +44,11 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
   const { input, env } = quote;
   const until = Math.min(quote.started + QUOTE_LIFETIME, quote.site ? quote.site.receivedAt + SITE_LIFETIME : Infinity);
   const seconds = Math.ceil((until - now) / 1000);
-  const changed = !active || checks.blocked || frozen.quote !== quote || frozen.creator !== creator || frozen.device !== device ||
+  // Once the form no longer identifies this exact quote, a later matching refresh
+  // cannot re-enable the old hold. A member must review the terms again.
+  const [superseded, setSuperseded] = useState(false);
+  useLayoutEffect(() => { if (!active) setSuperseded(true); }, [active]);
+  const changed = superseded || !active || checks.blocked || frozen.quote !== quote || frozen.creator !== creator || frozen.device !== device ||
     frozen.marketKey !== checks.key || wallet.publicKey?.toBase58() !== creator;
   const invalid = quote.site && !siteCurrent(quote.site) ? "The site request ended. Ask for a new request." : changed ? CHANGED : seconds <= 0 ? EXPIRED : "";
   const mustRead = checks.verdict === "stop";
@@ -111,6 +116,7 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
             <dd>{fromRaw((review.effects.rent < 0n ? -review.effects.rent : review.effects.rent).toString(), 9)} SOL</dd></div>}
           <div><dt>Wallet fees &amp; rent</dt><dd>≈ {fromRaw(review.cost.lamports, 9)} SOL</dd></div>
         </dl>
+        {input.sellAccount && <SellSource account={input.sellAccount} balance={input.sellBalance} asset={input.sell} review />}
         <p className="swap-status"><VerdictChip verdict={checks.verdict} />{checks.reason}</p>
         {checks.localOnly && <p className="os-t-caption">{checks.localOnly}</p>}
         {checks.warning && !mustRead && <p className="os-t-caption">{checks.warning}</p>}

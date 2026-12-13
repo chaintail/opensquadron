@@ -5,7 +5,7 @@ import { fromRaw } from "@opensquadron/risk";
 import { SolanaRpc } from "@opensquadron/solana";
 import { Button, KitStyles } from "@opensquadron/ui-web";
 import { navigate, useIdentity, useOpenIdentity, useSettings } from "../../app/index.ts";
-import { useBalances } from "../../data/api/index.ts";
+import { useAccountBalances } from "../../data/api/index.ts";
 import { createBroadcastPair } from "../../data/live/broadcast.ts";
 import { useClock } from "../intel/useChecks.ts";
 import { showToast } from "../send/toast.ts";
@@ -42,7 +42,7 @@ export function AppSwapReview(props: Props) {
   const creator = identity.mode === "wallet" ? identity.key : "";
   const device = useMemo<Device | null>(() => settings.network === "mainnet-beta" && pair.ok
     ? { settings, rpc: new SolanaRpc([...pair.pair]), broadcast: createBroadcastPair(pair.pair) } : null, [pair, settings]);
-  const balances = useBalances({ multisig, vaultIndex }, { enabled: !!device });
+  const balances = useAccountBalances({ multisig, vaultIndex }, { enabled: !!device });
   const [terms, setTerms] = useState<SiteTerms>();
   const [quote, setQuote] = useState<Quote>();
   const [attempted, setAttempted] = useState(false);
@@ -58,7 +58,7 @@ export function AppSwapReview(props: Props) {
   const expired = !submitting.current && !siteCurrent(request);
   const deadline = request.receivedAt + SITE_LIFETIME;
   const seconds = Math.ceil((Math.min(deadline, quote ? quote.started + QUOTE_LIFETIME : Infinity) - now) / 1000);
-  const holdings = JSON.stringify(choices(balances.data ?? [], vaultIndex, vaultAddress));
+  const holdings = JSON.stringify(choices(balances.data ?? [], vaultIndex, vaultAddress, "request"));
   const ready = !!device && !!balances.data && !balances.isError && !expired;
   useEffect(() => {
     if (submitting.current) return;

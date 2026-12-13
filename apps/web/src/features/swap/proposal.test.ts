@@ -3,11 +3,48 @@ import assert from "node:assert/strict";
 import { decompileStoredMessage, EndpointMismatchError } from "@opensquadron/decode";
 import { decodeSwapDetails, JUPITER_AGGREGATOR_PROGRAM_ID, USDC_MINT, WSOL_MINT } from "@opensquadron/swap";
 import { encodeVaultMessage } from "@opensquadron/txcheck";
-import { CREATOR, fixture } from "./e2e/fixture.ts";
+import { TOKEN_2022_PROGRAM, TOKEN_PROGRAM } from "@opensquadron/solana";
+import { CREATOR, fixture, SLOT } from "./e2e/fixture.ts";
 import { loadQuote, verified } from "./quote.ts";
 import { PublicKey } from "@solana/web3.js";
 import { verifyEffects } from "./vault.ts";
 import { prepareReview, recheckReview, verifyCurrentState, verifyProposal } from "./proposal.ts";
+
+test("a split sale pins the selected account and slot through the last paired device check", async () => {
+  const f = fixture(false, CREATOR, false, undefined, 4_000_000n);
+  const sellAccount = { address: f.source, program: TOKEN_PROGRAM, totalRaw: "12000000", slot: SLOT + 10 };
+  const input = { ...f.input, sellAccount };
+  const quote = await loadQuote(f.rpc, input, f.client);
+  assert.ok(quote.snapshot.slot >= sellAccount.slot);
+  assert.equal(f.state.requestedAmount, "2000000");
+  const review = await prepareReview(f.rpc, quote, CREATOR);
+  assert.equal(review.vault.sell.address, sellAccount.address);
+  assert.equal(review.vault.sell.amount, 4000000n);
+  assert.equal(review.verified.action.sellAmount, "2");
+  assert.equal(review.verified.action.minBuyAmount, "0.03456384");
+  f.state.sourceChanged = true; // Still enough for this sale, but no longer the reviewed balance.
+  await assert.rejects(recheckReview(f.rpc, review, f.client, h => f.rpc.checkBlockhashExpiry(h)), /balance differs/);
+  assert.equal(f.state.sent, 0);
+});
+
+test("account evidence cannot authorize a different address, program, aggregate or stale read", async () => {
+  const f = fixture(false, CREATOR, false, undefined, 4_000_000n);
+  const sellAccount = { address: f.source, program: TOKEN_PROGRAM, totalRaw: "12000000", slot: SLOT };
+  const input = { ...f.input, sellAccount };
+  await assert.rejects(loadQuote(f.rpc, { ...input, sellAccount: { ...sellAccount, slot: -1 } }, f.client), /changed/);
+  assert.equal(f.state.quotes, 0);
+  await assert.rejects(loadQuote(f.rpc, { ...input, sellAccount: { ...sellAccount, address: f.destination } }, f.client), /changed/);
+  const wrongProgram = await loadQuote(f.rpc, { ...input, sellAccount: { ...sellAccount, program: TOKEN_2022_PROGRAM } }, f.client);
+  await assert.rejects(prepareReview(f.rpc, wrongProgram, CREATOR), /account changed/);
+  const total = await loadQuote(f.rpc, { ...input, sellBalance: sellAccount.totalRaw }, f.client);
+  await assert.rejects(prepareReview(f.rpc, total, CREATOR), /balance differs/);
+  const read = f.rpc.readVerified.bind(f.rpc);
+  f.rpc.readVerified = addresses => read(addresses);
+  await assert.rejects(loadQuote(f.rpc,
+    { ...input, sellAccount: { ...sellAccount, slot: f.state.bankSlot + 1 } }, f.client), EndpointMismatchError);
+  assert.equal(f.state.inner, 0);
+  assert.equal(f.state.sent, 0);
+});
 
 for (const routed of [false, true]) test(`proposal stores one ${routed ? "routed" : "direct"} swap for the entered amount and floor`, async () => {
   const f = fixture(routed);

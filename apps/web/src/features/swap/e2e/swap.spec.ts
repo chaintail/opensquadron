@@ -14,7 +14,11 @@ import { CREATOR, fixture } from "./fixture.ts";
 import { pendingKey } from "../submission.ts";
 
 declare global {
-  interface Window { swapFixture: ReturnType<typeof fixture>["state"]; __walletSigned?: number }
+  interface Window {
+    swapFixture: ReturnType<typeof fixture>["state"];
+    __walletSigned?: number;
+    changeFunding: (amount: string, notify?: boolean) => void;
+  }
 }
 
 const shots = process.env.SWAP_SHOTS;
@@ -23,7 +27,7 @@ async function open(page: Page, which = "default", connect = true, theme = "day"
   await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
   page.on("pageerror", error => console.error("Browser error", error.message));
   if (which === "signed") await installTransferWallet(page);
-  else if (connect) await page.addInitScript(walletInit, { address: CREATOR });
+  else if (connect) await page.addInitScript(walletInit, { address: CREATOR, refuse: which.startsWith("account-") });
   await openFixture(page, `/src/features/swap/e2e/harness.html?case=${which}&theme=${theme}`, "swap");
   await expect(page.getByRole("textbox", { name: "You sell" })).toBeVisible();
   if (connect) {
@@ -70,7 +74,17 @@ test("the displayed proposal decodes to the requested swap and its floor", async
   await expect(page.getByTestId("swap-hold")).toBeEnabled();
   await expect(page.getByTestId("swap-review")).toContainText("Simulated as vault");
   if (shots && info.project.name === "phone") await page.screenshot({ path: `${shots}/review.png` });
-  // Independent decode of the actual simulated Squads proposal bytes, outside the app's review.
+  await checkSwapBytes(page);
+  await page.getByTestId("swap-hold").click();
+  await noHandoff(page);
+  await hold(page);
+  // The existing fixture wallet returns zero signatures. Never relax production verification for tests.
+  await expect(page.getByRole("alert")).toContainText("invalid signature");
+  expect(await page.evaluate(() => [window.__walletSigned, window.swapFixture.sent])).toEqual([1, 0]);
+});
+
+// Independent decode of the actual simulated Squads proposal bytes, outside the app's review.
+async function checkSwapBytes(page: Page) {
   const wire = await page.evaluate(() => window.swapFixture.outer);
   const tx = VersionedTransaction.deserialize(Buffer.from(wire, "base64"));
   const calls = TransactionMessage.decompile(tx.message).instructions.filter(ix => ix.programId.toBase58() === SQUADS_PROGRAM_ID);
@@ -85,14 +99,165 @@ test("the displayed proposal decodes to the requested swap and its floor", async
     [f.source, { mint: USDC_MINT, decimals: 6 }], [f.destination, { mint: WSOL_MINT, decimals: 9 }],
   ]) });
   expect(decoded?.user).toBe(f.vault);
+  expect(decoded?.sourceAccount).toBe(f.source);
   expect(decoded?.action.sellAmount).toBe("2");
   expect(decoded?.action.minBuyAmount).toBe("0.03456384");
-  await page.getByTestId("swap-hold").click();
+}
+
+test("standard proposal can be reviewed, decoded and dismissed without a handoff", async ({ page }) => {
+  await open(page);
+  await review(page);
+  await expect(page.getByTestId("swap-hold")).toBeEnabled();
+  await checkSwapBytes(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("swap-review")).toHaveCount(0);
   await noHandoff(page);
+});
+
+test("paired associated source limits the picker, amount, simulated proposal and review", async ({ page }, info) => {
+  await open(page, "account-pinned", true, info.project.name === "phone" ? "night" : "day");
+  const input = page.getByRole("textbox", { name: "You sell" });
+  const breakdown = page.getByTestId("swap-source-breakdown");
+  const summary = "12 USDC total. 4 USDC in the associated account. 8 USDC held separately.";
+  const { source } = fixture();
+  await expect(page.getByText("Available 4 USDC", { exact: true })).toBeVisible();
+  await expect(breakdown).toContainText(summary);
+  await expect(breakdown.locator("bdi")).toHaveText(source);
+  expect(await breakdown.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  await input.fill("4.000001");
+  await expect(page.getByRole("alert")).toContainText("exceeds the associated account balance");
+  await expect(page.getByRole("button", { name: "Review proposal" })).toBeDisabled();
+  for (const [name, text] of [["25%", "1"], ["Max", "4"], ["50%", "2"]] as const) {
+    await page.getByRole("button", { name, exact: true }).press("Enter");
+    await expect(input).toHaveValue(text);
+  }
+  await expect(page.getByTestId("swap-minimum")).toHaveText("0.03456384 SOL");
+  expect(await page.evaluate(() => window.swapFixture.requestedAmount)).toBe("2000000");
+  await page.getByRole("button", { name: "Review proposal" }).press("Enter");
+  await expect(page.getByTestId("swap-hold")).toBeEnabled();
+  const reviewing = page.getByTestId("swap-review-source");
+  await expect(reviewing).toContainText(summary);
+  await expect(reviewing.locator("bdi")).toHaveText(source);
+  expect(await reviewing.evaluate(el => el.scrollWidth <= el.clientWidth &&
+    el.getBoundingClientRect().right <= innerWidth && document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await checkSwapBytes(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("swap-review")).toHaveCount(0);
+  await expect(input).toHaveValue("2");
+  await noHandoff(page);
+});
+
+test("paired associated source is cleared on an explicit vault change and picker switch", async ({ page }) => {
+  await open(page, "account-pinned", false);
+  await amount(page);
+  await page.getByLabel("From vault").selectOption("1");
+  await expect(page.getByLabel("Sell asset")).toHaveValue(USDC_MINT);
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("");
+  await expect(page.getByTestId("swap-minimum")).toHaveCount(0);
+  await expect(page.getByTestId("swap-source-breakdown")).toHaveCount(0);
+  await page.getByRole("button", { name: "Max", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("3000");
+  await page.getByLabel("From vault").selectOption("0");
+  await page.getByLabel("Sell asset").selectOption(USDC_MINT);
+  await expect(page.getByTestId("swap-source-breakdown")).toContainText(fixture().source);
+  await page.getByRole("button", { name: "Switch assets" }).click();
+  await expect(page.getByLabel("Sell asset")).toHaveValue("SOL");
+  await expect(page.getByTestId("swap-source-breakdown")).toHaveCount(0);
+  await noHandoff(page);
+});
+
+test("paired associated source rejects stale balances during review even if later restored", async ({ page }) => {
+  await open(page, "account-split");
+  await review(page);
+  await expect(page.getByTestId("swap-hold")).toBeEnabled();
+  await page.evaluate(() => window.changeFunding("3000000"));
+  await expect(page.getByTestId("swap-source-breakdown")).toContainText("3 USDC in the associated account");
+  await expect(page.getByTestId("swap-review").getByRole("alert")).toContainText("changed");
+  await expect(page.getByTestId("swap-hold")).toHaveCount(0);
+  await page.evaluate(() => window.changeFunding("4000000"));
+  await expect(page.getByTestId("swap-source-breakdown")).toContainText("4 USDC in the associated account");
+  await expect(page.getByTestId("swap-hold")).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to swap" }).click();
+  await expect(page.getByTestId("swap-review")).toHaveCount(0);
+  await noHandoff(page);
+});
+
+test("paired associated source differs on the independent device read before hold", async ({ page }) => {
+  await open(page, "account-split");
+  await amount(page);
+  await page.evaluate(() => { window.swapFixture.sourceChanged = true; });
+  await page.getByRole("button", { name: "Review proposal" }).click();
+  await expect(page.getByTestId("swap-review").getByRole("alert")).toContainText("balance differs");
+  await expect(page.getByTestId("swap-hold")).toHaveCount(0);
+  await noHandoff(page);
+});
+
+test("one added raw unit after a split review blocks the hold before any wallet request or write", async ({ page }) => {
+  await open(page, "account-pinned");
+  await review(page);
+  await expect(page.getByTestId("swap-hold")).toBeEnabled();
+  const key = pendingKey(fixture().multisig, CREATOR);
+  const before = await page.evaluate(() => window.swapFixture.fullReads);
+  await page.evaluate(() => { window.swapFixture.sourceChanged = true; });
   await hold(page);
-  // The existing fixture wallet returns zero signatures. Never relax production verification for tests.
-  await expect(page.getByRole("alert")).toContainText("invalid signature");
-  expect(await page.evaluate(() => [window.__walletSigned, window.swapFixture.sent])).toEqual([1, 0]);
+  await expect(page.getByTestId("swap-review").getByRole("alert")).toContainText("balance differs");
+  expect(await page.evaluate(() => window.swapFixture.fullReads)).toBeGreaterThan(before);
+  expect(await page.evaluate(key => [
+    (window as unknown as { __sendWallet: WalletControl }).__sendWallet.calls,
+    window.swapFixture.wire, localStorage.getItem(key),
+  ], key)).toEqual([0, "", null]);
+  await noHandoff(page);
+});
+
+test("paired associated source refuses mismatched or incomplete pins before quoting", async ({ page }) => {
+  const { source, multisig } = fixture();
+  const base = `vault=0&from=${USDC_MINT}&source=${source}&network=mainnet-beta`;
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  for (const query of [base.replace(source, multisig), base + "&source=" + source, base.replace("mainnet-beta", "devnet"),
+    base.replace("&network=mainnet-beta", ""), base.replace("vault=0", "vault=1")]) {
+    await openFixture(page, "/src/features/swap/e2e/harness.html?case=account-split&selection=" + encodeURIComponent(query), "swap");
+    await expect(page.getByTestId("swap-selection-error")).toContainText(/associated account|more than one/);
+    await expect(page.getByRole("textbox", { name: "You sell" })).toHaveCount(0);
+    expect(await page.evaluate(() => window.swapFixture.quotes)).toBe(0);
+    await noHandoff(page);
+  }
+});
+
+for (const [kind, reason] of [
+  ["separate", "held separately"], ["empty", "empty"], ["frozen", "frozen"], ["unsupported", "support"],
+  ["no-proof", "verify"], ["forged", "verify"], ["owner", "verify"],
+] as const) {
+  test("paired associated source blocks " + kind + " holdings before a quote", async ({ page }) => {
+    await open(page, "account-" + kind, false);
+    await expect(page.getByRole("alert")).toContainText(reason);
+    await expect(page.getByRole("button", { name: "Max", exact: true })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Refresh balances" })).toBeEnabled();
+    await page.getByRole("textbox", { name: "You sell" }).fill("1");
+    await expect(page.getByRole("alert")).toContainText(reason);
+    await expect(page.getByTestId("swap-minimum")).toHaveCount(0);
+    expect(await page.evaluate(() => window.swapFixture.quotes)).toBe(0);
+    await noHandoff(page);
+  });
+}
+
+test("paired associated source can be refreshed after an empty account is funded", async ({ page }) => {
+  await open(page, "account-empty", false);
+  await expect(page.getByRole("button", { name: "Max", exact: true })).toBeDisabled();
+  await page.evaluate(() => window.changeFunding("4000000", false));
+  await page.getByRole("button", { name: "Refresh balances" }).press("Enter");
+  await expect(page.getByTestId("swap-source-breakdown")).toContainText("4 USDC in the associated account");
+  await page.getByRole("button", { name: "Max", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveValue("4");
+  await noHandoff(page);
+});
+
+test("paired associated source evidence rejects duplicate keys before showing a form", async ({ page }) => {
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, route => route.abort());
+  await openFixture(page, "/src/features/swap/e2e/harness.html?case=account-duplicate", "swap");
+  await expect(page.getByTestId("swap").getByRole("alert")).toContainText("Could not verify this vault", { timeout: 20_000 });
+  await expect(page.getByRole("textbox", { name: "You sell" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.swapFixture.quotes)).toBe(0);
+  await noHandoff(page);
 });
 
 test("changing the amount clears a quote, vault and flip controls reset the form", async ({ page }) => {

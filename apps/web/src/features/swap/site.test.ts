@@ -12,6 +12,15 @@ import { CREATOR } from "./e2e/fixture.ts";
 import type { PacketOptions } from "./e2e/siteFixture.ts";
 import { holdings, packet } from "./e2e/siteFixture.ts";
 
+test("an external swap cannot opt into a split source, even when the direct form could spend it", async () => {
+  const { request, bank } = await packet();
+  const given = bank.state.quotes;
+  const split = [{ ...holdings[0]!, raw: "4000000", totalRaw: "12000000" }, holdings[1]!];
+  await assert.rejects(resolveSite(bank.rpc, request, split), /supported vault swap/);
+  assert.equal(bank.state.quotes, given);
+  assert.equal(bank.state.sent, 0);
+});
+
 function sample(name: string) {
   return JSON.parse(readFileSync(new URL("../../../../../packages/swap/test/v2/" + name + ".json", import.meta.url), "utf8"));
 }

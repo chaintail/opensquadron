@@ -3,10 +3,10 @@ import { DEFAULT_SLIPPAGE_BPS } from "@opensquadron/swap";
 import { vaultPda } from "@opensquadron/txcheck";
 import { Button, KitStyles } from "@opensquadron/ui-web";
 import { navigate, usePushedScreen } from "../../app/index.ts";
-import { useBalances, useSquadron } from "../../data/api/index.ts";
+import { useAccountBalances, useSquadron } from "../../data/api/index.ts";
 import { useClock } from "../intel/useChecks.ts";
 import { readDraft } from "../mcp/draft.ts";
-import { amountOf, bpsText, choices, choosePair, selectionProblem, SLIPPAGES, unit } from "./model.ts";
+import { amountOf, bpsText, choices, choosePair, selectionProblem, SLIPPAGES, sourceKey, unit } from "./model.ts";
 
 export interface SwapPrefill {
   vault: string;
@@ -41,15 +41,15 @@ export function SwapDraft({ multisig, hash, search, mainnet, apply }: Props) {
     draft.expiresAt <= now;
   const squad = useSquadron({ multisig });
   const vault = squad.data?.vaults.find(v => v.index === index);
-  const balances = useBalances({ multisig, vaultIndex: index }, { enabled: !expired && mainnet && !!vault });
-  const available = choices(balances.data ?? [], index, vault?.address ?? "");
+  const balances = useAccountBalances({ multisig, vaultIndex: index }, { enabled: !expired && mainnet && !!vault });
+  const available = choices(balances.data ?? [], index, vault?.address ?? "", "request");
   const [sell, buy] = choosePair(available, args?.sellMint ?? null, args?.buyMint ?? null);
   const problem = expired ? stale : !mainnet ? "Swap drafts require mainnet." :
     !SLIPPAGES.includes(bps) ? "This slippage setting is unavailable. Start a new swap to choose your own." :
     squad.isError || balances.isError ? "Could not check the vault and its assets." :
     squad.isLoading ? null : !vault || vault.address !== vaultPda(multisig, index) ? "The requested vault is unavailable." :
     !balances.data ? null : selectionProblem(sell, buy, args.sellMint, args.buyMint) ||
-      amountOf(args.sellAmount, sell).problem;
+      buy.receiveProblem || amountOf(args.sellAmount, sell).problem;
   const ready = !problem && args && draft && vault && balances.data && !squad.isLoading;
   const title = "Review swap draft";
   const pushed = usePushedScreen({ title, back: "/s/" + multisig + "/assets", backLabel: "Assets" });
@@ -63,7 +63,7 @@ export function SwapDraft({ multisig, hash, search, mainnet, apply }: Props) {
     }
     apply({
       vault: String(index), from: args.sellMint, to: args.buyMint, text: args.sellAmount, slippage: bps,
-      source: vault.address + "/" + args.sellMint + "/" + sell.asset.decimals,
+      source: sourceKey(vault.address, sell, "mainnet-beta"),
     });
   }
 
@@ -85,6 +85,7 @@ export function SwapDraft({ multisig, hash, search, mainnet, apply }: Props) {
             <div><dt>Squadron</dt><dd>{multisig}</dd></div>
             <div><dt>Vault {index}</dt><dd>{vault.address}</dd></div>
             <div><dt>Sell mint</dt><dd>{args.sellMint === "SOL" ? "Native SOL" : args.sellMint}</dd></div>
+            {sell.account && <div><dt>Associated account</dt><dd>{sell.account.address}</dd></div>}
             <div><dt>Receive mint</dt><dd>{args.buyMint === "SOL" ? "Native SOL" : args.buyMint}</dd></div>
           </dl>
           <p className="os-t-caption">Check the addresses. You can edit these details and review a fresh quote before signing.</p>

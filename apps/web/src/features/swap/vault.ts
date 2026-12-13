@@ -66,7 +66,8 @@ export async function readVault(rpc: Rpc, quote: Quote, creator: Address, minSlo
   }
   if (all.size > 100 || pinned.length !== new Set(pinned).size) throw new Stop(UNSAFE);
   const addresses = [...all];
-  const { accounts, read, slot } = await verified(rpc, addresses, Math.max(minSlot ?? 0, quote.snapshot.slot, quote.site?.slot ?? 0));
+  const floor = Math.max(minSlot ?? 0, quote.snapshot.slot, quote.site?.slot ?? 0, input.sellAccount?.slot ?? 0);
+  const { accounts, read, slot } = await verified(rpc, addresses, floor);
   if (quote.site && (quote.site.tables.length !== built.plan.lookupTables.length ||
       quote.site.tables.some(({ address, dataHash }, i) =>
         built.plan.lookupTables[i] !== address || read.accounts[addresses.indexOf(address)]?.dataHash !== dataHash))) {
@@ -105,12 +106,16 @@ export async function readVault(rpc: Rpc, quote: Quote, creator: Address, minSlo
   }
   const sell = side(input.sell, sourceAccount);
   const buy = side(input.buy, destAccount);
+  const selected = input.sellAccount;
+  if (selected && (input.sell.mint === "SOL" || selected.address !== sell.address || selected.program !== sell.program)) {
+    throw new Stop("The associated account changed. Refresh Assets and review the swap again.");
+  }
   const available = input.sell.mint === "SOL" ? BigInt(native.lamports) : sell.amount;
   if (available < BigInt(input.raw)) {
     throw new Stop("The vault no longer has enough to sell this amount.");
   }
   if (available.toString() !== input.sellBalance) {
-    throw new Stop("The source account balance differs from the displayed vault balance. Check for other token accounts and refresh.");
+    throw new Stop("The source account balance differs from the amount shown. Refresh balances and review the swap again.");
   }
   const route = verifyVaultSwap({
     instructions: built.plan.instructions, policy: parseSwapGate(evidence), state, vault, quote: built.quote,

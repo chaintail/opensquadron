@@ -116,6 +116,15 @@
   fill: none;
 }
 .swap-quick { gap: var(--spacing-1); }
+.swap-source {
+  display: grid;
+  gap: var(--spacing-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+}
+.swap-source strong { color: var(--color-text-primary); font-weight: 600; }
+.swap-source bdi { font-family: var(--font-mono); user-select: all; }
 .swap-quick button {
   min-width: var(--layout-touch-target);
   min-height: var(--layout-chip-height);
