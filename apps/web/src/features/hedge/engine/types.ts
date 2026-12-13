@@ -1,5 +1,6 @@
 import type { HedgeRequest, PerpMarket, PerpQuote, Rpc } from "@opensquadron/contracts";
 import type { BroadcastPairClients } from "../../../data/live/broadcast.ts";
+import type { FundingRead } from "./funding.ts";
 
 /**
  * Where the planner gets a quote and the device-local RPC for the signing path. Development builds
@@ -10,7 +11,7 @@ export interface HedgeEngine {
   quote(request: HedgeRequest, market: PerpMarket): Promise<PerpQuote>;
   /** A fresh client over the two endpoints the signing path compares. */
   rpc(): Rpc;
-  registration?(vault: string): Promise<"missing" | "restricted" | "ready">;
+  registration(vault: string): Promise<FundingRead>;
   /** Optional single-attempt endpoint pair for the shared web broadcaster. */
   broadcastPair?(): BroadcastPairClients;
   now(): number;

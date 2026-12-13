@@ -84,8 +84,8 @@ export const W = {
   tryAgain: "Try again",
   // CR: words for states the spec lists without words
   watchOnly: "Connect a member wallet with permission to propose.",
-  emptyTitle: "No SOL in the vaults",
-  emptyLine: "Send SOL to Vault 0 to plan a hedge.",
+  emptyTitle: "No native SOL in tracked vaults",
+  emptyLine: "You can preview a different amount without changing any holdings.",
   loadError: "The planner could not read the squadron. Reading again in a few seconds.",
   loadStopped: "The planner could not read the squadron.",
   resultWait: "The result shows once the squadron is read.",

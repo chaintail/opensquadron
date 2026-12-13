@@ -4,7 +4,7 @@ import type { ChangeEvent, KeyboardEvent, ReactNode } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useWallet } from "@solana/wallet-adapter-react";
 import type { Exact, PerpMarket, SquadronSnapshot, VenueId, VenueStatus } from "@opensquadron/contracts";
-import { compare, fromRaw, multiply, sum } from "@opensquadron/risk";
+import { compare, multiply } from "@opensquadron/risk";
 import {
   Button, Glyph, KitStyles, LiveValue, MeterRows, MoneyDisplay, NothingToSign, NBSP, SectionHead, Sheet,
   SourceChip, Table, ToneTag, Tag, decimalParts, leverage as leverageText, percent, shareOf, tokenAmount, usd, MINUS,
@@ -14,6 +14,7 @@ import { Link, useLocation, errorMessage, ReadErrorText, readWait, useIdentity, 
 import { currentSuggestion, exactOpenQuote, INVALID_SUGGESTION, openSuggestion, perpSuggestion } from "./perpDraft.ts";
 import { REREADS, retryReadDelay } from "../../app/readError.ts";
 import { useOverview, usePrices, useVenueMarkets, useVenueStatus } from "../../data/api/index.ts";
+import { LiveDataError } from "../../data/live/errors.ts";
 import { computePlan, leverageCeiling, liquidationOf, LIMITS, sameRequest, SCENARIO_MOVES, shownPlan, stepLeverage } from "./plan.ts";
 import type { Plan, PlanInput } from "./plan.ts";
 import {
@@ -23,6 +24,8 @@ import type { VenueRow } from "./venues.ts";
 import { ratioText, W } from "./words.ts";
 import { hedgeCss } from "./styles.ts";
 import { FRESH_MS, hasCarry, usable } from "./freshness.ts";
+import { DIFFER, expired, fundingFor, STALE, trackedHoldings } from "./balances.ts";
+import { VaultFunds } from "./VaultFunds.tsx";
 import { useHedgeEngine } from "./engine/index.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { ProposalNotice, useReceipt } from "./Outcome.tsx";
@@ -368,7 +371,8 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   const overview = useOverview({ multisig }, { enabled: multisig !== "" });
   const prices = usePrices({ mints: ["SOL"] });
   const markets = useVenueMarkets({});
-  const vault0 = overview.data?.snapshot.vaults.find((v) => v.index === 0)?.address;
+  const holdings = useMemo(() => overview.data && trackedHoldings(overview.data, multisig), [overview.data, multisig]);
+  const vault0 = holdings?.rows.find(v => v.index === 0)?.address;
   const { settings, pair } = useSettings();
   const mainnet = settings.network === "mainnet-beta" && pair.ok;
   const engine = useHedgeEngine(overview.data?.snapshot);
@@ -376,10 +380,16 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   const session = useMemo(() => crypto.randomUUID(), [engine]);
   const registration = useQuery({
     queryKey: ["phoenix-registration", session, multisig, vault0],
-    queryFn: () => engine!.registration!(vault0!),
-    enabled: Boolean(mainnet && engine?.registration && vault0),
-    staleTime: 45_000, refetchInterval: 45_000, retry: 1,
+    queryFn: () => engine!.registration(vault0!),
+    enabled: Boolean(mainnet && engine && vault0),
+    staleTime: 45_000, refetchInterval: 45_000,
+    retry: (count, reason) => count < 1 && !(reason instanceof LiveDataError && reason.code === "ENDPOINT_MISMATCH"),
   });
+  const readError = registration.failureReason ?? registration.error;
+  const sourceError = !mainnet ? "Select mainnet and two independent providers to check Vault 0." :
+    readError ? (readError instanceof LiveDataError && readError.code === "ENDPOINT_MISMATCH" ? DIFFER : "Vault 0 funding couldn’t be verified. Refresh balances.") :
+    registration.data && expired(registration.data.observedAt, now) ? STALE : undefined;
+  const trader = registration.data?.trader.state;
   const statusOpts = { enabled: vault0 !== undefined };
   const stJ = useVenueStatus({ venue: "jupiter", vault: vault0 }, statusOpts);
   const stP = useVenueStatus({ venue: "phoenix", vault: vault0 }, statusOpts);
@@ -402,8 +412,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   // Keep an explicit selection even when its data goes stale. A new venue needs a new choice.
   const venue = suggestion?.args.venue ?? chosen;
   const rows = venueRows(markets.data ?? [], statuses, venue, unread).map((row): VenueRow => {
-    return !engine || engine.registration ? registrationRow(row, registration.data, registration.isError || !!registration.failureReason ||
-      !mainnet || (registration.data !== undefined && now - registration.dataUpdatedAt >= FRESH_MS)) : row;
+    return registrationRow(row, trader === "invalid" ? undefined : trader, !!sourceError || trader === "invalid" || !vault0);
   });
   const tradeReady = rows.some(r => r.selected);
 
@@ -428,7 +437,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   const [rounds, setRounds] = useState(0);
   const retryLoad = () => {
     setRounds(0);
-    if (mainnet && engine?.registration && vault0) void registration.refetch();
+    if (mainnet && engine && vault0) void registration.refetch();
     for (const q of reads) void q.refetch();
   };
   // Every read the planner waits on ends in data or words: a failed one is read again by itself.
@@ -458,9 +467,8 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     const p = prices.data?.SOL;
     const m = plannedMarket;
     if (!o || !p || !m) return null;
-    const held = sum(o.balances.filter((b) => b.holder === "vault" && b.asset.mint === "SOL").map((b) => fromRaw(b.amount, b.asset.decimals)));
-    return { snapshot: o.snapshot, heldSol: held, priceReading: p, navUsd: o.navUsd, market: m };
-  }, [overview.data, prices.data, plannedMarket]);
+    return { snapshot: o.snapshot, heldSol: holdings?.total ?? "0", priceReading: p, navUsd: o.navUsd, market: m };
+  }, [overview.data, holdings, prices.data, plannedMarket]);
 
   const heldSol = whatIf ?? loaded?.heldSol ?? "0";
   const empty = loaded !== null && compare(heldSol, "0") <= 0;
@@ -483,18 +491,23 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     });
   }, [loaded, empty, committedRatio, ratio, plan, heldSol, lev, movePct, overview.data, venue]);
 
-  const terms = suggestion && loaded ? openSuggestion(suggestion.args, plannedMarket, loaded.heldSol) : null;
+  const terms = suggestion && loaded && holdings?.total != null ? openSuggestion(suggestion.args, plannedMarket, loaded.heldSol) : null;
   const request = handoff ? terms?.request ?? null : committed?.request ?? null;
+  const staleHoldings = !!overview.data && expired(overview.data.observedAt, now);
+  const funding = holdings && fundingFor(holdings, registration.data, venue,
+    (handoff ? request : plan?.request)?.collateralUsd, handoff, staleHoldings ? STALE : sourceError);
+  const freshPrices = !!loaded && usable(loaded.priceReading, now) && usable(loaded.market.mark, now);
+  const canQuote = Boolean(engine && request && loaded && tradeReady && freshPrices && !loadError &&
+    funding && !funding.problem && ratio === committedRatio && !editing && whatIf === null);
   const quote = useQuery({
     queryKey: ["s20-quote", session, multisig, venue, request?.notionalUsd, request?.collateralUsd, request?.maxSlippageBps],
     queryFn: () => engine!.quote(request!, loaded!.market),
-    enabled: engine !== null && request !== null && loaded !== null,
+    enabled: canQuote,
     placeholderData: keepPreviousData,
     retry: 1,
     staleTime: 15_000, refetchInterval: 45_000,
   });
-  const freshPrices = !!loaded && usable(loaded.priceReading, now) && usable(loaded.market.mark, now);
-  const quoteFresh = freshPrices && !loadError && !quote.isError && !quote.failureReason && quote.data !== undefined &&
+  const quoteFresh = canQuote && !quote.isError && !quote.failureReason && quote.data !== undefined &&
     !quote.isPlaceholderData && quote.data.venue === venue &&
     ratio === committedRatio && !!request && sameRequest(quote.data.request, request) &&
     (!handoff || exactOpenQuote(request, quote.data)) &&
@@ -519,6 +532,8 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
   const availableSetup = accountWord === "needsSetup" ? "missing" : accountWord === "updateAccess" ? "restricted" : undefined;
   const [reviewedSetup, setReviewedSetup] = useState<typeof availableSetup>();
   const reviewValid = useRef(false);
+  const balanceKey = JSON.stringify([holdings?.rows, funding?.read?.account, venue === "phoenix" && funding?.read?.trader]);
+  const reviewedBalances = useRef("");
   const setupValid = useRef(false);
   const generation = useRef(0);
   const sendAbort = useRef<AbortController | null>(null);
@@ -537,15 +552,15 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     closeSign();
   }, [ratio, lev, venue, whatIf, editing, closeSign]);
   useLayoutEffect(() => {
-    reviewValid.current = canCreate;
+    reviewValid.current = canCreate && balanceKey === reviewedBalances.current;
     setupValid.current = !!reviewedSetup && reviewedSetup === availableSetup && inSquadron && walletReady;
     // A failed refresh may retain cached query data. Remove the old review, including
     // a hold already in progress. A sent transaction always keeps its receipt path.
-    if ((sign.phase === "ready" || sign.phase === "preparing") && (!canCreate ||
+    if ((sign.phase === "ready" || sign.phase === "preparing") && (!reviewValid.current ||
         (sign.phase === "ready" && (!sameRequest(sign.prepared.quote.request, request) ||
           now - sign.prepared.quote.observedAt >= FRESH_MS)))) closeSign();
     if (!setupReceipt.pending && (setup.phase === "ready" || setup.phase === "failed") && !setupValid.current) closeSetup();
-  }, [canCreate, setupReceipt.pending, reviewedSetup, availableSetup, inSquadron, walletReady,
+  }, [canCreate, balanceKey, setupReceipt.pending, reviewedSetup, availableSetup, inSquadron, walletReady,
     sign, request, now, closeSign, setup.phase, closeSetup]);
   const isCurrent = (run: number) => generation.current === run && walletReady && !!me &&
     adapter?.connected && adapter.publicKey?.toBase58() === me && currentSuggestion(location, multisig, "open");
@@ -554,6 +569,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
         !usable(loaded.priceReading, Date.now()) || !usable(loaded.market.mark, Date.now())) return;
     const mine = ++generation.current;
     const selected = quote.data;
+    reviewedBalances.current = balanceKey;
     setSign({ phase: "preparing" });
     try {
       const { prepareHedgeProposal, PrepareError } = await signing();
@@ -670,7 +686,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
       }, setupReceipt.pending ?? undefined);
       if (mine !== generation.current || !setupReceipt.current()) return;
       update({ phase: "done" });
-      if (engine.registration) void registration.refetch();
+      void registration.refetch();
       void stP.refetch();
     } catch (e) {
       update({ phase: "failed", message: errorMessage(e) });
@@ -746,6 +762,13 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     [venue, planInput, plan, quote.data, quoteFresh],
   );
   const sizeText = p ? `${sol2(p.sizeSol)} ${W.short}` : `0.00${NBSP}SOL ${W.short}`;
+  const unknown = holdings?.total === null && whatIf === null;
+  const sourcePanel = holdings && funding && !loadError && <VaultFunds multisig={multisig} holdings={holdings}
+    funds={funding} phoenix={venue === "phoenix"} preview={whatIf !== null || editing} stale={staleHoldings}
+    busy={overview.isFetching || registration.isFetching} refresh={() => {
+      void overview.refetch();
+      if (mainnet && engine && vault0) void registration.refetch();
+    }} />;
 
   const resultCard = (
     <section className="s20-sec" aria-labelledby="s20-h-result" ref={resultRef}>
@@ -756,9 +779,9 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
         table?.scrollIntoView({ block: "start" });
       }}>Compare venues</button>} />
       <div className="os-card s20-card s20-res">
-        {loadError && !loaded ? (
+        {(loadError && !loaded) || unknown ? (
           // Nothing was read, so no figure is shown: zeros would read as a real result.
-          <p className="os-t-body os-muted" style={{ margin: 0 }} data-testid="s20-result-wait">{W.resultWait}</p>
+          <p className="os-t-body os-muted" style={{ margin: 0 }} data-testid="s20-result-wait">{unknown ? "Tracked SOL is unavailable." : W.resultWait}</p>
         ) : (<>
         <div>
           <span className="os-t-placard os-muted">{W.shortNotional}</span>
@@ -768,7 +791,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
           <span className="os-t-caption os-muted"><Fig sk={sk} testId="s20-result-venue">{W.atVenue(sizeText, VENUE_NAMES[venue])}</Fig></span>
         </div>
         <dl className="s20-kv os-t-body">
-          <dt>{W.collateral}</dt>
+          <dt>{venue === "phoenix" ? "Target shared collateral" : W.collateral}</dt>
           <dd data-testid="s20-result-collateral"><Fig sk={sk}>{p?.request ? <LiveValue value={committed?.collateralUsd ?? "0"}>{usdc(p.collateralUsd)}</LiveValue> : sk ? `00.00${NBSP}USDC` : "—"}</Fig></dd>
           <dt>{W.leverage}</dt>
           <dd>
@@ -797,7 +820,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
           <dt>{W.remaining}</dt>
           <dd data-testid="s20-result-remaining"><Fig sk={sk}>{p ? sol4(p.afterSol) : "0.0000 SOL"}</Fig></dd>
         </dl>
-        {quote.isError && request !== null ? (
+        {quote.isError && canQuote ? (
           <div className="s20-err os-t-body" role="alert" data-testid="s20-quote-error">
             <Glyph name="x" /><span>{venue === DEFAULT_VENUE ? W.quoteError : W.quoteErrorAt(VENUE_SHORT[venue])}</span>
             <Button small onClick={() => void quote.refetch()}>{W.tryAgain}</Button>
@@ -821,11 +844,11 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
               {p && p.request === null ? W.pickRatio : W.createProposal}
             </Button>
           )}
-          {loaded && (!tradeReady || !freshPrices || loadError || (request && !quoteFresh && !quote.isFetching && !quote.isError)) &&
+          {loaded && (!tradeReady || !freshPrices || loadError || (canQuote && !quoteFresh && !quote.isFetching && !quote.isError)) &&
             <div className="s20-between os-t-caption">
             {loadError ? "Read failed. These figures are a preview." : !freshPrices ? "Price expired. This is a preview." :
               !tradeReady ? "Choose a ready venue or refresh its status." : "Refresh the quote before review."}
-            <Button small onClick={() => { retryLoad(); if (request) void quote.refetch(); }}>Refresh</Button>
+            <Button small onClick={() => { retryLoad(); if (canQuote) void quote.refetch(); }}>Refresh</Button>
           </div>}
           <p className="s20-note os-t-caption">If SOL rises, the short can lose its collateral. Carry and liquidation are estimates.</p>
           <p className="s20-note os-t-caption">{venue === "phoenix" ?
@@ -839,9 +862,10 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
     const args = suggestion?.args;
     const reason = !suggestion ? INVALID_SUGGESTION : terms?.reason ??
       (loadError ? "This market or its pricing is unavailable." : !loaded ? "Checking the squadron and market…" :
+        funding?.problem ? null :
         !tradeReady ? "The selected venue is unavailable or needs setup. Check its status in the planner." :
         !freshPrices ? "The SOL price or venue mark expired. Refresh prices before review." :
-        quote.isError ? "The venue could not quote these exact amounts." :
+        canQuote && quote.isError ? "The venue could not quote these exact amounts." :
         !walletReady || !member ? "Connect a member wallet with proposal permission on mainnet." :
         receipt.pending ? "Check the previous submission before starting another proposal." :
         !quoteFresh && quote.data && request && !exactOpenQuote(request, quote.data) ?
@@ -872,12 +896,13 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
               <dt>Link expires in</dt><dd>{Math.ceil((suggestion.expiresAt - now) / 1000)} s</dd>
             </dl>
             {loaded && <SourceChip reading={loaded.market.mark} now={now} freshMs={FRESH_MS} />}
+            {!terms?.reason && sourcePanel}
             <p className="os-t-caption os-muted">Signing creates a proposal. The order can fill only after approval and execution. A rise in SOL can liquidate collateral.</p>
           </>}
           {reason && <p role="status" className="os-t-body">{reason}</p>}
           {args && <Button tone="primary" disabled={!canCreate || sign.phase !== "closed"} onClick={() => void prepare()}>Review proposal</Button>}
-          {args && (loadError || quote.isError || !freshPrices || !quoteFresh || !tradeReady) &&
-            <Button onClick={() => { retryLoad(); if (request) void quote.refetch(); }} disabled={busy}>Refresh market</Button>}
+          {args && (loadError || !freshPrices || !tradeReady || (canQuote && (quote.isError || !quoteFresh))) &&
+            <Button onClick={() => { retryLoad(); if (canQuote) void quote.refetch(); }} disabled={busy}>Refresh market</Button>}
           <Link replace to={`/s/${multisig}/hedge`}>Discard draft and open planner</Link>
         </section>
         <SignSheet state={sign} pending={receipt.blocked} venue={venue} onClose={closeSign} onConfirm={() => void confirm()} onRetry={() => void prepare()} />
@@ -913,7 +938,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
             ) : (
               <div className="os-card s20-plan">
                 <div className="s20-plan__head" data-testid="s20-exposure">
-                  <span className="os-t-placard">{W.solHeld}</span>
+                  <span className="os-t-placard">{editing || whatIf !== null ? "What-if size" : W.solHeld}</span>
                   {editing ? (
                     <input
                       className="s20-input" inputMode="decimal" autoFocus value={draft} aria-label={W.whatIfLabel}
@@ -921,9 +946,9 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
                       onKeyDown={(e) => { if (e.key === "Enter") commitEdit(); if (e.key === "Escape") setEditing(false); }}
                     />
                   ) : (
-                    <Fig sk={sk} className="s20-held">{sol4(heldSol)}</Fig>
+                    <Fig sk={sk} className="s20-held">{unknown ? "Unavailable" : `${heldSol}${NBSP}SOL`}</Fig>
                   )}
-                  <Fig sk={sk} className="os-muted os-num">{p ? money(p.exposureUsd) : empty ? money("0") : "$000.00"}</Fig>
+                  <Fig sk={sk} className="os-muted os-num">{p ? money(p.exposureUsd) : unknown ? "—" : empty ? money("0") : "$000.00"}</Fig>
                   <span className="s20-plan__end">
                     {whatIf !== null ? <ToneTag tone="muted" glyph={null}>{W.whatIf}</ToneTag> : null}
                     {whatIf !== null ? (
@@ -935,7 +960,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
                 </div>
                 {empty ? (
                   <div className="s20-plan__body" data-testid="s20-empty">
-                    <p className="os-t-heading" style={{ margin: 0 }}>{W.emptyTitle}</p>
+                    <p className="os-t-heading" style={{ margin: 0 }}>{unknown ? "Sizing unavailable" : whatIf !== null ? "Zero preview size" : W.emptyTitle}</p>
                     <p className="os-t-body os-muted" style={{ margin: 0 }}>{W.emptyLine}</p>
                   </div>
                 ) : (
@@ -953,6 +978,7 @@ function HedgeScreen({ location }: { location: ReturnType<typeof useLocation> })
                     </div>
                   </div>
                 )}
+                {sourcePanel}
               </div>
             )}
           </section>

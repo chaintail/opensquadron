@@ -43,7 +43,14 @@ export const hedgeCss = String.raw`
 .s20-plan__head{display:flex;align-items:center;gap:${v("space.3")};flex-wrap:wrap;min-height:${v("layout.touchTarget")};padding:${v("space.2")} ${v("space.4")};
   border-bottom:${hair} solid ${v("color.line.subtle")};background:var(--color-you-wash)}
 .s20-plan__head .os-t-placard{color:${v("color.text.primary")}}
-.s20-plan__head .s20-held{font-family:var(--font-sans);font-size:var(--type-heading-size);font-weight:var(--type-heading-weight);font-stretch:var(--type-heading-width);white-space:nowrap}
+.s20-plan__head .s20-held{font-family:var(--font-sans);font-size:var(--type-heading-size);font-weight:var(--type-heading-weight);font-stretch:var(--type-heading-width);min-width:0;white-space:normal;overflow-wrap:anywhere}
+.s20-funds{display:grid;gap:var(--spacing-3);padding:var(--spacing-3) var(--spacing-4);border-top:var(--stroke-hairline) solid var(--color-line-subtle);min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.s20-funds>div{display:grid;gap:var(--spacing-1);min-width:0}
+.s20-funds p,.s20-funds ul{margin:0}
+.s20-funds ul{display:flex;flex-wrap:wrap;gap:var(--spacing-1) var(--spacing-4);padding:0;list-style:none}
+.s20-funds summary{cursor:pointer;min-height:var(--layout-touch-target);align-content:center}
+.s20-funds .s20-funds__actions{display:flex;gap:var(--spacing-4);flex-wrap:wrap}
+.s20-funds .s20-link{display:inline-flex;align-items:center;min-width:0;max-width:100%}
 .s20-plan__end{margin-left:auto;display:flex;align-items:center;gap:${v("space.3")}}
 .s20-plan__body{padding:${v("space.4")} ${v("space.4")} ${v("space.2")}}
 .s20-between{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:${v("space.2")} ${v("space.3")};min-width:0}

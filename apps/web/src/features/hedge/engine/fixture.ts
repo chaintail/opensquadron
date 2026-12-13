@@ -99,6 +99,10 @@ export interface FixtureChain extends Rpc {
 export interface FixtureSteering {
   /** The multisig index moves on between the planner's read and the proposal build. */
   raceIndex?: boolean;
+  accounts?: Record<Address, AccountInfo | null>;
+  disagree?: boolean;
+  quotes?: string[];
+  reads?: Address[][];
 }
 
 function steering(): FixtureSteering {
@@ -118,6 +122,8 @@ export function createFixtureChain(snapshot: SquadronSnapshot): FixtureChain {
   const vault = snapshot.vaults.find(v => v.index === 0)?.address;
   const ata = vault && associatedTokenAddress(vault, FIXTURE_USDC, TOKEN_PROGRAM);
   const accounts = (addresses: Address[]) => addresses.map((a): AccountInfo | null => {
+    const supplied = steering().accounts;
+    if (supplied && Object.hasOwn(supplied, a)) return supplied[a] ?? null;
     if (a === snapshot.multisig) return multisigAccount();
     if (a === vault) return { address: a, owner: PublicKey.default.toBase58(), lamports: LEDGER.heldLamports, executable: false, dataB64: "", slot: slot() };
     if (vault && a === ata) {
@@ -138,6 +144,7 @@ export function createFixtureChain(snapshot: SquadronSnapshot): FixtureChain {
     getAccount: async (a) => accounts([a])[0] ?? null,
     getAccounts: async (as) => accounts(as),
     readVerified: async (as) => {
+      steering().reads?.push([...as]);
       // Steered by checks and renders: another proposal lands right after the planner's own read.
       if (as.includes(snapshot.multisig) && ++multisigReads === 2 && steering().raceIndex) index += 1n;
       const list = accounts(as);
@@ -148,7 +155,7 @@ export function createFixtureChain(snapshot: SquadronSnapshot): FixtureChain {
             address: as[i]!, slot: a?.slot ?? slot(),
             dataHash: sha256Hex(a ? Uint8Array.of(1, ...fromBase64(a.dataB64)) : Uint8Array.of(0)),
           })),
-          endpoints: FIXTURE_ENDPOINTS, match: true,
+          endpoints: FIXTURE_ENDPOINTS, match: !steering().disagree,
         },
       };
     },
@@ -204,8 +211,12 @@ export function createFixtureEngine(snapshot: SquadronSnapshot): HedgeEngine {
   }
   const c = chain;
   return {
-    quote: async (request, market) => fixtureQuote(request, market, Date.now()),
+    quote: async (request, market) => {
+      steering().quotes?.push(market.venue);
+      return fixtureQuote(request, market, Date.now());
+    },
     rpc: () => c,
+    registration: async vault => (await import("./funding.ts")).previewFunding(c, vault),
     now: () => Date.now(),
     confirmPollMs: 0,
   };

@@ -25,7 +25,7 @@ import type { Rpc } from "@opensquadron/contracts";
 import { verifiedRpc } from "../../../data/live/verified.ts";
 import { selectFixtureEngine } from "../engine/dev.ts";
 import { createFixtureEngine } from "../engine/fixture.ts";
-import { registrationState } from "../engine/onboard.ts";
+import { previewFunding } from "../engine/funding.ts";
 import { ledgerData } from "../ledger.ts";
 
 const data = ledgerData();
@@ -33,6 +33,14 @@ const params = new URLSearchParams(location.search);
 const kase = params.get("case");
 // The old capture test pins its clock to the ledger. Other tests start with current readings.
 const observed = params.has("pinClock") ? data.overview.observedAt : Date.now();
+const holdings = (window as unknown as { __s20Holdings?: Pick<typeof data.overview, "balances"> &
+  Pick<typeof data.snapshot, "vaults"> & { age?: number } }).__s20Holdings;
+data.overview.observedAt = observed - (holdings?.age ?? 0);
+if (holdings) {
+  data.snapshot.vaults = holdings.vaults;
+  data.overview.snapshot = data.snapshot;
+  data.overview.balances = holdings.balances;
+}
 for (const r of [data.prices.SOL!, ...data.markets.flatMap(m => [m.mark, m.carryAprPct])]) {
   r.observedAt = observed;
   r.sourceAt = observed;
@@ -51,7 +59,7 @@ localStorage.setItem(STORAGE_KEY, JSON.stringify({
 installSigningNetwork();
 if (kase === "stale-balance") data.overview.balances[0]!.amount = "2000000000";
 if (kase === "empty") {
-  data.overview.balances = data.overview.balances.filter((b) => b.asset.symbol !== "SOL");
+  for (const row of data.overview.balances) if (row.asset.mint === "SOL") row.amount = "0";
   data.overview.exposure = [];
 }
 if (kase === "stale") {
@@ -82,6 +90,8 @@ const control = window as unknown as {
   __s20Lookups?: number;
 };
 if (control.__s20PhoenixRead && control.__s20PhoenixMark) {
+  // makeChainCtx defaults to 50 USDC in the associated account.
+  data.overview.balances[1]!.amount = "50000000";
   data.prices.SOL!.value = control.__s20PhoenixMark;
   data.markets.find(m => m.venue === "phoenix")!.mark.value = control.__s20PhoenixMark;
   data.venueStatus.phoenix = { ...data.venueStatus.phoenix, ok: true, tradable: true, closePath: true, onboarded: true, reasons: [] };
@@ -97,7 +107,7 @@ if (control.__s20PhoenixRead && control.__s20PhoenixMark) {
     };
     return {
       ...local, rpc: () => rpc,
-      registration: vault => registrationState(rpc, vault),
+      registration: vault => previewFunding(rpc, vault),
       quote: (request, market) => market.venue === "phoenix" ?
         phoenixQuote({ rpc: verifiedRpc(rpc, new AbortController().signal), now: Date.now() }, request) : local.quote(request, market),
     };

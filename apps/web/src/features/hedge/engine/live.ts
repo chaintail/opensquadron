@@ -36,7 +36,7 @@ export function createLiveEngine(pair: readonly [string, string] | null): HedgeE
     },
     rpc,
     async registration(vault) {
-      return (await import("./onboard.ts")).registrationState(rpc(), vault);
+      return (await import("./funding.ts")).previewFunding(rpc(), vault);
     },
     broadcastPair,
     now: () => Date.now(),
