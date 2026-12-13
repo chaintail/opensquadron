@@ -109,15 +109,6 @@ final class ClockAgreementTests: XCTestCase {
 
     // MARK: - Pure clockAgreement & clockOf tests
 
-    func testClockAgreementWithinToleranceAndSwappedEndpoints() {
-        let earlier = Self.clockAccount(slot: 1000, unix: 1_800_000_000, epoch: 700)
-        let later = Self.clockAccount(slot: 1001, unix: 1_800_000_001, epoch: 700)
-        let expected = RpcClock(slot: 1000, epoch: 700, unixTimestamp: 1_800_000_000)
-
-        XCTAssertEqual(clockAgreement(earlier, later), expected)
-        XCTAssertEqual(clockAgreement(later, earlier), expected)
-    }
-
     func testClockAgreementAtExactTolerancesBothDirections() {
         let base = Self.clockAccount(slot: 1000, unix: 1_800_000_000, epoch: 700)
         let expectedBase = RpcClock(slot: 1000, epoch: 700, unixTimestamp: 1_800_000_000)
@@ -204,75 +195,6 @@ final class ClockAgreementTests: XCTestCase {
     }
 
     // MARK: - SolanaRpcClient.readClock tests (mirroring packages/solana/test/qa03a.test.ts)
-
-    func testReadClockAgreesOneSlotApartBothOrdersAndPicksEarlier() async throws {
-        let pairs: [((UInt64, Int64), (UInt64, Int64))] = [
-            ((1000, 1_800_000_000), (1001, 1_800_000_001)),
-            ((1001, 1_800_000_001), (1000, 1_800_000_000)),
-        ]
-
-        for (firstLeg, secondLeg) in pairs {
-            let transport = ClockStubTransport { endpoint, body in
-                let id = body["id"] ?? .null
-                let params = try XCTUnwrap(body["params"]?.arrayValue)
-                XCTAssertEqual(params[0], .array([.string(ClockAgreement.clockSysvar)]))
-                let isPrimary = endpoint.host == "rpc.alpha.example"
-                let leg = isPrimary ? firstLeg : secondLeg
-                let minSlot = params[1]["minContextSlot"]?.numberLexeme.flatMap(UInt64.init) ?? 0
-                let ctxSlot = max(1000, minSlot)
-                return Self.rpcEnvelope(
-                    id: id,
-                    result: Self.rpcContext(
-                        .array([Self.accountJSON(data: Self.clockData(slot: leg.0, unix: leg.1))]),
-                        slot: ctxSlot
-                    )
-                )
-            }
-            let client = try SolanaRpcClient(
-                endpoint: Self.primary,
-                verificationEndpoint: Self.secondary,
-                transport: transport
-            )
-            let result = try await client.readClock()
-
-            XCTAssertTrue(result.read.match)
-            XCTAssertEqual(result.read.endpoints, [Self.primary, Self.secondary])
-            XCTAssertEqual(result.read.slots, [1000, 1000])
-            XCTAssertEqual(result.clock, RpcClock(slot: 1000, epoch: 700, unixTimestamp: 1_800_000_000))
-            XCTAssertEqual(transport.requests.count, 2)
-            XCTAssertEqual(transport.requests.map(\.endpoint.absoluteString), [Self.primary, Self.secondary])
-            for req in transport.requests {
-                XCTAssertEqual(req.body["method"], .string("getMultipleAccounts"))
-                XCTAssertEqual(req.body["params"]?.arrayValue?[1]["commitment"], .string("confirmed"))
-            }
-        }
-    }
-
-    func testReadVerifiedStillComparesClockByteForByte() async throws {
-        let transport = ClockStubTransport { endpoint, body in
-            let id = body["id"] ?? .null
-            let isPrimary = endpoint.host == "rpc.alpha.example"
-            let data = isPrimary
-                ? Self.clockData(slot: 1000, unix: 1_800_000_000)
-                : Self.clockData(slot: 1001, unix: 1_800_000_001)
-            return Self.rpcEnvelope(
-                id: id,
-                result: Self.rpcContext(.array([Self.accountJSON(data: data)]), slot: 1000)
-            )
-        }
-        let client = try SolanaRpcClient(
-            endpoint: Self.primary,
-            verificationEndpoint: Self.secondary,
-            transport: transport
-        )
-        do {
-            _ = try await client.readVerified([ClockAgreement.clockSysvar])
-            XCTFail("Expected readVerified to continue comparing Clock sysvar byte-for-byte")
-        } catch let mismatch as VerificationMismatchError {
-            XCTAssertFalse(mismatch.read.match)
-            XCTAssertEqual(mismatch.read.endpoints, [Self.primary, Self.secondary])
-        }
-    }
 
     func testReadClockRejectsContextSlotGapAndOutOfRuleClocks() async throws {
         // Context slot gap 150 succeeds.

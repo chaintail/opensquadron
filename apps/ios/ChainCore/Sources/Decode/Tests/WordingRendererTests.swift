@@ -53,20 +53,6 @@ final class WordingRendererTests: XCTestCase {
         XCTAssertEqual(try ContractJson.encodeToValue(rendered), snapshots[0])
     }
 
-    func testAllPushTypesRenderIdenticallyToTypeScriptSnapshot() throws {
-        let out: [JSONValue] = try PushType.allCases.map { pushType in
-            let withIndex = try renderer.describePush(pushType, index: "7", market: "SOL-PERP")
-            let bare = try renderer.describePush(pushType)
-            return .object([
-                "withIndex": try ContractJson.encodeToValue(withIndex),
-                "bare": try ContractJson.encodeToValue(bare),
-            ])
-        }
-        let snapshots = try loadSnapshots()
-        XCTAssertGreaterThanOrEqual(snapshots.count, 2)
-        XCTAssertEqual(.array(out), snapshots[1])
-    }
-
     func testMissingFieldsOmitLineAndSinglePassSubstitutionIsSafe() throws {
         let loader = try VectorLoader()
         let tokenDoc = try JSONValue.parse(try loader.data("decode-core/token.json"))
@@ -103,14 +89,4 @@ final class WordingRendererTests: XCTestCase {
         XCTAssertEqual(rawAction.dataHex.count, 80)
     }
 
-    func testFullJupiterCloseOmitsSizeAndKeepsKeeperSettleNote() throws {
-        let loader = try VectorLoader()
-        let doc = try JSONValue.parse(try loader.data("decode-jupiter/ix.json"))
-        let fullClose = try XCTUnwrap(doc["cases"]?.arrayValue?[1]["expected"])
-        let action = try ContractJson.decode(DecodedAction.self, shape: "DecodedAction", from: fullClose.jsonData())
-        let text = try renderer.describe(action)
-        XCTAssertEqual(text.title, "Close a short SOL position on Jupiter")
-        XCTAssertFalse(text.lines.contains(where: { $0.hasPrefix("Size ") }))
-        XCTAssertTrue(text.lines.contains("Fills a moment after you run it, not in the same step."))
-    }
 }

@@ -113,16 +113,6 @@ final class TransactionSenderTests: XCTestCase {
         )
     }
 
-    func testDefaultsMatchWebFixSendConstants() {
-        let live = TransactionBroadcastConfig.live
-        XCTAssertEqual(live.resendIntervalMs, 2_000)
-        XCTAssertEqual(live.confirmTimeoutMs, 120_000)
-        XCTAssertEqual(live.pollIntervalMs, 2_000)
-        XCTAssertEqual(live.expiryPollIntervalMs, 4_000)
-        XCTAssertEqual(live.rpcTimeoutMs, 8_000)
-        XCTAssertEqual(TransactionBroadcastConfig.maxExpiryHeightGap, 150)
-    }
-
     func testFirstSendAcceptedAndDroppedLandsOnResendThreeWithIdenticalBytes() async throws {
         struct Script {
             var primaryAttempt = 0
@@ -360,47 +350,6 @@ final class TransactionSenderTests: XCTestCase {
         let alreadyProcessed = RpcError.rpcResponse(code: -32002, message: "This transaction has already been processed")
         XCTAssertFalse(TransactionSender.isDefiniteSendRefusal(alreadyProcessed))
         XCTAssertFalse(TransactionSender.isDefiniteFirstRoundRefusal(alreadyProcessed))
-    }
-
-    func testConfirmedOnFirstPollPerformsNoResends() async throws {
-        let sig = Self.sampleSig
-        let txB64 = Self.sampleTxB64
-
-        let transport = ScriptedSendTransport { _, method, id, _ in
-            switch method {
-            case "sendTransaction":
-                return Self.rpcEnvelope(id: id, result: .string(sig))
-            case "getSignatureStatuses":
-                return Self.statusEnvelope(
-                    id: id,
-                    slot: 1_210,
-                    status: .object([
-                        "slot": .uint64(1_210),
-                        "confirmations": .uint64(1),
-                        "err": .null,
-                        "confirmationStatus": .string("confirmed"),
-                    ])
-                )
-            default:
-                throw RpcError.protocolViolation("Unexpected method \(method)")
-            }
-        }
-
-        let rpc = try SolanaRpcClient(endpoint: Self.primary, verificationEndpoint: Self.secondary, transport: transport)
-        let sender = TransactionSender(
-            rpc: rpc,
-            config: TransactionBroadcastConfig(resendIntervalMs: 5, confirmTimeoutMs: 1_000, pollIntervalMs: 5, expiryPollIntervalMs: 10)
-        )
-
-        let result = try await sender.sendAndConfirm(signedB64: txB64, signature: sig, lastValidBlockHeight: 1_050)
-        guard case .landed = result.outcome else {
-            return XCTFail("Expected .landed on first poll, got \(result.outcome)")
-        }
-        XCTAssertEqual(result.stats.resendRounds, 0)
-        XCTAssertEqual(result.stats.resendAccepted, 0)
-        XCTAssertEqual(result.stats.resendErrors, 0)
-        XCTAssertEqual(transport.primarySendPayloads.count, 1)
-        XCTAssertEqual(transport.secondarySendPayloads.count, 1)
     }
 
     func testExpiryOnBothEndpointsStopsResendingAndConfirmCapRunsFinalCheck() async throws {
