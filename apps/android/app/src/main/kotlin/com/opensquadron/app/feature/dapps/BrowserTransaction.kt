@@ -161,8 +161,11 @@ internal class BrowserTransfer private constructor(
         private fun accountBytes(account: AccountInfo?, program: String, size: Int): ByteArray {
             enforce(account != null && !account.executable && account.owner.value == program, BrowserIssue.Verification)
             val raw = Base64.getDecoder().decode(requireNotNull(account).dataB64)
-            // Only the canonical base layouts. Extension semantics require a separate review.
-            enforce(raw.size == size, BrowserIssue.Unsupported)
+            // Token-2022 associated accounts can carry the zero-length ImmutableOwner marker.
+            // Match native Send exactly. Other extensions and all extended mints stay unsupported.
+            val immutableOwner = size == 165 && program == CreateBuilder.TOKEN_2022_PROGRAM && raw.size == 170 &&
+                raw.copyOfRange(165, 170).contentEquals(byteArrayOf(2, 7, 0, 0, 0))
+            enforce(raw.size == size || immutableOwner, BrowserIssue.Unsupported)
             return raw
         }
 
