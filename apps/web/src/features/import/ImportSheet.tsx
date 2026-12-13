@@ -6,6 +6,7 @@ import { forgetSharedReads } from "@opensquadron/solana";
 import { Button, NBSP, Sheet, Tag } from "@opensquadron/ui-web";
 import { navigate, readErrorLine, useSettings } from "../../app/index.ts";
 import { sameConnection, SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
+import { useReviewSigner } from "../../app/reviewSigner.ts";
 import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
 import { readSubmission, RECEIPT_REQUIRED, reserveSubmission, transferReceipt } from "../send/pending.ts";
@@ -65,6 +66,7 @@ export function ImportSheet(props: {
   const { rpc, broadcast, input, planned, alsoApprove, routeMultisig, check, walletName, network, signatures } = review;
   const queries = useQueryClient();
   const wallet = useWallet();
+  const signing = useReviewSigner();
   const { settings } = useSettings();
   const connection = useRef(settings);
   const latestSettings = useRef(settings);
@@ -84,7 +86,9 @@ export function ImportSheet(props: {
   });
 
   function matches() {
-    return callbacks.current.current && grantCurrent(props.grant) && sameWallet();
+    // The signing session belongs to the reviewed request. A returning
+    // account may still check its existing receipt below.
+    return signing.current() && callbacks.current.current && grantCurrent(props.grant) && sameWallet();
   }
 
   function sameWallet() {
@@ -148,7 +152,7 @@ export function ImportSheet(props: {
     setPhase({ at: "wallet", value });
     let entry: PendingImport;
     try {
-      const request = latest.current.signTransaction;
+      const request = signing.signTransaction;
       if (!request || !matches()) throw new ImportStop("changed", CHANGED);
       const transaction = bindTransactionGuard(toTransaction(value.prepared), () =>
         serial.current === mine && !!matches() && readSubmission(receiptKey).kind === "empty");
