@@ -88,7 +88,44 @@ Before starting the new container, `deploy.sh --apply` checks both volumes:
 - A complete volume (valid marker) that breaks the rule is reported by `--check` as `STATE-MIGRATION needs_ownership_repair files=<n> bytes=<n>` and changes nothing; `--apply` repairs and re-verifies it, prints `STATE-MIGRATION ownership_repaired files=<n> bytes=<n>`, and only then starts the server.
 - When the local health wait fails, `--apply` prints after the `FAIL local=...` line one `CONTAINER opensquadron-server state=<state> restarts=<n> exit_code=<n>` line and the container's last 5 log lines as `LOG ...`, with every run of 24 or more token characters replaced by `[redacted]`. The entrypoint stops with one line when the database directory is not writable, and a failed start names only the error class and short `code` (for example `ERR_SQLITE_ERROR`).
 
-## Host rollout (Director steps)
+## Use a recorded server image
+
+Use the [paired release procedure](../../../ops/deployment/README.md) with Node 24,
+Docker Compose v2, the independently trusted change digest and fresh inventory.
+Keep the candidate and fallback images on the host. Preview before any
+separately authorized switch. Supply `--env-file`, `--access-env` and `--doh`
+as needed on each invocation.
+
+```sh
+apps/server/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" inventory.json preflight
+apps/server/ops/deploy.sh --apply --release change.json "$APPROVED_SHA256" inventory.json preflight
+```
+
+The script verifies the current service and selected local ID before migration.
+Every state helper uses that same image with networking and pulling disabled.
+The release path refuses to proceed if both state volumes are missing. It
+preserves the migration safeguards above. A switch can still change persistent
+state. Keep the verified backup and both volumes.
+
+Compose creates the replacement with `--no-start --no-build --pull never`.
+The script checks the stopped container's image, starts only its full container
+ID and rechecks identity after health. A failure can leave the service stopped.
+In this mode diagnostics omit container logs.
+
+For a separately approved rollback, collect a fresh inventory of the actual
+state and use the same pinned plan. These commands select the previous image.
+
+```sh
+apps/server/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" rollback.json rollback
+apps/server/ops/deploy.sh --apply --release change.json "$APPROVED_SHA256" rollback.json rollback
+```
+
+No failure automatically rolls back the app or restores a database. Verify
+both services with `postflight` or `recovered`. Stubbed tests exercise the
+commands locally. Verify Docker support, volume state, the real image pair and
+public service health separately on the authorized host.
+
+## Host rollout for a checkout build (Director steps)
 
 1. Preview the deployment plan without modifying the host:
 

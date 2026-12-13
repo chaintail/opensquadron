@@ -5,6 +5,9 @@
 #   apps/server/ops/deploy.sh --check [--env-file PATH] [--access-env PATH] [--doh URL] [--host HOST ...]
 #   apps/server/ops/deploy.sh --apply [--env-file PATH] [--access-env PATH] [--doh URL] [--no-pull] [--wait SEC] [--host HOST ...]
 #
+# Add --release CHANGE_JSON SHA256 INVENTORY_JSON preflight|rollback to either mode
+# to select a verified local image in place of the default checkout build.
+#
 # --check performs read-only validation and prints every step --apply and the
 # Director would run. It starts no service, opens no port, and modifies no file,
 # container or volume. When the host cannot read a state volume's mountpoint it
@@ -37,6 +40,7 @@ NEW_VOLUME="opensquadron-server_opensquadron-state"
 MIGRATION_IMAGE="opensquadron-server:local"
 
 MODE=""
+RELEASE_ARGS=()
 ENV_FILE="${OPENSQUADRON_ENV_FILE:-/home/claude/.config/opensquadron/server.env}"
 ACCESS_ENV_FILE="${OPENSQUADRON_ACCESS_ENV_FILE:-}"
 DOH_URL="${OPENSQUADRON_DOH_URL:-}"
@@ -49,32 +53,40 @@ usage() {
 Usage:
   apps/server/ops/deploy.sh --check [--env-file PATH] [--access-env PATH] [--doh URL] [--host HOST ...]
   apps/server/ops/deploy.sh --apply [--env-file PATH] [--access-env PATH] [--doh URL] [--no-pull] [--wait SEC] [--host HOST ...]
+  Optional for either mode: --release CHANGE_JSON SHA256 INVENTORY_JSON preflight|rollback
 EOF
   exit 2
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --release)
+      [ "$#" -ge 5 ] && [ "${#RELEASE_ARGS[@]}" -eq 0 ] || usage
+      RELEASE_ARGS=("$2" "$3" "$4" "$5")
+      shift 5
+      ;;
     --check)
+      [ -z "$MODE" ] || usage
       MODE="check"
       shift
       ;;
     --apply)
+      [ -z "$MODE" ] || usage
       MODE="apply"
       shift
       ;;
     --env-file)
-      [ "$#" -ge 2 ] || usage
+      [ "$#" -ge 2 ] && [[ -n "$2" && "$2" != --* ]] || usage
       ENV_FILE="$2"
       shift 2
       ;;
     --access-env)
-      [ "$#" -ge 2 ] || usage
+      [ "$#" -ge 2 ] && [[ -n "$2" && "$2" != --* ]] || usage
       ACCESS_ENV_FILE="$2"
       shift 2
       ;;
     --doh)
-      [ "$#" -ge 2 ] || usage
+      [ "$#" -ge 2 ] && [[ -n "$2" && "$2" != --* ]] || usage
       DOH_URL="$2"
       shift 2
       ;;
@@ -83,12 +95,12 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --wait)
-      [ "$#" -ge 2 ] || usage
+      [ "$#" -ge 2 ] && [[ -n "$2" && "$2" != --* ]] || usage
       WAIT_SECONDS="$2"
       shift 2
       ;;
     --host)
-      [ "$#" -ge 2 ] || usage
+      [ "$#" -ge 2 ] && [[ -n "$2" && "$2" != --* ]] || usage
       HOSTS+=("$2")
       shift 2
       ;;
@@ -337,10 +349,39 @@ volume_status() {
   esac
 }
 
-existing_container_project() {
-  if docker container inspect opensquadron-server >/dev/null 2>&1; then
-    docker container inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' opensquadron-server 2>/dev/null || true
+migration_container_exists() {
+  if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+    [ "$MIGRATION_CONTAINER" != - ]
+  else
+    docker container inspect "$CONTAINER_NAME" >/dev/null 2>&1
   fi
+}
+
+existing_container_project() {
+  local project
+  if migration_container_exists; then
+    if ! project=$(docker container inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' "$MIGRATION_CONTAINER" 2>/dev/null); then
+      if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+        printf 'FAIL cannot check the current Compose project\n' >&2
+        return 1
+      fi
+      return 0
+    fi
+    printf '%s' "$project"
+  fi
+}
+
+remove_previous_container() {
+  if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+    # The fixed removal target must still refer to the assessed container.
+    release_unchanged || return 1
+    if [[ ! "$OBS_STATE" =~ ^(created|exited|dead)$ ]]; then
+      printf 'FAIL previous server did not stop\n' >&2
+      return 1
+    fi
+  fi
+  docker rm opensquadron-server >/dev/null || return 1
+  RELEASE_BEFORE=-
 }
 
 # State directory ownership rule, shared (as a JavaScript prefix) by the host measurement and every helper container.
@@ -568,6 +609,17 @@ decide_state_migration() {
   local legacy_bytes="$9"
   local own_state="${10:-unknown}"
 
+  # A release has evidence for an existing database. Never turn a missing
+  # or unreadable volume pair into a fresh installation during rollback.
+  if [ "${#RELEASE_ARGS[@]}" -gt 0 ] && { [ "$legacy_st" = error ] || [ "$new_st" = error ] ||
+      { [ "$legacy_st" = absent ] && [ "$new_st" = absent ]; }; }; then
+    MIGRATION_DECISION="refused"
+    MIGRATION_REASON="existing_state_unavailable"
+    MIGRATION_FILES=0
+    MIGRATION_BYTES=0
+    return 0
+  fi
+
   if [ "$legacy_st" = "error" ] || [ "$new_st" = "error" ]; then
     if [ "$mode" = "check" ]; then
       MIGRATION_DECISION="skipped"
@@ -634,7 +686,7 @@ decide_state_migration() {
         MIGRATION_DECISION="repair_ownership"
       fi
       MIGRATION_REASON="migrated_volume_wrong_ownership"
-    elif [ "$mode" = "check" ]; then
+    elif [ "$mode" = "check" ] && [ "${#RELEASE_ARGS[@]}" -eq 0 ]; then
       MIGRATION_DECISION="skipped"
       MIGRATION_REASON="already_migrated_ownership_unchecked"
     else
@@ -692,6 +744,7 @@ print_container_diagnostics() {
   case "$restarts" in ''|*[!0-9]*) restarts="unknown" ;; esac
   case "$exit_code" in ''|*[!0-9-]*) exit_code="unknown" ;; esac
   printf 'CONTAINER %s state=%s restarts=%s exit_code=%s\n' "$CONTAINER_NAME" "$status" "$restarts" "$exit_code"
+  if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then return 0; fi
   { docker logs --tail 5 "$CONTAINER_NAME" 2>&1 || true; } | tail -n 5 | redact_log_lines || true
 }
 
@@ -700,6 +753,25 @@ if [ "$PULL_BASE" -eq 1 ]; then
   BUILD_CMD+=(--pull)
 fi
 UP_CMD=(docker compose -f "$COMPOSE_FILE" up -d --remove-orphans)
+
+IMAGE_PLAN="Build image from repo root
+       OPENSQUADRON_ENV_FILE=$ENV_FILE ${BUILD_CMD[*]}"
+START_PLAN="OPENSQUADRON_ENV_FILE=$ENV_FILE ${UP_CMD[*]}"
+MIGRATION_CONTAINER=$CONTAINER_NAME
+REMOVE_PLAN="docker stop opensquadron-server && docker rm opensquadron-server"
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+  if [[ "$ENV_STATUS" != ok || ( "$ACCESS_SOURCE" == file && "$ACCESS_ENV_STATUS" != ok ) ||
+        ( "$ACCESS_SOURCE" == env && "$ACCESS_ENV_STATUS" != env_ok ) ]]; then
+    printf 'FAIL check private server and Access settings before using the release\n' >&2
+    exit 1
+  fi
+  source "$SCRIPT_DIR/release.sh"
+  export OPENSQUADRON_ENV_FILE="$ENV_FILE" OPENSQUADRON_PORT=27461
+  release_prepare server "${RELEASE_ARGS[@]}" || exit 1
+  MIGRATION_IMAGE=$RELEASE_IMAGE
+  MIGRATION_CONTAINER=$RELEASE_BEFORE
+  REMOVE_PLAN="Stop by checked ID and verify the fixed server name again before removal."
+fi
 
 HEALTH_PUBLIC_ARGS=()
 if [ -n "$DOH_URL" ]; then
@@ -787,14 +859,13 @@ STATE-MIGRATION $MIGRATION_DECISION files=$MIGRATION_FILES bytes=$MIGRATION_BYTE
 
 Planned container steps (executed only with --apply):
   1. Require $ENV_FILE to be a private regular file (mode 0600) with HTTPS SIWS_ORIGIN.
-  2. Build image from repo root:
-       OPENSQUADRON_ENV_FILE=$ENV_FILE ${BUILD_CMD[*]}
+  2. $IMAGE_PLAN
   3. If container opensquadron-server exists under another Compose project (for example "ops"), stop and remove it by fixed name before Compose up:
-       docker stop opensquadron-server && docker rm opensquadron-server
+       $REMOVE_PLAN
   4. Migrate persistent state volume ($LEGACY_VOLUME -> $NEW_VOLUME) atomically and resumably if legacy exists and new is absent, empty, or an incomplete migration (under .opensquadron-migrating / .opensquadron-staging), then give the volume root and its contents to the image's node user (root 0700, database 0600), verifying exact file count, total bytes, opensquadron.sqlite SHA-256, owner and mode, and that the node user can create and delete a file there, before writing .opensquadron-migrated (root:root 0600); refuse any unmarked or foreign-file destination and never delete $LEGACY_VOLUME. A complete volume with wrong ownership (needs_ownership_repair) is repaired and re-verified the same way.
   5. Start container under Compose project $PROJECT_NAME published only on host loopback 127.0.0.1:27461:
-       OPENSQUADRON_ENV_FILE=$ENV_FILE ${UP_CMD[*]}
-  6. Verify local health (timeout ${WAIT_SECONDS}s); on failure also print the container state, restart count and last 5 log lines (long tokens redacted):
+       $START_PLAN
+  6. Verify local health (timeout ${WAIT_SECONDS}s). On failure report container state and restart count. Only a checkout build includes redacted logs.
        $HEALTH_SCRIPT
   7. Verify public hosts:
        $PUBLIC_CHECK_CMD
@@ -816,6 +887,7 @@ Manual Director host steps (never modified automatically by deploy.sh):
   E. Verify public HTTPS health through Cloudflare Access with --access-env PATH (or CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET in the environment):
        $HEALTH_SCRIPT${DOH_URL:+ --doh $DOH_URL} ${HOSTS[*]}
 EOF
+  if [ "${#RELEASE_ARGS[@]}" -gt 0 ] && [ "$MIGRATION_DECISION" = refused ]; then exit 1; fi
   exit 0
 fi
 
@@ -845,7 +917,7 @@ fi
 
 export OPENSQUADRON_ENV_FILE="$ENV_FILE"
 
-"${BUILD_CMD[@]}"
+if [ "${#RELEASE_ARGS[@]}" -eq 0 ]; then "${BUILD_CMD[@]}"; fi
 
 # Decide and run atomic, resumable state volume migration (ops_opensquadron-state -> opensquadron-server_opensquadron-state)
 # before starting containers so SQLite and sealed keys are copied cleanly and verified (file count, bytes, DB SHA-256).
@@ -892,21 +964,22 @@ if [ "$MIGRATION_DECISION" = "copied" ] && { [ -z "$NODE_UID" ] || [ -z "$NODE_G
 fi
 
 CONTAINER_REMOVED=0
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then release_unchanged || exit 1; fi
 if [ "$MIGRATION_DECISION" = "refused" ]; then
   printf 'STATE-MIGRATION refused files=%s bytes=%s\n' "$MIGRATION_FILES" "$MIGRATION_BYTES"
   printf 'FAIL state migration refused (%s)\n' "$MIGRATION_REASON" >&2
   exit 1
 elif [ "$MIGRATION_DECISION" = "copied" ]; then
   # Stop the existing container before copying so SQLite closes cleanly and files stay consistent.
-  if docker container inspect opensquadron-server >/dev/null 2>&1; then
-    if ! docker stop opensquadron-server >/dev/null 2>&1; then
+  if migration_container_exists; then
+    if ! docker stop "$MIGRATION_CONTAINER" >/dev/null 2>&1; then
       printf 'STATE-MIGRATION refused files=0 bytes=0\n'
       printf 'FAIL could not stop existing container opensquadron-server before state migration\n' >&2
       exit 1
     fi
     if [ "$EXISTING_PROJECT" != "opensquadron-server" ]; then
       printf 'Removing container opensquadron-server from previous Compose project (%s)\n' "${EXISTING_PROJECT:-none}"
-      docker rm opensquadron-server >/dev/null
+      remove_previous_container
       CONTAINER_REMOVED=1
     fi
   fi
@@ -924,7 +997,7 @@ elif [ "$MIGRATION_DECISION" = "copied" ]; then
   fi
   # Prepare destination: if resuming an incomplete migration, wipe ONLY entries recorded by .opensquadron-migrating
   # (refuse if any unexpected file is present); then write .opensquadron-migrating and create .opensquadron-staging.
-  if ! docker run --rm=true --user 0:0 --entrypoint node \
+  if ! docker run --rm=true --network=none --pull=never --user 0:0 --entrypoint node \
     -v "${LEGACY_VOLUME}:/from:ro" \
     -v "${NEW_VOLUME}:/to:rw" \
     "$MIGRATION_IMAGE" \
@@ -934,7 +1007,7 @@ elif [ "$MIGRATION_DECISION" = "copied" ]; then
     exit 1
   fi
   # Copy legacy volume contents into staging preserving owner, modes and timestamps.
-  if ! docker run --rm=true --user 0:0 --entrypoint sh \
+  if ! docker run --rm=true --network=none --pull=never --user 0:0 --entrypoint sh \
     -v "${LEGACY_VOLUME}:/from:ro" \
     -v "${NEW_VOLUME}:/to:rw" \
     "$MIGRATION_IMAGE" \
@@ -956,7 +1029,7 @@ elif [ "$MIGRATION_DECISION" = "copied" ]; then
   # the server user can create and delete a file there, then atomically write .opensquadron-migrated (root:root 0600,
   # read only by these helpers) and clear .opensquadron-migrating.
   FINAL_OUT=""
-  if ! FINAL_OUT=$(docker run --rm=true --user 0:0 --entrypoint node \
+  if ! FINAL_OUT=$(docker run --rm=true --network=none --pull=never --user 0:0 --entrypoint node \
     -v "${LEGACY_VOLUME}:/from:ro" \
     -v "${NEW_VOLUME}:/to:rw" \
     "$MIGRATION_IMAGE" \
@@ -999,18 +1072,22 @@ else
   printf 'STATE-MIGRATION skipped files=%s bytes=%s\n' "$MIGRATION_FILES" "$MIGRATION_BYTES"
 fi
 
-# Remove a container left under an older Compose project name (such as "ops")
-# using the fixed container name so Compose project opensquadron-server can take over cleanly.
-if [ "$CONTAINER_REMOVED" -eq 0 ] && docker container inspect opensquadron-server >/dev/null 2>&1; then
-  EXISTING_PROJECT=$(docker container inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' opensquadron-server 2>/dev/null || true)
+# Remove a container left under an older Compose project name (such as "ops").
+# A pinned switch stops only the exact container observed at assessment.
+if [ "$CONTAINER_REMOVED" -eq 0 ] && migration_container_exists; then
+  EXISTING_PROJECT=$(existing_container_project)
   if [ "$EXISTING_PROJECT" != "opensquadron-server" ]; then
     printf 'Removing container opensquadron-server from previous Compose project (%s)\n' "${EXISTING_PROJECT:-none}"
-    docker stop opensquadron-server >/dev/null 2>&1 || true
-    docker rm opensquadron-server >/dev/null
+    docker stop "$MIGRATION_CONTAINER" >/dev/null 2>&1 || true
+    remove_previous_container
   fi
 fi
 
-"${UP_CMD[@]}"
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+  release_start || exit 1
+else
+  "${UP_CMD[@]}"
+fi
 
 HEALTHY=0
 i=0
@@ -1044,4 +1121,9 @@ else
       printf 'INFO public host redirected to Cloudflare Access login without a token: protected, not checked (pass --access-env PATH to check through Access)\n'
       ;;
   esac
+fi
+
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+  release_running || exit 1
+  printf 'SERVER-DEPLOY PASS commit=%s image=%s container=%s\n' "$RELEASE_COMMIT" "$RELEASE_IMAGE" "$RELEASE_CONTAINER"
 fi

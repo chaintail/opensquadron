@@ -88,7 +88,38 @@ read by `apps/web`:
   `/proof`, `/s/<multisig>/positions`, or unknown browser paths handled by the
   in-app not-found view): serve `/index.html` with `Cache-Control: no-cache`.
 
-## Operator steps
+## Use a recorded web image
+
+For a release or rollback, use the [paired release procedure](../../../ops/deployment/README.md)
+with Node 24, Docker Compose v2, a trusted SHA-256 of the change file and a
+fresh inventory. Keep both images locally. From the approved checkout, preview
+the candidate and separately authorize the change before applying it.
+
+```sh
+apps/web/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" inventory.json preflight
+apps/web/ops/deploy.sh --apply --release change.json "$APPROVED_SHA256" inventory.json preflight
+```
+
+The script checks the active container, local image IDs and Compose's resolved
+image. Build variables such as `VITE_SERVER_URL` were compiled into the selected
+image. Compose creates a stopped replacement with `--no-build --pull never`. The
+script checks its image ID before starting that exact container and again after
+the seven local checks. A release never invokes the checkout build or `--pull`.
+
+If a fallback is separately authorized, use fresh rollback observations and
+the same pinned plan. Keep the normal log and free-space protections.
+
+```sh
+apps/web/ops/deploy.sh --check --release change.json "$APPROVED_SHA256" rollback.json rollback
+apps/web/ops/deploy.sh --apply --release change.json "$APPROVED_SHA256" rollback.json rollback
+```
+
+An error can leave a stopped replacement. Inspect the observed state before
+any further action. Verify the pair with `postflight` or `recovered` as applicable.
+Local fixture tests exercise the scripts with stub commands. The operator still
+needs to verify Compose support, the real images, routing and public health.
+
+## Operator steps for a checkout build
 
 `app.opensquadron.com` sits behind Cloudflare Access until launch. Nothing in
 `deploy.sh` edits cloudflared, DNS, firewall, or host proxies.

@@ -5,6 +5,9 @@
 #   apps/web/ops/deploy.sh --check [--log-file PATH]
 #   apps/web/ops/deploy.sh --apply [--pull] [--no-pull] [--wait SEC] [--log-file PATH]
 #
+# Add --release CHANGE_JSON SHA256 INVENTORY_JSON preflight|rollback to either mode
+# to select a verified local image in place of the default checkout build.
+#
 # --check performs read-only validation of the deployment configuration and
 # prints the plan. It builds nothing, starts nothing, opens no port, and edits
 # no file.
@@ -41,6 +44,8 @@ API_PORT="27461"
 MIN_FREE_KIB="31457280" # 30 GiB
 
 MODE=""
+RELEASE_ARGS=()
+REQUESTED_PULL=0
 PULL_BASE=0
 WAIT_SECONDS=30
 LOG_FILE="${OPENSQUADRON_WEB_DEPLOY_LOG:-/tmp/opensquadron-web-deploy.log}"
@@ -50,21 +55,30 @@ usage() {
 Usage:
   apps/web/ops/deploy.sh --check [--log-file PATH]
   apps/web/ops/deploy.sh --apply [--pull] [--no-pull] [--wait SEC] [--log-file PATH]
+  Optional for either mode: --release CHANGE_JSON SHA256 INVENTORY_JSON preflight|rollback
 EOF
   exit 2
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --release)
+      [ "$#" -ge 5 ] && [ "${#RELEASE_ARGS[@]}" -eq 0 ] || usage
+      RELEASE_ARGS=("$2" "$3" "$4" "$5")
+      shift 5
+      ;;
     --check)
+      [ -z "$MODE" ] || usage
       MODE="check"
       shift
       ;;
     --apply)
+      [ -z "$MODE" ] || usage
       MODE="apply"
       shift
       ;;
     --pull)
+      REQUESTED_PULL=1
       PULL_BASE=1
       shift
       ;;
@@ -73,12 +87,12 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     --wait)
-      [ "$#" -ge 2 ] || usage
+      [ "$#" -ge 2 ] && [[ -n "$2" && "$2" != --* ]] || usage
       WAIT_SECONDS="$2"
       shift 2
       ;;
     --log-file)
-      [ "$#" -ge 2 ] || usage
+      [ "$#" -ge 2 ] && [[ -n "$2" && "$2" != --* ]] || usage
       LOG_FILE="$2"
       shift 2
       ;;
@@ -91,7 +105,7 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-if [ -z "$MODE" ]; then
+if [ -z "$MODE" ] || { [ "${#RELEASE_ARGS[@]}" -gt 0 ] && [ "$REQUESTED_PULL" -eq 1 ]; }; then
   usage
 fi
 
@@ -209,13 +223,25 @@ if [ "$PULL_BASE" -eq 1 ]; then
 fi
 UP_CMD=(docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" up -d --force-recreate --no-deps web)
 
+IMAGE_PLAN="Build image from current checkout (output logged to $LOG_FILE)
+       ${BUILD_CMD[*]}"
+START_PLAN="${UP_CMD[*]}"
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+  source "$REPO_ROOT/apps/server/ops/release.sh"
+  release_prepare web "${RELEASE_ARGS[@]}" || exit 1
+  COMMIT_SHA=$RELEASE_COMMIT
+  SERVER_URL="fixed in the selected image"
+fi
+
 if [ "$MODE" = "check" ]; then
   validate_required_files
   validate_caddyfile_static
 
   COMPOSE_CONFIG_STATUS="skipped_no_compose"
   if [ "$COMPOSE_STATUS" = "available" ]; then
-    if docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" config -q >/dev/null 2>&1; then
+    if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+      COMPOSE_CONFIG_STATUS="verified local image"
+    elif docker compose -p "$PROJECT_NAME" -f "$COMPOSE_FILE" config -q >/dev/null 2>&1; then
       COMPOSE_CONFIG_STATUS="valid"
     else
       printf 'FAIL compose.yml validation failed\n' >&2
@@ -246,11 +272,10 @@ OpenSquadron web deploy check (read-only; no build or host changes performed)
   log_file:       $LOG_FILE
 
 Planned container steps (executed only with --apply):
-  1. Require at least 30 GiB free disk before building.
-  2. Build image from current checkout (output logged to $LOG_FILE):
-       ${BUILD_CMD[*]}
+  1. Require at least 30 GiB free disk.
+  2. $IMAGE_PLAN
   3. Replace only container $CONTAINER_NAME listening on 127.0.0.1:$WEB_PORT:
-       ${UP_CMD[*]}
+       $START_PLAN
   4. Wait for health (timeout ${WAIT_SECONDS}s) and run 7 local loopback checks:
        $HEALTH_SCRIPT
 
@@ -269,10 +294,11 @@ EOF
   exit 0
 fi
 
-# --apply mode: build, replace only opensquadron-web, verify, print one line.
+# --apply mode: replace only opensquadron-web, verify, print one line.
 TOTAL_CHECKS=7
 PASSED_CHECKS=0
 IMAGE_ID="none"
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then IMAGE_ID=$RELEASE_IMAGE; fi
 
 report_and_exit() {
   local status="$1"
@@ -305,19 +331,23 @@ if [ "$COMPOSE_STATUS" != "available" ]; then
   report_and_exit "FAIL" 1
 fi
 
-if ! "${BUILD_CMD[@]}" >>"$LOG_FILE" 2>&1; then
-  printf 'ERROR docker compose build failed\n' >>"$LOG_FILE"
-  report_and_exit "FAIL" 1
-fi
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ]; then
+  if ! release_start 2>>"$LOG_FILE"; then report_and_exit "FAIL" 1; fi
+else
+  if ! "${BUILD_CMD[@]}" >>"$LOG_FILE" 2>&1; then
+    printf 'ERROR docker compose build failed\n' >>"$LOG_FILE"
+    report_and_exit "FAIL" 1
+  fi
 
-RAW_IMAGE_ID=$(docker image inspect "$IMAGE_TAG" --format '{{.Id}}' 2>>"$LOG_FILE" || true)
-if [ -n "$RAW_IMAGE_ID" ]; then
-  IMAGE_ID=$(printf '%s' "$RAW_IMAGE_ID" | sed 's/^sha256://' | cut -c1-12)
-fi
+  RAW_IMAGE_ID=$(docker image inspect "$IMAGE_TAG" --format '{{.Id}}' 2>>"$LOG_FILE" || true)
+  if [ -n "$RAW_IMAGE_ID" ]; then
+    IMAGE_ID=$(printf '%s' "$RAW_IMAGE_ID" | sed 's/^sha256://' | cut -c1-12)
+  fi
 
-if ! "${UP_CMD[@]}" >>"$LOG_FILE" 2>&1; then
-  printf 'ERROR docker compose up failed\n' >>"$LOG_FILE"
-  report_and_exit "FAIL" 1
+  if ! "${UP_CMD[@]}" >>"$LOG_FILE" 2>&1; then
+    printf 'ERROR docker compose up failed\n' >>"$LOG_FILE"
+    report_and_exit "FAIL" 1
+  fi
 fi
 
 HEALTHY=0
@@ -426,6 +456,9 @@ else
   printf 'check 7/7 FAIL missing asset status=%s\n' "$MISS_STATUS" >>"$LOG_FILE"
 fi
 
+if [ "${#RELEASE_ARGS[@]}" -gt 0 ] && ! release_running 2>>"$LOG_FILE"; then
+  report_and_exit "FAIL" 1
+fi
 if [ "$PASSED_CHECKS" -eq "$TOTAL_CHECKS" ]; then
   report_and_exit "PASS" 0
 else
