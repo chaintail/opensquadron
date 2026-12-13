@@ -18,6 +18,7 @@ import type { Settings } from "../../app/settings.ts";
 import { SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import { terminalFor } from "../send/settlement.ts";
 import { changeReceipt, matchesReceipt, readReceipt, receiptKey, receiptStorage, reserveReceipt, removeReceipt } from "./recovery.ts";
+import { useReviewSigner } from "../../app/reviewSigner.ts";
 import { errorMessage } from "../../app/readError.ts";
 
 /** An already-signed reclaim close held until confirmed, failed, or proven expired on both endpoints. */
@@ -32,6 +33,7 @@ export type Block = { kind: "endpoints" } | { kind: "gone" } | { kind: "refused"
 
 export type Phase =
   | { p: "checking" }
+  | { p: "retired" }
   | { p: "error"; message: string }
   | { p: "blocked"; block: Block; read?: ReclaimRead }
   | { p: "ready"; read: ReclaimRead }
@@ -49,8 +51,6 @@ interface Prepared {
   bytes: Uint8Array;
 }
 
-export type SignTransaction = (tx: VersionedTransaction) => Promise<VersionedTransaction>;
-
 export interface FlowInput {
   /** Null while the sheet is closed: nothing is read until a person opens it. */
   port: ReclaimPort | null;
@@ -59,7 +59,6 @@ export interface FlowInput {
   index: U64;
   /** The connected key, or null when watching or not connected. */
   signer: Address | null;
-  signTransaction: SignTransaction | undefined;
   /** Optional already-signed undecided reclaim held across sheet closes. */
   pending?: PendingReclaim | null;
   onPendingChange?: (pending: PendingReclaim | null) => void;
@@ -83,7 +82,10 @@ function plain(e: unknown): string {
   return text.length > 140 ? `${text.slice(0, 137)}…` : text;
 }
 
-export function useReclaim({ port, settings, multisig, index, signer, signTransaction, pending: initialPendingProp, onPendingChange, onSettled }: FlowInput) {
+export function useReclaim({ port, settings, multisig, index, signer, pending: initialPendingProp, onPendingChange, onSettled }: FlowInput) {
+  // SheetHost is keyed by the open proposal and unmounts this flow on dismissal.
+  const { current: reviewing, signTransaction } = useReviewSigner();
+  const retired = !!port && !!signer && !reviewing();
   const record = signer ? receiptKey(settings.network, multisig, index, signer) : null;
   const [phase, setPhase] = useState<Phase>({ p: "checking" });
   const generation = useRef(0);
@@ -99,6 +101,15 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
     pendingRef.current = next;
     pendingChanged.current?.(next);
   }, []);
+
+  // A request already released keeps its receipt. Stop any further delivery
+  // attempts, leaving the separate status-only operation available.
+  useLayoutEffect(() => {
+    if (retired && phase.p === "sending" && !phase.watching) {
+      broadcastAbort.current?.abort();
+      setPhase({ p: "pending", read: phase.read, signature: phase.signature });
+    }
+  }, [retired, phase]);
 
   const settle = useCallback(async (entry: PendingReclaim, gen: number, wire?: string) => {
     if (!port) return;
@@ -125,6 +136,7 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
         signal: abort.signal,
       });
       if (!current()) return;
+      if (!resumeOnly && !reviewing()) return uncertain();
       if (outcome.state === "cancelled" || outcome.state === "undecided") return uncertain();
       if (!terminalFor(outcome, entry.signature, resumeOnly)) return uncertain("Couldn’t verify the signature. Check its status again.");
       await verifySigningNetwork(settings);
@@ -139,8 +151,9 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
         if (!current()) return;
       }
       if (!matches()) return uncertain(changed);
-      const removed = await changeReceipt(record, () => current() && removeReceipt(receiptStorage(), record, expected));
+      const removed = await changeReceipt(record, () => current() && (resumeOnly || reviewing()) && removeReceipt(receiptStorage(), record, expected));
       if (!current()) return;
+      if (!removed && !resumeOnly && !reviewing()) return uncertain();
       if (!removed) return uncertain("Couldn’t clear the saved receipt. Check site storage and try again.");
       setPending(null);
       switch (outcome.state) {
@@ -161,7 +174,7 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
     } catch (e) {
       uncertain(e instanceof SigningNetworkError ? e.message : "Couldn’t check this reclaim. Check your connection and retry.");
     }
-  }, [port, multisig, index, record, settings, setPending]);
+  }, [port, multisig, index, record, settings, setPending, reviewing]);
 
   // Check again just before signing. A different tab may have created a receipt
   // while this one displayed the sheet. A broken record is never an empty slot.
@@ -189,7 +202,8 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
   /** Read both endpoints, decide, build and check. Returns the checked transaction or sets a block. */
   const check = useCallback(async (gen: number): Promise<Prepared | null> => {
     if (!port || !signer) return null;
-    const live = () => gen === generation.current;
+    const live = () => gen === generation.current && reviewing();
+    if (!live()) return null;
     let read: ReclaimRead;
     try {
       const r = await port.read(multisig, index);
@@ -228,7 +242,7 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
       return null;
     }
     return { read, prepared, bytes: verdict.bytes };
-  }, [port, signer, multisig, index]);
+  }, [port, signer, multisig, index, reviewing]);
 
   const start = useCallback(() => {
     const gen = ++generation.current;
@@ -253,13 +267,13 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
   /** Consume a single hold before any await. Never replace a reviewed intent silently. */
   const confirm = useCallback(async () => {
     const gen = generation.current;
-    if (restore(gen)) return;
+    if (!reviewing() || restore(gen)) return;
     const shown = ready.current;
     if (!shown || !port || !signer || !signTransaction || !record) return;
     ready.current = null;
     setPhase({ p: "checking" });
     const r = await check(gen);
-    if (!r || gen !== generation.current) return;
+    if (!r || gen !== generation.current || !reviewing()) return;
     if (!sameReclaim(shown.read, r.read)) {
       setPhase({ p: "blocked", block: { kind: "refused", message: CHANGE } });
       return;
@@ -276,7 +290,7 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
       setPhase({ p: "failed", read, word: W.sheetNotSent, message: walletClosed(e) ? W.sheetWalletClosed : plain(e) });
       return;
     }
-    if (gen !== generation.current) return;
+    if (gen !== generation.current || !reviewing()) return;
     const verified = verifySignedTransaction(bytes, signed, signer);
     if (!verified.ok) {
       setPhase({ p: "failed", read, word: W.sheetNotSent, message: verified.reason });
@@ -284,14 +298,14 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
     }
     try {
       const finalRead = await port.read(multisig, index);
-      if (gen !== generation.current) return;
+      if (gen !== generation.current || !reviewing()) return;
       if (!sameReclaim(read, finalRead)) {
         setPhase({ p: "failed", read, word: W.sheetNotSent, message: finalRead.kind === "mismatch"
           ? "The endpoints disagree. Check the proposal again." : CHANGE });
         return;
       }
       await verifySigningNetwork(settings);
-      if (gen !== generation.current) return;
+      if (gen !== generation.current || !reviewing()) return;
     } catch (e) {
       if (gen === generation.current) setPhase({ p: "failed", read, word: W.sheetNotSent,
         message: e instanceof SigningNetworkError ? e.message : "Couldn’t confirm the rent destination again. Check both endpoints and retry." });
@@ -307,9 +321,9 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
     // A public receipt must be durable before the first broadcast. Serialize
     // competing tabs where Web Locks is available. No key or wire is stored.
     const expected = read.collector ? { signature, collector: read.collector, lastValidBlockHeight: entry.lastValidBlockHeight } : null;
-    const saved = expected && await changeReceipt(record, () => gen === generation.current &&
-      reserveReceipt(receiptStorage(), record, expected));
-    if (gen !== generation.current) {
+    const active = () => gen === generation.current && reviewing();
+    const saved = expected && await changeReceipt(record, () => active() && reserveReceipt(receiptStorage(), record, expected));
+    if (!active()) {
       if (saved && expected) await changeReceipt(record, () => removeReceipt(receiptStorage(), record, expected));
       return;
     }
@@ -320,8 +334,10 @@ export function useReclaim({ port, settings, multisig, index, signer, signTransa
     }
     setPending(entry);
     await settle(entry, gen, signedB64);
-  }, [port, signer, record, multisig, index, settings, signTransaction, check, setPending, settle, restore]);
+  }, [port, signer, record, multisig, index, settings, signTransaction, reviewing, check, setPending, settle, restore]);
 
   const retry = start;
-  return { phase, confirm, retry };
+  const interrupted = retired && (phase.p === "ready" || phase.p === "checking" || phase.p === "error" ||
+    phase.p === "wallet" || (phase.p === "failed" && !phase.signature));
+  return { phase: interrupted ? { p: "retired" } as const : phase, confirm, retry };
 }

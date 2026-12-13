@@ -16,8 +16,20 @@ export function installTestWallet({ address, name }: TestWalletOptions): void {
     }
     return out;
   };
-  const control = ((window as unknown as { __testWallet?: { reject: boolean; signed: number; corrupt: boolean } }).__testWallet = { reject: false, signed: 0, corrupt: false });
-  const account = {
+  const control = {
+    reject: false, signed: 0, corrupt: false, prompts: 0, cycles: 0, pause: false,
+    release: () => {},
+    cycle(other: string) {
+      control.cycles++;
+      const owner = account;
+      account = { ...owner, address: other, publicKey: decode58(other) };
+      for (const l of listeners) l({ accounts: [account] });
+      account = owner;
+      for (const l of listeners) l({ accounts: [account] });
+    },
+  };
+  Object.assign(window, { __testWallet: control });
+  let account = {
     address,
     publicKey: decode58(address),
     chains: ["solana:mainnet", "solana:devnet"],
@@ -31,6 +43,7 @@ export function installTestWallet({ address, name }: TestWalletOptions): void {
     const result = await host.__osqReclaimTestSigner(btoa(String.fromCharCode(...tx)));
     const out = Uint8Array.from(atob(result), c => c.charCodeAt(0));
     control.signed += 1;
+    if (control.pause) await new Promise<void>(resolve => { control.release = resolve; });
     if (control.corrupt) out[1] = out[1]! ^ 1;
     return out;
   };
@@ -69,6 +82,7 @@ export function installTestWallet({ address, name }: TestWalletOptions): void {
         version: "1.0.0",
         supportedTransactionVersions: ["legacy", 0],
         signTransaction: async (...inputs: { transaction: Uint8Array }[]) => {
+          control.prompts += 1;
           await new Promise((r) => setTimeout(r, 900));
           if (control.reject) throw new Error("User rejected the request.");
           return Promise.all(inputs.map(async ({ transaction }) => ({ signedTransaction: await sign(transaction) })));

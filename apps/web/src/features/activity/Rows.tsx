@@ -129,7 +129,7 @@ export function RentRowView({
   name: string;
   status: string;
   reclaimed: boolean;
-  onReclaim?: () => void;
+  onReclaim?: (button: HTMLButtonElement) => void;
   skeleton?: boolean;
   canSign: boolean;
 }) {
@@ -146,7 +146,7 @@ export function RentRowView({
             {W.reclaimed}
           </ToneTag>
         ) : canSign || skeleton ? (
-          <Button small onClick={onReclaim} testId={skeleton ? undefined : `s15-reclaim-${index}`} aria-label={W.rentFor(index)} tabIndex={skeleton ? -1 : undefined}>
+          <Button small onClick={event => onReclaim?.(event.currentTarget)} testId={skeleton ? undefined : `s15-reclaim-${index}`} aria-label={W.rentFor(index)} tabIndex={skeleton ? -1 : undefined}>
             {W.reclaim}
           </Button>
         ) : null}
