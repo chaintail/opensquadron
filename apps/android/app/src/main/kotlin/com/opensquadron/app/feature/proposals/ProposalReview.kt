@@ -38,6 +38,7 @@ internal data class ProposalReview(
     val target: ProposalTarget get() = ProposalTarget(proposal.multisig, proposal.index)
 
     fun allows(action: SignFlowAction, now: Long): Boolean {
+        if (proposal.kind == ProposalViewKind.V_batch) return false
         if (action == SignFlowAction.Reject || action == SignFlowAction.Cancel) return true
         if (simulation?.verdict == SimulationCheckVerdict.V_contradicted || simulation?.error != null) return false
         if (action == SignFlowAction.Approve && simulation?.verdict == SimulationCheckVerdict.V_unconfirmed) return false

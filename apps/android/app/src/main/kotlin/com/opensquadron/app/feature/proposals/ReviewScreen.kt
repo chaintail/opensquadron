@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import com.opensquadron.app.data.live.VerifiedChainReader
 import com.opensquadron.app.feature.agents.*
 import com.opensquadron.app.feature.intel.*
 import com.opensquadron.app.feature.links.AppLink
@@ -20,7 +21,9 @@ import com.opensquadron.app.shell.ShellNavigator
 import com.opensquadron.app.shell.detailPanels
 import com.opensquadron.app.shell.theme.OsSpacing
 import com.opensquadron.app.ui.kit.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runInterruptible
 import opensquadron.chaincore.model.*
 import opensquadron.chaincore.rpc.SolanaRpc
 
@@ -46,7 +49,10 @@ internal fun ReviewScreen(
         var checking by remember { mutableStateOf(true) }
         var request by remember { mutableIntStateOf(0) }
         LaunchedEffect(visible, sheetOpen, request) {
-            if (sheetOpen || !visible) return@LaunchedEffect
+            if (sheetOpen || !visible) {
+                if ((result as? DetailRead.Ready)?.review?.proposal?.kind == ProposalViewKind.V_batch) checking = true
+                return@LaunchedEffect
+            }
             while (true) {
                 checking = true
                 val read = loadReview(target, pair, gateway) { snapshot, instructions ->
@@ -54,7 +60,8 @@ internal fun ReviewScreen(
                 }
                 result = read
                 checking = false
-                if (read !is DetailRead.Ready || !read.review.proposal.isOpen()) break
+                if (read !is DetailRead.Ready || !read.review.proposal.isOpen() ||
+                    read.review.proposal.kind == ProposalViewKind.V_batch) break
                 delay(45_000)
             }
         }
@@ -80,7 +87,8 @@ internal fun ReviewScreen(
             is DetailRead.Ready -> {
                 val review = state.review
                 val view = review.proposal
-                val intel = rememberIntel(session, view, visible && !sheetOpen)
+                val intel = rememberIntel(session, view, visible && !sheetOpen && view.kind != ProposalViewKind.V_batch)
+                val batchReader = remember(rpc) { VerifiedChainReader(rpc, maxVerifiedAccountsPerBatch = 10) }
                 val desk = if (session.active == view.multisig && view.kind == ProposalViewKind.V_vault &&
                     view.creator !in review.snapshot.voters && view.creator !in review.snapshot.executors) {
                     rememberAgentDesk(session, nav, ProposalFocus(view.index, view.creator, review.snapshot.payloadHashHex))
@@ -103,6 +111,9 @@ internal fun ReviewScreen(
                     agent = desk,
                     selectedSquadron = session.active,
                     checkPending = checkPending,
+                    loadBatch = { binding, first ->
+                        runInterruptible(Dispatchers.IO) { batchReader.loadBatchPage(binding, first) }
+                    },
                 )
             }
         }
@@ -122,7 +133,14 @@ internal fun ReviewContent(
     agent: AgentDesk? = null,
     selectedSquadron: Address? = null,
     checkPending: (() -> Unit)? = null,
+    loadBatch: BatchLoader? = null,
 ) {
+    if (review.proposal.kind == ProposalViewKind.V_batch) {
+        key(review.snapshot, member, selectedSquadron) {
+            BatchReviewScreen(review, member, selectedSquadron, now, checking, refresh, loadBatch)
+        }
+        return
+    }
     val snapshot = review.snapshot
     val view = review.proposal
     val display = remember(review) { SignRules.toSummary(snapshot, projection = review.projection) }
@@ -184,7 +202,6 @@ internal fun ReviewContent(
                                 Message("${snapshot.cancellationVotes} of ${view.threshold} cancellation votes. Execution remains possible until cancellation is confirmed.")
                             }
                             Note(when {
-                                view.kind == ProposalViewKind.V_batch -> "This approved batch is read only on Android. It can execute elsewhere once the time lock ends."
                                 chainNow < unlock -> "Execution needs a separate signature after the time lock ends."
                                 else -> "The time lock has ended. Execution still needs checks and a separate signature."
                             })

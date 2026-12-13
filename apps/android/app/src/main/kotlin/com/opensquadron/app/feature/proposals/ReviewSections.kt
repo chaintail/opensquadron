@@ -158,7 +158,12 @@ internal fun RawInstructions(review: ProposalReview) {
         Note("Stored ${review.proposal.kindLabel().lowercase()} actions")
         DataHex(review.snapshot.payload)
     }
-    review.instructions.forEachIndexed { i, ix ->
+    RawInstructions(review.instructions)
+}
+
+@Composable
+internal fun RawInstructions(instructions: List<Ix>) {
+    instructions.forEachIndexed { i, ix ->
         HorizontalDivider()
         Text("${i + 1}. Program", style = MaterialTheme.typography.titleMedium)
         KeyText(ix.programId.value, full = true)
@@ -198,7 +203,7 @@ internal fun ApprovalPanel(review: ProposalReview, member: Address?) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     if (address == member) Text("You", color = MaterialTheme.colorScheme.primary)
-                    KeyText(address.value)
+                    KeyText(address.value, full = view.kind == ProposalViewKind.V_batch)
                     if (address !in snapshot.members) Note("Former member")
                     else if (address !in snapshot.voters) Note("Former voter")
                 }
@@ -219,15 +224,15 @@ internal fun ApprovalPanel(review: ProposalReview, member: Address?) {
 internal fun rpcHost(value: String): String = runCatching { URI(value).host }.getOrNull() ?: "RPC"
 
 @Composable
-internal fun ReadPanel(snapshot: VerifiedProposalSnapshot) {
+internal fun ReadPanel(snapshot: VerifiedProposalSnapshot, verified: VerifiedRead = snapshot.proposal.read) {
     val view = snapshot.proposal
     val uri = LocalUriHandler.current
     var failure by remember { mutableStateOf(false) }
     Panel {
         Heading("Read from")
         if (view.hasPair()) CheckChip("Accounts match") else Message(DISAGREEMENT)
-        view.read.endpoints.forEach { Note(rpcHost(it)) }
-        val slots = view.read.accounts.map { it.slot }
+        verified.endpoints.forEach { Note(rpcHost(it)) }
+        val slots = verified.accounts.map { it.slot }
         if (slots.isNotEmpty()) {
             Note(if (slots.min() == slots.max()) "Slot ${slots.min()}" else "Slots ${slots.min()}–${slots.max()}")
         }
