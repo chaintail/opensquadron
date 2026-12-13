@@ -1,0 +1,55 @@
+.pd-batch, .pd-item, .pd-batch-items {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-3);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pd-batch :is(p, h2, h3, h4, .pd-sec) { margin: 0; }
+.pd-batch :is(h2, h3) { scroll-margin-block-start: var(--spacing-5); }
+.pd-batch :is(h2, h3, summary, input):focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  outline-offset: var(--spacing-1);
+}
+.pd-batch-items { padding: 0; margin: 0; list-style: none; }
+.pd-item { padding: var(--spacing-3); }
+.pd-item :is(.pd-ix, .pd-raw) { margin: 0; }
+.pd-batch :is(nav, .pd-item-head, .pd-batch-find, label) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+  align-items: center;
+}
+.pd-item-head { justify-content: space-between; }
+.pd-batch :is(input, summary, .os-btn) { min-height: 44px; }
+.pd-batch input {
+  width: 10ch;
+  min-width: 0;
+  background: var(--color-surface-inset);
+  color: var(--color-text-primary);
+  border: var(--stroke-hairline) solid var(--color-line-strong);
+  border-radius: var(--radius-sm);
+  padding-inline: var(--spacing-2);
+  font: inherit;
+  font-size: 1rem;
+}
+.pd-batch :is(.os-t-caption, .os-t-body-small) { color: var(--color-text-secondary); }
+.pd-batch .pd-batch-find [role="alert"] { flex-basis: 100%; }
+.pd-batch [role="alert"] { color: var(--color-verdict-stop); }
+.pd-batch summary {
+  display: list-item;
+  cursor: pointer;
+  align-content: center;
+  color: var(--color-text-primary);
+}
+.pd-batch .pd-raw { padding-inline: 0; }
+.pd-batch .pd-raw :is(ol, li, dd, .os-key) { min-width: 0; max-width: 100%; }
+.pd-batch > .os-btn { justify-self: start; }
+.pd-batch .pd-flag { grid-template-columns: auto minmax(0,1fr) auto; }
+.pd-batch .pd-flag dl { grid-template-columns: minmax(0,auto) minmax(0,1fr); }
+/* The kit extends a small copy button beyond its box. Keep an actual touch
+   target inside the key's own row, including at 320px with expanded bytes. */
+.pd-batch .os-key { max-width: 100%; min-width: 0; }
+.pd-batch .os-key__text { min-width: 0; }
+.pd-batch .os-key .os-copy { width: 44px; height: 44px; margin: 0; }
+.pd-batch .os-key .os-copy::after { inset: 0; }

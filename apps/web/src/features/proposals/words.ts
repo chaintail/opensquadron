@@ -105,7 +105,7 @@ export const W = {
   back: "Back to proposals",
 } as const;
 
-export type KindWord = "Send" | "Swap" | "Hedge" | "Close" | "Settings change" | "Unknown";
+export type KindWord = "Batch" | "Send" | "Swap" | "Hedge" | "Close" | "Settings change" | "Unknown";
 
 /** Venue names as the venue panel and What changes write them. */
 export const VENUE_WORDS = { jupiter: "Jupiter Perps", percolator: "Percolator", phoenix: "Phoenix" } as const;

@@ -23,10 +23,6 @@ export function Timing({ p, snapshot, viewer, now }: Props) {
   if (p.status === "draft") return <p className="pd-note os-t-body-small">{p.stale
     ? "Settings changed. This stale draft can no longer open for voting."
     : "Voting starts when a member activates the draft."}</p>;
-  if (p.kind === "batch") return <p className="pd-note os-t-body-small">
-    {p.status === "approved" && p.stale ? "This approved batch can still execute after the settings change. " : null}
-    Batch review is unavailable. Signing is blocked here.
-  </p>;
   if (p.status === "active") {
     if (p.stale) return <p className="pd-note os-t-body-small">Settings changed. Voting is closed on this stale proposal.</p>;
     return <p className="pd-note os-t-body-small" data-testid="s10-lock-rule">{timeLockLine(snapshot)}</p>;
@@ -34,6 +30,14 @@ export function Timing({ p, snapshot, viewer, now }: Props) {
   if (p.status !== "approved") return null;
 
   const at = unlockTime(p, snapshot);
+  if (p.kind === "batch") return <p className="pd-note os-t-body-small" data-testid="s10-batch-timing">
+    {p.stale && p.read.match ? "This approved batch can still execute after the settings change. " : ""}
+    {at === undefined ? "Unlock time unverified. " : <>
+      {now < at ? "Scheduled to unlock " : "Scheduled unlock was "}
+      <time dateTime={new Date(at).toISOString()}>{unlockDate(at)}</time>.{" "}
+    </>}
+    The chain clock determines when a member with Execute can run each remaining item in order.
+  </p>;
   const staleConfig = p.stale && p.kind === "config";
   const votes = cancellationVotes(p.cancelled, snapshot.members.map(m => m.key));
   const me = !isWatchOnly(viewer) && memberOf(snapshot, viewer.key);

@@ -22,7 +22,7 @@ export function proposalTitle(p: ProposalView): string {
 
 function checks(p: ProposalView, snapshot: SquadronSnapshot, previousRead: boolean): ReactNode[] {
   const out: ReactNode[] = [];
-  const payments = paymentReview(p.actions);
+  const payments = p.kind === "batch" ? null : paymentReview(p.actions);
   if (payments?.repeated && !isFinished(p)) out.push(<CheckChip key="repeat" tone="review">Repeated destination</CheckChip>);
   // A decided proposal's end chip says what happened; a warning about its instructions is for signers still deciding.
   const flag = isFinished(p) ? undefined : warningFlag(p);
@@ -41,7 +41,7 @@ function checks(p: ProposalView, snapshot: SquadronSnapshot, previousRead: boole
     );
   }
   if (memberOf(snapshot, p.creator)?.kind === "agent") out.push(<ToneTag key="agent" tone="machine" glyph={null} testId={`s09-row-${p.index}-agent`}>{W.agent}</ToneTag>);
-  if (!isFinished(p) && p.status !== "draft") {
+  if (p.kind !== "batch" && !isFinished(p) && p.status !== "draft") {
     if ((!p.read.match || previousRead) && p.simulation?.verdict === "confirmed") out.push(<CheckChip key="cached" tone="review">Earlier simulation</CheckChip>);
     else for (const id of simView(p).tags) out.push(<Tag key={id} id={id} />);
   }
@@ -73,6 +73,7 @@ function end(p: ProposalView, snapshot: SquadronSnapshot, needs: boolean): React
   if (p.status === "rejected") return <CheckChip tone="stop">{W.rejected}</CheckChip>;
   if (p.status === "cancelled") return <CheckChip tone="none">{W.cancelled}</CheckChip>;
   if (p.status === "draft") return <CheckChip tone="none">Draft</CheckChip>;
+  if (p.kind === "batch" && p.read.match) return <CheckChip tone="review">Read-only batch</CheckChip>;
   if (p.status === "approved") {
     const block = executionBlock(p, snapshot);
     const at = unlockTime(p, snapshot);
