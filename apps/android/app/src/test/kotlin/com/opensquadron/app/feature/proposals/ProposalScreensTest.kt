@@ -58,6 +58,35 @@ class ProposalScreensTest {
         }
     }
 
+    @Test fun twoWebTokenPaymentsShowOneTotalAndTwoActualDestinations() {
+        val web = com.opensquadron.app.feature.sign.WebPayments("spl")
+        val view = f.rows[5].copy(actions = web.actions, simulation = null)
+        val queue = f.queue().copy(proposals = listOf(view))
+        var opened by mutableStateOf(false)
+        compose.setContent {
+            OsTheme {
+                Surface(Modifier.fillMaxSize()) {
+                    if (opened) ReviewContent(ProposalReview(f.snapshot(view), web.instructions, null),
+                        f.voter, f.now, false, {}, {}, {})
+                    else ProposalList(queue, f.now, {}, {}, { opened = true })
+                }
+            }
+        }
+        compose.onNodeWithText("Send to 2 accounts", useUnmergedTree = true).assertExists()
+        compose.onNodeWithText("100.000001\u00A0USDC total", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("proposal-6").performClick()
+        compose.onNodeWithText("100.000001\u00A0USDC").assertExists()
+        compose.onNodeWithText("Account creation may require additional SOL for rent.").assertExists()
+        val scroll = compose.onNodeWithTag("review-scroll")
+        for (i in 1..2) {
+            scroll.performScrollToNode(hasTestTag("payment-to-$i"))
+            compose.onNodeWithTag("payment-to-$i").assertExists()
+            compose.onNodeWithTag("payment-amount-$i").assertTextContains(
+                if (i == 1) "2. Send 100 USDC" else "3. Send 0.000001 USDC")
+        }
+        assertEquals(2, compose.onAllNodesWithText("Destination token account").fetchSemanticsNodes().size)
+    }
+
     @Test fun listToExactProposalAndHistory() {
         var opened: ProposalTarget? = null
         val queue = f.queue()

@@ -1167,6 +1167,122 @@ class SignLivePipelineTest {
     // Helpers
     // -------------------------------------------------------------------------
 
+    @Test fun liveApprovalOfEachWebPairUsesOneReviewedSignature() = runBlocking<Unit> {
+        for (kind in listOf("sol", "spl")) approveWebPayments(kind, "stable")
+    }
+
+    @Test fun differentSecondDestinationDuringAuthorizationOrAfterSigningNeverBroadcasts() = runBlocking<Unit> {
+        for (drift in listOf("authorization", "signature")) approveWebPayments("sol", drift)
+    }
+
+    /** Two independent endpoint responses and a disposable signing member. No external RPC. */
+    private suspend fun approveWebPayments(kind: String, drift: String) {
+        val web = WebPayments(kind)
+        val p = web.proposal
+        val changed = p.copy(additional = opensquadron.chaincore.tx.create.AdditionalPayments(listOf(
+            p.payments.last().copy(recipient = com.opensquadron.app.feature.send.otherPayee(9)),
+        )))
+        val index = leU64(p.index.toBigInteger())
+        val id = Base58.address(p.multisig)
+        val creator = Base58.address(p.creator)
+        val signer = Base58.address(liveMember2.value)
+        val proposal = SquadsPda.proposal(p.multisig, p.index)
+        val tx = SquadsPda.transaction(p.multisig, p.index)
+        val vault = SquadsPda.vault(p.multisig, p.vaultIndex)
+        val accounts = web.sample.getValue("accounts").jsonArray.associate { row ->
+            fun text(key: String) = row.jsonObject.getValue(key).jsonPrimitive.content
+            val bytes = Base64.getDecoder().decode(text("dataB64"))
+            if (text("address") == p.multisig) {
+                // Advance this pre-creation fixture by one index and replace the second voter.
+                check(bytes.size == 166 && bytes[94] == 0.toByte() && bytes[165] == 6.toByte())
+                index.copyInto(bytes, 78)
+                creator.copyInto(bytes, 100)
+                signer.copyInto(bytes, 133)
+            }
+            text("address") to rpcAccount(bytes, text("owner"))
+        }
+        val owner = SquadsAccounts.PROGRAM_ID
+        fun transaction(compact: ByteArray) = rpcAccount(accountDiscriminator("VaultTransaction") + id + creator + index +
+            byteArrayOf(tx.bump.toByte(), p.vaultIndex.toByte(), vault.bump.toByte()) + leU32(0) +
+            MessageCodec.storedBorsh(MessageCodec.decodeCompact(compact)), owner)
+        fun ballot(approved: Boolean) = rpcAccount(accountDiscriminator("Proposal") + id + index +
+            (if (approved) byteArrayOf(3) else byteArrayOf(1)) + leU64(1_700_000_002L) + proposal.bump.toByte() +
+            (if (approved) leU32(2) + creator + signer else leU32(1) + creator) + leU32(0) + leU32(0), owner)
+        val first = transaction(web.compact)
+        val altered = transaction(changed.compactMessage())
+        val drifted = java.util.concurrent.atomic.AtomicBoolean(false)
+        val releases = java.util.concurrent.atomic.AtomicInteger()
+        val sent = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        val rpc = RpcTransport { host, body ->
+            check(host.toString() in setOf(primaryUrl, secondaryUrl))
+            val req = Json.parseToJsonElement(body).jsonObject
+            if (req.getValue("method").jsonPrimitive.content == "sendTransaction") {
+                sent.add(req.getValue("params").jsonArray[0].jsonPrimitive.content)
+            }
+            val rows = accounts + mapOf(
+                proposal.pubkey to ballot(sent.isNotEmpty()),
+                tx.pubkey to if (drifted.get()) altered else first,
+                TwoEndpointChainClockReader.CLOCK_SYSVAR to rpcAccount(
+                    clockBytes(318_000_010L, 700L, 1_700_000_100L), TwoEndpointChainClockReader.SYSVAR_OWNER),
+            )
+            handleRpc(req, rows, JsonNull, 130_000L, emptyList()).toString()
+        }
+        val pairCaps = WalletCapabilities(1, setOf(TxVersion.Legacy, TxVersion.V0), true, true)
+        val wallet = object : WalletTransport {
+            override suspend fun <T> associate(target: WalletTarget, block: suspend WalletChannel.() -> T): T {
+                val channel = object : WalletChannel {
+                    override suspend fun authorize(identity: AppIdentity, chain: String, authToken: String?): WalletGrant {
+                        if (drift == "authorization") drifted.set(true)
+                        return WalletGrant("pair", listOf(member2Account), null)
+                    }
+                    override suspend fun capabilities() = pairCaps
+                    override suspend fun signAndSend(release: Release): ByteArray = error("Sign only")
+                    override suspend fun signTransactions(release: Release): ByteArray {
+                        releases.incrementAndGet()
+                        val bytes = liveMember2Pair.signTransaction(release.transaction(), slot = 0)
+                        if (drift == "signature") drifted.set(true)
+                        return bytes
+                    }
+                }
+                return channel.block()
+            }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            val holder = SignFlowStateHolder.live(
+                scope, primaryUrl, secondaryUrl, wallet,
+                MemoryAuthorizationStore(Authorization(null, member2Account, "pair", null, pairCaps)),
+                PendingSubmissionStore.inMemory(), rpcTransport = rpc, confirmPollIntervalMs = 20L,
+            )
+            holder.approve(Address(p.multisig), U64(p.index))
+            val ready = withTimeout(10_000L) {
+                holder.state.first { it.phase is SignPhase.Ready || it.phase is SignPhase.Blocked || it.phase is SignPhase.Result }
+            }
+            assertIs<SignPhase.Ready>(ready.phase)
+            assertTrue(ready.hold.enabled)
+            val summary = assertNotNull(ready.proposal)
+            assertEquals(if (kind == "sol") "2.001000001\u00A0SOL" else "100.000001\u00A0USDC", summary.amountDisplay)
+            assertEquals(p.destinations, summary.actions.mapNotNull {
+                (it.action as? opensquadron.chaincore.model.DecodedActionTransfer)?.to?.value
+            })
+            holder.onHoldProgress(1f)
+            val outcome = withTimeout(10_000L) {
+                holder.state.first { it.phase is SignPhase.Result || it.phase is SignPhase.Blocked }
+            }
+            if (drift == "stable") {
+                assertIs<SignResultOutcome.Confirmed>(assertIs<SignPhase.Result>(outcome.phase).outcome)
+                assertEquals(1, sent.size)
+            } else {
+                assertTrue(drifted.get())
+                assertTrue(sent.isEmpty())
+                assertFalse((outcome.phase as? SignPhase.Result)?.outcome is SignResultOutcome.Confirmed)
+            }
+            assertEquals(if (drift == "authorization") 0 else 1, releases.get())
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun handleRpc(
         req: JsonObject,
         accounts: Map<String, JsonObject>,

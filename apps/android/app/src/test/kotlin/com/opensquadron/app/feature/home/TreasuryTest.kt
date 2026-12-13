@@ -121,6 +121,9 @@ class TreasuryTest {
         assertEquals(Attention.Waiting, attention(approved, identity, executor, 4999))
         assertEquals(Attention.Execute, attention(approved, identity, executor, 5000))
         assertEquals(Attention.Watch, attention(approved, identity, member, 5000))
+        assertEquals(Attention.Execute, attention(approved.copy(stale = true), identity, executor, 5000))
+        assertEquals(Attention.Watch, attention(approved.copy(stale = true,
+            kind = opensquadron.chaincore.model.ProposalViewKind.V_config), identity, executor, 5000))
     }
 
     @Test
