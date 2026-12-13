@@ -11,6 +11,7 @@ import { evaluateBlockhashExpiry, parseEpochInfo } from './expiry.ts';
 import type { BlockhashExpiryDecision, EndpointHeightReading } from './expiry.ts';
 import { EndpointUnavailableError, HttpError, Transport } from './transport.ts';
 import type { TransportCallOptions, TransportOptions } from './transport.ts';
+import { historyContext } from './history.ts';
 import { verificationEndpoint } from './domains.ts';
 import { clampPriorityFee, classifyConfirmationStatus, normalizePriorityFeeOptions } from './fees.ts';
 import type { ResolvedPriorityFeeOptions } from './fees.ts';
@@ -425,10 +426,10 @@ export class SolanaRpc implements RpcClient {
       && a.every((entry, i) => entry.signature === b[i]!.signature && entry.slot === b[i]!.slot && entry.err === b[i]!.err);
     return { signatures: match ? a : [], read: { match, endpoints: [first, second] } };
   }
-  async #transaction(signature: Sig, comm: 'confirmed' | 'finalized', pinned: string): Promise<RpcTransaction | null> {
+  async #transaction(signature: Sig, comm: 'confirmed' | 'finalized', pinned: string): Promise<{ tx: RpcTransaction; context: string } | null> {
     const result = await this.#transport.call('getTransaction', [
       signature,
-      { commitment: comm, encoding: 'json', maxSupportedTransactionVersion: 0 },
+      { commitment: comm, encoding: 'json', maxSupportedTransactionVersion: 1 },
     ], pinned);
     if (result.value === null) return null;
     const row = object(result.value);
@@ -437,6 +438,7 @@ export class SolanaRpc implements RpcClient {
     const txObj = object(row.transaction);
     const msgObj = object(txObj.message);
     const signatures = array(txObj.signatures).map(sig);
+    if (signatures[0] !== signature) throw new ProtocolError('History transaction signature mismatch');
     const accountKeys = array(msgObj.accountKeys).map(address);
     const instructions = array(msgObj.instructions).map(compiledInstruction);
     let meta: RpcTransaction['meta'] = null;
@@ -463,20 +465,21 @@ export class SolanaRpc implements RpcClient {
         ...(innerInstructions === undefined ? {} : { innerInstructions }),
       };
     }
-    return {
+    const tx: RpcTransaction = {
       slot,
       ...(blockTime === undefined ? {} : { blockTime }),
       meta,
       transaction: { signatures, message: { accountKeys, instructions } },
     };
+    return { tx, context: historyContext(row.version, msgObj, tx) };
   }
   /** One confirmed/finalized transaction read from two independent endpoints and compared. */
   async getTransactionVerified(signature: Sig, o: TransactionReadOptions = {}): Promise<VerifiedTransactionRead> {
     if (!SIG_PATTERN.test(signature)) throw new Error('Invalid signature');
     const comm = verifiedCommitment(o.commitment, this.#commitment);
     const { first, second, a, b } = await this.#pair(endpoint => this.#transaction(signature, comm, endpoint));
-    const match = sameTransaction(a, b);
-    return { transaction: match ? a : null, read: { match, endpoints: [first, second] } };
+    const match = a?.context === b?.context && sameTransaction(a?.tx ?? null, b?.tx ?? null);
+    return { transaction: match && a ? a.tx : null, read: { match, endpoints: [first, second] } };
   }
   async getProgramAccounts(programId: Address, filters: ProgramAccountFilter[], o: ReadOptions = {}): Promise<AccountInfo[]> {
     address(programId);
