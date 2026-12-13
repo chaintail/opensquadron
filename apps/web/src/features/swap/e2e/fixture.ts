@@ -55,6 +55,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
     signature: "", wire: "", statusReads: 0, splitStatus: false, genesis: 0, wrongGenesis: false, future: false, badCluster: false,
     fail: false, wrongMint: false, moreRent: false, wrongRoute: false, expired: false, bankSlot: SLOT,
     sourceChanged: false, requestedAmount: "",
+    requestedLimits: [] as (string | null)[], rejectLimit: -1, replaceLimit: -1,
   };
   const account = (owner: Address, lamports: bigint, data = new Uint8Array(0), executable = false) => ({
     owner, executable, data: [Buffer.from(data).toString("base64"), "base64"], lamports: lamports.toString(), rentEpoch: 0,
@@ -122,7 +123,10 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
           address.searchParams.get("inputMint") !== original.inputMint ||
           address.searchParams.get("outputMint") !== original.outputMint) throw new Error("Unexpected request");
       state.quotes++;
+      state.requestedLimits.push(address.searchParams.get("slippageBps"));
       slippage = Number(address.searchParams.get("slippageBps"));
+      if (state.rejectLimit === slippage) return new Response("Unsupported limit", { status: 400 });
+      if (state.replaceLimit >= 0) slippage = state.replaceLimit;
       amount = address.searchParams.get("amount")!;
       state.requestedAmount = amount;
       quoted = state.drift ? "10" : state.reprice ? (BigInt(original.outAmount) + 1n).toString() : original.outAmount;

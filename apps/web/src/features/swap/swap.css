@@ -174,7 +174,8 @@
   box-shadow: inset 0 0 0 var(--stroke-hairline) var(--color-you-line);
   background: var(--color-surface-raised);
 }
-.swap-slippage label:nth-child(n + 3) input:checked + span { color: var(--color-verdict-review); }
+.swap-slippage label[data-draft] { grid-column: 1 / -1; }
+.swap-slippage label[data-high] input:checked + span { color: var(--color-verdict-review); }
 .swap-summary {
   position: sticky;
   top: calc(var(--layout-topbar-height) + var(--spacing-3));

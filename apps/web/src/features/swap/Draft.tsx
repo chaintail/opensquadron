@@ -6,7 +6,7 @@ import { navigate, usePushedScreen } from "../../app/index.ts";
 import { useAccountBalances, useSquadron } from "../../data/api/index.ts";
 import { useClock } from "../intel/useChecks.ts";
 import { readDraft } from "../mcp/draft.ts";
-import { amountOf, bpsText, choices, choosePair, selectionProblem, SLIPPAGES, sourceKey, unit } from "./model.ts";
+import { amountOf, bpsText, choices, choosePair, draftSlippageAllowed, selectionProblem, sourceKey, unit } from "./model.ts";
 
 export interface SwapPrefill {
   vault: string;
@@ -39,13 +39,15 @@ export function SwapDraft({ multisig, hash, search, mainnet, apply }: Props) {
   const bps = args?.maxSlippageBps ?? DEFAULT_SLIPPAGE_BPS;
   const expired = changed || arrival.hash !== hash || arrival.search !== search || !draft || !args ||
     draft.expiresAt <= now;
-  const squad = useSquadron({ multisig });
+  const supported = draftSlippageAllowed(bps);
+  const enabled = !expired && mainnet && supported;
+  const squad = useSquadron({ multisig }, { enabled });
   const vault = squad.data?.vaults.find(v => v.index === index);
-  const balances = useAccountBalances({ multisig, vaultIndex: index }, { enabled: !expired && mainnet && !!vault });
+  const balances = useAccountBalances({ multisig, vaultIndex: index }, { enabled: enabled && !!vault });
   const available = choices(balances.data ?? [], index, vault?.address ?? "", "request");
   const [sell, buy] = choosePair(available, args?.sellMint ?? null, args?.buyMint ?? null);
   const problem = expired ? stale : !mainnet ? "Swap drafts require mainnet." :
-    !SLIPPAGES.includes(bps) ? "This slippage setting is unavailable. Start a new swap to choose your own." :
+    !supported ? "This draft exceeds the 2% slippage limit. Start a new swap to choose your own." :
     squad.isError || balances.isError ? "Could not check the vault and its assets." :
     squad.isLoading ? null : !vault || vault.address !== vaultPda(multisig, index) ? "The requested vault is unavailable." :
     !balances.data ? null : selectionProblem(sell, buy, args.sellMint, args.buyMint) ||

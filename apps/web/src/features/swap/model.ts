@@ -13,6 +13,7 @@ import { VAULT_RESERVE_LAMPORTS } from "../send/model.ts";
 export const SOL: AssetRef = { mint: "SOL", decimals: 9, symbol: "SOL" };
 export const USDC: AssetRef = { mint: USDC_MINT, decimals: 6, symbol: "USDC" };
 export const SLIPPAGES = [10, 50, 100, 200];
+export const draftSlippageAllowed = (bps: number) => Number.isSafeInteger(bps) && bps >= 0 && bps <= 200;
 export const QUOTE_LIFETIME = 30_000;
 export const REFRESH_INTERVAL = 15_000;
 export const spl = (asset: AssetRef): Address => asset.mint === "SOL" ? WSOL_MINT : asset.mint;
@@ -200,6 +201,8 @@ export interface SwapInput {
   buy: AssetRef;
   raw: U64;
   slippage: number;
+  /** Exact non-preset option currently selected from a reviewed draft. */
+  draftSlippage?: number;
 }
 
 export function rate(input: SwapInput, out: U64): string {
