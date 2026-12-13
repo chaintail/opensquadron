@@ -1,11 +1,11 @@
 import { batchPage, batchVersion } from "./batch.ts";
-import { createContext, createElement, useContext, useMemo } from "react";
+import { createContext, createElement, useContext, useEffect, useMemo } from "react";
 import type { ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
 import type { DataProvider } from "./provider.ts";
-import { historyPage, combineHistory, readRoster, readDecisions, readVenueAccounts } from "./windows.ts";
+import { historyPage, combineHistory, ledgerLifetime, readRoster, readDecisions, readVenueAccounts } from "./windows.ts";
 import { dataQueryOptions } from "./query.ts";
 
 const ProviderContext = createContext<DataProvider | null>(null);
@@ -84,9 +84,40 @@ export function useProposalHistory({ multisig }: DataHookParams<"useProposals">,
   const data = useMemo(() => pages && combineHistory(pages), [pages]);
   return { ...query, data,
     firstPageAt: pages?.[0]?.requestedAt ?? 0,
+    firstPage: pages?.[0],
     nextBeforeIndex: pages?.at(-1)?.before ?? null,
     checkedOpen: !!pages?.length && (!!pages[0]?.checkedOpen || !query.hasNextPage),
   };
+}
+
+/** Only Activity may reuse its full, strict display read. A changed head hides
+ * the old rows immediately even if another read is still completing. */
+export function useActivityLedger(
+  { multisig }: DataHookParams<"useProposals">,
+  { enabled, scope, freshMs }: { enabled: boolean; scope: string; freshMs: number },
+) {
+  const provider = useContext(ProviderContext);
+  if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
+  const base = dataQueryOptions(provider, "useProposals", { multisig });
+  const query = useQuery({
+    queryKey: [...base.queryKey, "activity-ledger"] as const,
+    queryFn: async ({ signal }) => {
+      const requestedAt = Date.now();
+      const rows = await provider.read("useProposals", { multisig }, { signal });
+      signal.throwIfAborted();
+      return { requestedAt, scope, rows };
+    },
+    staleTime: q => ledgerLifetime(q.state, scope, freshMs, Date.now()),
+    enabled,
+  });
+  const changed = !!query.data && query.data.scope !== scope;
+  const { fetchStatus, isError, refetch } = query;
+  // An active observer can receive a new head without a remount or focus event.
+  useEffect(() => {
+    if (enabled && changed && !isError && fetchStatus === "idle") void refetch({ cancelRefetch: false });
+  }, [enabled, changed, isError, fetchStatus, refetch]);
+  const current = changed ? undefined : query.data;
+  return { ...query, data: current?.rows, requestedAt: current?.requestedAt ?? 0 };
 }
 
 /** Retain successful rows even if a second treasury is unreadable. Show the unavailable set alongside them. */
