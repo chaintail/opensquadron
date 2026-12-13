@@ -268,3 +268,18 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
   overflow-wrap: anywhere;
 }
 .s15-ledger [role="alert"] { color: var(--color-text-primary); }
+.s15-batches {
+  grid-column: 1 / -1;
+  padding: var(--spacing-4);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-2);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.s15-batches :is(h2, p, ul) { margin: 0; }
+.s15-batches h2 { color: var(--color-text-primary); }
+.s15-batches ul { display: flex; flex-wrap: wrap; column-gap: var(--spacing-4); padding: 0; list-style: none; }
+.s15-batches :is(a, summary) { min-height: 44px; align-content: center; cursor: pointer; }
+.s15-batches a { display: flex; flex-wrap: wrap; align-items: center; color: var(--color-you-base); }
+.s15-batches :focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }

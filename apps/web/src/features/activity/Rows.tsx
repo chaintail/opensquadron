@@ -56,7 +56,9 @@ export function ActivityRowView({
         </Link>
       )}
       <span className="s15-row__amount os-t-body">
-        {row.payments && row.amount === null ? (
+        {row.kind === "batch" ? (
+          <span className="os-t-caption" data-testid={t("amount")}>See items</span>
+        ) : row.payments && row.amount === null ? (
           <span className="os-t-caption" data-testid={t("amount")}>See details</span>
         ) : (
           <span data-testid={t("amount")} role={row.amountText === null ? "img" : undefined} aria-label={row.amountText === null ? W.noAmount : undefined}>

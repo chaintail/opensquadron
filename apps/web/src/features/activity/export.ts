@@ -44,7 +44,7 @@ export function recordsOf(rows: readonly ActivityRow[]): ExportRecord[] {
       executed_at: iso(r.at),
       kind: r.kind,
       title: r.title,
-      counterparty: r.counterparty,
+      counterparty: r.kind === "batch" ? null : r.counterparty,
       label: r.label === "" ? null : r.label,
       vault: r.vaultLabel,
       asset: r.asset,

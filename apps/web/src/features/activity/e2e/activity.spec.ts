@@ -14,6 +14,7 @@ import { signTransactionBytes } from "../../../../e2e/support/wallet.ts";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 import { expectReadable } from "../../../../e2e/support/readability.ts";
 import { KEYS } from "../../proposals/tests/support.ts";
+import type { BatchSteering } from "../../proposals/tests/batchFixture.ts";
 import type { HistorySteering } from "../../proposals/tests/historyFixture.ts";
 import { installTestWallet } from "./wallet.ts";
 
@@ -939,5 +940,77 @@ test.describe("paged activity", () => {
     expect((await state(page)).cancelled).toBeGreaterThan(0);
     const file = await download(page, "s15-export-json");
     expect(JSON.parse(file.text).rows.map((row: { proposal: string }) => row.proposal)).toEqual(["23"]);
+  });
+});
+test.describe("batch activity", () => {
+  async function fixture(page: Page, state: BatchSteering) {
+    await boot(page, { wallet: "watch" });
+    await page.addInitScript(batchFixture => { Object.assign(window, { batchFixture }); }, state);
+    // Let Activity inherit the harness provider, exactly as it would inherit
+    // the configured source in a release. No network or wallet port is used.
+    await page.route("**/features/activity/devStack.ts*", route => route.fulfill({
+      contentType: "text/javascript",
+      body: `import { createLocalStack as local } from "/src/features/activity/fixture/local.ts";
+        export function createLocalStack() { return { port: local().port }; }`,
+    }));
+    await page.goto("/src/features/proposals/tests/harness.html?scenario=batch&at=" + encodeURIComponent("/s/" + RECORDED + "/activity"));
+    await ready(page);
+    await expect(page.getByTestId("s15-export-json")).toBeEnabled();
+  }
+  async function noBatchReads(page: Page) {
+    expect(await page.evaluate(() => (window as unknown as { batchFixture: BatchSteering }).batchFixture.requests)).toBeUndefined();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+  }
+
+  for (const status of ["approved", "cancelled"] as const) {
+    test(status + " can retain earlier items and only the exact review requests their progress", async ({ page }) => {
+      await fixture(page, { status, size: 7, executed: 3 });
+      const check = page.getByTestId("s15-batch-review-5");
+      await expect(check).toContainText(status === "approved" ? "Approved" : "Cancelled");
+      await expect(page.getByTestId("s15-batches")).toContainText("Cancellation only stops the remaining items.");
+      await expect(page.getByTestId("s15-export-csv")).toHaveAccessibleDescription(/fully executed proposals only/);
+      await expect(page.getByTestId("s15-row-5")).toHaveCount(0);
+      await expect(page.getByTestId("s15-rent-5")).toHaveCount(0);
+      const csv = parseCsv((await download(page, "s15-export-csv")).text);
+      expect(csv.slice(1).map(r => r[0])).toEqual(["1", "4"]);
+      expect(JSON.parse((await download(page, "s15-export-json")).text).rows.map((r: { proposal: string }) => r.proposal)).toEqual(["1", "4"]);
+      await page.getByTestId("s15-kind-batch").click();
+      await expect(page.getByTestId("s15-count")).toHaveText("No fully executed proposals shown");
+      await expect(page.getByTestId("s15-empty-filtered")).toHaveCount(0);
+      await expect(page.getByTestId("s15-export-json")).toBeDisabled();
+      await page.getByTestId("s15-find").click();
+      await page.getByTestId("s15-search").fill("#4");
+      await expect(check).toHaveCount(0);
+      await page.getByTestId("s15-search").fill("#5");
+      await expect(check).toBeVisible();
+      await noBatchReads(page);
+      await check.click();
+      await expect(page.getByTestId("s10-batch-progress")).toContainText("3 of 7 executed.");
+      await expect(page.getByTestId("s10-batch-item-3-status")).toHaveText("Executed");
+      await expect(page.getByTestId("s10-batch-item-4-status")).toHaveText(status === "approved" ? "Next in order" : "Not executed");
+      await expect(page.getByTestId("s10-dock")).toHaveCount(0);
+      await expect(page.getByTestId("s10")).not.toContainText("Nothing moved");
+    });
+  }
+
+  test("a fully executed batch is one proposal with no individual item export or assumed totals", async ({ page }, info) => {
+    if (phone(info)) await page.setViewportSize({ width: 320, height: 780 });
+    await fixture(page, { status: "executed", size: 7, executed: 7 });
+    await page.getByTestId("s15-kind-batch").click();
+    await expect(page.getByTestId("s15-row-5-title")).toHaveText("Batch #5");
+    await expect(page.getByTestId("s15-row-5-amount")).toHaveText("See items");
+    await expect(page.getByTestId("s15-row-5-usd")).toHaveCount(0);
+    await expect(page.getByTestId("s15-export-payments")).toHaveCount(0);
+    await expect(page.getByTestId("s15-batch-export-scope")).toContainText("Individual batch items and batch totals are excluded");
+    const csv = parseCsv((await download(page, "s15-export-csv")).text);
+    expect(csv).toHaveLength(2);
+    expect(csv[1]!.slice(2, 5)).toEqual(["batch", "Batch #5", ""]);
+    expect(csv[1]!.slice(7)).toEqual(["", "", "", "", ""]);
+    const file = JSON.parse((await download(page, "s15-export-json")).text);
+    expect(file.rows).toMatchObject([{ proposal: "5", counterparty: null, amount: null, asset: null, usd: null, fill_signature: null }]);
+    expect(file.payments).toBeUndefined();
+    await noBatchReads(page);
+    await page.getByTestId("s15-row-5-title").click();
+    await expect(page.getByTestId("s10-batch-progress")).toContainText("7 of 7 executed.");
   });
 });
