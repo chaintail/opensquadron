@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConfigAction, SquadronSnapshot } from "@opensquadron/contracts";
 import { Button, Glyph, KitStyles, clock } from "@opensquadron/ui-web";
-import { Link, readWait, useIdentity, useParams } from "../../app/index.ts";
+import { Link, readWait, useIdentity, useParams, useSettings } from "../../app/index.ts";
 import { useAgentRoles } from "../../data/live/useAgentRoles.ts";
 import { grantProblem } from "../../data/live/agentAuthority.ts";
 import { useSquadron } from "../../data/api/index.ts";
@@ -14,7 +14,7 @@ import { sameControlState } from "../members-change/engine.ts";
 import type { CreateInput, Device, Known, PendingConfig } from "../members-change/engine.ts";
 import { labeller } from "../members-change/model.ts";
 import { C } from "../members-change/words.ts";
-import { LimitCard } from "./LimitCard.tsx";
+import { LimitList } from "./LimitList.tsx";
 import { LimitForm, Policy } from "./LimitForm.tsx";
 import type { Precision } from "./model.ts";
 import "../members-change/members-change.css";
@@ -23,8 +23,10 @@ import "./limits.css";
 export function Limits() {
   const { multisig = "" } = useParams();
   const { identity } = useIdentity();
+  const { settings } = useSettings();
   const account = identity.mode === "wallet" ? identity.key : null;
-  return <Dashboard key={`${multisig}:${account}`} multisig={multisig} account={account} />;
+  const key = identity.mode === "none" ? "" : identity.key;
+  return <Dashboard key={`${settings.network}:${multisig}:${identity.mode}:${key}`} multisig={multisig} account={account} />;
 }
 
 type Session = { device: Device; snapshot: SquadronSnapshot };
@@ -56,13 +58,16 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
   }), [hook, roles.known]);
   const eligible = !!hook && canPropose(hook, account, canSign);
   const source = useDevice({ multisig, snapshot: hook, key: eligible ? account : null });
-  const device = source.status === "ready" && eligible ? source.device : null;
+  const ready = source.status === "ready" && eligible ? source.device : null;
+  // A live device is stable across automatic refreshes. A changed roster or limit list must
+  // invalidate its earlier paired read and any review that used it, even on the same RPC pair.
+  const device = useMemo(() => ready && { ...ready }, [ready, hook?.members, hook?.spendingLimits]);
   const chain = useDeviceRead(device, known);
   const verified = chain.state.status === "ready" ? chain.state.snapshot : undefined;
   const checking = eligible && source.status !== "needsPair" && chain.state.status === "pending";
   const chainFailed = chain.state.status === "error" || chain.state.status === "mismatch";
   const snapshot = verified ?? hook;
-  const canEdit = !failed && !stale && !!verified && canPropose(verified, account, canSign) && !!device;
+  const canEdit = !failed && !stale && roles.status !== "checking" && !!verified && canPropose(verified, account, canSign) && !!device;
   const sessionChanged = (session: Session) => !canEdit || session.device !== device || !verified || !sameControlState(session.snapshot, verified);
   const reason = snapshot?.configAuthority ? C.authoritySet
     : identity.mode === "watch" ? C.watchOnly
@@ -80,7 +85,9 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
   };
   const base = `/s/${encodeURIComponent(multisig)}`;
   const incomplete = failed || chainFailed || stale;
+  const uncertain = incomplete || !verified;
   const state = incomplete ? "incomplete" : checking || !snapshot ? "loading" : "ready";
+  const viewer = identity.mode === "none" ? null : { key: identity.key, watch: identity.mode === "watch" };
 
   return (
     <div className="sx-page s31" data-testid="s31" data-state={state}>
@@ -106,6 +113,7 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
         <p className="os-t-body-small" role="status">A signed proposal is awaiting confirmation.</p>
         <Button tone="primary" testId="s31-status" onClick={() => setOpen(true)}>Check status</Button>
       </div> : null}
+      {!draft && snapshot && <p className="os-t-body-small">Listed spenders can pay outside OpenSquadron without a vote or time lock. Send always creates a proposal.</p>}
       {draft ? (
         <>
           {!incomplete && !checking && sessionChanged(draft) ? <p className="s31-risk os-t-body-small" role="alert">This account changed. Return to all limits and start again.</p> : null}
@@ -115,23 +123,35 @@ function Dashboard({ multisig, account }: { multisig: string; account: string | 
       ) : snapshot ? (
         <div className="s31-grid">
           <div className="s31-stack">
-            {snapshot.spendingLimits.map((item, index) => (
-              <LimitCard key={item.address} item={item} index={index} snapshot={snapshot} names={names}
-                onRemove={canEdit && !pending ? () => startReview({ op: "removeSpendingLimit", spendingLimit: item.address }) : null} />
-            ))}
-            {snapshot.spendingLimits.length === 0 ? (
+            <div className="s31-coverage os-t-caption" data-testid="s31-coverage">
+              {!verified && !incomplete && <p>{checking ? "Checking limits with both endpoints…" : "These limits haven’t been compared across two endpoints."}</p>}
+              <div role="status">
+                {roles.status === "checking" ? "Checking agent registration…"
+                  : roles.status === "unavailable" ? <span className="s31-risk">Couldn’t check registration. Labels can include past agents. Some agent keys may be unmarked.</span>
+                  : roles.status === "standalone" ? "No agent directory check. Labels may include past agents or miss others."
+                  : "Agent labels include previously registered keys. Unmarked keys may also be automated."}
+                {roles.status === "unavailable" && <button type="button" className="sx-link os-t-label" onClick={roles.retry}
+                  disabled={roles.refreshing}>{roles.refreshing ? "Checking…" : "Retry agent check"}</button>}
+              </div>
+            </div>
+            {snapshot.spendingLimits.length ? (
+              <LimitList snapshot={snapshot} names={names} agents={roles.known} viewer={viewer} uncertain={uncertain}
+                onRemove={canEdit && !pending ? address => startReview({ op: "removeSpendingLimit", spendingLimit: address }) : null} />
+            ) : (
               <section className="os-card s31-empty" data-testid="s31-empty">
                 <Glyph name="sliders" />
-                <h2 className="os-t-heading">{incomplete || checking ? "Current limits unverified" : "No spending limits"}</h2>
-                <p className="os-t-body-small">{incomplete || checking ? "The last read returned no limits." : "Add a limit to let a member make smaller payments within an agreed cap."}</p>
+                <h2 className="os-t-heading">{uncertain ? "Current limits unverified" : "No spending limits"}</h2>
+                <p className="os-t-body-small">{uncertain ? "The last read returned no limits." : "Add a limit to let a member make smaller payments within an agreed cap."}</p>
               </section>
-            ) : null}
+            )}
           </div>
           <aside className="os-card s31-side">
             <div className="s31-about">
               <h2 className="os-t-heading">How limits work</h2>
-              <p className="os-t-body-small">Anyone listed can spend from that vault without a vote or time lock. All listed keys share the same cap.</p>
-              <p className="os-t-body-small">Access belongs to each key. Removing a member alone does not revoke it.</p>
+              <p className="os-t-body-small">All spenders on one limit share its cap. Being a recipient alone gives no spending access.</p>
+              <p className="os-t-body-small">The remaining cap may differ from what’s available. Check the period and the vault balance.</p>
+              <p className="os-t-body-small">Removing a member alone does not revoke a limit. Removing a limit leaves membership unchanged.</p>
+              <p className="os-t-body-small">Direct payments don’t appear in proposal history.</p>
             </div>
             {!snapshot.configAuthority ? <Policy snapshot={snapshot} /> : null}
             {reason && !failed && !chainFailed ? <div className="s31-policy os-t-body-small" role="status" data-testid="s31-reason">

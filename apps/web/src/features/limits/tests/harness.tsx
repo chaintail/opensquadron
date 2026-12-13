@@ -10,6 +10,7 @@ import { LiveDataError } from "../../../data/live/errors.ts";
 import type { DataProvider } from "../../../data/api/index.ts";
 import { VERIFIED_USDC_MINT } from "../../../data/live/tokens.ts";
 import { AGENT, CONTROLLER, DIRECTOR, MULTISIG, NEW_KEY, TREASURER } from "../../members-change/tests/constants.ts";
+import { accessSnapshot, SECOND } from "./accessFixture.ts";
 
 installSigningNetwork();
 registerMobileWallet();
@@ -19,6 +20,7 @@ const payer = (window as unknown as { __sendWallet?: { testPayer?: string } })._
 if (payer) data.snapshot.members.find(m => m.key === CONTROLLER)!.key = payer;
 const initial = data.snapshot.spendingLimits[0]!;
 if (state === "empty") data.snapshot.spendingLimits = [];
+if (state === "access") data.snapshot = accessSnapshot(data.snapshot, payer);
 if (state === "rich") data.snapshot.spendingLimits = [
   { ...initial, amount: "1500000000", remaining: "825000000", mint: VERIFIED_USDC_MINT, period: "month", members: [TREASURER, DIRECTOR], destinations: [CONTROLLER] },
   { ...initial, address: NEW_KEY, vaultIndex: 1, amount: "2500000000", remaining: "1", mint: "SOL", period: "week", members: [AGENT, NEW_KEY], destinations: [] },
@@ -27,11 +29,15 @@ if (state === "rich") data.snapshot.spendingLimits = [
 if (state === "authority") data.snapshot.configAuthority = DIRECTOR;
 if (state === "non-proposer") data.snapshot.members.find((m) => m.key === CONTROLLER)!.initiate = false;
 const provider = createFixtureProvider(data);
+const other = createFixtureProvider({ ...data, snapshot: { ...data.snapshot, multisig: SECOND } });
 let fail = state === "error";
-Object.assign(window, { failLimitRead: () => { fail = true; } });
+let reads = 0;
+Object.assign(window, { failLimitRead: () => { fail = true; }, limitReads: () => reads });
 const source: DataProvider = {
   read(name, params, context) {
     if (name === "useSquadron") {
+      reads++;
+      if (state === "access" && "multisig" in params && params.multisig === SECOND) return other.read(name, params, context);
       if (state === "loading") return new Promise((_, reject) => context.signal.addEventListener("abort", () => reject(context.signal.reason)));
       if (state === "rate") return Promise.reject(Object.assign(new LiveDataError("RATE_LIMITED", "Too many requests"), { retryAt: Date.now() + 90_000 }));
       if (state === "mismatch") return provider.read(name, params, context).then((value) => ({ ...value, multisig: NEW_KEY }));

@@ -8,26 +8,30 @@ import { openFixture } from "../../members/tests/openFixture.ts";
 import { walletInit } from "../../send/check/fakeWallet.ts";
 import { installTransferWallet, verifiedPayer } from "../../send/check/signingWallet.ts";
 import type { WalletControl } from "../../send/check/fakeWallet.ts";
+import { SECOND } from "./accessFixture.ts";
+import { ADDRESS_BOOK_KEY, scopedKey } from "../../addressbook/book.ts";
 
 const PAGE = "/src/features/limits/tests/harness.html";
+
+async function connect(page: Page) {
+  await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
+  await page.getByRole("dialog").getByText("Connected").waitFor();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+}
 
 async function open(page: Page, state = "default", wallet: string | null = CONTROLLER) {
   if (wallet === "signer") await installTransferWallet(page);
   else if (wallet) await page.addInitScript(walletInit, { address: wallet });
   await openFixture(page, `${PAGE}?state=${state}`, "s31");
-  if (wallet) {
-    await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
-    await page.getByRole("dialog").getByRole("button", { name: /Solflare/ }).click();
-    await page.getByRole("dialog").getByText("Connected").waitFor();
-    await page.keyboard.press("Escape");
-    await expect(page.locator("dialog[open]")).toHaveCount(0);
-  }
+  if (wallet) await connect(page);
   if (!["loading", "rate", "error", "mismatch"].includes(state)) await expect(page.getByTestId("s31")).toHaveAttribute("data-state", "ready");
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 }
 
 type TestChain = { sent: string[]; device: { multisig: string }; limits: Map<string, unknown> };
-type TestWindow = { __opensquadronChange: Map<string, TestChain>; __walletSigned?: number; __sendWallet: WalletControl; failLimitRead(): void };
+type TestWindow = { __opensquadronChange: Map<string, TestChain>; __walletSigned?: number; __sendWallet: WalletControl; failLimitRead(): void; limitReads(): number };
 
 async function signed(page: Page) {
   return await page.evaluate(() => (window as unknown as TestWindow).__walletSigned ?? 0);
@@ -72,23 +76,268 @@ test("existing limits identify all exceptions, precise Unix windows and retained
   await expect(main).toContainText("every 30 days");
   await expect(main).toContainText("Recorded remaining");
   await expect(main).toContainText("825.00 USDC");
-  await expect(main).toContainText("Agent can spend");
+  await expect(main).toContainText("Known agent key");
   await expect(main).toContainText("Outside this multisig");
   await expect(main).toContainText("Any address");
   await expect(main).toContainText("0.000000001 SOL");
   await expect(main).toContainText("18446744073709551615 base units");
+  for (const address of [TREASURER, DIRECTOR, CONTROLLER]) {
+    await expect(page.getByTestId("s31-limit-0").getByText(address, { exact: true })).toBeVisible();
+  }
   const summary = page.getByTestId("s31-keys-0").locator("summary");
   await summary.focus();
   await page.keyboard.press("Enter");
   await expect(main.getByText(/2,592,000 seconds/)).toBeVisible();
-  for (const address of [TREASURER, DIRECTOR, VERIFIED_USDC_MINT, CONTROLLER]) {
-    await expect(page.getByTestId("s31-keys-0").getByText(address, { exact: true })).toBeVisible();
-  }
+  await expect(page.getByTestId("s31-keys-0").getByText(VERIFIED_USDC_MINT, { exact: true })).toBeVisible();
   await expect(page.getByTestId("s31-add")).toHaveCount(0);
   await page.getByTestId("s31-members").click();
   await expect(page.getByTestId("s12-limits-link")).toBeVisible();
   await page.getByTestId("s12-limits-link").click();
   await expect(page.getByTestId("s31")).toBeVisible();
+});
+
+test.describe("spending access", () => {
+  test("only this identity’s local labels can find a spender or recipient and none enters review", async ({ page }) => {
+    const active = scopedKey("mainnet-beta", { mode: "wallet", key: CONTROLLER });
+    const forbidden = [ADDRESS_BOOK_KEY, scopedKey("mainnet-beta", { mode: "none" }),
+      scopedKey("mainnet-beta", { mode: "watch", key: CONTROLLER }),
+      scopedKey("devnet", { mode: "wallet", key: CONTROLLER }),
+      scopedKey("mainnet-beta", { mode: "wallet", key: TREASURER })];
+    await page.addInitScript(({ active, forbidden, spender, recipient }) => {
+      for (const key of forbidden) localStorage.setItem(key, JSON.stringify([{ label: "Other profile", address: spender }]));
+      localStorage.setItem(active, JSON.stringify([{ label: "Temporary café", address: spender }, { label: "Reserve desk", address: recipient }]));
+    }, { active, forbidden, spender: NEW_KEY, recipient: DIRECTOR });
+    await open(page, "access");
+    const search = page.getByTestId("s31-search");
+    await expect(page.getByTestId("s31")).not.toContainText("Other profile");
+    await search.fill("other profile");
+    await expect(page.getByTestId("s31-no-matches")).toBeVisible();
+    await search.fill("RESERVE desk");
+    await page.getByTestId("s31-filter").selectOption("receive");
+    await expect(page.locator("article.s31-limit")).toHaveCount(1);
+    await expect(page.locator("article.s31-limit")).toContainText("Reserve desk");
+    await page.getByTestId("s31-clear").click();
+    await search.fill("cafe\u0301");
+    const row = page.locator("article.s31-limit");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Temporary café");
+    await expect(row).toContainText(NEW_KEY);
+    await row.getByRole("button", { name: /Review removal/ }).click();
+    const action = page.getByTestId("wc-sign-action-0");
+    await expect(action).toContainText(NEW_KEY);
+    await expect(action).not.toContainText("Temporary café");
+    await expect(action).not.toContainText("Reserve desk");
+    await page.keyboard.press("Escape");
+    await expect(page.locator("dialog[open]")).toHaveCount(0);
+    await page.evaluate(key => {
+      localStorage.setItem(key, "invalid");
+      dispatchEvent(new StorageEvent("storage", { key }));
+    }, active);
+    await expect(page.getByTestId("s31-labels-unavailable")).toBeVisible();
+    await expect(page.getByTestId("s31-no-matches")).toBeVisible();
+    await search.fill(NEW_KEY);
+    await expect(row).toContainText(NEW_KEY);
+    await expect(row).not.toContainText("Temporary café");
+    expect(await signed(page)).toBe(0);
+  });
+
+  test("keyboard lookup stays local and keeps named roles separate from open destinations", async ({ page }) => {
+    await open(page, "access", null);
+    const search = page.getByRole("searchbox", { name: "Full address or local label" });
+    const filter = page.getByTestId("s31-filter");
+    const startUrl = page.url();
+    const footprint = () => page.evaluate(() => ({
+      reads: (window as unknown as TestWindow).limitReads(),
+      stored: [localStorage, sessionStorage].some(store => Object.entries(store).some(([k, v]) =>
+        (k + v).includes("trAVel desk"))),
+    }));
+    const before = await footprint();
+    const traffic: string[] = [];
+    page.on("request", request => {
+      if (["xhr", "fetch", "document"].includes(request.resourceType())) traffic.push(new URL(request.url()).pathname);
+    });
+    await search.focus();
+    await page.keyboard.type("trAVel desk");
+    await expect(page.getByTestId("s31-count")).toContainText("3 of 4 shown · Spender on 2 · Named recipient on 2");
+    await expect(page.getByTestId("s31-open")).toBeVisible();
+    await expect(page.getByTestId("s31-spenders-2")).toContainText("Match");
+    await expect(page.getByTestId("s31-recipients-2")).toContainText("Match");
+    await expect(page.getByTestId("s31-recipients-2")).toContainText(TREASURER);
+    await expect(page.getByTestId("s31-limit-2")).toContainText("one-time cap is exhausted");
+    await expect(page.getByTestId("s31-limit-0")).toContainText("Check the period and vault funds separately");
+    const geometry = await page.getByTestId("s31").evaluate(root => {
+      const input = root.querySelector<HTMLInputElement>("input[type=search]")!.getBoundingClientRect();
+      const menu = root.querySelector("select")!.getBoundingClientRect();
+      const elements = root.querySelectorAll(".s31-finder button, .s31-key, .s31-facts dd, input, select, .s31-results p");
+      return {
+        layout: [input, menu].map(({ x, y, width, height }) => [x, y, width, height]),
+        aligned: innerWidth < 900 ? menu.top >= input.bottom : Math.abs(menu.top - input.top) <= 1,
+        clipped: [...elements].filter(element => {
+          const rect = element.getBoundingClientRect();
+          return rect.width && (rect.left < -1 || rect.right > innerWidth + 1 || element.scrollWidth > element.clientWidth + 1);
+        }).map(node => node.tagName),
+      };
+    });
+    expect(geometry, JSON.stringify(geometry.layout)).toMatchObject({ aligned: true, clipped: [] });
+    await filter.selectOption("receive");
+    await expect(page.getByTestId("s31-limit-0")).toHaveCount(0);
+    await expect(page.getByTestId("s31-limit-3")).toBeVisible();
+    await filter.selectOption("spend");
+    await expect(page.getByTestId("s31-limit-0")).toBeVisible();
+    await expect(page.getByTestId("s31-limit-3")).toHaveCount(0);
+    expect(await footprint()).toEqual(before);
+    await search.fill(TREASURER.toLowerCase());
+    await expect(page.getByTestId("s31-no-matches")).toBeVisible();
+    await expect(page.getByTestId("s31-empty")).toHaveCount(0);
+    await page.getByTestId("s31-open").click();
+    await expect(filter).toHaveValue("open");
+    await expect(search).toHaveValue("");
+    await expect(page.getByTestId("s31-recipients-1")).toContainText("Any address");
+    await expect(search).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(filter).toHaveValue("all");
+    await expect(page.getByTestId("s31-count")).toContainText("4 of 4 shown");
+    expect(page.url()).toBe(startUrl);
+    expect(traffic).toEqual([]);
+    expect(await signed(page)).toBe(0);
+  });
+
+  test("one limit keeps search optional and zero limits have no filters", async ({ page }) => {
+    await open(page, "default", null);
+    await expect(page.getByTestId("s31-search")).toHaveCount(0);
+    await page.getByRole("button", { name: "Find a key" }).click();
+    await expect(page.getByTestId("s31-search")).toBeVisible();
+    await open(page, "empty", null);
+    await expect(page.getByTestId("s31-empty")).toContainText("Current limits unverified");
+    await expect(page.getByTestId("s31-search")).toHaveCount(0);
+    await expect(page.getByTestId("s31-filter")).toHaveCount(0);
+  });
+
+  test("wallet role, network change and disconnect reset the current selection", async ({ page }) => {
+    await open(page, "access");
+    const search = page.getByTestId("s31-search");
+    await page.getByTestId("s31-mine").click();
+    await expect(search).toHaveValue(CONTROLLER);
+    await expect(page.getByTestId("s31-count")).toContainText("Spender on 0 · Named recipient on 1");
+    await expect(page.locator(".s31-facts dd").filter({ hasText: "My wallet" })).toHaveCount(1);
+    await page.getByTestId("s31-filter").selectOption("outside");
+    await expect(page.getByTestId("s31-no-matches")).toBeVisible();
+    await page.evaluate(() => {
+      const key = "opensquadron.settings.v1";
+      localStorage.setItem(key, JSON.stringify({ version: 1, network: "devnet", serverUrl: "" }));
+      dispatchEvent(new StorageEvent("storage", { key }));
+    });
+    await expect(search).toHaveValue("");
+    await expect(page.getByTestId("s31-filter")).toHaveValue("all");
+    await search.fill(NEW_KEY);
+    await page.evaluate(() => (window as unknown as TestWindow).__sendWallet.disconnect());
+    await expect(search).toHaveValue("");
+    await expect(page.getByTestId("s31-mine")).toHaveCount(0);
+    await expect(page.getByTestId("s31-add")).toHaveCount(0);
+    expect(await signed(page)).toBe(0);
+  });
+
+  test("watching an outside spender does not confer permission and a new squadron starts clear", async ({ page }) => {
+    await page.addInitScript(key => localStorage.setItem("opensquadron.watch.v1", key), NEW_KEY);
+    await open(page, "access", null);
+    await page.getByRole("button", { name: "Watched key", exact: true }).click();
+    await expect(page.getByTestId("s31-count")).toContainText("Spender on 1 · Named recipient on 0");
+    await expect(page.getByTestId("s31-spenders-1")).toContainText("Watching");
+    await expect(page.getByTestId("s31-spenders-1")).toContainText("Outside this multisig");
+    await expect(page.getByTestId("s31-reason")).toContainText("Watching only");
+    await expect(page.getByTestId("s31-remove-1")).toHaveCount(0);
+    await page.evaluate(multisig => {
+      history.pushState(null, "", `/s/${multisig}/limits`);
+      dispatchEvent(new PopStateEvent("popstate"));
+    }, SECOND);
+    await expect(page.getByTestId("s31-members")).toHaveAttribute("href", `/s/${SECOND}/members`);
+    await expect(page.getByTestId("s31-search")).toHaveValue("");
+    await expect(page.getByTestId("s31-count")).toContainText("4 of 4 shown");
+  });
+
+  test("denied and previously registered agents stay explicit even outside the membership list", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("opensquadron.settings.v1", JSON.stringify({
+      version: 1, network: "mainnet-beta", serverUrl: location.origin,
+    })));
+    let allowed = false;
+    await page.route("**/v1/squadrons/*/agent", route => allowed
+      ? route.fulfill({ json: { key: NEW_KEY, label: "Paused", multisig: MULTISIG, state: "paused",
+        mode: "rule", provider: "none", duties: ["watch"], createdAt: 123, rentLamports: "3000000", proposalsCreated: 3 } })
+      : route.fulfill({ status: 403, json: {} }));
+    await open(page, "access", null);
+    const coverage = page.getByTestId("s31-coverage");
+    await expect(coverage).toContainText("Some agent keys may be unmarked");
+    await page.getByTestId("s31-search").fill(NEW_KEY);
+    await page.getByTestId("s31-filter").selectOption("agent");
+    await expect(page.getByTestId("s31-no-matches")).toBeVisible();
+    allowed = true;
+    await page.getByRole("button", { name: "Retry agent check" }).click();
+    const outsider = page.getByTestId("s31-spenders-1").locator("div").filter({ hasText: NEW_KEY });
+    await expect(outsider).toContainText("Known agent key");
+    await expect(outsider).toContainText("Outside this multisig");
+    await expect(coverage).toContainText("previously registered");
+    allowed = false;
+    await page.getByTestId("s31-members").click();
+    await page.getByTestId("s12-limits-link").click();
+    await expect(coverage).toContainText("Some agent keys may be unmarked");
+    await expect(outsider).toContainText("Known agent key");
+    await page.getByTestId("s31-filter").selectOption("agent");
+    await expect(page.getByTestId("s31-count")).toContainText("2 of 4 shown");
+    await page.getByTestId("s31-filter").selectOption("outside");
+    await expect(page.getByTestId("s31-count")).toContainText("1 of 4 shown");
+    expect(await signed(page)).toBe(0);
+  });
+
+  test("a stale read retains the search with an age warning and disables all changes", async ({ page }) => {
+    await page.clock.install();
+    await open(page, "access");
+    await page.getByTestId("s31-search").fill(NEW_KEY);
+    await expect(page.getByTestId("s31").getByRole("button", { name: /Review removal/ })).toBeEnabled();
+    await page.clock.fastForward(70_000);
+    await expect(page.getByTestId("s31")).toHaveAttribute("data-state", "incomplete");
+    await expect(page.getByTestId("s31-count")).toContainText("Last read · 1 of 4 shown");
+    await expect(page.getByTestId("s31-search")).toHaveValue(NEW_KEY);
+    await expect(page.getByTestId("s31")).toContainText("Refresh to check current limits.");
+    await expect(page.getByTestId("s31-add")).toHaveCount(0);
+    await expect(page.getByTestId("s31").getByRole("button", { name: /Review removal/ })).toHaveCount(0);
+    expect(await signed(page)).toBe(0);
+  });
+
+  for (const answer of ["accept", "reject", "wrongSigner"] as const) {
+    test(`filtered removal targets only the reviewed account on ${answer}`, async ({ page }) => {
+      await open(page, "access", "signer");
+      const article = page.locator("article.s31-limit").filter({ hasText: NEW_KEY });
+      const address = await article.locator(".s31-reference .s31-key").innerText();
+      await page.getByTestId("s31-filter").selectOption("outside");
+      await expect(page.locator("article.s31-limit")).toHaveCount(1);
+      await expect(article).toContainText("Membership stays the same");
+      const review = article.getByRole("button", { name: /Review removal/ });
+      await expect(review).toHaveAccessibleName(new RegExp(address));
+      await review.focus();
+      await page.keyboard.press("Enter");
+      const action = page.getByTestId("wc-sign-action-0");
+      for (const text of [address, DIRECTOR, NEW_KEY, "Any address"]) await expect(action).toContainText(text);
+      await expect(page.getByTestId("wc-hold")).toBeVisible();
+      expect(await page.evaluate(() => (window as unknown as TestWindow).__sendWallet.calls)).toBe(0);
+      await page.evaluate(mode => { (window as unknown as TestWindow).__sendWallet.next = mode; }, answer);
+      await hold(page);
+      if (answer === "accept") {
+        const result = await wire(page);
+        if (result.action.__kind !== "RemoveSpendingLimit") throw new Error("Not a removal");
+        expect(result.action.spendingLimit.toBase58()).toBe(address);
+        expect(result.limits).toHaveLength(4);
+      } else {
+        await expect(page.getByTestId("wc-sign-failed")).toContainText(answer === "reject" ? "closed before signing" : "Nothing was sent");
+        await page.keyboard.up("Space");
+        const state = await page.evaluate(() => {
+          const w = window as unknown as TestWindow;
+          return { calls: w.__sendWallet.calls, sent: [...w.__opensquadronChange.values()].flatMap(c => c.sent).length,
+            saved: Object.keys(localStorage).some(key => key.startsWith("opensquadron.members.pending.")) };
+        });
+        expect(state).toEqual({ calls: 1, sent: 0, saved: false });
+      }
+    });
+  }
 });
 
 test("SOL proposal requires a hold and encodes a public seed, the selected vault, two members and one recipient", async ({ page }) => {
@@ -148,7 +397,7 @@ test("SPL cap verifies the mint, full u64 precision and explicit unrestricted sc
 test("removal sends exactly the reviewed limit address and no other config change", async ({ page }) => {
   await open(page, "rich", "signer");
   await page.getByTestId("s31-keys-0").locator("summary").click();
-  const id = await page.getByTestId("s31-keys-0").locator(".s31-key").first().innerText();
+  const id = await page.getByTestId("s31-address-0").innerText();
   await page.getByTestId("s31-remove-0").click();
   await expect(page.getByTestId("wc-sign-action-0")).toContainText(id);
   await hold(page);
