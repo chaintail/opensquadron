@@ -1,0 +1,150 @@
+import type { Address, ProposalView, ReadOptions, Rpc, U64 } from '@opensquadron/contracts';
+import { decodeMultisig, requireAddress } from './accounts.ts';
+import { pageAddresses, proposalAt, proposalViews, verified } from './page.ts';
+import { proposalPda, u64 } from './pdas.ts';
+
+export interface ProposalHistoryOptions extends ReadOptions {
+  /** All retained rows, just nonterminal rows, the newest retained rows plus older nonterminal
+   * rows, or an exact index. Nonterminal includes drafts and stale records. Default complete. */
+  mode?: 'complete' | 'nonterminal' | { recent: number } | { index: U64 };
+  /** Reject a scan whose verified ceiling differs from the calling projection. */
+  expectedTransactionIndex?: U64;
+  /** Inclusive summary bounds. Exact lookups are independent of the scan ceiling. */
+  maxScan?: number;
+  maxViews?: number;
+  /** Default 100 keys and one paired call at a time. Use 10 keys for keyless browser endpoints. */
+  maxAccountsPerRead?: number;
+  concurrency?: number;
+  signal?: AbortSignal;
+}
+
+export class ProposalHistoryLimitError extends Error {
+  override name = 'ProposalHistoryLimitError';
+}
+
+function bounded(value: number, min: number, max: number) {
+  if (!Number.isSafeInteger(value) || value < min || value > max) throw new RangeError('Invalid proposal history bounds');
+  return value;
+}
+
+function host(endpoint: string) {
+  const url = new URL(endpoint);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('Invalid RPC host');
+  return url.hostname.replace(/\.$/, '').toLowerCase();
+}
+
+/** Exact paired reads only, for read-only projections. A gap is a verified absent PDA. No listing
+ * can hide an older record. Never publishes a partial result, even when an RPC ignores cancellation. */
+export async function loadProposalHistory(rpc: Rpc, multisig: Address, options: ProposalHistoryOptions = {}): Promise<ProposalView[]> {
+  const { signal, commitment, expectedTransactionIndex, mode = 'complete' } = options;
+  signal?.throwIfAborted();
+  const maxScan = bounded(options.maxScan ?? 10_000, 1, 10_000);
+  const maxViews = bounded(options.maxViews ?? 5_000, 1, 10_000);
+  const keys = bounded(options.maxAccountsPerRead ?? 100, 3, 100);
+  const concurrency = bounded(options.concurrency ?? 1, 1, 3);
+  const payloads = Math.min(40, Math.floor((keys - 1) / 2));
+  const recent = typeof mode === 'object' && 'recent' in mode ? bounded(mode.recent, 1, 50) : 0;
+  const exact = typeof mode === 'object' && 'index' in mode ? u64(mode.index) : undefined;
+  if (exact === 0n || (exact === undefined && !recent && mode !== 'complete' && mode !== 'nonterminal')) {
+    throw new RangeError('Invalid proposal history mode or index');
+  }
+  if (commitment === 'processed') throw new Error('Verified history needs confirmed or finalized reads');
+  const initialSlot = bounded(options.minContextSlot ?? 0, 0, Number.MAX_SAFE_INTEGER);
+  const pending = new AbortController();
+  const abort = () => pending.abort(signal?.reason);
+  signal?.addEventListener('abort', abort, { once: true });
+  let endpoints: [string, string] | undefined;
+  let latestSlot = initialSlot;
+  async function check(addresses: Address[], minContextSlot: number) {
+    pending.signal.throwIfAborted();
+    const context = { commitment, minContextSlot, signal: pending.signal };
+    const result = await verified(rpc, addresses, context, true);
+    pending.signal.throwIfAborted();
+    const pair = result.read.endpoints;
+    if (host(pair[0]) === host(pair[1])) throw new Error('Stop: independent RPC hosts required');
+    if (endpoints && (endpoints[0] !== pair[0] || endpoints[1] !== pair[1])) {
+      throw new Error('Stop: verification endpoints changed during proposal history');
+    }
+    endpoints ??= [pair[0], pair[1]];
+    for (const receipt of result.read.accounts) latestSlot = Math.max(latestSlot, receipt.slot);
+    return result;
+  }
+
+  async function scan(): Promise<ProposalView[]> {
+    const initial = await check([multisig], initialSlot);
+    const info = requireAddress(initial.accounts[0], multisig, initialSlot);
+    const highest = u64(decodeMultisig(info).transactionIndex.toString());
+    if (expectedTransactionIndex !== undefined && u64(expectedTransactionIndex) !== highest) {
+      throw new Error('Squadron transaction index changed before proposal history');
+    }
+    const unchanged = (result: Awaited<ReturnType<typeof check>>) => {
+      if (result.accounts[0]?.dataB64 !== info.dataB64) throw new Error('Squadron changed during proposal history');
+    };
+    if (highest === 0n || (exact !== undefined && exact > highest)) return [];
+    if (exact !== undefined) {
+      const page = [exact.toString()];
+      const result = await check(pageAddresses(multisig, page), info.slot);
+      unchanged(result);
+      return proposalViews(multisig, page, result, info.slot);
+    }
+    if (highest > BigInt(maxScan)) throw new ProposalHistoryLimitError('Proposal history exceeds the index scan bound');
+    const selected: { index: U64; hash: string }[] = [];
+    let retained = 0;
+    // Use exact bigint indexes. Consume concurrent groups in index order even if reads finish out of order.
+    for (let cursor = highest; cursor > 0n;) {
+      const group: Promise<Awaited<ReturnType<typeof check>>>[] = [];
+      while (group.length < concurrency && cursor > 0n) {
+        const addresses: Address[] = [];
+        for (let j = 0; j < keys && cursor > 0n; j++, cursor--) addresses.push(proposalPda(multisig, cursor.toString()));
+        group.push(check(addresses, info.slot));
+      }
+      for (const { accounts, read } of await Promise.all(group)) {
+        for (const header of accounts) {
+          if (header === null) continue;
+          const p = proposalAt(header, multisig, highest);
+          const status = p.status.__kind;
+          const terminal = status === 'Executed' || status === 'Rejected' || status === 'Cancelled';
+          retained++;
+          if (terminal && mode !== 'complete' && retained > recent) continue;
+          if (selected.length >= maxViews) throw new ProposalHistoryLimitError('Proposal page bound reached during history');
+          const hash = read.accounts.find(a => a.address === header.address)!.dataHash;
+          selected.push({ index: p.transactionIndex.toString(), hash });
+        }
+      }
+    }
+    const views: ProposalView[] = [];
+    const floor = latestSlot;
+    for (let start = 0; start < selected.length;) {
+      const group: Promise<ProposalView[]>[] = [];
+      while (group.length < concurrency && start < selected.length) {
+        const chunk = selected.slice(start, start + payloads);
+        start += chunk.length;
+        const page = chunk.map(row => row.index);
+        group.push(check(pageAddresses(multisig, page), floor).then(result => {
+          unchanged(result);
+          for (const [i, row] of chunk.entries()) {
+            const header = result.accounts[1 + i * 2];
+            if (!header || !result.read.accounts.some(a => a.address === header.address && a.dataHash === row.hash)) {
+              throw new Error('Proposal changed during history');
+            }
+          }
+          return proposalViews(multisig, page, result, floor);
+        }));
+      }
+      for (const rows of await Promise.all(group)) views.push(...rows);
+    }
+    // Also check governance after an all-absent or all-terminal pass with no selected payloads.
+    unchanged(await check([multisig], latestSlot));
+    return views;
+  }
+
+  try {
+    const interrupted = new Promise<never>((_, reject) => {
+      pending.signal.addEventListener('abort', () => reject(pending.signal.reason), { once: true });
+    });
+    return await Promise.race([scan(), interrupted]);
+  } finally {
+    signal?.removeEventListener('abort', abort);
+    pending.abort();
+  }
+}
