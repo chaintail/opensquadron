@@ -19,7 +19,7 @@ export type { Identity, IdentityApi } from "./identity.tsx";
 export { assetLabel, isAddress, shortAddress } from "./address.ts";
 export { Dialog } from "./Dialog.tsx";
 export { IdentityControl, useOpenConnection, useOpenIdentity } from "./IdentityControl.tsx";
-export { usePushedScreen } from "./pushed.tsx";
+export { goBack, usePushedScreen } from "./pushed.tsx";
 export { errorMessage, isRpcFailure, rateLimit, readErrorLine, readFailure, readWait, rpcMessage } from "./readError.ts";
 export type { RateLimit } from "./readError.ts";
 export { ReadErrorText } from "./ReadErrorText.tsx";
