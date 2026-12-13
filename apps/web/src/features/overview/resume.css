@@ -17,6 +17,8 @@
   border-radius: inherit;
   color: var(--color-text-primary);
   text-decoration: none;
+  /* Switch ink together with its surface when the system changes appearance. */
+  transition-property: scale;
 }
 .resume-check + .resume-check {
   border-top: var(--stroke-hairline) solid var(--color-line-subtle);
