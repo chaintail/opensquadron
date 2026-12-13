@@ -121,12 +121,12 @@ export function recordBuild(config: unknown, directory: string, run: Git = git):
   return { schema: "release/1", ...build, tree, assets };
 }
 
-export function recoveryEvidence(backup: unknown, verified: unknown, recipient: string, now: number) {
+export function recoveryEvidence(backup: unknown, verified: unknown, recipient: string, now: number, observedAt = now) {
   check(record(backup) && record(verified) && backup.schema === "sqlite/1" && verified.schema === "sqlite/1"
     && backup.ok === true && verified.ok === true && backup.action === "backup"
     && (verified.action === "verify" || verified.action === "restore"), "backup-proof");
   check(fresh(backup.completedAt, now, 24 * 60 * minute) && fresh(verified.completedAt, now, 24 * 60 * minute)
-    && backup.completedAt <= verified.completedAt, "backup-age");
+    && backup.completedAt <= verified.completedAt && verified.completedAt <= observedAt, "backup-age");
   check(backup.sqliteSchema === 1 && backup.recipientSha256 === recipient && digest(backup.archiveSha256)
     && digest(backup.databaseSha256) && positive(backup.databaseBytes) && positive(backup.archiveBytes)
     && ["sqliteSchema", "recipientSha256", "archiveSha256", "databaseSha256", "databaseBytes", "archiveBytes"]
@@ -134,10 +134,10 @@ export function recoveryEvidence(backup: unknown, verified: unknown, recipient: 
   return { action: verified.action, archiveSha256: backup.archiveSha256 };
 }
 
-export function serving(health: unknown, expected: Manifest, origins: Targets, now: number, since: number) {
+export function serving(health: unknown, expected: Manifest, origins: Targets, now: number, since: number, observedAt = now) {
   check(record(health) && health.schema === "uptime/1" && health.profile === sha(JSON.stringify(origins)) && health.ok === true
     && record(health.checks), "uptime");
-  check(fresh(health.observedAt, now, 5 * minute) && health.observedAt >= since, "uptime-age");
+  check(fresh(health.observedAt, now, 5 * minute) && health.observedAt >= since && health.observedAt <= observedAt, "uptime-age");
   const checks = health.checks;
   const extra = [origins.landing && "landing", origins.api && "api"].filter(Boolean) as string[];
   const entries = Object.keys(expected.assets);
@@ -174,14 +174,14 @@ export function assess(change: Plan, facts: unknown, stage: Stage, now = Date.no
     check(available.has(item.web) && available.has(item.server), "missing-image");
   }
   check(facts.databaseSchema === expected.databaseSchema, "schema-incompatible");
-  const recovery = recoveryEvidence(facts.backup, facts.verified, change.recipientSha256, now);
+  const recovery = recoveryEvidence(facts.backup, facts.verified, change.recipientSha256, now, facts.observedAt);
   for (const service of ["web", "server"] as const) {
     const current = facts.active[service];
     // Partial rollout may leave one known service stopped or on the other known image.
     if (reverting) check(current === null || current === candidate[service] || current === previous[service], "unknown-image");
     else check(current === expected[service], "active-image");
   }
-  if (!reverting) serving(facts.uptime, expected, change.targets, now, facts.since);
+  if (!reverting) serving(facts.uptime, expected, change.targets, now, facts.since, facts.observedAt);
   const selected = stage === "preflight" ? candidate : expected;
   return { schema: "assessment/1", stage, ok: true, assessedAt: now, commit: selected.commit,
     web: selected.web, server: selected.server, availabilityChecked: !reverting, recovery };

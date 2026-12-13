@@ -1,6 +1,6 @@
 # Verify a release and its fallback
 
-`node --test ops/deployment/*.test.ts` exercises a good release, an interrupted rollout, a rollback and the failure paths offline on Node 24. The tool only reads local Git, files and supplied observations. It cannot deploy, switch images, contact Docker or establish that a public site is running a revision by itself.
+`node --test ops/deployment/*.test.ts` exercises release, rollback and isolation checks offline on Node 24 without Docker. The `release.ts` assessor only reads local Git, files and supplied observations. The separate, opt-in [local rehearsal](#local-rehearsal) starts disposable images on an isolated Linux test host.
 
 ## Record the build
 
@@ -63,3 +63,58 @@ Every stage emits one JSON result and exits nonzero on failure. The stage must h
 4. After a separately authorized fallback, use `recovered` with fresh observations. Both old IDs and the previous assets must match. Keep the incident open until this succeeds.
 
 The existing application deploy scripts rebuild mutable local tags and can change persistent state. They are not digest-pinned rollback commands. Review the service-specific deployment procedure and preserve the old volumes. An application fallback does not authorize a database restore.
+
+## Local rehearsal
+
+Run `rehearsal.ts` only in a trusted, non-production Linux test environment. It launches the actual API and serves two existing client builds through a small Node static server and health proxy. All HTTP travels over Unix sockets in a new private directory. There is no public listener, login, wallet, real RPC, messaging or live state. This checks application rollback. Caddy, TLS, external routing, physical hosts, injected secrets and the operator’s production images still need separate validation.
+
+### Prepare the two releases
+
+Use a non-root account with Docker access on an isolated test machine, Node 24, system Git, Python 3 and OpenSSL. The local Docker CLI and daemon socket must be available at `/usr/bin/docker` and `/var/run/docker.sock`. The test uses an already approved, local Linux Node 24 image with no declared volumes. Docker is told never to pull. Only use trusted Git commits, builds, dependencies and images.
+
+For each commit retain its verified Vite build in `www/` and the corresponding `SHA256SUMS` one level above. Use `(cd www && find . -type f -print0 | sort -z | xargs -0 sha256sum > ../SHA256SUMS)` at build time. A manifest pins the files. The separate build receipt must connect those files to the stated commit. The server uses a private detached export of that commit. Both revisions must have the same dependency lock for this drill.
+
+Prepare a local file outside the checkout with absolute, canonical paths and independent digests. `modules` must be a trusted existing npm workspace installation with its `.package-lock.json`. Only public packages reachable from the server’s required dependency and peer graph are copied. The drill compares installed and committed versions, registry locations and integrity metadata. It cannot authenticate changes made to an installed package after installation.
+
+```json
+{
+  "schema": "local-rehearsal/1",
+  "runtime": "sha256:<approved local Node image ID>",
+  "modules": "/test/workspace/node_modules",
+  "previous": {
+    "commit": "<previous full Git SHA>",
+    "directory": "/test/previous",
+    "manifest": "<previous SHA256SUMS file digest>",
+    "apiVersion": "0.1.0"
+  },
+  "candidate": {
+    "commit": "<candidate full Git SHA>",
+    "directory": "/test/candidate",
+    "manifest": "<candidate SHA256SUMS file digest>",
+    "apiVersion": "0.1.0"
+  }
+}
+```
+
+Review the input file before pinning its exact SHA-256. Retain the single JSON result outside the checkout.
+
+```sh
+node ops/deployment/rehearsal.ts run inputs.json "$APPROVED_INPUT_SHA256" > rehearsal.json
+```
+
+### Read the evidence
+
+1. The tool makes a shared library layer and four application layers by copying the checked files into stopped containers. Each launch uses a full image ID, a read-only root, no network and only fresh, private socket or state directories. This prevents stale tags, port conflicts and accidental use of a real volume.
+2. The previous pair must pass the release assessment, file-by-file HTTP checks and both health paths. The API creates the SQLite store. A harmless row is added. A one-use local certificate protects a real backup, which is restored into another scratch directory and checked. Neither key nor archive is retained.
+3. The candidate web client starts against the previous API. Even if both return healthy responses, the mixed pair must fail. Only a complete candidate with the expected API version and every served asset can pass postflight. A second record is added after backup. Three separate copies of the observed inventory must reject an unsupported schema, an unknown image and a missing fallback image.
+4. The candidate API is stopped deliberately. The web health check must still work while both API paths fail. Rollback selects the prior pair without claiming recovery. Success requires both original image IDs, another complete asset and uptime check and both records in the same database file. Restoring the earlier snapshot over the current store would lose the second row.
+
+### Cleanup
+
+An ordinary exit, error or handled signal removes only this run’s labelled containers, images and private scratch files. The base image is retained. Confirm `ok` and `cleanup.removed` in the result. A forced interruption or an unavailable daemon can leave resources behind. Retain the `Local scratch` path printed on stderr. Once the original process has stopped, use the same account and this exact path.
+
+```sh
+node ops/deployment/rehearsal.ts cleanup "$LOCAL_SCRATCH_PATH"
+```
+
+The private `owned.json` journal records generated names by index and the IDs returned by Docker. Cleanup requires the matching per-run labels and recorded IDs. If verification fails, stop and reconcile that journal. Do not prune the Docker host or remove another run’s resources.
