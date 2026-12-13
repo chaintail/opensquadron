@@ -67,7 +67,7 @@ export function Squadrons() {
     const given = book.names[multisig];
     const common = { current: multisig === currentKey, onOpen: open, onMenu: menu, ...(isArchived ? { archived: true } : {}) };
     if (item) {
-      const model: RowModel = toRowModel(item, given);
+      const model: RowModel = toRowModel(item, given, failure.failed);
       return <Row key={multisig} row={model} {...common} />;
     }
     return <ExtraRow key={multisig} multisig={multisig} given={given} pending={pendingSquadronOf(book, multisig)} onConfirmed={confirmPending} {...common} />;

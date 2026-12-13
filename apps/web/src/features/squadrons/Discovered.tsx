@@ -26,7 +26,7 @@ export function Discovered() {
   return <>
     <List label="Squadrons for this key" testId="s01-discovered">
       {items.map((item) => (
-        <Row key={item.multisig} row={toRowModel(item, book.names[item.multisig])} current={book.current === item.multisig} onOpen={(m) => change((b) => openSquadron(addSquadron(b, m), m))} />
+        <Row key={item.multisig} row={toRowModel(item, book.names[item.multisig], failure.failed)} current={book.current === item.multisig} onOpen={(m) => change((b) => openSquadron(addSquadron(b, m), m))} />
       ))}
     </List>
     <UnavailableSquadrons query={found} testId="s01-unavailable" names={book.names} />
