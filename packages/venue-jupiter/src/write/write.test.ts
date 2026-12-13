@@ -5,9 +5,10 @@ const { BN } = anchor;
 import { PublicKey, TransactionInstruction } from '@solana/web3.js';
 import type { Ix, VaultTxRef } from '@opensquadron/contracts';
 import { InnerPlanSchema, SettlementSchema } from '@opensquadron/contracts';
-import { approve, createVaultTransaction, execute, fundVaultUsdc, makeSvm, propose, requireSuccess, runVaultTx, setupMultisig, skipWithoutJupiter, tokenAmount } from '@opensquadron/testkit';
+import { decodeTransactionAccount } from '@opensquadron/txcheck';
+import { approve, createVaultTransaction, makeSvm, propose, requireSuccess, setupMultisig, SQUADS } from '@opensquadron/testkit';
 import { buildClose, buildOpen, buildOuterPrelude, decode, explainError, settlement } from './index.ts';
-import { CUSTODIES, CUSTODY_MINTS, DECREASE, INCREASE, POOL, PROGRAM, USDC, USDC_CUSTODY, counter, positionAddress, requestAddress, requestIx, u64 } from './wire.ts';
+import { CUSTODIES, CUSTODY_MINTS, DECREASE, INCREASE, POOL, USDC, counter, positionAddress, requestAddress, requestIx, u64 } from './wire.ts';
 import { custodyMetadata } from './accounts.ts';
 import { createJupiterReader } from '../read/index.ts';
 import { context as mainnetContext, recording } from '../read/acceptance-inputs.ts';
@@ -204,4 +205,48 @@ test('LOW-1: a long open or close refuses a custody whose mint differs from the 
   c.store.set(CUSTODIES.SOL, { ...custody, dataB64: data.toString('base64') });
   const long = quote({ expectedPrice: '130', limitPrice: '133' }); long.request.side = 'long';
   await assert.rejects(buildOpen(c, long, e), /pinned mint/);
+});
+
+test('explainError maps known Jupiter Perps error codes and returns null for unknown codes', () => {
+  assert.equal(explainError(6015), 'notFilledYet');
+  assert.equal(explainError(6033), 'venueRefusesFill');
+  assert.equal(explainError(0), null);
+});
+
+// Note: Jupiter Perps BPF execution requires a matching PERPHjGBqRHArX4DySjwM6UJHiR3sWAatqfdBS2qQJu.so
+// fixture; mainnet upgraded past pinned deploy slot 465131236, so this test verifies real Squads v4
+// LiteSVM storage, compact message round-trip decoding, and approval without invoking Jupiter BPF.
+test('LiteSVM Squads v4 stores, decodes, and approves Jupiter open and close InnerPlans', async () => {
+  const svm = makeSvm({ programs: [SQUADS.program] });
+  const squad = setupMultisig(svm);
+  const vault = squad.vaultPda.toBase58();
+  const baseEnv = environment(vault);
+  const p = position(baseEnv);
+  const c = context([chainAccount(p.account, await positionBytes(baseEnv, '11000000'))]);
+
+  const openPlan = await buildOpen(c, quote(), { ...baseEnv, transactionIndex: '1' });
+  const closePlan = await buildClose(c, p, '1', 300, { ...baseEnv, transactionIndex: '2' });
+
+  for (const [label, plan] of [['open', openPlan], ['close', closePlan]] as const) {
+    const vt = createVaultTransaction(svm, squad, plan.instructions.map(asInstruction));
+    assert.equal(vt.create.ok, true, `${label} vault_transaction_create`);
+    requireSuccess(propose(svm, squad, vt.idx));
+    requireSuccess(approve(svm, squad, vt.idx));
+
+    const stored = decodeTransactionAccount(Uint8Array.from(svm.getAccount(vt.transactionPda)!.data));
+    assert.equal(stored.kind, 'vault', label);
+    assert.equal(stored.message.instructions.length, 1, label);
+    const { accountKeys, numSigners, numWritableSigners, numWritableNonSigners } = stored.message;
+    const rawIx = stored.message.instructions[0]!;
+    const storedIx: Ix = {
+      programId: accountKeys[rawIx.programIdIndex]!,
+      keys: rawIx.accountIndexes.map(idx => ({
+        pubkey: accountKeys[idx]!,
+        isSigner: idx < numSigners,
+        isWritable: idx < numSigners ? idx < numWritableSigners : idx < numSigners + numWritableNonSigners,
+      })),
+      dataB64: Buffer.from(rawIx.data).toString('base64'),
+    };
+    assert.deepEqual(decode(storedIx), plan.actions[0], `${label} stored Squads message round-trip`);
+  }
 });
