@@ -21,14 +21,14 @@ export const ENDPOINTS = ["https://one.test", "https://two.example"];
 export const CREATOR = TREASURER;
 export const SLOT = 400_000_000;
 
-export function fixture(routed = false, creator = CREATOR, reverse = false, sample?: typeof direct) {
+export function fixture(routed = false, creator = CREATOR, reverse = false, sample?: typeof direct, usdc = 12_230_000_000n) {
   const bank = createBank({
     createKey: RECIPIENT, threshold: 1, timeLock: 60, members: [{ key: creator, mask: 7 }], rentCollector: null,
-    vaultLamports: 7_000_000_000n, tokens: [{ mint: USDC_MINT, decimals: 6, raw: 12_230_000_000n }],
+    vaultLamports: 7_000_000_000n, tokens: [{ mint: USDC_MINT, decimals: 6, raw: usdc }],
   });
   const { vault, multisig } = bank;
   const input = {
-    multisig, vault, vaultIndex: 0, sellBalance: reverse ? "7000000000" : "12230000000",
+    multisig, vault, vaultIndex: 0, sellBalance: reverse ? "7000000000" : usdc.toString(),
     sell: reverse ? SOL : USDC, buy: reverse ? USDC : SOL, raw: reverse ? "10000000" : "2000000", slippage: 50,
   };
   const source = associatedTokenAddress(vault, reverse ? WSOL_MINT : USDC_MINT);
@@ -54,6 +54,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
     wrongProgram: false, wrongToken: false, wrongTick: false, forgedTable: false, changedInstruction: false,
     signature: "", wire: "", statusReads: 0, splitStatus: false, genesis: 0, wrongGenesis: false, future: false, badCluster: false,
     fail: false, wrongMint: false, moreRent: false, wrongRoute: false, expired: false, bankSlot: SLOT,
+    sourceChanged: false, requestedAmount: "",
   };
   const account = (owner: Address, lamports: bigint, data = new Uint8Array(0), executable = false) => ({
     owner, executable, data: [Buffer.from(data).toString("base64"), "base64"], lamports: lamports.toString(), rentEpoch: 0,
@@ -80,6 +81,11 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
     const idx = tables.indexOf(key);
     if (idx >= 0) return account("AddressLookupTab1e1111111111111111111111111", 2000000n, state.forgedTable ? new Uint8Array() : alts[idx]!);
     const e = bank.read(key);
+    if (e && key === source && state.sourceChanged) {
+      const data = Uint8Array.from(e.data);
+      new DataView(data.buffer).setBigUint64(64, usdc + 1n, true);
+      return account(e.owner, e.lamports, data);
+    }
     return e ? account(e.owner, e.lamports + (key === vault && changed ? 1n : 0n), Uint8Array.from(e.data)) : null;
   }
 
@@ -94,13 +100,13 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
         if (key !== destination) return null;
         const e = bank.read(destination)!;
         const data = Uint8Array.from(e.data);
-        new DataView(data.buffer).setBigUint64(64, 12_230_000_000n + proceeds, true);
+        new DataView(data.buffer).setBigUint64(64, usdc + proceeds, true);
         return account(e.owner, e.lamports, data);
       }
       if (key !== source) return null;
       const e = bank.read(source)!;
       const data = Uint8Array.from(e.data);
-      new DataView(data.buffer).setBigUint64(64, 12_230_000_000n - BigInt(amount), true);
+      new DataView(data.buffer).setBigUint64(64, usdc - BigInt(amount), true);
       return account(e.owner, e.lamports, data);
     });
     return { err: state.fail && keys.length === 3 ? "InsufficientFunds" : null, logs: [], unitsConsumed: 130000, accounts: keys.length ? accounts : null };
@@ -118,6 +124,7 @@ export function fixture(routed = false, creator = CREATOR, reverse = false, samp
       state.quotes++;
       slippage = Number(address.searchParams.get("slippageBps"));
       amount = address.searchParams.get("amount")!;
+      state.requestedAmount = amount;
       quoted = state.drift ? "10" : state.reprice ? (BigInt(original.outAmount) + 1n).toString() : original.outAmount;
       const response = structuredClone(route);
       const stamp = Date.now() + (state.stale ? -60_000 : state.future ? 60_000 : 0);

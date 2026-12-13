@@ -127,6 +127,8 @@ export async function resolveSite(rpc: Rpc, request: SiteRequest, choices: Choic
   const sell = choices.find(c => c.asset.mint === (sellNative ? "SOL" : swap.sourceMint));
   const buy = choices.find(c => c.asset.mint === (buyNative ? "SOL" : swap.destMint));
   if (!swap.variant.endsWith("_v2") || !sell || !buy || buy.sourceProblem ||
+      [sell, buy].some(c => c.totalRaw !== undefined && c.totalRaw !== c.raw) ||
+      (sell.account && sell.account.address !== swap.sourceAccount) ||
       !SLIPPAGES.includes(swap.slippageBps) || swap.sourceMint === swap.destMint ||
       amountOf(fromRaw(swap.inAmountRaw, sell.asset.decimals), sell).raw !== swap.inAmountRaw) throw unsafe();
   for (const { asset } of [sell, buy]) {
@@ -134,7 +136,7 @@ export async function resolveSite(rpc: Rpc, request: SiteRequest, choices: Choic
     if (!mint || Buffer.from(mint.dataB64, "base64")[44] !== asset.decimals) throw unsafe();
   }
   const input: SwapInput = {
-    multisig, vaultIndex, vault, sell: sell.asset, sellBalance: sell.raw, buy: buy.asset,
+    multisig, vaultIndex, vault, sell: sell.asset, sellBalance: sell.raw, ...(sell.account && { sellAccount: sell.account }), buy: buy.asset,
     raw: swap.inAmountRaw, slippage: swap.slippageBps,
   };
   const site = { ...grant, requestHash: sha256Hex(bytes), instructionHash: instructionHash(body), slot, tables: pinned, labels };

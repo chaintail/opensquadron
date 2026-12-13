@@ -108,7 +108,9 @@ export async function loadQuote(rpc: Rpc, input: SwapInput, client: JupiterSwapC
   if (!SLIPPAGES.includes(input.slippage) || spl(input.sell) === spl(input.buy)) throw new Stop(UNSAFE);
   const vault = vaultPda(input.multisig, input.vaultIndex);
   if (input.vault !== vault) throw new Stop(CHANGED);
-  const { accounts, slot } = await verified(rpc, [input.multisig], minSlot);
+  const sourceSlot = input.sellAccount?.slot ?? 0;
+  if (!Number.isSafeInteger(sourceSlot) || sourceSlot < 0) throw new Stop(CHANGED);
+  const { accounts, slot } = await verified(rpc, [input.multisig], Math.max(minSlot ?? 0, sourceSlot));
   if (!accounts[0]) throw new Stop("This squadron is unavailable.");
   const snapshot = squadronSnapshot(accounts[0], [], [input.vaultIndex]);
   const index = BigInt(snapshot.transactionIndex) + 1n;
@@ -123,6 +125,9 @@ export async function loadQuote(rpc: Rpc, input: SwapInput, client: JupiterSwapC
   });
   ensureFresh({ started });
   checkQuote(built.quote, input, slot);
+  if (input.sellAccount && (input.sell.mint === "SOL" || built.decoded.sourceAccount !== input.sellAccount.address)) {
+    throw new Stop(CHANGED);
+  }
   // Both lists are in first-hop order. OneIntro is the on-chain name of 1DEX.
   const venues = built.decoded.venues.map(v => v === "OneIntro" ? "1DEX" : v);
   if (venues.length !== built.dexLabels.length || venues.some((v, i) => v !== built.dexLabels[i])) throw new Stop(UNSAFE);
