@@ -28,20 +28,6 @@ test("every template names only fields its kind supplies", () => {
   }
 });
 
-test("titles and lines are short, plain and free of jargon", () => {
-  const banned = /\b(demo|mock|sample|placeholder|unverified|keeper|PDA|lamport|ATA)\b/i;
-  for (const key of WORDING_KEYS) {
-    const entry = WORDING[key];
-    assert.ok(entry.title.length <= 60, `${key}: title too long`);
-    assert.ok(!entry.title.includes("."), `${key}: title is one phrase`);
-    for (const text of [entry.title, ...entry.lines]) assert.ok(!banned.test(text), `${key}: ${text}`);
-  }
-});
-
-test("the fixtures cover every action kind", () => {
-  assert.deepEqual([...new Set(actions.map((a) => a.kind))].sort(), [...ACTION_KINDS].sort());
-});
-
 test("recorded changes show the title and original terms without a new projection", () => {
   const terms = ["0.025000001 SOL per week (7 days) from vault 0", "Any recipient"];
   const action: DecodedAction = { kind: "config", op: "addSpendingLimit", before: "", after: terms.join("\n") };

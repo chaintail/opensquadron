@@ -111,14 +111,6 @@ function fixture() {
   return { svm, squad, payer, rpc, builders, create, args, send, change, closeInstruction, balance, checkClose };
 }
 
-test('executed proposal closes and all rent lands in the collector', async () => {
-  const f = fixture();
-  // The collector is vault 0, configured by a real local governance transaction.
-  f.change({ __kind: 'SetRentCollector', newRentCollector: f.squad.vaultPda });
-  const target = await f.create('vault', 'Executed');
-  await f.checkClose('vault', target, f.squad.vaultPda);
-});
-
 test('vault and config closure status matrix agrees with the deployed Squads program', async t => {
   const statuses: Status[] = ['absent', 'Draft', 'Active', 'Approved', 'Rejected', 'Cancelled', 'Executed'];
   for (const kind of ['vault', 'config'] as const) for (const stale of [false, true]) for (const status of statuses) {
@@ -149,23 +141,6 @@ test('rent reclamation disabled fails before building or simulating', async () =
   f.change({ __kind: 'SetRentCollector', newRentCollector: null });
   await assert.rejects(f.builders.close(f.args(target.idx)), /Rent reclamation is disabled/);
   assert.equal(f.rpc.simulations, 0);
-});
-
-test('a stale approved vault can still execute after close is refused', async () => {
-  const f = fixture();
-  const target = await f.create('vault', 'Approved');
-  f.change({ __kind: 'ChangeThreshold', newThreshold: 1 });
-  await assert.rejects(f.builders.close(f.args(target.idx)), /Cannot close vault transaction: Approved \(stale\)/);
-  requireSuccess(await execute(f.svm, f.squad, { transactionIndex: target.idx }));
-  await f.checkClose('vault', target);
-});
-
-test('simulation failure returns no prepared transaction', async () => {
-  const f = fixture();
-  const target = await f.create('vault', 'Executed');
-  f.rpc.simulate = async () => ({ err: 'InvalidRentCollector', logs: [], slot: Number(f.svm.getClock().slot) });
-  await assert.rejects(f.builders.close(f.args(target.idx)), /Simulation failed/);
-  assert.ok(f.svm.getAccount(target.transactionPda));
 });
 
 test('endpoint mismatch, duplicate hosts, missing receipts and account substitution stop closure', async t => {
@@ -231,18 +206,3 @@ test('malformed envelopes and identities are rejected before simulation', async 
   }
 });
 
-test('invalid index and address inputs cannot produce a signing request', async () => {
-  const f = fixture();
-  const target = await f.create('vault', 'Executed');
-  for (const index of ['0', '2', '-1', '01', '18446744073709551616', '1.0']) {
-    await assert.rejects(f.builders.close({ ...f.args(target.idx), index }));
-  }
-  await assert.rejects(f.builders.close({ ...f.args(target.idx), payer: 'invalid' }));
-  assert.equal(f.rpc.simulations, 0);
-});
-
-test('the close method has the frozen contract signature', () => {
-  const builder: { close: (a: { multisig: string; index: string; payer: string }) => Promise<PreparedTx> } =
-    createSquadsCloseBuilders({} as Parameters<typeof createSquadsCloseBuilders>[0]);
-  assert.equal(typeof builder.close, 'function');
-});

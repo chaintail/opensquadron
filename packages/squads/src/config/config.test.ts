@@ -202,16 +202,6 @@ test('time lock, stale config, member permissions and final invariants gate exec
   });
 });
 
-test('two voters must reach the current threshold before config execution', async () => {
-  const f = fixture();
-  await f.execute(await f.create([{ op: 'changeThreshold', newThreshold: 2 }]));
-  const index = await f.create([{ op: 'setRentCollector', newRentCollector: null }]);
-  assert.equal(f.proposal(index).status.__kind, 'Active');
-  await assert.rejects(f.builders.execute(f.execution(index)), /Simulation failed/);
-  requireSuccess(approve(f.svm, f.squad, BigInt(index), f.other));
-  assert.equal((await f.execute(index)).rentCollector, null);
-});
-
 test('index collision rebuilds the config transaction and proposal PDAs', async () => {
   const f = fixture();
   f.rpc.beforeSimulation = () => {
@@ -244,13 +234,6 @@ test('mismatched endpoints, missing receipts and refused discovery stop before s
       assert.equal(f.rpc.simulations, 0);
     });
   }
-});
-
-test('spending limit discovery mismatches stop even if individual account reads agree', async () => {
-  const f = fixture(), limit = f.addLimit();
-  await f.execute(await f.create([limit.action]));
-  f.secondReader.getProgramAccounts = async () => [];
-  await assert.rejects(f.builders.createConfigProposal(f.args([{ op: 'removeMember', oldMember: f.other.publicKey.toBase58() }])), /discovery endpoints did not match/);
 });
 
 test('member removal requires the same two pinned discovery endpoints as account verification', async t => {

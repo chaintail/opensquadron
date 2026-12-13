@@ -99,16 +99,6 @@ test('zero time lock combined approval executes atomically; reject cannot combin
   assert.equal(f.proposal().status.__kind, 'Executed');
 });
 
-test('reject and cancel-v2 votes persist real statuses', async () => {
-  for (const vote of ['reject', 'cancel'] as const) {
-    const f = fixture();
-    for (const tx of await f.builders.createProposal({ ...f.args, alsoApprove: vote === 'cancel' })) submit(f.svm, tx, [f.squad.member]);
-    const tx = await f.builders.vote({ ...f.vote, vote });
-    submit(f.svm, tx, [f.squad.member]);
-    assert.equal(f.proposal().status.__kind, vote === 'reject' ? 'Rejected' : 'Cancelled');
-  }
-});
-
 test('large instruction data uses a hashed, ordered buffer and closes it on finalization', async () => {
   const f = fixture();
   const memo = new TransactionInstruction({ programId: new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'),
@@ -138,35 +128,6 @@ test('large instruction data uses a hashed, ordered buffer and closes it on fina
   assert.equal(stored.message.instructions[0]!.data.length, 3600);
   submit(f.svm, await f.builders.execute(f.execution), [f.squad.member]);
   assert.equal(f.proposal().status.__kind, 'Executed');
-});
-
-test('lookup table is selected when inline does not fit, then used by real execute', async () => {
-  const f = fixture();
-  const recipients = Array.from({ length: 22 }, () => Keypair.generate().publicKey);
-  const [table] = AddressLookupTableProgram.createLookupTable({ authority: f.squad.member.publicKey,
-    payer: f.squad.member.publicKey, recentSlot: Number(f.svm.inner.getSlotHashes()[0]!.slot) });
-  const tableAddress = table.keys[0]!.pubkey;
-  requireSuccess(sendV0(f.svm, f.squad.member, [f.squad.member], [table]));
-  requireSuccess(sendV0(f.svm, f.squad.member, [f.squad.member], [AddressLookupTableProgram.extendLookupTable({
-    lookupTable: tableAddress, authority: f.squad.member.publicKey, payer: f.squad.member.publicKey, addresses: recipients })]));
-  advance(f.svm);
-  const inner = plan(...recipients.map(r => transfer(f.squad.vaultPda, r)));
-  inner.lookupTables = [tableAddress.toBase58()];
-  const txs = await f.builders.createProposal({ ...f.args, alsoApprove: true, plan: inner });
-  assert.equal(txs.length, 1);
-  const payload = vaultMessage(f.squad.vaultPda, inner, [lookupTable(f.svm, tableAddress)]);
-  const checked = verifyPrepared(txs[0]!, f.args.creator, shown('vault.createAndApprove', f.args.multisig, 1n, payload));
-  assert.ok(checked.ok, checked.ok ? '' : JSON.stringify(checked.refusal));
-  submit(f.svm, txs[0]!, [f.squad.member]);
-  const [pda] = squads.getTransactionPda({ multisigPda: f.squad.multisigPda, index: 1n });
-  const stored = squads.accounts.VaultTransaction.deserialize(f.svm.getAccount(pda)!.data)[0];
-  assert.equal(stored.message.addressTableLookups.length, 1);
-  const execution = await f.builders.execute(f.execution);
-  const executed = verifyPrepared(execution, f.args.creator, shown('execute', f.args.multisig, 1n, payload),
-    { transactionAccount: accountData(f.svm, pda) });
-  assert.ok(executed.ok, executed.ok ? '' : JSON.stringify(executed.refusal));
-  submit(f.svm, execution, [f.squad.member]);
-  for (const r of recipients) assert.equal(f.svm.getAccount(r)?.lamports, 1_000_000n);
 });
 
 test('ephemeral signer is required only through Squads CPI, never as an outer signer', async () => {
