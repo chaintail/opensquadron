@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { Button, EmptyState, KitStyles, MoneyDisplay, SectionHead, shortKey } from "@opensquadron/ui-web";
 import { navigate, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
-import { useBalances, useVenueAccounts, useSquadron } from "../../data/api/index.ts";
+import { useAccountBalances, useVenueAccounts, useSquadron } from "../../data/api/index.ts";
+import { accountGroups } from "../send/index.ts";
 import { FindVault } from "./FindVault.tsx";
 import { Qr } from "./Qr.tsx";
 import { AssetRowView, STAND_IN_ASSET, STAND_IN_VENUE, TotalRow, VenueRowView } from "./Rows.tsx";
@@ -124,11 +125,11 @@ export function Assets() {
   const { pathname, search } = useLocation();
   const now = Math.max(useNow(), Date.now());
   const { settings } = useSettings();
-  const [receiving, setReceiving] = useState(false);
+  const [receiving, setReceiving] = useState<{ index: number | null } | null>(null);
   const [detail, setDetail] = useState<{ mint: string; open: boolean } | null>(null);
 
   const squadron = useSquadron({ multisig });
-  const balances = useBalances({ multisig });
+  const balances = useAccountBalances({ multisig });
   const positions = useVenueAccounts({ multisig });
 
   const vaults = useMemo(() => (squadron.data ? vaultOptions(squadron.data) : []), [squadron.data]);
@@ -153,6 +154,11 @@ export function Assets() {
     && !!balances.data && matchingBalances(balances.data, vaults), [squadron.data, multisig, vaults, balances.data]);
   const held = useMemo(() => consistent && balances.data && selection !== null ? holdings(balances.data, selection, now) : null,
     [balances.data, selection, consistent, now]);
+  const sources = useMemo(() => {
+    const byVault = new Map(accountGroups(consistent && balances.data ? balances.data : [])
+      .map(group => [`${group.index}/${group.asset.mint}`, group]));
+    return (index: number, mint: string) => byVault.get(`${index}/${mint}`);
+  }, [consistent, balances.data]);
   const venueMismatch = !!positions.data && !!squadron.data &&
     (positions.data.idle.some(row => !vaults.some(v => v.address === row.owner && v.index === row.vaultIndex)) ||
       positions.data.positions.some(p => !vaults.some(v => v.address === p.owner)));
@@ -183,19 +189,23 @@ export function Assets() {
   const ready = !loading && !failed && consistent && vaults.length > 0;
   const canReceive = ready && !refetchFailed && selection !== null;
   const canTransfer = canReceive && identity.mode !== "watch";
-  const funded = held?.rows.filter((row) => row.sources.length === 1 && row.sources[0]?.accounts === 1);
+  const funded = activeVault && held?.rows.filter(row => sources(activeVault.index, row.key)?.available);
   const initialAsset = funded?.find((row) => !row.unknown) ?? funded?.[0];
   const scope = `${multisig}/${settings.network}/${selection}/${vaults.map((v) => v.address).join("/")}`;
   useLayoutEffect(() => {
-    setReceiving(false);
+    setReceiving(null);
     setDetail(null);
   }, [scope]);
   useLayoutEffect(() => {
-    if (!canReceive) setReceiving(false);
+    if (!canReceive) setReceiving(null);
     if (!held?.rows.some((row) => row.key === detail?.mint)) setDetail(null);
   }, [held, canReceive, detail?.mint]);
 
-  const receive = () => setReceiving(true);
+  const receive = () => setReceiving({ index: activeVault?.index ?? null });
+  const receiveFor = (index: number) => {
+    setDetail(null);
+    setReceiving({ index });
+  };
   const network = settings.network === "devnet" ? "Solana Devnet" : "Solana Mainnet";
   const contextLabel = selection === "all" ? `Across ${vaults.length} known vault${vaults.length === 1 ? "" : "s"}` : `In ${activeVault?.label ?? "vault"}`;
   const totalValue = held?.total ?? "0";
@@ -251,7 +261,8 @@ export function Assets() {
                   Receive
                 </Button>
                 {canTransfer && activeVault && initialAsset ? (
-                  <TransferLinks multisig={multisig} vault={activeVault} row={initialAsset} />
+                  <TransferLinks multisig={multisig} vault={activeVault} row={initialAsset}
+                    group={sources(activeVault.index, initialAsset.key)} />
                 ) : null}
               </div>
             </div>
@@ -358,11 +369,11 @@ export function Assets() {
         )}
         </div>
       </div>
-      <ReceiveSheet open={receiving && canReceive} onClose={() => setReceiving(false)} vaults={vaults}
-        initial={activeVault?.index ?? null} />
+      <ReceiveSheet open={!!receiving && canReceive} onClose={() => setReceiving(null)} vaults={vaults}
+        initial={receiving?.index ?? null} />
       <HoldingSheet open={!!detail?.open && !!held} row={held?.rows.find((row) => row.key === detail?.mint)}
         onClose={() => setDetail((v) => v && { ...v, open: false })} multisig={multisig} vaults={vaults}
-        canTransfer={canTransfer} now={now} />
+        canTransfer={canTransfer} sources={sources} receive={canReceive ? receiveFor : undefined} now={now} />
     </>
   );
 }
