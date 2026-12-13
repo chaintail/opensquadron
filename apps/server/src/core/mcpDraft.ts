@@ -32,6 +32,27 @@ export interface DraftReader extends SquadronReader, HedgeQuotes {
 const FIVE_MINUTES = 300_000;
 function invalid(): never { throw new HostToolRefusal("invalidDraft"); }
 
+// The protocol also serves other hosts. A wallet link from this host must fit
+// the web composer without rounding slippage or editing the requester's text.
+function walletRequest(input: DraftRequest): DraftRequest {
+  const parsed = DraftRequestSchema.safeParse(input);
+  if (!parsed.success) return invalid();
+  const request = parsed.data;
+  if (request.tool === "draft_swap" &&
+      (request.args.maxSlippageBps ?? DEFAULT_SLIPPAGE_BPS) > Math.min(200, DEFAULT_MAX_SLIPPAGE_BPS)) {
+    throw new HostToolRefusal("unsupportedSwapSlippage");
+  }
+  if (request.tool === "draft_transfer") {
+    const text = request.args.memo;
+    if (text !== undefined && (text.length > 64 || text.trim() !== text ||
+        /[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/u.test(text) ||
+        new TextDecoder().decode(new TextEncoder().encode(text)) !== text)) {
+      throw new HostToolRefusal("unsupportedTransferMemo");
+    }
+  }
+  return request;
+}
+
 function address(key: Address) {
   try { if (new PublicKey(key).toBase58() === key) return key; }
   catch { /* refuse noncanonical or truncated addresses */ }
@@ -85,7 +106,7 @@ function review(check: string, title: string, inputs: Record<string, string> = {
 
 async function swapPreview(reader: DraftReader, state: SquadronSnapshot, env: BuildEnv,
   input: Extract<DraftRequest, { tool: "draft_swap" }>["args"], findings: Finding[], context: ToolContext) {
-  if (input.sellMint === input.buyMint || (input.maxSlippageBps ?? 0) > DEFAULT_MAX_SLIPPAGE_BPS) return invalid();
+  if (input.sellMint === input.buyMint) return invalid();
   const [sell, buy] = await Promise.all([
     holding(reader, state, env.vault, input.sellMint, input.sellAmount), token(reader, state, input.buyMint),
   ]);
@@ -174,7 +195,7 @@ async function checkPrices(reader: DraftReader, action: DecodedAction, tolerance
 }
 
 export async function prepareDraft(reader: DraftReader, input: DraftRequest, context: ToolContext): Promise<DraftCard> {
-  const request = DraftRequestSchema.parse(input);
+  const request = walletRequest(input);
   const multisig = request.args.multisig;
   const observedAt = reader.now();
   const state = await memberSnapshot(reader, multisig, context);
@@ -185,8 +206,7 @@ export async function prepareDraft(reader: DraftReader, input: DraftRequest, con
   let actions: DecodedAction[];
   if (request.tool === "draft_transfer") {
     const { mint, to, amount, memo } = request.args;
-    if ([env.vault, multisig, mint, "11111111111111111111111111111111"].includes(address(to))
-      || (memo && /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(memo))) return invalid();
+    if ([env.vault, multisig, mint, "11111111111111111111111111111111"].includes(address(to))) return invalid();
     const { asset } = await holding(reader, state, env.vault, mint, amount);
     actions = [{ kind: "transfer", asset, from: env.vault, to, amount }];
     if (memo !== undefined) actions.push({ kind: "memo", detail: memo });

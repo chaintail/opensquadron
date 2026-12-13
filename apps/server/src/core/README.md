@@ -172,6 +172,13 @@ balance even when an unrelated holding cannot be priced. A swap preview uses the
 allowlist and decodes the route. If no current route can be checked, the card requests
 a fresh quote in the app. A perp preview without collateral or slippage leaves those
 choices to the composer. All drafts require review. A price check can raise a stop.
+
+Wallet swap drafts accept 0 through 200 whole basis points. Omitting the limit uses
+50 basis points. Zero requires the full quoted amount. An unavailable quote never
+changes the requested limit. Transfer memos must fit 64 UTF-16 code units on one
+line without surrounding whitespace, malformed Unicode or control characters.
+The server refuses unsupported terms before looking up the requested balance.
+
 The app rebuilds the proposal, verifies the live accounts and requests fresh wallet
 authorization. This server path never passes caller-selected actions to the agent,
 signs a transaction, votes or executes. A confirmed wallet card keeps its original
