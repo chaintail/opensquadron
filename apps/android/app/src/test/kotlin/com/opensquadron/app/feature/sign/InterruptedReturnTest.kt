@@ -25,16 +25,22 @@ class InterruptedReturnTest {
     private val submission = PendingSubmission(f.multisig, f.proposalIndex, SignFlowAction.Reject, f.member2,
         Sig(Base58.encode(ByteArray(64) { 22 })), 1234L, now)
 
-    @Test fun aNewStoreForTheSameAppLosesAFallbackReceiptEvenWithoutProcessDeath() {
+    @Test fun aNewStoreForTheSameAppRetainsAFallbackReceiptUntilProcessDeath() {
         val context = RuntimeEnvironment.getApplication()
         val first = PendingSubmissionStore.preferences(context, "interrupted-return")
         first.retainInMemoryFallback(submission)
         assertEquals(SignFlowAction.Reject, pendingAction(first, target, f.member2))
         val reopened = PendingSubmissionStore.preferences(context, "interrupted-return")
-        assertNull(pendingAction(reopened, target, f.member2))
+        assertEquals(SignFlowAction.Reject, pendingAction(reopened, target, f.member2))
+        assertEquals(SubmissionNotice.State.MemoryOnly, reopened.notices(f.multisig, f.member2).single().state)
+        val isolated = PendingSubmissionStore.preferences(context, "another-file")
+        assertNull(pendingAction(isolated, target, f.member2))
+        assertNull(pendingAction(reopened, target, f.member1))
+        reopened.clearIfCurrent(submission)
+        assertNull(pendingAction(first, target, f.member2))
     }
 
-    @Test fun aLostCallbackAfterTheWalletReceivesTheBytesLeavesNoReturnRecord() = runTest {
+    @Test fun aLostCallbackAfterTheWalletReceivesTheBytesKeepsTheProposalWithoutClaimingItWasSent() = runTest {
         val disk = PendingSubmissionStore.inMemory()
         val chain = f.MutableChainState(chainNowMs = now)
         val (holder, wallet) = with(f) { createHarness(chain, pendingSubmissionStore = disk,
@@ -51,15 +57,21 @@ class InterruptedReturnTest {
         assertEquals(1, wallet.signAndSendCalls.size)
         assertEquals(0, chain.sendCalls)
         holder.dismiss()
-        assertNull(pendingAction(disk, target, f.member2))
+        assertEquals(SignFlowAction.Reject, pendingAction(disk, target, f.member2))
+        assertEquals(SubmissionNotice.State.NoReceipt, failed.receiptState)
+        assertTrue(failed.safeDetail().contains("may have sent"))
+        assertFalse(failed.safeDetail().contains("lost callback"))
+        assertEquals(SubmissionNotice.State.NoReceipt, disk.notices(f.multisig, f.member2).single().state)
+        assertNull(pendingAction(disk, target, f.member1))
     }
 
-    @Test fun theResultCurrentlyDropsTheStorageWarningAndRendersGenericUnknownCopy() {
+    @Test fun volatileReceiptExplainsHowToPreserveItEvenWhenStatusIsUnknown() {
         val failed = SignResultOutcome.Failed("Check proposal",
             "The transaction was sent, but this device could not save its status. Check the proposal before signing again.",
             signature = submission.signature, unsettled = true, pendingOutcome = PendingSendOutcome.Unknown,
-            pendingSigner = f.member2)
-        assertEquals(failed.copy(message = SignRules.TRANSACTION_UNKNOWN_MESSAGE).safeDetail(), failed.safeDetail())
-        assertFalse(failed.safeDetail().contains("save"))
+            pendingSigner = f.member2, receiptState = SubmissionNotice.State.MemoryOnly)
+        assertNotEquals(failed.copy(receiptState = null).safeDetail(), failed.safeDetail())
+        assertTrue(failed.safeDetail().contains("save"))
+        assertTrue(failed.safeDetail().contains("Copy the signature"))
     }
 }

@@ -19,6 +19,7 @@ class WalletReleaseGuardTest {
     private val prepared = WalletTestData.preparedTx(bytes, account)
     private val intent = WalletTestData.signIntent()
     private val caps = WalletCapabilities(10, setOf(TxVersion.Legacy, TxVersion.V0), true, true)
+    private var offered = caps
     private val store = MemoryAuthorizationStore(Authorization(null, account, "old", null, caps))
     private val events = mutableListOf<String>()
     private val entered = CompletableDeferred<Unit>()
@@ -33,8 +34,12 @@ class WalletReleaseGuardTest {
                     proceed.await()
                     return WalletGrant("renewed", listOf(account), null)
                 }
-                override suspend fun capabilities() = caps.also { events += "capabilities" }
-                override suspend fun signAndSend(release: Release): ByteArray = error("no broadcast")
+                override suspend fun capabilities() = offered.also { events += "capabilities" }
+                override suspend fun signAndSend(release: Release): ByteArray {
+                    events += "wallet-send"
+                    assertContentEquals(bytes, release.transaction())
+                    return signer.signTxMessage(release.transaction())
+                }
                 override suspend fun signTransactions(release: Release): ByteArray {
                     events += "sign"
                     assertContentEquals(bytes, release.transaction())
@@ -54,6 +59,39 @@ class WalletReleaseGuardTest {
             guard()
         },
     ).sign(prepared, intent, SignRoute.SignOnly)
+
+    private suspend fun preferSignOnly(record: () -> Boolean) = WalletBridge(
+        transport, TransactionVerifier { _, _, _ -> events += "verify"; VerifierVerdict.Pass(bytes) },
+        store, beforeRelease = { _, _ -> events += "guard"; true },
+    ).sign(prepared, intent, SignRoute.PreferSignOnly) {
+        events += "record"
+        record()
+    }
+
+    @Test fun renewedCapabilitiesRequiringWalletSendReserveTheExactHandoffBeforeRelease() = runTest {
+        val call = async { preferSignOnly { true } }
+        entered.await()
+        offered = caps.copy(signTransactions = false)
+        proceed.complete(Unit)
+        assertIs<SignOutcome.Sent>(call.await())
+        assertEquals(listOf("verify", "authorize", "capabilities", "guard", "record", "wallet-send"), events)
+    }
+
+    @Test fun signOnlyNeverReservesAWalletSend() = runTest {
+        proceed.complete(Unit)
+        assertIs<SignOutcome.Signed>(preferSignOnly { error("Unexpected wallet-send reservation") })
+        assertEquals(listOf("verify", "authorize", "capabilities", "guard", "sign"), events)
+    }
+
+    @Test fun failedReservationOrLostAuthorizationPreventsReleaseWithoutAFallback() = runTest {
+        offered = caps.copy(signTransactions = false)
+        proceed.complete(Unit)
+        assertEquals("sendStateUnavailable", assertIs<SignOutcome.Refused>(preferSignOnly { false }).code)
+        assertEquals("sendStateUnavailable", assertIs<SignOutcome.Refused>(preferSignOnly { error("storage unavailable") }).code)
+        assertIs<SignOutcome.NotAuthorized>(preferSignOnly { store.clear(); true })
+        assertEquals(3, events.count { it == "record" })
+        assertTrue("wallet-send" !in events && "sign" !in events)
+    }
 
     @Test fun delayedReauthorizationCannotOutliveReview() = runTest {
         var active = true

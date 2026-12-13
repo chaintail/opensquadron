@@ -936,7 +936,31 @@ class SignResendAndClockTest {
         assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatus(signature, 700L))
         assertIs<SignatureCheckResult.Unknown>(gateway.checkSignatureStatusWithoutExpiry(signature))
         assertIs<ConfirmResult.Unknown>(gateway.confirmSignature(signature, 700L, bytes))
-        assertEquals(List(10) { "getGenesisHash" }, calls)
+        assertTrue(runCatching { gateway.expiredDispatchSlot(700L) }.isFailure)
+        assertEquals(List(12) { "getGenesisHash" }, calls)
+    }
+
+    @Test
+    fun missingReceiptExpiryRequiresTwoFinalizedHeightsAndUsesTheLaterSlot(): Unit = runBlocking {
+        var secondHeight = 295_000_020L
+        val calls = mutableListOf<String>()
+        fun height(req: JsonObject, height: Long, slot: Long): JsonObject {
+            calls += methodOf(req)
+            assertEquals("getEpochInfo", methodOf(req))
+            assertEquals("finalized", req.getValue("params").jsonArray.single().jsonObject
+                .getValue("commitment").jsonPrimitive.content)
+            return rpcOk(req, epochInfo(height, slot))
+        }
+        val transport = scriptedTransport(
+            primary = { height(it, 295_000_021L, 318_000_021L) },
+            secondary = { height(it, secondHeight, 318_000_020L) },
+        )
+        val gateway = LiveSignChainGateway(primaryUrl, secondaryUrl, transport)
+        assertNull(gateway.expiredDispatchSlot(295_000_020L))
+        assertEquals(318_000_021L, gateway.expiredDispatchSlot(295_000_019L))
+        secondHeight = 295_000_500L
+        assertNull(gateway.expiredDispatchSlot(295_000_019L))
+        assertEquals(List(6) { "getEpochInfo" }, calls)
     }
 
     private fun scriptedTransport(
