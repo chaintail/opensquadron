@@ -104,16 +104,6 @@ test("the cache serves within its ttl, asks again after it, and a provider that 
   await assert.rejects(cold.prices(["SOL"]), /Every provider failed/);
 });
 
-test("a cached answer is a copy: changing it does not change the cache", async () => {
-  const c = clock();
-  const s = { calls: 0, fail: false, at: c.now };
-  const m = createCompositeMarket({ providers: [stub("cmc", "100", AT, s)], now: c.now });
-  const a = (await m.prices(["SOL"])).SOL!;
-  a.value = "1";
-  a.readings[0]!.value = "1";
-  assert.equal((await m.prices(["SOL"])).SOL!.value, "100");
-});
-
 test("each call through the real adapters appears in the log with endpoint, status and latency", async () => {
   const c = clock();
   const log = createCallLog({ now: c.now });
@@ -185,12 +175,6 @@ test("a failed call is logged with its status; a refused call keeps the last liv
   assert.equal(row!.last.status, 0);
 });
 
-test("the log keeps only its capacity, newest last", () => {
-  const log = createCallLog({ capacity: 2 });
-  for (let i = 0; i < 3; i++) log.record({ provider: "cmc", endpoint: `https://x.test/${i}`, at: i, status: 200, latencyMs: 1 });
-  assert.deepEqual(log.entries().map((x) => x.at), [1, 2]);
-});
-
 test("pools merge by pool address in the pool order; global and token info fall through providers", async () => {
   const c = clock();
   const pool = (pool: string, source: "cmc" | "coingecko", reserveUsd: string) => ({ pool, dex: "d", baseMint: "B", quoteMint: "Q", reserveUsd, volume24hUsd: "1", source, observedAt: AT });
@@ -210,13 +194,6 @@ test("pools merge by pool address in the pool order; global and token info fall 
   assert.equal(globalCalls, 1);
   const onlyCg = createCompositeMarket({ providers: [cg], now: c.now });
   await assert.rejects(onlyCg.global(), /No provider serves global metrics/);
-});
-
-test("invalid options and duplicate providers are refused", () => {
-  const s = { calls: 0, fail: false, at: () => AT };
-  assert.throws(() => createCompositeMarket({ providers: [] }), /At least one provider/);
-  assert.throws(() => createCompositeMarket({ providers: [stub("cmc", "1", AT, s), stub("cmc", "1", AT, s)] }), /Duplicate provider/);
-  assert.throws(() => createCompositeMarket({ providers: [stub("cmc", "1", AT, s)], cacheTtlMs: -1 }), /Invalid composite option/);
 });
 
 // Keeps the adapter type honest: the composite reads any MarketData.

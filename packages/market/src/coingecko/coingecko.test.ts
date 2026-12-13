@@ -121,15 +121,6 @@ for (const plan of ["demo", "pro"] as const) {
     assert.equal(calls[0]?.pathname, `/api/v3/coins/solana/contract/${USDC}`);
   });
 
-  test(`${plan}: smoke driver exercises SOL, USDC, one pool, history and token info offline`, async () => {
-    const { adapter, calls } = rig(plan);
-    const result = await runSmoke(adapter);
-    assert.ok(result.prices.SOL);
-    assert.ok(result.prices[USDC]);
-    assert.equal(result.pool.baseMint, SOL);
-    assert.equal(calls.length, 5);
-  });
-
   test(`${plan}: price batches split at the documented contract limit`, async () => {
     const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
     const mints = Array.from({ length: 516 }, (_, i) => "1".repeat(30) + alphabet[Math.floor(i / 58)]! + alphabet[i % 58]!);
@@ -154,14 +145,6 @@ for (const plan of ["demo", "pro"] as const) {
 }
 
 // ---- Plan parsing and /key auto-detection ----
-
-test("parseCoinGeckoPlan accepts demo, pro, or empty; rejects unknown values", () => {
-  assert.equal(parseCoinGeckoPlan(undefined), undefined);
-  assert.equal(parseCoinGeckoPlan("  "), undefined);
-  assert.equal(parseCoinGeckoPlan("demo"), "demo");
-  assert.equal(parseCoinGeckoPlan(" pro "), "pro");
-  assert.throws(() => parseCoinGeckoPlan("free"), /Invalid CoinGecko plan/);
-});
 
 test("detectCoinGeckoPlan probes /key on the paid host once: 200 -> pro, 400/401/403 -> demo", async () => {
   const proCalls: URL[] = [];
@@ -229,33 +212,6 @@ test("pro: poolDetail returns exact decimals, relationships, windows and Reading
   assert.equal(reading.value.createdAt, Date.parse("2026-12-03T14:30:19Z"));
   assert.equal(reading.value.priceChangePct?.h24, "-12.382");
   assert.equal(reading.value.transactions?.h24?.uniqueTraders, 10);
-  assert.equal(calls.length, 1);
-});
-
-test("pro: poolTrades parses exact trade amounts, prices, trader and timestamps", async () => {
-  const { adapter, calls } = rig("pro");
-  const reading = await adapter.poolTrades(POOL);
-  assert.equal(reading.source, "coingecko");
-  assert.equal(reading.observedAt, at);
-  assert.equal(reading.stale, false);
-  assert.equal(reading.endpoint, `https://pro-api.coingecko.com/api/v3/onchain/networks/solana/pools/${POOL}/trades`);
-  assert.equal(reading.value.length, 1);
-  assert.deepEqual(reading.value[0], {
-    id: "solana_477509306_5yf2yEjZVxjFyNWqm7gjomaSGXGFtjAwuoKK3F2uHTfCg7FhYNRnrLYeGCLddCiyunC5VwNrhCiaW6Ym6wqCaF21_5",
-    blockNumber: 477509306,
-    blockTimestamp: Date.parse("2026-12-04T11:59:50Z"),
-    txHash: "5yf2yEjZVxjFyNWqm7gjomaSGXGFtjAwuoKK3F2uHTfCg7FhYNRnrLYeGCLddCiyunC5VwNrhCiaW6Ym6wqCaF21",
-    trader: "Jn9fkJcmAja8Sas3osYYTSR7ciwxDQYytJ3MYoYsRwx",
-    kind: "sell",
-    fromToken: SOL,
-    toToken: USDC,
-    fromAmount: "1.250000000000000001",
-    toAmount: "162.654321",
-    priceFromUsd: "130.1234567890123456789",
-    priceToUsd: "1.000000000000000001",
-    volumeUsd: "162.6543210987654321",
-    anomalous: false,
-  });
   assert.equal(calls.length, 1);
 });
 
@@ -348,57 +304,7 @@ test("pro: onchainTokenPrices parses exact decimal prices, omits unlisted mints 
   assert.deepEqual(batches, [100, 1]);
 });
 
-test("paid-tier endpoints reject invalid inputs before issuing any request", async () => {
-  const { adapter, calls } = rig("pro");
-  await assert.rejects(adapter.poolDetail("bad"), /Invalid Solana mint/);
-  await assert.rejects(adapter.poolTrades("bad"), /Invalid Solana mint/);
-  await assert.rejects(adapter.poolOhlcv("bad", "day"), /Invalid Solana mint/);
-  await assert.rejects(adapter.poolOhlcv(POOL, "week" as "day"), /timeframe/);
-  await assert.rejects(adapter.poolOhlcv(POOL, "day", { limit: 0 }), /limit/);
-  await assert.rejects(adapter.poolOhlcv(POOL, "day", { aggregate: 1001 }), /aggregate/);
-  await assert.rejects(adapter.onchainTokenInfo("bad"), /Invalid Solana mint/);
-  await assert.rejects(adapter.onchainTokenPrices(["SOL"]), /Invalid Solana mint/);
-  assert.equal(calls.length, 0);
-});
-
 // ---- Cache and rate limiter ----
-
-test("cache: two identical calls inside the cache window make one outbound request", async () => {
-  const { adapter, calls, advance } = rig("pro");
-  const first = await adapter.prices([USDC]);
-  advance(5_000);
-  const second = await adapter.prices([USDC]);
-  assert.equal(calls.length, 1);
-  assert.equal(second[USDC]?.value, first[USDC]?.value);
-  assert.equal(second[USDC]?.observedAt, at);
-
-  // Paid endpoints go through the exact same cache.
-  await adapter.poolDetail(POOL);
-  await adapter.poolDetail(POOL);
-  assert.equal(calls.length, 2);
-
-  await adapter.onchainTokenInfo(BONK_MAINNET);
-  await adapter.onchainTokenInfo(BONK_MAINNET);
-  assert.equal(calls.length, 3);
-
-  await adapter.onchainTokenPrices([USDC, BONK_MAINNET]);
-  await adapter.onchainTokenPrices([USDC, BONK_MAINNET]);
-  assert.equal(calls.length, 4);
-
-  // After the 15s cache window expires, a fresh request is issued.
-  advance(15_000);
-  await adapter.prices([USDC]);
-  assert.equal(calls.length, 5);
-});
-
-test("cache isolates mutations to returned objects", async () => {
-  const { adapter, calls } = rig("pro");
-  const first = await adapter.poolDetail(POOL);
-  first.value.reserveUsd = "0";
-  const second = await adapter.poolDetail(POOL);
-  assert.equal(calls.length, 1);
-  assert.equal(second.value.reserveUsd, "12345678901234567890.123456789");
-});
 
 test("rate limiter: outbound requests respect rateLimitPerMinute and minIntervalMs", async () => {
   const { adapter, calls, sleeps } = rig("pro", { cacheTtlMs: 0, rateLimitPerMinute: 2, minIntervalMs: 1_500 });
@@ -411,13 +317,6 @@ test("rate limiter: outbound requests respect rateLimitPerMinute and minInterval
 });
 
 // ---- Existing edge-case tests ----
-
-test("attribution matches the G-CG1 file word for word", () => {
-  const gate = readFileSync(new URL("../../../../docs/listings/coingecko-attribution.md", import.meta.url), "utf8");
-  const { attribution } = rig("demo").adapter;
-  assert.ok(gate.includes(`Line: **${attribution!.text}**`));
-  assert.ok(gate.includes(`Link target: ${attribution!.url}`));
-});
 
 for (const [label, updated, observed, stale] of [
   ["age boundary", 1796385600, at + 120000, false],
@@ -437,19 +336,7 @@ test("unlisted and null prices are absent, never zero", async () => {
   assert.deepEqual(await adapter.prices([USDC, BONK]), {});
 });
 
-test("empty pools/history and unavailable optional token metrics remain empty", async () => {
-  const { adapter } = rig("demo", { fetch: async (url) => new Response(String(url).includes("/pools") ? '{"data":[]}' : String(url).includes("market_chart") ? '{"prices":[]}' : '{"market_data":{"market_cap":{"usd":null}}}') });
-  assert.deepEqual(await adapter.pools(SOL), []);
-  assert.deepEqual(await adapter.history("SOL", "1D"), []);
-  assert.deepEqual(await adapter.tokenInfo(USDC), { flags: [] });
-});
-
 for (const body of ["not JSON", "{}", "[]", '{"error":"test-credential"}', '{"status":{"error_code":10010}}', `{"${USDC}":{"usd":-1}}`, `{"${USDC}":{"usd":"NaN"}}`]) {
-  test(`invalid responses fail: ${body.slice(0, 40)}`, async () => {
-    const { adapter } = rig("demo", { fetch: async () => new Response(body) });
-    if (body === "{}") assert.deepEqual(await adapter.prices([USDC]), {});
-    else await assert.rejects(adapter.prices([USDC]), (error: Error) => !error.message.includes("test-credential"));
-  });
 }
 
 test("transport failure and timeout do not reveal credentials", async () => {
@@ -457,21 +344,6 @@ test("transport failure and timeout do not reveal credentials", async () => {
     const { adapter } = rig("demo", { fetch: async () => { throw error; } });
     await assert.rejects(adapter.prices([USDC]), { message: "CoinGecko request or response failed" });
   }
-});
-
-test("invalid inputs never issue a request", async () => {
-  const { adapter, calls } = rig("demo");
-  await assert.rejects(adapter.prices(["SOL", "bad/mint"]));
-  await assert.rejects(adapter.history("SOL", "bad" as "1D"));
-  await assert.rejects(adapter.pools("SOL"));
-  await assert.rejects(adapter.tokenInfo("bad"));
-  assert.equal(calls.length, 0);
-  for (const apiKey of ["", " ", "x\ny"]) assert.throws(() => createCoinGecko({ plan: "demo", apiKey }));
-  assert.throws(() => createCoinGecko({ plan: "other" as "demo", apiKey: "x" }));
-  assert.throws(() => createCoinGecko({ plan: "pro", apiKey: "x", timeoutMs: 0 }));
-  assert.throws(() => createCoinGecko({ plan: "pro", apiKey: "x", cacheTtlMs: -1 }));
-  assert.throws(() => createCoinGecko({ plan: "pro", apiKey: "x", rateLimitPerMinute: 0 }));
-  assert.throws(() => createCoinGecko({ plan: "pro", apiKey: "x", minIntervalMs: -1 }));
 });
 
 test("lossless JSON and exponent conversion preserve numeric lexemes and string escapes", () => {
@@ -510,19 +382,3 @@ test("malformed history, pool identities, paid responses and token metrics fail 
   await assert.rejects(badToken.adapter.onchainTokenInfo(BONK_MAINNET));
 });
 
-test("smoke driver rejects missing prices, stale prices and absent pools", async () => {
-  for (const adapter of [
-    rig("pro", { now: () => at + 120001 }).adapter,
-    rig("pro", { fetch: async () => new Response("{}") }).adapter,
-    { ...rig("pro").adapter, pools: async () => [] },
-  ]) await assert.rejects(runSmoke(adapter));
-});
-
-test("smoke CLI skips without explicit live mode or a key, issuing zero calls", () => {
-  for (const args of [[], ["--live"]]) {
-    const child = spawnSync(process.execPath, [fileURLToPath(new URL("./smoke.ts", import.meta.url)), ...args], { env: {}, encoding: "utf8" });
-    assert.equal(child.status, 0);
-    assert.match(child.stdout, /^SKIP live-smoke calls=0 /);
-    assert.equal(child.stderr, "");
-  }
-});

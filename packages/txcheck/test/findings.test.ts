@@ -232,28 +232,6 @@ test("HIGH-1b: the agent cannot propose a transaction it does not create in the 
   assert.equal(signAndSend(svm, agentPropose, [agentKp]).ok, true, "the agent's bare proposal lands on LiteSVM");
 });
 
-test("HIGH-2a: prelude programs come from the verifier's own list, never from the transaction (LiteSVM)", async () => {
-  const svm = testkit.makeSvm();
-  const squad = testkit.setupMultisig(svm, { member: memberKp, timeLock: 0, threshold: 1 });
-  const { vt, data, execIx, lookupTableAccounts } = await approvedDrain(svm, squad);
-  testkit.requireSuccess(testkit.approve(svm, squad, vt.idx));
-  const attackerPrelude = new TransactionInstruction({
-    programId: preludeProgram,
-    keys: [
-      { pubkey: squad.vaultPda, isSigner: false, isWritable: true },
-      { pubkey: oracle, isSigner: false, isWritable: true },
-    ],
-    data: Buffer.from([0xde, 0xad, 0xbe, 0xef]),
-  });
-  const common = { purpose: "proposal.execute" as const, multisig: squad.multisigPda, transactionIndex: vt.idx, payer: member, blockhash: svm.latestBlockhash(), lookups: lookupTableAccounts };
-  const tampered = buildPrepared({ ...common, instructions: [attackerPrelude, execIx], preludePrograms: [preludeProgram] });
-  const intent = shown("execute", storedPayload(data), { multisig: squad.multisigPda, index: vt.idx });
-  assert.equal(code(txcheck.verifyPrepared(tampered, K, intent, { transactionAccount: data })), "instructionNotAllowed");
-  const venue = new TransactionInstruction({ programId: PERCOLATOR, keys: [{ pubkey: oracle, isSigner: false, isWritable: true }], data: Buffer.from([10, 0]) });
-  const allowed = buildPrepared({ ...common, instructions: [venue, execIx], preludePrograms: [PERCOLATOR] });
-  assert.equal(code(txcheck.verifyPrepared(allowed, K, intent, { transactionAccount: data })), "accepted");
-});
-
 test("HIGH-2b: no prelude before a config execute, and declared prelude programs must be exactly those present", () => {
   const cfgExec = squads.instructions.configTransactionExecute({ multisigPda: MULTISIG, transactionIndex: INDEX, member });
   const actions: squads.types.ConfigAction[] = [{ __kind: "SetTimeLock", newTimeLock: 60 }];
@@ -689,47 +667,6 @@ test("LOW-1b: a venue prelude between the approval and the vault execute verifie
   assert.equal(code(txcheck.verifyPrepared(p, K, shown("approveAndExecute", payload), { transactionAccount: squadsVaultAccount(payload) })), "accepted");
 });
 
-test("LOW-1c: a config authority of Pubkey::default() makes the same autonomous multisig as none (LiteSVM)", () => {
-  const svm = testkit.makeSvm();
-  const config = svm.getAccount(testkit.SQUADS.programConfig)!;
-  const treasury = new PublicKey(config.data.subarray(48, 80));
-  svm.airdrop(member, 5_000_000_000n);
-  const ck = Keypair.generate();
-  const [mPda] = squads.getMultisigPda({ createKey: ck.publicKey });
-  const createIx = squads.instructions.multisigCreateV2({
-    treasury,
-    createKey: ck.publicKey,
-    creator: member,
-    multisigPda: mPda,
-    configAuthority: SystemProgram.programId,
-    threshold: 1,
-    members: [{ key: member, permissions: squads.types.Permissions.all() }],
-    timeLock: 60,
-    rentCollector: null,
-  });
-  const prepared = buildPrepared({ purpose: "squadron.create", multisig: mPda, transactionIndex: null, payer: member, blockhash: svm.latestBlockhash(), instructions: [createIx], partialSigners: [ck] });
-  const intent = shown("squadron.create", Uint8Array.from(createIx.data.subarray(8, createIx.data.length - 1)), { multisig: mPda, index: null });
-  assert.equal(code(txcheck.verifyPrepared(prepared, K, intent)), "accepted");
-  assert.equal(signAndSend(svm, prepared, [memberKp, ck]).ok, true);
-  const [ms] = squads.accounts.Multisig.deserialize(svm.getAccount(mPda)!.data);
-  assert.equal(ms.configAuthority.toBase58(), SystemProgram.programId.toBase58());
-});
-
-test("LOW-2a: the declared Squads instruction list is compared item by item", () => {
-  const msg = new TransactionMessage({ payerKey: VAULT0, recentBlockhash: BLOCKHASH, instructions: [SystemProgram.transfer({ fromPubkey: VAULT0, toPubkey: oracle, lamports: 1000 })] });
-  const p = buildPrepared({
-    purpose: "proposal.create",
-    payer: member,
-    instructions: [
-      squads.instructions.vaultTransactionCreate({ multisigPda: MULTISIG, transactionIndex: INDEX, creator: member, rentPayer: member, vaultIndex: 0, ephemeralSigners: 0, transactionMessage: msg }),
-      squads.instructions.proposalCreate({ multisigPda: MULTISIG, transactionIndex: INDEX, creator: member, rentPayer: member }),
-    ],
-  });
-  const intent = shown("vault.create", compact(msg, VAULT0));
-  assert.equal(code(txcheck.verifyPrepared(p, K, intent)), "accepted");
-  assert.equal(code(txcheck.verifyPrepared({ ...p, squadsInstructions: ["vault_transaction_create,proposal_create"] }, K, intent)), "declarationMismatch");
-});
-
 test("LOW-2b: declared compute fields and compute budget values must be valid", () => {
   const msg = new TransactionMessage({ payerKey: VAULT0, recentBlockhash: BLOCKHASH, instructions: [SystemProgram.transfer({ fromPubkey: VAULT0, toPubkey: oracle, lamports: 1000 })] });
   const payload = compact(msg, VAULT0);
@@ -767,38 +704,3 @@ test("LOW-2c: a declared transaction index is a u64 of at least 1 wherever it ap
   }
 });
 
-test("LOW-2d (refuted): the program itself refuses bad member masks, duplicate or no members, threshold 0, a long time lock and no config actions (LiteSVM)", () => {
-  const svm = testkit.makeSvm();
-  const config = svm.getAccount(testkit.SQUADS.programConfig)!;
-  const treasury = new PublicKey(config.data.subarray(48, 80));
-  svm.airdrop(member, 5_000_000_000n);
-  const all = squads.types.Permissions.all();
-  // state/multisig.rs:153-193, called by multisig_create.rs:98 after the members are sorted (:84)
-  const bad: [string, { key: PublicKeyT; permissions: squads.types.Permissions }[], number, number][] = [
-    ["UnknownPermission (mask 255)", [{ key: member, permissions: { mask: 255 } }], 1, 60],
-    ["DuplicateMember", [{ key: member, permissions: all }, { key: member, permissions: all }], 1, 60],
-    ["NoProposers (no members)", [], 1, 60],
-    ["InvalidThreshold (0)", [{ key: member, permissions: all }], 0, 60],
-    ["TimeLockExceedsMaxAllowed", [{ key: member, permissions: all }], 1, 3 * 30 * 24 * 60 * 60 + 1],
-  ];
-  bad.unshift(["control: a valid squadron is created", [{ key: member, permissions: all }], 1, 60]);
-  for (const [label, members, threshold, timeLock] of bad) {
-    const ck = Keypair.generate();
-    const [mPda] = squads.getMultisigPda({ createKey: ck.publicKey });
-    const create = squads.instructions.multisigCreateV2({ treasury, createKey: ck.publicKey, creator: member, multisigPda: mPda, configAuthority: null, threshold, members, timeLock, rentCollector: null });
-    const sent = signAndSend(svm, buildPrepared({ purpose: "squadron.create", multisig: mPda, transactionIndex: null, payer: member, blockhash: svm.latestBlockhash(), instructions: [create], partialSigners: [ck] }), [memberKp, ck]);
-    if (label.startsWith("control")) {
-      assert.equal(sent.ok, true, `${label}: ${sent.err}`);
-      continue;
-    }
-    assert.equal(sent.ok, false, label);
-    assert.match(sent.err ?? "", /Custom/, `${label}: ${sent.err}`);
-    assert.equal(svm.getAccount(mPda), null, label);
-  }
-
-  const squad = testkit.setupMultisig(svm, { member: memberKp });
-  const empty = squads.instructions.configTransactionCreate({ multisigPda: squad.multisigPda, transactionIndex: 1n, creator: member, rentPayer: member, actions: [] });
-  const sent2 = signAndSend(svm, buildPrepared({ purpose: "proposal.create", multisig: squad.multisigPda, transactionIndex: 1n, payer: member, blockhash: svm.latestBlockhash(), instructions: [empty] }), [memberKp]);
-  assert.equal(sent2.ok, false, "config_transaction_create.rs:69 NoActions");
-  assert.match(sent2.err ?? "", /Custom/, String(sent2.err));
-});

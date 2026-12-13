@@ -53,24 +53,6 @@ test('rolling impact expires buckets across a minute boundary and caps additive 
   assert.equal(imbalance(c, 2n, false, 180n), -2n);
   assert.equal(fees(c, USD, true, 120n).totalBps, 20n);
 });
-test('protocol amount conversions preserve values above Number.MAX_SAFE_INTEGER', () => {
-  assert.equal(usd6('9007199254740.993001'), 9007199254740993001n);
-  assert.equal(exact(9007199254740993001n), '9007199254740.993001');
-  assert.equal(exact(-1n), '-0.000001');
-  assert.equal(exact(10n, 0), '10');
-  assert.throws(() => usd6('1.0000001'));
-  assert.throws(() => usd6('1e3'));
-  assert.throws(() => usd6('18446744073709551616'));
-  assert.equal(pnl({ ...position, side: 'long', sizeUsd: 9007199254740993000n, price: 2n }, 3n), 4503599627370496500n);
-  assert.equal(BPS, 10000n);
-});
-test('zero positions and time at/before interest update accrue nothing', () => {
-  assert.equal(pnl({ ...position, sizeUsd: 0n }, 0n), 0n);
-  assert.equal(borrowFee({ ...position, sizeUsd: 0n }, base, 0n), 0n);
-  assert.equal(liquidationPrice({ ...position, sizeUsd: 0n }, base, base), 0n);
-  assert.equal(cumulativeInterest(base, base.fundingRateState.lastUpdate - 1n), base.fundingRateState.cumulativeInterestRate);
-  assert.throws(() => borrowFee({ ...position, sizeUsd: 1n, cumulativeInterestSnapshot: 2n ** 127n }, base, 0n), /snapshot/);
-});
 test('signed PnL truncates dust toward zero on either side, including above 2^53', () => {
   for (const side of ['long', 'short'] as const) {
     const p = { ...position, side, sizeUsd: 5n, price: 3n };

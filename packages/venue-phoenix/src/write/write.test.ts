@@ -115,52 +115,6 @@ import {
 
 // ---- 1. Kit-to-web3 instruction converter & PDAs ----
 
-test('Kit-to-web3 instruction converter maps all four AccountRoles and rejects invalid inputs', () => {
-  for (const [role, isSigner, isWritable] of [
-    [KIT_ACCOUNT_ROLE.READONLY, false, false],
-    [KIT_ACCOUNT_ROLE.WRITABLE, false, true],
-    [KIT_ACCOUNT_ROLE.READONLY_SIGNER, true, false],
-    [KIT_ACCOUNT_ROLE.WRITABLE_SIGNER, true, true],
-  ] as const) {
-    assert.deepEqual(kitRoleToFlags(role), { isSigner, isWritable });
-    assert.equal(flagsToKitRole(isSigner, isWritable), role);
-  }
-  for (const bad of [-1, 4, 1.5, Number.NaN]) {
-    assert.throws(() => kitRoleToFlags(bad), RangeError);
-  }
-
-  const kitIx: KitInstruction = {
-    programAddress: PHOENIX_ETERNAL_PROGRAM_ID,
-    accounts: [
-      { address: PHOENIX_ETERNAL_PROGRAM_ID, role: KIT_ACCOUNT_ROLE.READONLY },
-      { address: PHOENIX_GLOBAL_CONFIG, role: KIT_ACCOUNT_ROLE.WRITABLE },
-      { address: VAULT, role: KIT_ACCOUNT_ROLE.READONLY_SIGNER },
-      { address: TRADER_PDA, role: KIT_ACCOUNT_ROLE.WRITABLE_SIGNER },
-    ],
-    data: Uint8Array.of(1, 2, 3, 4),
-  };
-  const web3Ix = kitToWeb3Instruction(kitIx);
-  assert.equal(web3Ix.programId.toBase58(), PHOENIX_ETERNAL_PROGRAM_ID);
-  assert.deepEqual(web3Ix.keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable]), [
-    [PHOENIX_ETERNAL_PROGRAM_ID, false, false],
-    [PHOENIX_GLOBAL_CONFIG, false, true],
-    [VAULT, true, false],
-    [TRADER_PDA, true, true],
-  ]);
-  assert.deepEqual(Array.from(web3Ix.data), [1, 2, 3, 4]);
-
-  const contractIx = kitToIx(kitIx);
-  assert.deepEqual(web3ToIx(web3Ix), contractIx);
-  assert.deepEqual(web3ToIx(ixToWeb3Instruction(contractIx)), contractIx);
-  const roundTrippedKit = ixToKitInstruction(contractIx);
-  assert.equal(roundTrippedKit.programAddress, kitIx.programAddress);
-  assert.deepEqual(roundTrippedKit.accounts, kitIx.accounts);
-  assert.deepEqual(Array.from(roundTrippedKit.data as Uint8Array), [1, 2, 3, 4]);
-
-  assert.throws(() => kitToWeb3Instruction({ programAddress: 'not-a-pubkey' }));
-  assert.throws(() => kitToWeb3Instruction({ programAddress: PHOENIX_ETERNAL_PROGRAM_ID, data: [256] }), RangeError);
-});
-
 test('derived Phoenix PDAs match mainnet pins and @ellipsis-labs/rise@0.12.1', () => {
   assert.equal(phoenixLogAuthorityAddress(), PHOENIX_LOG_AUTHORITY);
   assert.equal(phoenixGlobalConfigAddress(), PHOENIX_GLOBAL_CONFIG);

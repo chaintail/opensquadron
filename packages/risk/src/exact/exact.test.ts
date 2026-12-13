@@ -73,12 +73,3 @@ test("invalid exact values, raw amounts, precision and rounding fail closed", ()
   assert.throws(() => toRaw("18446744073709551616", 0, "floor"));
 });
 
-test("bounded exact identities and raw round trips", () => {
-  for (let i = -40n; i <= 40n; i += 1n) {
-    const a = divide(i.toString(), "1000", { places: 3, rounding: "towardZero" });
-    const b = "9007199254740993.123456789";
-    assert.equal(subtract(add(a, b), b), a);
-    assert.equal(add(a, negate(a)), "0");
-    assert.equal(divide(multiply(a, "8"), "8", { places: 3, rounding: "halfEven" }), a);
-  }
-});

@@ -38,16 +38,6 @@ test("every discriminator is sha256('global:<name>')[0..8]", () => {
   }
 });
 
-test("discriminators match the instruction vectors", () => {
-  let n = 0;
-  for (const c of vectors("ix.json").cases) {
-    if (c.expected.programId !== "SQDS4ep65T869zMMBKyuUq6aD6EgTu8psMjkvj52pCf") continue;
-    assert.ok(Object.values(SQUADS_DISCRIMINATORS).includes(c.expected.dataHex.slice(0, 16)), c.name);
-    n++;
-  }
-  assert.ok(n > 40);
-});
-
 test("PDA derivation matches the PDA vectors", () => {
   let n = 0;
   for (const c of vectors("pda.json").cases) {

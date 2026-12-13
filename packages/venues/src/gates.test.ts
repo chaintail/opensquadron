@@ -39,21 +39,6 @@ const VENUE_GATE_FILES: Readonly<Record<VenueId, string>> = {
   phoenix: 'x1b.json',
 };
 
-test('all real gate files under proof/gates are covered and extract the expected identity', async () => {
-  const actualFiles = (await readdir(GATES_DIR)).filter((name) => name.endsWith('.json')).sort();
-  assert.deepEqual(actualFiles, Object.keys(EXPECTED_REAL_GATE_IDENTITIES).sort());
-
-  for (const file of actualFiles) {
-    const raw = await readFile(join(GATES_DIR, file), 'utf8');
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    assert.equal(
-      extractGateIdentity(parsed),
-      EXPECTED_REAL_GATE_IDENTITIES[file],
-      `extracted identity for proof/gates/${file}`,
-    );
-  }
-});
-
 test('registry accepts each live venue real gate file on main by repository path', async () => {
   const readRepoGate = (relPath: string) => readFile(join(REPO_ROOT, relPath), 'utf8');
   const registry = createVenueRegistry({

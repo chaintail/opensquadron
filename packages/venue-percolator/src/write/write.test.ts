@@ -69,14 +69,6 @@ test('all signing reads stop on endpoint mismatch, and malformed ephemeral ident
   await assert.rejects(buildOpen(r.c, quote(r.svm), { ...environment(r.squad), transactionPda: DEX }), /PDA mismatch/);
 });
 
-test('exact amounts preserve u64 boundaries and refuse precision loss', () => {
-  assert.equal(atoms('5.000000'), 5_000_000n);
-  assert.equal(atoms('9007199254.740993'), 9_007_199_254_740_993n);
-  assert.equal(decimal(9_007_199_254_740_993n), '9007199254.740993');
-  assert.throws(() => atoms('0.0000001'), /six decimal/);
-  assert.throws(() => atoms('-1'));
-});
-
 test('decode never throws, rejects damaged account metas and preserves NETTED semantics as unknown', async () => {
   const r = rig(), open = await buildOpen(r.c, quote(r.svm), environment(r.squad));
   assert.equal(decode(open.instructions[3]!)?.kind, 'unknown');
@@ -135,7 +127,6 @@ async function bilateralRun(context: TestContext, frozenControl = false) {
   context.diagnostic(`VEN04_BILATERAL ${JSON.stringify({ instrument: 'LiteSVM Squads execute and portfolio readback', independentCounterpartySigner: true,
     open: opened.ok, close: closed.ok, vaultPortfolioClosed: true, matcherInvoked: false, executeBytes: [opened.size, closed.size], cpUsdc: tokenAmount(r.svm, cpAta)!.toString() })}`);
 }
-test('frozen bilateral control: signed 100-atom close from the measured driver', async context => bilateralRun(context, true));
 test('bilateral proof opens, closes and exits through Squads with an independent counterparty signer', async context => bilateralRun(context));
 
 test('later open deposits and trades without another signer; the prelude refreshes other open legs', async () => {

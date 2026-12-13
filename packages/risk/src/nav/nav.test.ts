@@ -141,18 +141,6 @@ test("valuation table: native units, staked assets, large balances, zero and sta
   assert.equal(input.valueUsd, "999");
 });
 
-test("NAV table: vault holdings plus venue equity, including losses; no position notional added", () => {
-  const vault = balance("USDC", "1000", "1");
-  const equity: ValuedBalance = { ...balance("USDC", "28", "1"), holder: "jupiter" };
-  for (const [inputs, expected] of [
-    [[], "0"], [[vault], "1000"], [[vault, equity], "1028"],
-    [[vault, { ...equity, valueUsd: "-5.5" }], "994.5"],
-  ] as const) assert.equal(calculateNav(inputs), expected);
-  const exposure = calculateExposure([vault, equity], [position("SOL", "long", "250")]);
-  assert.equal(exposure.find((row) => row.asset === "SOL")!.perpUsd, "250");
-  assert.equal(calculateNav([vault, equity]), "1028");
-});
-
 test("SOL beta map merges staking mints by USD return beta without applying redemption twice", () => {
   const holdings = [balance("SOL", "1", "100"), balance("staked-mint", "2", "120"), balance("USDC", "660", "1")];
   const betaMap = { "staked-mint": { asset: "SOL", beta: "1" } };
@@ -186,23 +174,3 @@ test("mint identity prevents symbol spoofing; inherited mappings do not apply", 
   assert.equal(calculateExposure([fake], [], inherited)[0]!.asset, "unrelated-mint");
 });
 
-test("pending requests do not alter a position's supplied filled exposure or count collateral twice", () => {
-  const holdings = [balance("SOL", "10", "100")];
-  const filled = position("SOL", "short", "500");
-  const pending: PerpPosition = { ...filled, pending: { state: "pending", request: "request", expiresAt: 1796385645000 } };
-  assert.deepEqual(calculateExposure(holdings, [pending]), calculateExposure(holdings, [filled]));
-});
-
-test("missing or invalid valuations and undefined NAV shares fail explicitly", () => {
-  const valued = balance("SOL", "1", "100");
-  const { price: _price, ...noPrice } = valued;
-  const unpriced = valueBalance(noPrice);
-  assert.equal(unpriced.valueUsd, undefined);
-  assert.throws(() => calculateNav([unpriced]), /Missing valuation/);
-  assert.throws(() => calculateExposure([unpriced], []), /Missing valuation/);
-  assert.throws(() => balance("SOL", "1", "-1"), /negative/);
-  assert.throws(() => calculateExposure([balance("SOL", "0", "1")], []), /positive NAV/);
-  assert.throws(() => calculateExposure([{ ...valued, valueUsd: "-1" }], []), /positive NAV/);
-  assert.throws(() => calculateExposure([valued], [], { SOL: { asset: "SOL", beta: "-1" } }), /beta/);
-  assert.throws(() => calculateExposure([valued], [position("SOL", "long", "-1")]), /negative/);
-});

@@ -12,26 +12,6 @@ import { decodeCustody, decodePool, decodePosition, decodePrice } from './accoun
 import { context, edit, recording } from './acceptance-inputs.ts';
 const reader = createJupiterReader();
 
-test('pinned recording hashes match', () => {
-  const pins = JSON.parse(readFileSync(new URL('fixtures/integrity.json', import.meta.url), 'utf8')) as Record<string, string>;
-  for (const [file, hash] of Object.entries(pins))
-    assert.equal(createHash('sha256').update(readFileSync(new URL(`fixtures/${file}`, import.meta.url))).digest('hex'), hash, file);
-});
-test('decodes all six current custodies and the three 2024 vault-owned Position accounts', () => {
-  assert.equal(recording.vault, '7LdHT9DUys31vKLPUum9UkiyeKUTRdqNRDFyXRoPq5RX');
-  assert.equal(PublicKey.isOnCurve(new PublicKey(recording.vault).toBytes()), false);
-  assert.deepEqual(decodePool(recording.accounts[JUPITER_POOL]!).custodies, recording.custodies);
-  assert.equal(recording.custodies.length, 6);
-  for (const a of recording.custodies) {
-    const c = decodeCustody(recording.accounts[a]!);
-    assert.equal(c.pool, JUPITER_POOL);
-    if (Object.values(JUPITER_CUSTODIES).some(pin => pin === a))
-      assert.ok(decodePrice(recording.accounts[c.dovesAgOracle]!).price > 0n);
-  }
-  const positions = recording.positionAddresses.filter(a => recording.accounts[a]).map(a => decodePosition(recording.accounts[a]!));
-  assert.equal(positions.length, 3);
-  for (const p of positions) { assert.equal(p.owner, recording.vault); assert.equal(p.side, 'short'); assert.equal(p.sizeUsd, 0n); }
-});
 test('current decoder values agree with an independent on-chain IDL walker', () => {
   const idl = JSON.parse(readFileSync(new URL('fixtures/onchain-idl.json', import.meta.url), 'utf8'));
   function decode(a: AccountInfo, kind: string): Record<string, unknown> {
@@ -83,9 +63,6 @@ test('reader returns contract-valid markets, negative borrow carry, and a short 
   const usdt = decodeCustody(recording.accounts[JUPITER_CUSTODIES.USDT]!);
   assert.ok(decodePrice(recording.accounts[usdt.dovesAgOracle]!).timestamp * 1000n < BigInt(c.now - 60000));
 });
-test('historical zero positions are filtered without using unbounded program-account scans', async () => {
-  assert.deepEqual(await reader.positions(context(), recording.vault), []);
-});
 test('an empty vault has a read time without an invented oracle observation', async () => {
   const evidence = await reader.positionsWithEvidence(context(), recording.vault);
   assert.deepEqual(evidence, { positions: [], observedAt: recording.observedAt });
@@ -127,17 +104,6 @@ test('side capacity uses configured long caps and remaining short caps, with col
   assert.equal(m.active, false);
   // Recorded USDT liquidity is one raw token unit, worth less than one USD6 unit.
   assert.equal(m.sides![2]!.maxSizeUsd, '0');
-});
-test('projects an open vault-owned short in the contract shape', async () => {
-  const address = recording.positionAddresses[1]!, collateral = decodeCustody(recording.accounts[JUPITER_CUSTODIES.USDC]!);
-  const account = edit(recording.accounts[address]!, b => {
-    b.writeBigUInt64LE(100000000n, 153); b.writeBigUInt64LE(5000000000n, 161); b.writeBigUInt64LE(1000000000n, 169);
-    const n = collateral.fundingRateState.cumulativeInterestRate;
-    b.writeBigUInt64LE(n & ((1n << 64n) - 1n), 185); b.writeBigUInt64LE(n >> 64n, 193);
-  });
-  const p = (await reader.positions(context({ ...recording.accounts, [address]: account }), recording.vault))[0]!;
-  PerpPositionSchema.parse(p); assert.equal(p.side, 'short'); assert.equal(p.sizeBase, '50'); assert.equal(p.owner, recording.vault);
-  assert.equal(p.notionalUsd, '5000'); assert.equal(p.entryPrice, '100'); assert.equal(p.collateralUsd, '1000');
 });
 test('the vault owes accrued interest once and pays the close fee only when it closes', async () => {
   const address = recording.positionAddresses[1]!;

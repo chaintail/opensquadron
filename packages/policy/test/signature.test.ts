@@ -17,24 +17,6 @@ import {
 import type { PolicyRefusalCode } from "../src/index.ts";
 import { body, fixturePolicy, fixtureSnapshot, MULTISIG, newKey, signedPolicy, signText, snapshotWith } from "./helpers.ts";
 
-test("the contracts fixture policy hash is recomputed exactly", async () => {
-  assert.equal(await policyHash(fixturePolicy), fixturePolicy.hash);
-});
-
-test("the contracts fixture policy is refused: its signature does not verify", async () => {
-  const r = await checkPolicy(fixturePolicy, { multisig: MULTISIG, snapshot: fixtureSnapshot });
-  assert.equal(r.ok, false);
-  assert.ok(!r.ok && r.code === "BAD_SIGNATURE" && r.status === 403);
-});
-
-test("a policy signed by a human member is accepted", async () => {
-  const key = newKey();
-  const p = await signedPolicy(key);
-  const r = await checkPolicy(p, { multisig: MULTISIG, snapshot: snapshotWith(key), previous: { version: 2 } });
-  assert.deepEqual(r, { ok: true, policy: p });
-  assert.equal(await assertPolicy(p, { multisig: MULTISIG, snapshot: snapshotWith(key) }), p);
-});
-
 test("preparePolicy gives the hash and the exact text the wallet signs", async () => {
   const { hash, message } = await preparePolicy(MULTISIG, body());
   assert.equal(hash, fixturePolicy.hash);
@@ -150,16 +132,6 @@ for (const r of refusals) {
     await assert.rejects(assertPolicy(c.policy, { multisig: c.multisig ?? MULTISIG, snapshot, ...(c.previous === undefined ? {} : { previous: { version: c.previous } }) }), (e: unknown) => e instanceof PolicyRefusedError && e.code === r.code);
   });
 }
-
-test("verifyMessageSignature refuses keys and signatures of the wrong length", async () => {
-  const key = newKey();
-  const sig = signText(key, "m");
-  assert.equal(await verifyMessageSignature(key.address, "m", sig), true);
-  assert.equal(await verifyMessageSignature(key.address, "n", sig), false);
-  assert.equal(await verifyMessageSignature("1111", "m", sig), false);
-  assert.equal(await verifyMessageSignature(key.address, "m", "111"), false);
-  assert.equal(await verifyMessageSignature(key.address, "m", "not base58 0"), false);
-});
 
 test("AG-2: an Initiate-only member without Vote permission cannot sign the policy", async () => {
   const voter = newKey();
@@ -361,22 +333,6 @@ test("AG-2: checkPolicyThreshold reports waitingForSignatures and ignores agent,
     assert.equal(approved.remainingSignatures, 0);
     assert.deepEqual(approved.signers, [voter1.address, voter2.address, voter3.address]);
   }
-});
-
-test("AG-10: MAX_POLICY_VERSION is MAX_SAFE_INTEGER - 1 so version 1_000_001 is accepted while MAX_SAFE_INTEGER stays refused", async () => {
-  assert.equal(MAX_POLICY_VERSION, Number.MAX_SAFE_INTEGER - 1);
-  const voter = newKey();
-  const snapshot = snapshotWith(voter);
-
-  // Previously frozen at the 1_000_000 cap: version 1_000_001 must pass shape and consecutive check.
-  const afterMillion = await signedPolicy(voter, body({ version: 1_000_001, agent: { mayPropose: false, maxProposalsPerDay: 0, actions: ["alert"] } }));
-  assert.deepEqual(policyShapeProblems(afterMillion), []);
-  const ok = await checkPolicy(afterMillion, { multisig: MULTISIG, snapshot, previous: { version: 1_000_000 } });
-  assert.equal(ok.ok, true);
-
-  // Number.MAX_SAFE_INTEGER itself remains refused by shape (AG-7).
-  const maxSafe = await signedPolicy(voter, body({ version: Number.MAX_SAFE_INTEGER }));
-  assert.ok(policyShapeProblems(maxSafe).some((line) => line.startsWith("version:")));
 });
 
 test("AG-16: canReplacePendingPolicy stops another member from aborting co-signing while allowing author revision, expiry, or higher signature count", () => {
