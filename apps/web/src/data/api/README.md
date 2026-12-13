@@ -34,6 +34,11 @@ requests a check. All three proposal numbers are positive canonical decimal
 strings. Use the observed transaction index for `highest` and include up to
 500 consecutive proposal numbers, counting both ends.
 
+If the displayed group needs checking first, use the callback returned by
+`useReadActivityGroup()` with `(multisig, signal)`. Compare its fresh snapshot
+with the selected group. This read leaves subscribers to `useSquadron` alone
+so a range check cannot start a whole archive refresh.
+
 Each call checks its own scope without a query cache or automatic retry.
 Switching the provider or unmounting cancels the call. The provider must
 confirm the same group, bounds, ceiling, checked count, retained indexes and

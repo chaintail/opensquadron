@@ -4,7 +4,7 @@ import { verifiedDataHash, type ProposalView } from "@opensquadron/contracts";
 import type { ProposalRangeEvidence } from "@opensquadron/squads";
 import { createFixtureData, createFixtureProvider, FIXTURE_MULTISIG } from "../fixture/index.ts";
 import type { DataProvider, DataReadContext } from "./provider.ts";
-import { readActivityRange } from "./range.ts";
+import { readActivityGroup, readActivityRange } from "./range.ts";
 
 const signal = new AbortController().signal;
 const input = { multisig: FIXTURE_MULTISIG, from: "9007199254740993", to: "9007199254740995", highest: "18446744073709551615" };
@@ -108,4 +108,27 @@ test("abort is immediate even if the provider ignores it or reports after cancel
   controller.abort();
   await assert.rejects(pending, { name: "AbortError" });
   late.resolve();
+});
+
+test("an explicit group check is an isolated, cancelable useSquadron read with an exact scope", async () => {
+  const snapshot = createFixtureData().snapshot;
+  let response: unknown = snapshot;
+  let calls = 0;
+  const provider: DataProvider = { async read(name, params, ctx) {
+    ++calls;
+    assert.equal(name, "useSquadron");
+    assert.deepEqual(params, { multisig: input.multisig });
+    assert.deepEqual(ctx, { signal, activityGroup: true });
+    return response as never;
+  } };
+  const group = await readActivityGroup(provider, input.multisig, signal);
+  assert.deepEqual(group, snapshot);
+  assert.notEqual(group, snapshot);
+  response = { ...snapshot, multisig: snapshot.members[0]!.key };
+  await assert.rejects(readActivityGroup(provider, input.multisig, signal), /different/);
+  response = undefined;
+  await assert.rejects(readActivityGroup(provider, input.multisig, signal), /incomplete/);
+  await assert.rejects(readActivityGroup(provider, input.multisig, AbortSignal.abort()), { name: "AbortError" });
+  await assert.rejects(readActivityGroup(provider, "", signal), /Invalid/);
+  assert.equal(calls, 3);
 });

@@ -1,4 +1,4 @@
-import { AddressSchema, ProposalViewSchema, U64Schema, verifiedDataHash, type ProposalView } from "@opensquadron/contracts";
+import { AddressSchema, ProposalViewSchema, SquadronSnapshotSchema, U64Schema, verifiedDataHash, type ProposalView, type SquadronSnapshot } from "@opensquadron/contracts";
 import type { ProposalRangeEvidence } from "@opensquadron/squads";
 import type { DataProvider } from "./provider.ts";
 
@@ -23,6 +23,31 @@ function independent(endpoints: [string, string]) {
   } catch { return false; }
 }
 
+/** A stalled or cancellation-insensitive adapter cannot publish a late answer. */
+async function observe<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
+  signal.throwIfAborted();
+  let abort: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    const read = Promise.resolve().then(() => { signal.throwIfAborted(); return run(); });
+    return await Promise.race([read, cancelled]);
+  } finally { signal.removeEventListener("abort", abort!); }
+}
+
+/** Do not refetch useSquadron here. Its subscribers can start unrelated whole-history reads. */
+export async function readActivityGroup(provider: DataProvider, multisig: string, signal: AbortSignal): Promise<SquadronSnapshot> {
+  signal.throwIfAborted();
+  if (!AddressSchema.safeParse(multisig).success) throw new Error("Invalid squadron");
+  const value = await observe(signal, () => provider.read("useSquadron", { multisig }, { signal, activityGroup: true }));
+  signal.throwIfAborted();
+  const group = SquadronSnapshotSchema.safeParse(value);
+  if (!group.success || group.data.multisig !== multisig) throw new Error("Activity returned a different or incomplete squadron.");
+  return group.data;
+}
+
 /** Absence has to be verified too. A plain list or an unsupported provider cannot establish it. */
 export async function readActivityRange(provider: DataProvider, input: ActivityRange, signal: AbortSignal): Promise<ProposalView[]> {
   signal.throwIfAborted();
@@ -39,18 +64,10 @@ export async function readActivityRange(provider: DataProvider, input: ActivityR
   const report = (value: ProposalRangeEvidence) => {
     if (open && !signal.aborted && ++reports === 1) evidence.push(structuredClone(value));
   };
-  // A stalled or cancellation-insensitive adapter cannot publish a late answer.
-  let abort: () => void;
-  const cancelled = new Promise<never>((_, reject) => {
-    abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-  });
   try {
-    const read = Promise.resolve().then(() => {
-      signal.throwIfAborted();
-      return provider.read("useProposals", { multisig }, { signal, archiveRange: { from, to, highest, report } });
-    });
-    const rows = await Promise.race([read, cancelled]);
+    const rows = await observe(signal, () => provider.read("useProposals", { multisig }, {
+      signal, archiveRange: { from, to, highest, report },
+    }));
     signal.throwIfAborted();
     const proof = evidence[0];
     if (reports !== 1 || !proof || proof.multisig !== multisig || proof.from !== from || proof.to !== to ||
@@ -85,6 +102,5 @@ export async function readActivityRange(provider: DataProvider, input: ActivityR
   } finally {
     open = false;
     evidence.length = 0;
-    signal.removeEventListener("abort", abort!);
   }
 }

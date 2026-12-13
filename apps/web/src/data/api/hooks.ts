@@ -8,7 +8,7 @@ import type { DataProvider } from "./provider.ts";
 import type { ProposalHistoryProgress } from "@opensquadron/squads";
 import { historyPage, combineHistory, ledgerLifetime, readRoster, readDecisions, readAccountBalances, readVenueAccounts } from "./windows.ts";
 import { dataQueryOptions } from "./query.ts";
-import { readActivityRange, type ActivityRange } from "./range.ts";
+import { readActivityGroup, readActivityRange } from "./range.ts";
 
 const ProviderContext = createContext<DataProvider | null>(null);
 
@@ -93,7 +93,7 @@ export function useProposalHistory({ multisig }: DataHookParams<"useProposals">,
 }
 
 /** A click starts a single paired read outside all query caches, retries and full-history actions. */
-export function useReadActivityRange() {
+function useActivityReader<Input, Result>(read: (source: DataProvider, input: Input, signal: AbortSignal) => Promise<Result>) {
   const provider = useContext(ProviderContext);
   if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
   const source = useMemo(() => ({ provider, lifetime: new AbortController() }), [provider]);
@@ -102,9 +102,12 @@ export function useReadActivityRange() {
     if (source.lifetime.signal.aborted) source.lifetime = new AbortController();
     return () => source.lifetime.abort();
   }, [source]);
-  return useCallback((input: ActivityRange, signal: AbortSignal) =>
-    readActivityRange(source.provider, input, AbortSignal.any([signal, source.lifetime.signal])), [source]);
+  return useCallback((input: Input, signal: AbortSignal) =>
+    read(source.provider, input, AbortSignal.any([signal, source.lifetime.signal])), [read, source]);
 }
+
+export function useReadActivityGroup() { return useActivityReader(readActivityGroup); }
+export function useReadActivityRange() { return useActivityReader(readActivityRange); }
 
 /** Only Activity may reuse its full, strict display read. A changed head hides
  * the old rows immediately even if another read is still completing. */

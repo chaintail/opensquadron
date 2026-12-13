@@ -140,15 +140,22 @@ test("all contract hooks mount in React: loading, success, selection, errors, so
     assert.deepEqual(await read(), []);
     assert.deepEqual(await read(), []);
     assert.equal(await range.evaluate(() => window.web02a.calls.fixture), 2);
+    const group = () => range.evaluate(ms => window.web02a.group!(ms, new AbortController().signal)
+      .then(value => value.threshold).catch(error => error.name), FIXTURE_MULTISIG);
+    assert.equal(await group(), 2);
+    assert.equal(await range.evaluate(() => window.web02a.calls.fixture), 3);
     await mount("waiting", 3);
     const pending = read();
-    await range.waitForFunction(() => window.web02a.calls.waiting === 1);
+    const pendingGroup = group();
+    await range.waitForFunction(() => window.web02a.calls.waiting === 2);
     await mount("changed", 4);
     assert.equal(await pending, "AbortError");
-    assert.equal(await range.evaluate(() => window.web02a.aborted), 1);
+    assert.equal(await pendingGroup, "AbortError");
+    assert.equal(await range.evaluate(() => window.web02a.aborted), 2);
     assert.equal(await range.evaluate(p => window.web02a.previous!(p, new AbortController().signal)
       .catch(error => error.name), input), "AbortError");
-    assert.equal(await range.evaluate(() => window.web02a.calls.waiting), 1);
+    assert.equal(await range.evaluate(() => window.web02a.calls.waiting), 2);
+    assert.equal(await group(), 3);
     assert.deepEqual(await read(), []);
     assert.equal(await range.evaluate(() => window.web02a.versions), 3);
     await mount("failing", 5);
