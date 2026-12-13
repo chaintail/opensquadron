@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { PublicKey } from '@solana/web3.js';
 import { accounts, types } from '@sqds/multisig';
 import { ProposalViewSchema, SquadronSnapshotSchema } from '@opensquadron/contracts';
-import type { AccountInfo, ProgramAccountFilter, ReadOptions, Rpc, SquadronSnapshot, VerifiedRead } from '@opensquadron/contracts';
+import type { AccountInfo, Address, ProgramAccountFilter, ReadOptions, Rpc, SquadronSnapshot, VerifiedRead } from '@opensquadron/contracts';
 import * as read from '@opensquadron/squads';
 import type { SquadsAccountKind } from './accounts.ts';
 
@@ -116,7 +116,8 @@ function fixtureRpc(initial: AccountInfo[]) {
       calls.push({ method: 'readVerified', addresses, options });
       const found = addresses.map(a => store.get(a) ?? null);
       const receipt: VerifiedRead = {
-        accounts: found.filter((a): a is AccountInfo => a !== null).map(a => ({ address: a.address, slot: a.slot, dataHash: createHash('sha256').update(Buffer.from([1])).update(Buffer.from(a.dataB64, 'base64')).digest('hex') })),
+        accounts: found.map((a, i) => ({ address: addresses[i]!, slot: a?.slot ?? 100,
+          dataHash: createHash('sha256').update(Buffer.from([a ? 1 : 0])).update(Buffer.from(a?.dataB64 ?? '', 'base64')).digest('hex') })),
         endpoints: ['https://rpc-a.test', sameEndpoints ? 'https://rpc-a.test/' : 'https://rpc-b.test'], match: !mismatch,
       };
       if (missingReceipt) receipt.accounts = [];
@@ -351,3 +352,168 @@ for (const row of mainnet.results) {
     assert.deepEqual(await read.loadSquadron(fixtureRpc(row.accounts).rpc, row.snapshot.multisig), row.snapshot);
   });
 }
+
+function historyBank(count: number, status: (i: number) => string | null) {
+  const rows = [multisigInfo(count, Math.min(count, 2))];
+  for (let i = 1; i <= count; i++) {
+    const state = status(i);
+    if (state === null) continue;
+    const header = proposalInfo(i, state);
+    // The signed-I64 draft vector deliberately has a negative timestamp. Use a valid draft here.
+    if (state === 'draft') {
+      const p = read.decodeSquadsAccount(header, 'Proposal');
+      header.dataB64 = accounts.Proposal.fromArgs({
+        ...p, status: { __kind: 'Draft', timestamp: 1_700_000_000 },
+      }).serialize()[0].toString('base64');
+    }
+    rows.push(header, transactionInfo(i));
+  }
+  return fixtureRpc(rows);
+}
+
+test('paired history reads all retained rows through the exact inclusive bound, newest first', async () => {
+  const f = historyBank(53, i => i === 51 || i === 3 ? null : 'approved');
+  const opts = { minContextSlot: 91, commitment: 'finalized', expectedTransactionIndex: '53', maxViews: 51, maxScan: 53 } as const;
+  const result = await read.loadProposalHistory(f.rpc, multisig, opts);
+  assert.deepEqual(result.map(r => r.index), Array.from({ length: 53 }, (_, i) => 53 - i)
+    .filter(i => i !== 51 && i !== 3).map(String));
+  assert.ok(f.calls.every(c => c.method === 'readVerified' && c.options?.commitment === 'finalized'));
+  assert.deepEqual(f.calls.map(c => c.addresses.length), [1, 53, 81, 23, 1]);
+  assert.equal(f.calls[0]!.options?.minContextSlot, 91);
+  assert.ok(f.calls.slice(1).every(c => c.options?.minContextSlot === 100));
+  await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { maxViews: 50 }), read.ProposalHistoryLimitError);
+  await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { maxScan: 52 }), read.ProposalHistoryLimitError);
+  await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { expectedTransactionIndex: '52' }), /index changed/);
+  await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { minContextSlot: 101 }), /context/);
+  assert.deepEqual(await read.loadProposalHistory(historyBank(0, () => null).rpc, multisig), []);
+});
+
+test('older approvals survive 1000 newer finished rows without fetching 1000 transaction payloads', async () => {
+  const f = historyBank(1004, i => i <= 4 ? ['approved', 'draft', 'active', 'approved'][i - 1]! :
+    ['executed', 'cancelled', 'rejected'][i % 3]!);
+  const older = await read.loadProposalHistory(f.rpc, multisig, { mode: 'nonterminal', maxViews: 4 });
+  assert.deepEqual(older.map(r => [r.index, r.status]), [['4', 'approved'], ['3', 'active'], ['2', 'draft'], ['1', 'approved']]);
+  assert.equal(older.at(-1)!.stale, true);
+  assert.ok(older.at(-1)!.executableAt !== undefined);
+  assert.equal(f.calls.length, 14);
+  assert.equal(f.calls.some(c => c.addresses.includes(read.transactionPda(multisig, '5'))), false);
+  const mixed = await read.loadProposalHistory(f.rpc, multisig, { mode: { recent: 50 } });
+  assert.deepEqual(mixed.map(p => p.index), [...Array.from({ length: 50 }, (_, n) => String(1004 - n)), '4', '3', '2', '1']);
+  assert.ok(f.calls.every(c => c.method === 'readVerified' && c.addresses.length <= 100));
+});
+
+test('closed PDAs require explicit verified absence and cannot hide an older decision in a sparse scan', async () => {
+  const f = historyBank(1002, i => i === 1 ? 'approved' : null);
+  const opts = { mode: { recent: 2 } };
+  assert.deepEqual((await read.loadProposalHistory(f.rpc, multisig, opts)).map(r => r.index), ['1']);
+  for (const problem of ['hash', 'missing', 'slot', 'truncated', 'mismatch', 'same-host', 'pair']) {
+    const rpc: Rpc = { ...f.rpc, async readVerified(keys, ctx) {
+      const result = await f.rpc.readVerified(keys, ctx);
+      if (keys[0] !== multisig) {
+        if (problem === 'hash') result.read.accounts[0]!.dataHash = '0'.repeat(64);
+        if (problem === 'missing') result.read.accounts.pop();
+        if (problem === 'slot') result.read.accounts[0]!.slot--;
+        if (problem === 'truncated') result.accounts.pop();
+        if (problem === 'mismatch') result.read.match = false;
+        if (problem === 'same-host') result.read.endpoints[1] = 'https://rpc-a.test.:8080/another';
+        if (problem === 'pair') result.read.endpoints[1] = 'https://other.test';
+      }
+      return result;
+    } };
+    await assert.rejects(read.loadProposalHistory(rpc, multisig, opts), /receipt|count|Stop/);
+  }
+  assert.ok(f.calls.every(c => c.method === 'readVerified'));
+});
+
+test('exact historical detail never rounds a sparse index beyond safe integer range', async () => {
+  const index = '9007199254740993';
+  const at = (item: AccountInfo, offset: number, address: Address) => {
+    const bytes = Buffer.from(item.dataB64, 'base64');
+    bytes.writeBigUInt64LE(BigInt(index), offset);
+    return { ...item, address, dataB64: bytes.toString('base64') };
+  };
+  const f = fixtureRpc([at(multisigInfo(), 78, multisig), at(proposalInfo(1), 40, read.proposalPda(multisig, index)),
+    at(transactionInfo(1), 72, read.transactionPda(multisig, index))]);
+  await assert.rejects(read.loadProposalHistory(f.rpc, multisig), read.ProposalHistoryLimitError);
+  const result = await read.loadProposalHistory(f.rpc, multisig, { mode: { index } });
+  assert.deepEqual(result.map(r => r.index), [index]);
+  assert.deepEqual(f.calls.map(c => c.addresses.length), [1, 1, 3]);
+  for (const wanted of ['9007199254740992', '9007199254740994']) {
+    assert.deepEqual(await read.loadProposalHistory(f.rpc, multisig, { mode: { index: wanted } }), []);
+  }
+  for (const invalid of ['0', '-1', '01', '1e3', '18446744073709551616']) {
+    await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { mode: { index: invalid } }), /index|u64/);
+  }
+});
+
+test('changed quorum, transaction ceiling, header or payload rejects an entire scan', async () => {
+  for (const change of ['threshold', 'ceiling', 'votes', 'closed', 'wrong proposal', 'wrong transaction', 'missing transaction', 'interrupted']) {
+    const f = historyBank(41, () => 'approved');
+    const rpc: Rpc = { ...f.rpc, async readVerified(keys, context) {
+      if (keys[0] === multisig && keys.includes(read.proposalPda(multisig, '1'))) {
+        const base = multisigInfo(41);
+        if (change === 'threshold') f.store.set(multisig, { ...base, dataB64: accounts.Multisig.fromArgs({
+          ...read.decodeMultisig(base), threshold: 1,
+        }).serialize()[0].toString('base64') });
+        if (change === 'ceiling') f.store.set(multisig, multisigInfo(42));
+        if (change === 'votes') f.store.set(keys[1]!, proposalInfo(1, 'executed'));
+        if (change === 'closed') f.store.delete(keys[1]!);
+        if (change === 'wrong transaction') f.store.set(keys[2]!, { ...transactionInfo(2), address: keys[2]! });
+        if (change === 'missing transaction') f.store.delete(keys[2]!);
+        if (change === 'interrupted') throw new Error('Read interrupted');
+      }
+      return f.rpc.readVerified(keys, context);
+    } };
+    if (change === 'wrong proposal') f.store.set(read.proposalPda(multisig, '1'), { ...proposalInfo(2), address: read.proposalPda(multisig, '1') });
+    await assert.rejects(read.loadProposalHistory(rpc, multisig), /changed|interrupted|PDA|index mismatch|missing/, change);
+  }
+});
+
+test('a ceiling move invalidates an empty pending list even without payload reads', async () => {
+  const f = historyBank(6, () => 'executed');
+  const rpc: Rpc = { ...f.rpc, async readVerified(keys, context) {
+    if (keys[0] !== multisig) f.store.set(multisig, multisigInfo(7));
+    return f.rpc.readVerified(keys, context);
+  } };
+  await assert.rejects(read.loadProposalHistory(rpc, multisig, { mode: 'nonterminal' }), /changed/);
+});
+
+test('browser-sized concurrent reads preserve order and stay bounded', async () => {
+  const f = historyBank(34, i => i === 33 ? null : i <= 29 ? 'active' : 'executed');
+  let active = 0;
+  let peak = 0;
+  const rpc: Rpc = { ...f.rpc, async readVerified(keys, context) {
+    peak = Math.max(peak, ++active);
+    try {
+      await new Promise(resolve => setTimeout(resolve, keys.includes(read.proposalPda(multisig, '34')) ? 4 : 0));
+      return await f.rpc.readVerified(keys, context);
+    } finally { active--; }
+  } };
+  const result = await read.loadProposalHistory(rpc, multisig, { mode: { recent: 2 }, maxAccountsPerRead: 10, concurrency: 3 });
+  assert.deepEqual(result.map(row => row.index), ['34', '32', ...Array.from({ length: 29 }, (_, i) => String(29 - i))]);
+  assert.equal(peak, 3);
+  assert.equal(active, 0);
+  assert.ok(f.calls.every(c => c.addresses.length <= 10));
+  for (const option of [{ maxAccountsPerRead: 2 }, { concurrency: 4 }, { maxScan: 10001 }, { maxViews: 0 }, { mode: { recent: 51 } }]) {
+    await assert.rejects(read.loadProposalHistory(rpc, multisig, option), /bounds/);
+  }
+});
+
+test('cancellation interrupts even a stalled adapter and never schedules a later page', async () => {
+  const f = historyBank(11, () => null);
+  const controller = new AbortController();
+  controller.abort(new Error('Before start'));
+  await assert.rejects(read.loadProposalHistory(f.rpc, multisig, { signal: controller.signal }), /Before start/);
+  assert.equal(f.calls.length, 0);
+  const later = new AbortController();
+  let observed: AbortSignal | undefined;
+  const rpc: Rpc = { ...f.rpc, async readVerified(keys, context) {
+    if (keys[0] === multisig) return f.rpc.readVerified(keys, context);
+    observed = (context as ReadOptions & { signal: AbortSignal }).signal;
+    setImmediate(() => later.abort(new Error('History timeout')));
+    return new Promise(() => {});
+  } };
+  await assert.rejects(read.loadProposalHistory(rpc, multisig, { signal: later.signal, maxAccountsPerRead: 10 }), /History timeout/);
+  assert.equal(observed?.aborted, true);
+  assert.equal(f.calls.length, 1);
+});

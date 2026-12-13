@@ -1,5 +1,46 @@
 # Squads reads
 
+## Choosing a proposal reader
+
+Use `loadProposals` for a bounded recent page. Use `loadProposalHistory` for totals or decisions
+that must survive a truncated or disabled program-account listing.
+
+```ts
+const decisions = await loadProposalHistory(rpc, multisig, {
+  mode: 'nonterminal',
+  minContextSlot: snapshot.slot,
+  expectedTransactionIndex: snapshot.transactionIndex,
+  signal,
+  maxAccountsPerRead: 10,
+  concurrency: 3,
+});
+const detail = await loadProposalHistory(rpc, multisig, { mode: { index: '9007199254740993' } });
+```
+
+All modes return verified views in descending index order. The default `'complete'` mode returns
+every retained proposal. `'nonterminal'` skips executed, cancelled and rejected proposals.
+`{ recent: n }` also includes the newest `n` retained proposals (1–50), skipping closed holes.
+Callers still apply their specific rules to drafts, stale votes and approved configuration changes.
+`{ index }` looks up exactly one positive decimal u64 and returns an empty list for a verified
+absence or a future index. It works beyond the scan ceiling.
+
+Summary modes check every proposal address from the verified transaction index down to 1 using
+`readVerified`. Every result needs two distinct RPC hosts, a stable pair and an address, slot and
+tagged hash receipt for every key, including absence. Selected payloads use the existing Squads
+proposal and transaction decoders. The selected headers must match the earlier reads. Multisig
+bytes must match the initial observation in each payload group and at the end of the walk.
+The initial slot bounds the headers. The latest header slot bounds the selected payloads.
+These are observations across slots. Refresh before acting and perform independent signing checks.
+
+The default inclusive bounds are `maxScan: 10000` possible indexes and `maxViews: 5000` selected
+views. Both accept integers from 1 to 10000. Exceeding either throws `ProposalHistoryLimitError`.
+Each verified read requests at most `maxAccountsPerRead` keys (3–100, default 100), with at most
+40 transactions per group. `concurrency` allows 1–3 paired calls in flight (default 1).
+Use the caller's `AbortSignal` to bound elapsed time. Never substitute a short page, a prior
+snapshot or an empty list for a failed, interrupted or inconsistent history read.
+
+## Squadron and recent page reads
+
 SQ-01 implements the read side of `@opensquadron/squads` against the frozen contracts and `@sqds/multisig` 2.1.4. Import public functions from `@opensquadron/squads`.
 
 ```ts
