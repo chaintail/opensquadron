@@ -15,6 +15,7 @@ import { confirmPendingSquadron, pendingSquadronOf } from "../squadrons/book.ts"
 import { useBook } from "../squadrons/useBook.ts";
 import { classifyOverviewReads, comparisonInputs, exposurePrice, hero, links, metrics, needs, positionRows, sources, vaultRows } from "./model.ts";
 import { ErrorRow, Hero, HeroSkeleton, Metrics, NeedsYou, Positions, useNow, VaultSheet } from "./parts.tsx";
+import { Resume } from "./Resume.tsx";
 
 /** Update relative ages every minute and the queue exactly when an approved proposal unlocks. */
 function useQueueTime(proposals: readonly ProposalView[] | undefined) {
@@ -154,6 +155,7 @@ function Home({ multisig }: { multisig: string }) {
               fetching={overview.isFetching}
             />
           ) : null}
+          <Resume multisig={multisig} />
           {metricModel && ov && summary ? (
             <Metrics
               model={metricModel}

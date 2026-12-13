@@ -136,7 +136,14 @@ const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000,
 
 declare global {
   interface Window {
-    __s05: { release(): void; failNow(): Promise<void>; recover(): void; client: QueryClient; swapRegistered: boolean };
+    __s05: {
+      release(): void;
+      failNow(): Promise<void>;
+      recover(): void;
+      client: QueryClient;
+      swapRegistered: boolean;
+      changeAccount?(address: string | null, beforeAdapter?: boolean): void;
+    };
   }
 }
 window.__s05 = {
@@ -163,6 +170,11 @@ function registerWallet(address: string): void {
   const listeners: ((e: unknown) => void)[] = [];
   let accounts: unknown[] = [];
   const account = { address, publicKey, chains, features: ["solana:signTransaction"], label: WALLET_NAME };
+  window.__s05.changeAccount = (next, beforeAdapter) => {
+    const changed = next ? [{ ...account, address: next, publicKey: decodeBase58(next) }] : [];
+    if (!beforeAdapter) accounts = changed;
+    for (const listener of [...listeners]) listener({ accounts: changed });
+  };
   const icon = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIvPg==";
   const w = {
     version: "1.0.0",
@@ -221,20 +233,22 @@ history.replaceState(null, "", `/s/${data.snapshot.multisig}${location.search}`)
 
 const root = document.getElementById("root");
 if (!root) throw new Error("harness.html has no #root");
+// Match App's provider order. StrictMode replays the feature effects while the
+// wallet adapter retains its account-change subscription.
 createRoot(root).render(
-  <StrictMode>
-    <SettingsProvider>
-      <QueryClientProvider client={client}>
-        <DataProviderRoot provider={controlled(createFixtureProvider(data))}>
-          <IdentityProvider>
-            <MemberSessionProvider>
+  <SettingsProvider>
+    <IdentityProvider>
+      <StrictMode>
+        <MemberSessionProvider>
+          <QueryClientProvider client={client}>
+            <DataProviderRoot provider={controlled(createFixtureProvider(data))}>
               <RouterProvider routes={routes}>
                 <Shell />
               </RouterProvider>
-            </MemberSessionProvider>
-          </IdentityProvider>
-        </DataProviderRoot>
-      </QueryClientProvider>
-    </SettingsProvider>
-  </StrictMode>,
+            </DataProviderRoot>
+          </QueryClientProvider>
+        </MemberSessionProvider>
+      </StrictMode>
+    </IdentityProvider>
+  </SettingsProvider>,
 );
