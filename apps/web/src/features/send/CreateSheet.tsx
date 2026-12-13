@@ -15,7 +15,7 @@ import { describe } from "@opensquadron/decode";
 import { Sheet, Tag, shortKey, NBSP } from "@opensquadron/ui-web";
 import type { SimulationCheck } from "@opensquadron/contracts";
 import { navigate, readErrorLine, useSettings } from "../../app/index.ts";
-import { sameConnection, verifySigningNetwork } from "../../app/cluster.ts";
+import { sameConnection, SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import { sum } from "@opensquadron/risk";
 import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
@@ -98,6 +98,13 @@ export function CreateSheet(props: {
       sendAbort.current = abort;
       setPhase({ at: "sending", value: entry.value });
       try {
+        if (resumeOnly) {
+          await verifySigningNetwork(connection.current);
+          if (mine !== run.current || abort.signal.aborted) return;
+          if (!sameConnection(connection.current, latestSettings.current)) {
+            throw new SigningNetworkError("session", connection.current.network);
+          }
+        }
         const outcome = await broadcastPreparedTransfer({
           rpc,
           broadcast,
@@ -130,9 +137,11 @@ export function CreateSheet(props: {
           : outcome.state === "notSent" && outcome.message !== "" ? outcome.message
           : ADDED.notSent;
         setPhase({ at: "failed", value: entry.value, message, pending: null });
-      } catch {
+      } catch (error) {
         if (run.current !== mine || abort.signal.aborted) return;
-        setPhase({ at: "failed", value: entry.value, message: "Check this signature again when connected.", pending: entry });
+        const message = error instanceof SigningNetworkError
+          ? error.message : "Check this signature again when connected.";
+        setPhase({ at: "failed", value: entry.value, message, pending: entry });
       }
     },
     [rpc, broadcast, routeMultisig, queries, receiptKey],

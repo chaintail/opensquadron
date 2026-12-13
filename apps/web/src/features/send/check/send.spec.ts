@@ -41,6 +41,22 @@ async function open(page: Page, o: { case?: string; wallet?: boolean; query?: st
   }
 }
 
+async function oneWrongProvider(page: Page) {
+  await page.evaluate(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = async (url, init) => {
+      if (String(url) === "https://test-vault-b.invalid" && init?.method === "POST") {
+        const request = JSON.parse(String(init.body));
+        if (request.method === "getGenesisHash") {
+          window.fetch = fetch;
+          return Response.json({ jsonrpc: "2.0", id: request.id, result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" });
+        }
+      }
+      return fetch(url, init);
+    };
+  });
+}
+
 async function fillForm(page: Page, amount: string, recipient = RECIPIENT) {
   await page.getByTestId("s07-amount").fill(amount);
   await page.getByTestId("s07-recipient").fill(recipient);
@@ -889,6 +905,10 @@ test.describe("review and recovery", () => {
     await hold(page, "s07-hold");
     await expect(page.getByTestId("s07-sign-failed")).toContainText("Confirmation pending");
     await page.mouse.up();
+    await oneWrongProvider(page);
+    await page.getByTestId("s07-sign-retry").click();
+    await expect(page.getByTestId("s07-sign-failed")).toContainText("different network", { timeout: 5_000 });
+    expect(await counts(page)).toEqual({ requests: 1, submitted: 1 });
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("s07-resume")).toBeVisible();
     await expect(page.getByTestId("s07-amount")).toBeDisabled();
@@ -921,6 +941,13 @@ test("reloading a tab with a pending transfer restores only a status check", asy
     await expect(sibling.getByTestId("s07-recovery")).toContainText("proposal #1");
     await expect(sibling.getByTestId("s07-amount")).toBeDisabled();
     await expect(sibling.locator('[data-testid="s07-create"]:enabled')).toHaveCount(0);
+    // Keep the saved network, but have one configured provider return another genesis.
+    await oneWrongProvider(sibling);
+    const recovery = sibling.getByTestId("s07-recovery");
+    await recovery.getByRole("button", { name: "Check status" }).click();
+    await expect(recovery).toContainText("different network", { timeout: 5_000 });
+    await expect(sibling.getByTestId("s07-amount")).toBeDisabled();
+    expect(await counts(sibling)).toEqual({ requests: 0, submitted: 0 });
   } finally { await sibling.close(); }
   await page.goto(PAGE);
   await expect(page.getByTestId("s07-recovery")).toContainText("proposal #1");
