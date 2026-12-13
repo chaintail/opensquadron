@@ -151,6 +151,9 @@ export function renderWording(key: WordingKey, vars: Vars, table: WordingTable):
   const entry: WordingEntry = table[key];
   const title = fill(entry.title, vars);
   if (title === undefined) throw new Error(`wording title for ${key} names a field with no value`);
+  if (key === "config" && vars.before === "") {
+    return { key, title, lines: vars.after ? vars.after.split("\n") : [] };
+  }
   const lines: string[] = [];
   for (const template of entry.lines) {
     const line = fill(template, vars);

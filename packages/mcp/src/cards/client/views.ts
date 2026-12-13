@@ -242,13 +242,14 @@ export const FLAG_TITLES: Record<RiskCode, string> = {
 };
 
 
-function flagsBlock(flags: readonly RiskFlag[]): VNode | null {
+function flagsBlock(flags: readonly RiskFlag[], recorded = false): VNode | null {
   if (flags.length === 0) return null;
   return h(
     "ul",
     { class: "flags", "data-testid": "c2-flags" },
     ...flags.map((f) =>
-      h("li", { class: `flag flag-${f.severity === "danger" ? "stop" : "review"}`, "data-testid": `c2-flag-${f.code}` }, verdictGlyph(f.severity === "danger" ? "stop" : "review"), h("span", { class: "type-label" }, FLAG_TITLES[f.code] ?? f.code)),
+      h("li", { class: `flag flag-${f.severity === "danger" ? "stop" : "review"}`, "data-testid": `c2-flag-${f.code}` }, verdictGlyph(f.severity === "danger" ? "stop" : "review"),
+        h("span", { class: "type-label" }, recorded && f.code === "AGENT_CONFIG_PROPOSAL" ? "Proposer role unknown" : FLAG_TITLES[f.code] ?? f.code)),
     ),
   );
 }
@@ -427,13 +428,41 @@ function formationView(d: ProposalCard, env: CardEnv): VNode {
   );
 }
 
+/** Keep all recorded terms in order, including full addresses. An older
+ * before/after projection cannot supply a historical baseline. */
+function settingsRecord(d: ProposalCard, wording: WordingTable): VNode {
+  const terms = d.actions.flatMap((a, i) => {
+    const description = describeAction(a, wording);
+    const lines = a.kind === "config" && a.before === "" ? description.lines : [];
+    return [
+      ...(d.actions.length > 1 ? [`${i + 1}. ${description.title}`] : []),
+      ...(lines.length ? lines : ["Original details unavailable"]),
+    ];
+  });
+  if (!terms.length) terms.push("Original details unavailable");
+  return h("div", { class: "payments", "data-testid": "c2-actions" },
+    ...terms.map(line => h("div", { class: "type-body" }, shortenKeys(line))),
+    h("details", { class: "payment", "data-testid": "c2-original" },
+      h("summary", { class: "type-caption" }, "Proposer and full details"),
+      h("div", { class: "payment-keys type-mono-small" },
+        h("div", null, "Proposer " + d.creator),
+        ...terms.map(line => h("div", null, line)))));
+}
+
 export function proposalView(d: ProposalCard, env: CardEnv): VNode {
   const verdict = d.verdict;
   const payments = paymentSummary(d.actions);
   const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
-  const title = actionTitle(d.actions, env.wording, payments);
+  const title = actionTitle(d.actions, env.wording, payments) || kindWord(d);
   const edge = stripEdge(d);
   const finished = d.status === "executed" || d.status === "rejected" || d.status === "cancelled";
+  // Cards have no stale bit. The decoder's empty baseline and the service's
+  // explicit finding both mark a settings record that cannot execute.
+  const recorded = d.proposalKind === "config" && (finished ||
+    d.actions.some(a => a.kind === "config" && a.before === "") ||
+    d.findings.some(f => f.check === "proposal.stale" && f.inputs.obsoleteConfig === "true"));
+  const findings = recorded ? d.findings.map(f => f.check === "agent.configProposal" && f.verdict !== "pass"
+    ? { ...f, inputs: { ...f.inputs, creatorKind: "unknown" } } : f) : d.findings;
   const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
   const flagged = d.flags.filter((f) => f.severity !== "info");
   return h(
@@ -448,27 +477,29 @@ export function proposalView(d: ProposalCard, env: CardEnv): VNode {
         { class: "strip-head" },
         h("span", { class: "idx type-mono", "data-testid": "c2-index" }, `#${d.index}`),
         h("span", { class: "kind type-placard" }, kindWord(d)),
-        d.byAgent ? h("span", { class: "tag tag-machine type-tag" }, glyph("dartO", true), h("span", null, "Agent")) : null,
+        d.byAgent && !recorded ? h("span", { class: "tag tag-machine type-tag" }, glyph("dartO", true), h("span", null, "Agent")) : null,
       ),
       h("h1", { class: "title type-heading", "data-testid": "c2-title" }, keepUnits(title)),
-      h("div", { class: "vrow", "data-testid": "c2-verdict" }, chip(verdict), d.findings.length > 0 ? h("span", { class: `vnum type-figure vnum-${verdict}` }, keepUnits(verdictNumber(d.findings))) : null),
+      h("div", { class: "vrow", "data-testid": "c2-verdict" }, chip(verdict), findings.length > 0 ? h("span", { class: `vnum type-figure vnum-${verdict}` }, keepUnits(verdictNumber(findings))) : null),
       h(
         "div",
         { class: "cols" },
         h("div", { class: "col col-a" }, section(null,
-          payments ? paymentBlock(d.actions, payments, env.wording, "c2-actions")
-            : linesBlock(actionLines(d.actions, env.wording), "c2-actions"), flagsBlock(flagged))),
-        h("div", { class: "col col-b" }, section(null, findingsBlock(d.findings, "c2-findings", (f) => `c2-finding-${f.check}`))),
+          recorded ? settingsRecord(d, env.wording) : payments ? paymentBlock(d.actions, payments, env.wording, "c2-actions")
+            : linesBlock(actionLines(d.actions, env.wording), "c2-actions"), flagsBlock(flagged, recorded))),
+        h("div", { class: "col col-b" }, section(null, findingsBlock(findings, "c2-findings", (f) => `c2-finding-${f.check}`))),
       ),
       h(
         "div",
         { class: "approvals", "data-testid": "c2-approvals" },
-        formationView(d, env),
-        h("span", { class: "appr-count type-mono-small" }, d.approvals.rejected > 0 && d.status === "rejected" ? `${d.approvals.rejected} rejected` : `${d.approvals.approved} of ${d.approvals.threshold}`),
-        h("span", { class: "status type-label", "data-testid": "c2-status" }, statusWord(d, env)),
+        recorded ? null : formationView(d, env),
+        h("span", { class: "appr-count type-mono-small" }, recorded ? `${d.approvals.approved} approved, ${d.approvals.rejected} rejected` :
+          d.approvals.rejected > 0 && d.status === "rejected" ? `${d.approvals.rejected} rejected` : `${d.approvals.approved} of ${d.approvals.threshold}`),
+        h("span", { class: "status type-label", "data-testid": "c2-status" }, recorded && !finished
+          ? d.status === "approved" ? "Approved, now obsolete" : "Obsolete" : statusWord(d, env)),
       ),
     ),
-    foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c2-attribution") : null, link("c2-open", finished ? "Open in OpenSquadron" : "Open in OpenSquadron to sign", d.link)),
+    foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c2-attribution") : null, link("c2-open", finished || recorded ? "Open in OpenSquadron" : "Open in OpenSquadron to sign", d.link)),
   );
 }
 

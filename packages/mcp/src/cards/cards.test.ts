@@ -200,6 +200,8 @@ test("the wording port gives the lines the apps show, for every action kind", ()
     { kind: "perp.account", venue: "phoenix", op: "create", account: k },
     { kind: "perp.account", venue: "phoenix", op: "close", account: k },
     ...(["addMember", "removeMember", "changeThreshold", "setTimeLock", "setRentCollector", "addSpendingLimit", "removeSpendingLimit"] as const).map((op) => ({ kind: "config" as const, op, before: "2", after: "3" })),
+    { kind: "config", op: "addSpendingLimit", before: "", after: "1 SOL per day (24 hours) from vault 0\nSpenders · " + k },
+    { kind: "config", op: "removeSpendingLimit", before: "", after: k },
     { kind: "token.authority", op: "approve", account: k, to: k },
     { kind: "token.authority", op: "setAuthority", account: k },
     { kind: "token.authority", op: "closeAccount", account: k, to: k },
@@ -268,6 +270,8 @@ test("check rows carry the deciding number in the words of the intelligence scre
   assert.equal(f("data.stale", "pass", { maxAgeMs: "60000" }).number, `All under${NBSP}60${NBSP}s`);
   assert.equal(f("simulation.verdict", "stop", {}, "Simulation contradicts the decoded actions").number, "Contradicted");
   assert.equal(f("endpoint.mismatch", "stop", {}).number, "Disagree");
+  assert.equal(f("agent.configProposal", "review", { creatorKind: "unknown" }).title, "Proposer role unknown");
+  assert.equal(f("agent.configProposal", "stop", { creatorKind: "agent" }).number, "Agent wants a settings change");
   assert.equal(f("something.new", "review", {}, "Own title").title, "Own title");
   assert.equal(f("something.new", "review", {}).number, undefined);
 });
@@ -367,6 +371,57 @@ test("C2: states", () => {
   assert.equal(text(view("c2-rejected"), "c2-status"), "Rejected");
   assert.equal(text(view("c2-rejected"), "c2-approvals"), "2 rejectedRejected");
   assert.equal(view("c2-rejected").attrs["data-edge"], "off");
+});
+
+test("C2: recorded changes preserve original terms and votes without a current role, threshold or execution time", () => {
+  const card = structuredClone(state<ProposalCard>("c2-agent"));
+  const grant = "0.025000001 SOL per week (7 days) from vault 0\nSpenders · " + card.creator +
+    "\nRecipients · " + card.multisig + "\nLimit account · " + card.creator + "\nCreation key · " + card.multisig;
+  card.proposalKind = "config";
+  card.approvals = { approved: 2, rejected: 1, threshold: 6 };
+  card.actions = [
+    { kind: "config", op: "addSpendingLimit", before: "", after: grant },
+    { kind: "config", op: "removeSpendingLimit", before: "", after: card.multisig },
+  ];
+  card.findings = [{ check: "agent.configProposal", verdict: "review", title: "Agent", inputs: { creatorKind: "unknown" }, sources: [] }];
+  card.verdict = "review";
+  card.executableAt = STATE_NOW + 90_000;
+  for (const status of ["executed", "cancelled", "rejected", "approved", "active"] as const) {
+    card.status = status;
+    const n = cardView(card, env);
+    const full = text(n, "c2-original");
+    assert.ok(full.includes("Proposer " + card.creator));
+    assert.ok(full.indexOf("1. Add a spending limit") < full.indexOf("2. Remove a spending limit"));
+    for (const line of grant.split("\n")) assert.ok(full.includes(line));
+    assert.ok(full.endsWith(card.multisig));
+    assert.equal(text(n, "c2-open"), "Open in OpenSquadron");
+    assert.ok(text(n, "c2-approvals").includes("2 approved, 1 rejected"));
+    assert.equal(text(n, "c2-finding-agent.configProposal"), "Proposer role unknown");
+    assert.equal(text(n, "c2-status"), { approved: "Approved, now obsolete", active: "Obsolete", executed: "Executed", rejected: "Rejected", cancelled: "Cancelled" }[status]);
+    assert.doesNotMatch(textOf(n), /Now:|After:|Agent|Voting|Unlocks|of 6|to sign|more$/);
+    assert.equal(findAll(n, x => x.attrs.class?.includes("formation") === true).length, 0);
+    assert.equal(findAll(n, x => x.attrs.class?.includes("tag-machine") === true).length, 0);
+  }
+  // Legacy host data cannot make a projected failure into a historical fact.
+  card.status = "approved";
+  card.actions = [{ kind: "config", op: "removeSpendingLimit", before: "0 spending limits", after: "This would fail." }];
+  card.findings = [
+    { check: "proposal.stale", verdict: "review", title: "Obsolete", inputs: { obsoleteConfig: "true" }, sources: [] },
+    { check: "agent.configProposal", verdict: "stop", title: "Agent", inputs: { creatorKind: "agent" }, sources: [] },
+  ];
+  card.flags = [{ code: "AGENT_CONFIG_PROPOSAL", severity: "danger", enforcement: "advisory", evidence: {} }];
+  card.verdict = "stop";
+  const obsolete = cardView(card, env);
+  assert.match(text(obsolete, "c2-actions"), /Original details unavailable/);
+  assert.doesNotMatch(textOf(obsolete), /Agent|would fail|0 spending limits|to sign/);
+  assert.ok(byTestId(obsolete, "c2-flag-AGENT_CONFIG_PROPOSAL")?.attrs.class?.includes("flag-stop"));
+  assert.match(text(obsolete, "c2-verdict"), /^Stop/);
+  card.findings.shift();
+  const current = cardView(card, env);
+  assert.match(text(current, "c2-actions"), /This would fail/);
+  assert.match(text(current, "c2-approvals"), /2 of 6Unlocks/);
+  assert.match(text(current, "c2-verdict"), /Agent wants a settings change/);
+  assert.match(text(current, "c2-flag-AGENT_CONFIG_PROPOSAL"), /Agent proposes/);
 });
 
 test("C2: nine lines fold after six; at most three non-pass findings, worst first", () => {
