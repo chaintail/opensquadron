@@ -1,11 +1,52 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { actionUrl, addressGroups, holdings, matchingBalances, validVaults, isOld, resolveSelection, splitUnit, vaultOptions, venueRows } from "./model.ts";
+import { actionUrl, addressGroups, holdingPrices, holdings, matchingBalances, validVaults, isOld, resolveSelection, splitUnit, vaultOptions, venueRows } from "./model.ts";
 
 const data = createFixtureData();
 const balances = data.overview.balances;
 const vaults = vaultOptions(data.snapshot);
+
+test("comparisons follow held mints and observations in the selected vault, excluding venue balances and zeroes", () => {
+  const local = structuredClone(balances);
+  const reserve = local.find(b => b.holder === "vault" && b.vaultIndex === 1)!;
+  reserve.price = { ...reserve.price!, source: "cmc", value: "0.96" };
+  reserve.liquidityAdjustedUsd = "0";
+  local.push({ ...local[0]!, vaultIndex: 1, owner: reserve.owner, amount: "0" });
+  for (const b of local) if (b.holder !== "vault") b.price = { ...b.price!, source: "coingecko" };
+  const forVault = (selection: 0 | 1 | "all") => holdingPrices(holdings(local, selection).rows, local, selection);
+  const mint = reserve.asset.mint;
+  assert.deepEqual(forVault(1).mints, [mint]);
+  assert.equal(forVault(1).prices[mint]?.value, "0.96");
+  assert.deepEqual(forVault(0).observed[mint]?.map(q => q.source), ["pyth"]);
+  assert.deepEqual(forVault("all").observed[mint]?.map(q => q.source), ["pyth", "cmc"]);
+  assert.deepEqual([...forVault("all").lessLiquid], [mint]);
+  assert.equal(forVault(0).lessLiquid.size, 0);
+  assert.deepEqual(holdingPrices([], local, 0).mints, []);
+});
+
+test("a partially priced aggregate has no direct reference and a fallback cannot enter the total", () => {
+  const local = structuredClone(balances);
+  const reserve = local.find(b => b.holder === "vault" && b.vaultIndex === 1)!;
+  delete reserve.valueUsd;
+  delete reserve.price;
+  const h = holdings(local, "all");
+  const input = holdingPrices(h.rows, local, "all");
+  assert.equal(input.prices[reserve.asset.mint], undefined);
+  assert.equal(input.observed[reserve.asset.mint]?.length, 1);
+  assert.equal(h.unpriced, 1);
+  assert.equal(h.total, "967.4");
+});
+
+test("a pinned mint with incorrect precision is excluded, an unlisted token is compared only by mint", () => {
+  const unknown = "9xQeWvG816bUx9EPjHmaT23yvVM2ZWbrrpZb9PusVFin";
+  const b = balances.find(b => b.holder === "vault" && b.asset.symbol === "USDC")!;
+  const local = [{ ...b, asset: { ...b.asset, decimals: 8 } }, { ...b, asset: { ...b.asset, mint: unknown } }];
+  const view = holdingPrices(holdings(local, 0).rows, local, 0);
+  assert.deepEqual(view.assets, [{ mint: unknown, decimals: 6 }]);
+  assert.equal(view.excluded, 1);
+  assert.equal(view.observed[b.asset.mint], undefined);
+});
 
 test("vault options carry the squadron's names and fall back to Vault n", () => {
   assert.deepEqual(vaults.map((v) => v.label), ["Operations", "Reserve"]);

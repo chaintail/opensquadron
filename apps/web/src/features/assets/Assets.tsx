@@ -7,6 +7,7 @@ import { useBalances, usePositions, useSquadron } from "../../data/api/index.ts"
 import { Qr } from "./Qr.tsx";
 import { AssetRowView, STAND_IN_ASSET, STAND_IN_VENUE, TotalRow, VenueRowView } from "./Rows.tsx";
 import { HoldingSheet, TransferLinks } from "./Holding.tsx";
+import { HoldingsHead } from "./Prices.tsx";
 import { AddressActions, AddressText, ReceiveSheet } from "./Receive.tsx";
 import { Segmented } from "./Segmented.tsx";
 import { holdings, isOld, matchingBalances, resolveSelection, validVaults, vaultOptions, venueRows } from "./model.ts";
@@ -289,7 +290,13 @@ export function Assets() {
                 </EmptyState>
               </div>
             ) : (
-              <Group title="Holdings" count={held.rows.length} id="s06-in-vaults-head">
+              <section className="s06-group" aria-labelledby="s06-in-vaults-head">
+                {refetchFailed || !balances.data || selection === null ? (
+                  <SectionHead variant="list" title="Last known holdings" count={held.rows.length} id="s06-in-vaults-head" />
+                ) : (
+                  <HoldingsHead key={scope} rows={held.rows} balances={balances.data} selection={selection}
+                    multisig={multisig} context={contextLabel} now={now} refresh={() => { void balances.refetch(); }} />
+                )}
                 <div className="os-card s06-surface s06-surface--assets">
                   <AssetColHead />
                   <ul className="s06-list" data-testid="s06-in-vaults">
@@ -299,7 +306,7 @@ export function Assets() {
                     <TotalRow label={held.unpriced ? "Priced assets" : "Total"} text={held.totalText} testId="s06-in-vaults-total" />
                   </ul>
                 </div>
-              </Group>
+              </section>
             )}
             {positionsFailure.failed ? (
               <Group title="Venue accounts" id="s06-at-venues-head">

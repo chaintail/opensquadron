@@ -15,6 +15,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../../../app/shell.css";
 import { App } from "../../../app/App.tsx";
+import { PriceSource } from "../../../data/market/PriceSource.tsx";
 import { createFixtureData, createFixtureProvider, FIXTURE_MULTISIG } from "../../../data/fixture/index.ts";
 import type { DataProvider } from "../../../data/api/index.ts";
 import type { FixtureData } from "../../../data/fixture/index.ts";
@@ -43,6 +44,21 @@ function bend(data: FixtureData, name: string): FixtureData {
   const balances = data.overview.balances;
   const vault0 = data.snapshot.vaults[0]?.address;
   switch (name) {
+    case "venue-only":
+      data.overview.balances = balances.filter(b => b.holder !== "vault");
+      break;
+    case "liquidity":
+      for (const b of balances) if (b.asset.mint === "SOL") b.liquidityAdjustedUsd = "0";
+      break;
+    case "precision":
+      for (const b of balances) if (b.holder === "vault" && b.asset.symbol === "USDC") b.asset.decimals = 5;
+      break;
+    case "local-gap":
+      for (const b of balances) if (b.holder === "vault" && b.vaultIndex === 1 && b.price) {
+        b.price = { ...b.price, source: "cmc", value: "0.96" };
+        b.valueUsd = "2880";
+      }
+      break;
     case "venue-unknown":
     case "venue-fees":
       data.overview.balances = balances.filter(b => b.holder === "vault");
@@ -184,6 +200,8 @@ const root = document.getElementById("root");
 if (!root) throw new Error("harness.html has no #root element");
 createRoot(root).render(
   <StrictMode>
-    <App dataProvider={provider} />
+    <PriceSource server={params.has("compare") ? location.origin : ""}>
+      <App dataProvider={provider} />
+    </PriceSource>
   </StrictMode>,
 );

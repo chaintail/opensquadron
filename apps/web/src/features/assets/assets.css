@@ -194,6 +194,44 @@
   margin-top: var(--spacing-2);
   min-width: 0;
 }
+.s06-group .os-sh {
+  flex-wrap: wrap;
+  row-gap: var(--spacing-1);
+}
+.s06-group .os-sh__act { max-width: 100%; }
+.s06-prices {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-1);
+  min-height: var(--layout-touch-target-ios);
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-you-base);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.s06-prices[data-warning] { color: var(--color-verdict-review); }
+.s06-prices .os-glyph, .s06-price-body .price-link .os-glyph {
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+  flex: none;
+}
+.s06-prices:hover { text-decoration: underline; }
+.s06-prices:focus-visible {
+  outline: var(--stroke-focus) solid var(--color-focus);
+  border-radius: var(--radius-sm);
+}
+.s06-price-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--spacing-3);
+  overflow-wrap: anywhere;
+}
+.s06-price-body > p { margin: 0; }
+.s06-price-body .price-link { gap: var(--spacing-1); }
 .s06-surface {
   padding: 0 var(--layout-card-padding);
   overflow: hidden;
