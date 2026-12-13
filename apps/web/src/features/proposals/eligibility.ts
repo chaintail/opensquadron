@@ -40,7 +40,7 @@ export function hasVoted(p: ProposalView, key: string): boolean {
 
 export function executionBlock(p: ProposalView, snapshot: SquadronSnapshot): string | undefined {
   if (!p.read.match) return "Endpoints disagree";
-  if (p.kind === "batch") return "Read-only batch";
+  if (p.kind === "batch") return "Batch execution unavailable here";
   if (p.stale && p.kind === "config") return "Stale settings change";
   if (hasUnknownInstruction(p)) return "Unknown instruction";
   if (unlockTime(p, snapshot) === undefined) return "Unlock time unverified";

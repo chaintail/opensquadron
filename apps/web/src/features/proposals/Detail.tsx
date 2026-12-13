@@ -26,6 +26,7 @@ import { unlockTime } from "./timing.ts";
 import { paymentReview } from "./payments.ts";
 import { keepNames, proposalTitle, UnlockChip } from "./Strip.tsx";
 import { ActionLines, Flags, RawIx } from "./ActionFacts.tsx";
+import { BatchVote } from "./BatchVote.tsx";
 import { BatchWalkthrough } from "./BatchWalkthrough.tsx";
 import { W } from "./words.ts";
 
@@ -346,7 +347,9 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
         <Timing p={p} snapshot={snapshot} viewer={viewer} now={now} />
       </>}
       {isFinished(p) && !batch ? null : <Flags p={p} />}
-      {batch ? !failed && <BatchWalkthrough proposal={p} refreshing={prop.isFetching || squad.isFetching} onRefresh={retry} /> : <>
+      {batch ? !failed && <BatchWalkthrough proposal={p} refreshing={prop.isFetching || squad.isFetching} onRefresh={retry}
+        vote={<BatchVote p={p} snapshot={snapshot} viewer={viewer}
+          expired={previous || squad.isStale || prop.isPaused || squad.isPaused} />} /> : <>
         <Changes p={p} snapshot={snapshot} mark={mark} />
         <DetailPanels order={DETAIL_PANEL_ORDER} input={{ proposal: p }} />
         <Instructions p={p} />

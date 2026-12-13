@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ProposalView } from "@opensquadron/contracts";
 import { Button, KeyText } from "@opensquadron/ui-web";
 import { ReadErrorText } from "../../app/index.ts";
@@ -6,11 +6,13 @@ import { BATCH_WINDOW, useBatchReview } from "../../data/api/index.ts";
 import type { BatchItem, BatchReview } from "../../data/api/index.ts";
 import { ActionLines, Flags, RawIx } from "./ActionFacts.tsx";
 import { batchFailure, batchIdentity, consistentProgress, firstInGroup, itemNumber, outstanding } from "./batch.ts";
+import { missingBatchItem } from "./batchBallot.ts";
 import { proposalDescription, rawInstructions } from "./model.ts";
 import "./batch.css";
 
 interface Props {
   proposal: ProposalView;
+  vote: ReactNode;
   refreshing: boolean;
   onRefresh: () => Promise<unknown>;
 }
@@ -74,7 +76,7 @@ function focusItem(n: number) {
   return true;
 }
 
-function Items({ proposal, page, go }: { proposal: ProposalView; page: BatchReview; go: (n: number) => void }) {
+function Items({ proposal, page, go, vote }: { proposal: ProposalView; page: BatchReview; go: (n: number) => void; vote: ReactNode }) {
   const { first, size, items, executed } = page;
   const last = first + items.length - 1;
   const next = outstanding(proposal, page);
@@ -94,6 +96,7 @@ function Items({ proposal, page, go }: { proposal: ProposalView; page: BatchRevi
         : proposal.status === "approved" ? `Item ${next} is next in order.` : "Execution requires approval."}
     </p>
     {source}
+    {vote}
     {size > BATCH_WINDOW && <>
       <nav aria-label="Batch pages">
         {first > 1 && <Button small testId="s10-batch-prev" onClick={() => go(first - BATCH_WINDOW)}>Previous items</Button>}
@@ -115,7 +118,8 @@ function Items({ proposal, page, go }: { proposal: ProposalView; page: BatchRevi
   </>;
 }
 
-function WindowRead({ proposal, first, go, focus }: {
+function WindowRead({ proposal, first, go, focus, vote }: {
+  vote: ReactNode;
   proposal: ProposalView; first: number; go: (n: number) => void; focus: { current: number | null };
 }) {
   const query = useBatchReview(proposal, first);
@@ -131,13 +135,17 @@ function WindowRead({ proposal, first, go, focus }: {
     <p className="os-t-body-small" role="alert" data-testid="s10-batch-error">
       <ReadErrorText error={query.error} fallback={batchFailure(query.error)} />
     </p>
+    {missingBatchItem(proposal, query.error) && <>
+      <p className="os-t-body-small">Progress is unavailable until the batch can be checked again.</p>
+      {vote}
+    </>}
     {first > 1 && <Button small testId="s10-batch-first" onClick={() => go(1)}>First items</Button>}
     <FindItem go={go} />
   </>;
-  return <Items proposal={proposal} page={page} go={go} />;
+  return <Items proposal={proposal} page={page} go={go} vote={vote} />;
 }
 
-function Reader({ proposal, refreshing, onRefresh }: Props) {
+function Reader({ proposal, refreshing, onRefresh, vote }: Props) {
   const [first, setFirst] = useState(1);
   const [reload, setReload] = useState(0);
   const [checking, setChecking] = useState(false);
@@ -164,13 +172,13 @@ function Reader({ proposal, refreshing, onRefresh }: Props) {
       <Button small testId="s10-batch-refresh" disabled={refreshing || checking} onClick={() => void refresh()}>Refresh batch</Button>
     </div>
     <p className="os-t-body-small">
-      Read only. This app can’t simulate the full batch, vote on it or execute it.
+      This app can’t simulate the full batch, approve it or execute it.
     </p>
     {proposal.status === "cancelled" && <p className="os-t-body-small">Cancellation stops later items. Earlier executions still stand.</p>}
     {proposal.memo && <p className="pd-memo os-t-body-small">Memo · <bdi>{proposal.memo}</bdi></p>}
     {!proposal.read.match ? <p role="alert">The proposal reads disagree. Refresh before inspecting the items.</p>
       : refreshing || checking ? <p role="status">Checking the proposal and members…</p>
-      : <WindowRead key={first + "/" + reload} first={first} proposal={proposal} go={go} focus={focus} />}
+      : <WindowRead key={first + "/" + reload} first={first} proposal={proposal} go={go} focus={focus} vote={vote} />}
   </section>;
 }
 

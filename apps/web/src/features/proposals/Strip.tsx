@@ -73,7 +73,10 @@ function end(p: ProposalView, snapshot: SquadronSnapshot, needs: boolean): React
   if (p.status === "rejected") return <CheckChip tone="stop">{W.rejected}</CheckChip>;
   if (p.status === "cancelled") return <CheckChip tone="none">{W.cancelled}</CheckChip>;
   if (p.status === "draft") return <CheckChip tone="none">Draft</CheckChip>;
-  if (p.kind === "batch" && p.read.match) return <CheckChip tone="review">Read-only batch</CheckChip>;
+  if (p.kind === "batch") {
+    if (!p.read.match) return <CheckChip tone="stop">Endpoints disagree</CheckChip>;
+    return <CheckChip tone="review">{p.status === "approved" ? W.approved : p.stale ? "Voting closed" : W.voting}</CheckChip>;
+  }
   if (p.status === "approved") {
     const block = executionBlock(p, snapshot);
     const at = unlockTime(p, snapshot);
@@ -88,9 +91,9 @@ function end(p: ProposalView, snapshot: SquadronSnapshot, needs: boolean): React
 
 function personalStatus(p: ProposalView, viewer: Viewer, needs: boolean) {
   if (isWatchOnly(viewer) || !viewer.key || isFinished(p)) return null;
-  if (needs && p.status === "active") return hasUnknownInstruction(p) ? "Review" : W.needs;
+  if (p.kind !== "batch" && needs && p.status === "active") return hasUnknownInstruction(p) ? "Review" : W.needs;
   if (p.cancelled.includes(viewer.key)) return "Voted to cancel";
-  if (needs) return "Review execution";
+  if (p.kind !== "batch" && needs) return "Review execution";
   if (p.approved.includes(viewer.key)) return "You approved";
   if (p.rejected.includes(viewer.key)) return "You rejected";
   return null;
