@@ -56,6 +56,16 @@ public final class ProposalsStore: ObservableObject {
         #endif
     }()
 
+    /// Public reviews always use the phone's actual providers and current
+    /// identity. Even a Debug walkthrough's fixture store stays isolated.
+    #if DEBUG
+    static let publicReviews = ProposalsStore.live()
+    #else
+    static var publicReviews: ProposalsStore { shared }
+    #endif
+
+    @Published private(set) var acceptedReview: UUID?
+
     @Published public var snapshot: SquadronSnapshot?
     @Published public var proposals: [ProposalView] = []
     @Published public var positions: [PerpPosition] = []
@@ -149,6 +159,7 @@ public final class ProposalsStore: ObservableObject {
                 guard scope != self.liveScope else { return }
                 self.liveScope = scope
                 self.scopeID = UUID()
+                self.acceptedReview = nil
                 self.statusRun = nil
                 self.readID = UUID()
                 self.detailIndex = nil
@@ -186,6 +197,9 @@ public final class ProposalsStore: ObservableObject {
                     transport: rpcTransport,
                     nowProvider: { [nowOverrideMs = self.nowOverrideMs] in nowOverrideMs ?? KitTime.unixMs(Date()) }
                 )
+                if self.acceptedReview != nil {
+                    try await reader.dualRpc.verifyMainnet()
+                }
                 let loaded = try await reader.loadSquadronHomeAndProposals(multisig: multisig, includingIndex: index)
                 guard request == self.readID, !Task.isCancelled else { return }
                 guard loaded.snapshot.multisig.value == multisig,
@@ -202,6 +216,34 @@ public final class ProposalsStore: ObservableObject {
                 self.failLiveRead(error is VerificationMismatchError ? ProposalWords.mismatchTitle : ProposalWords.readError)
             }
         }
+    }
+
+    /// Called only by the confirmation button. A changed account, provider,
+    /// import, lock state or selection invalidates the entire preview.
+    func acceptReview(
+        _ checked: VerifiedProposalLookup, request: ProposalLookup,
+        squadrons: SquadronsStore, foreground: Bool
+    ) -> Bool {
+        guard foreground, checked.request == request, request.scope == scopeID, acceptedReview != request.id,
+              let scope = liveScope, scope.multisig == request.currentSquadron,
+              squadrons.currentMultisig == request.currentSquadron,
+              scope.primary == request.settings.primaryEndpoint,
+              scope.secondary == request.settings.secondaryEndpoint,
+              scope.viewer == Self.viewer(for: request.mode) else { return false }
+        let multisig = request.link.multisig
+        if !squadrons.activeRows.contains(where: { $0.multisig == multisig }) {
+            squadrons.addSquadron(multisig, preview: checked.preview)
+        }
+        squadrons.openSquadron(multisig)
+        guard selectedMultisig == multisig, squadrons.currentMultisig == multisig else { return false }
+        squadrons.updateVerifiedThreshold(checked.snapshot)
+        readID = UUID()
+        detailIndex = request.link.index
+        snapshot = checked.snapshot
+        proposals = [checked.proposal]
+        loadState = .loaded
+        acceptedReview = request.id
+        return true
     }
 
     private func failLiveRead(_ message: String) {
