@@ -6,13 +6,13 @@
  * Reads through the data hooks for names and proposals, and through the device's two endpoints for
  * the squadron and its spending limits, which is what the proposal is built from (engine.ts).
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { describeConfigActions, configProposalFlags } from "@opensquadron/decode";
 import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Button, IconButton, KitStyles, NBSP, shortKey } from "@opensquadron/ui-web";
 import { Glyph } from "@opensquadron/ui-web";
 import { useProposals, useSquadron } from "../../data/api/index.ts";
-import { navigate, ReadErrorText, readWait, useIdentity, useLocation, useParams } from "../../app/index.ts";
+import { navigate, ReadErrorText, readWait, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { ErrorRow, oldRead, useNow } from "../members/shared.tsx";
 import { W } from "../members/words.ts";
 import { BeforeAfter, RemoveChecks, Skel } from "./Checks.tsx";
@@ -20,7 +20,9 @@ import { CreateSheet } from "./CreateSheet.tsx";
 import { ImpactPanel } from "./ImpactPanel.tsx";
 import { impactOf, ruleOf } from "./impact.ts";
 import { useDevice, useDeviceRead } from "./device.ts";
-import type { Known, PendingConfig } from "./engine.ts";
+import type { Known } from "./engine.ts";
+import { readSubmission } from "../send/receipt.ts";
+import { configReceiptKey, ReceiptStatus } from "./ReceiptStatus.tsx";
 import { AddForm, KindPicker, RemoveForm, RentForm, ThresholdForm, TimeLockForm } from "./Forms.tsx";
 import { KINDS, approvedStaying, buildActions, emptyDraft, labeller, limitsNaming, makesStale, openCount, withCleanup } from "./model.ts";
 import type { Draft, Kind } from "./model.ts";
@@ -31,7 +33,9 @@ export function Change() {
   const { multisig = "" } = useParams();
   const { search } = useLocation();
   const kind = KINDS.find((k) => k === new URLSearchParams(search).get("edit")) ?? "add";
-  return <ChangeForm key={`${multisig}:${kind}`} multisig={multisig} kind={kind} />;
+  const { identity } = useIdentity();
+  const { settings } = useSettings();
+  return <ChangeForm key={JSON.stringify([multisig, kind, settings.network, identity.mode, identity.mode === "wallet" ? identity.key : null])} multisig={multisig} kind={kind} />;
 }
 
 function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
@@ -59,11 +63,25 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(kind));
   const patch = (p: Partial<Draft>) => setDraft((d) => ({ ...d, ...p }));
   const [signing, setSigning] = useState<null | { approve: boolean }>(null);
-  const [pending, setPending] = useState<PendingConfig | null>(null);
+  const { settings } = useSettings();
+  const receiptKey = key ? configReceiptKey(settings.network, multisig, key) : null;
+  const [recovery, setRecovery] = useState(() => receiptKey ? readSubmission(receiptKey) : null);
+  const [lastFailed, setLastFailed] = useState(false);
+  const refresh = useCallback(() => {
+    setRecovery(receiptKey ? readSubmission(receiptKey) : null);
+    setLastFailed(false);
+  }, [receiptKey]);
+  useLayoutEffect(() => { setSigning(null); }, [settings.rpcPrimary, settings.rpcSecondary, settings.serverUrl]);
   useEffect(() => {
-    setPending(null);
-    setSigning(null);
-  }, [multisig, key]);
+    const update = (event: StorageEvent) => {
+      if (event.key === receiptKey || event.key === null) {
+        setSigning(null);
+        refresh();
+      }
+    };
+    window.addEventListener("storage", update);
+    return () => window.removeEventListener("storage", update);
+  }, [refresh, receiptKey]);
 
   const built = snapshot ? buildActions(draft, snapshot) : ({ ok: false, message: null } as const);
   const entered = built.ok ? built.actions : [];
@@ -168,8 +186,17 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
             </p>
           ) : null}
           <div className="wc-actions-bar">
-            {pending ? (
-              <Button tone="primary" wide onClick={() => setSigning({ approve: false })} testId="wc-check-status">Check proposal status</Button>
+            {lastFailed ? <p role="status">The previous change failed or expired. Review the current settings before trying again.</p> : null}
+            {recovery?.kind === "pending" && key && receiptKey ? (
+              <ReceiptStatus key={JSON.stringify(recovery.receipt)} receipt={recovery.receipt} receiptKey={receiptKey}
+                device={device} creator={key} multisig={multisig} refresh={refresh}
+                failed={() => { refresh(); setLastFailed(true); retry(); }} />
+            ) : recovery?.kind === "invalid" || recovery?.kind === "unavailable" ? (
+              <div className="os-block wc-stop" role="alert">
+                {recovery.kind === "invalid" ? "The saved receipt is unreadable. Check your proposals before clearing site data."
+                  : "Allow site storage to keep a receipt for this proposal."}
+                <Button small onClick={refresh}>{C.readAgain}</Button>
+              </div>
             ) : stop !== null ? (
               <div className="os-block wc-stop" role="status" data-testid="wc-stop">
                 {chain.state.status === "error" ? <ReadErrorText error={chain.state.error} fallback={stop} /> : stop}
@@ -198,7 +225,7 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
         </div>
       </div>
 
-      {signing && device && key && snapshot && read ? (
+      {signing && device && key && receiptKey && snapshot && read ? (
         <CreateSheet
           open
           blocked={!complete || stop !== null}
@@ -209,8 +236,7 @@ function ChangeForm({ multisig, kind }: { multisig: string; kind: Kind }) {
           device={device}
           known={known}
           input={{ creator: key, entered, shown, alsoApprove: signing.approve }}
-          pending={pending}
-          onPendingChange={setPending}
+          onPendingChange={refresh}
           snapshot={snapshot}
           nameOf={nameOf}
           routeMultisig={multisig}

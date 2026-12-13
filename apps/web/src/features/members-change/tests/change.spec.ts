@@ -13,8 +13,9 @@ import { sha256Hex, verifyPrepared } from "@opensquadron/txcheck";
 import type { ConfigAction } from "@opensquadron/contracts";
 import { tokens } from "@opensquadron/ui-tokens";
 import { walletInit } from "../../send/check/fakeWallet.ts";
+import { installTransferWallet, verifiedPayer } from "../../send/check/signingWallet.ts";
 import { openFixture } from "../../members/tests/openFixture.ts";
-import { AGENT, CONTROLLER, DIRECTOR, NEW_KEY, TREASURER } from "./constants.ts";
+import { AGENT, CONTROLLER, DIRECTOR, NEW_KEY, TREASURER, MULTISIG } from "./constants.ts";
 
 const PAGE = "/src/features/members-change/tests/harness.html";
 const nbsp = (s: string) => s.replace(/ /g, " ");
@@ -24,10 +25,10 @@ test.beforeEach(async ({ context, baseURL }) => {
   await context.route("**/*", (route) => new URL(route.request().url()).origin === baseURL ? route.continue() : route.abort());
 });
 
-async function open(page: Page, o: { case?: string; wallet?: string | null } = {}) {
-  const wallet = o.wallet === undefined ? CONTROLLER : o.wallet;
+async function open(page: Page, o: { case?: string; wallet?: string | null; signed?: boolean } = {}) {
+  const wallet = o.signed ? await installTransferWallet(page) : o.wallet === undefined ? CONTROLLER : o.wallet;
   // The screen refuses a wallet answer without the fee payer's signature, as the sign sheet does.
-  if (wallet) await page.addInitScript(walletInit, { address: wallet, payerMark: true });
+  if (wallet && !o.signed) await page.addInitScript(walletInit, { address: wallet });
   await openFixture(page, `${PAGE}?case=${o.case ?? "default"}`, "wc");
   if (wallet) {
     await page.locator("header").getByRole("button", { name: /connect(?!ion)/i }).first().click();
@@ -252,7 +253,8 @@ test.describe("removing a member", () => {
 
 test.describe("creating", () => {
   test("remove a member: hold, toast, and the proposal carries the removal and every cleanup, nothing else", async ({ page }) => {
-    await open(page, { case: "rich" });
+    const payer = await installTransferWallet(page);
+    await open(page, { case: "rich", signed: true });
     await page.getByTestId("wc-kind-remove").click();
     await page.getByTestId(`wc-remove-${TREASURER}`).click();
     await deviceReady(page);
@@ -261,7 +263,7 @@ test.describe("creating", () => {
     await expect(page.getByTestId("wc-sign-action-0")).toContainText("Treasurer has all permissions");
     await expect(page.getByTestId("wc-sign-action-2")).toBeVisible();
     await expect(page.getByTestId("wc-cost")).toContainText("0.002005 SOL");
-    await expect(page.getByTestId("wc-cost")).toContainText(CONTROLLER);
+    await expect(page.getByTestId("wc-cost")).toContainText(payer);
     await expect(page.getByTestId("wc-sign-action-0")).toContainText(TREASURER);
     await expect(page.getByTestId("wc-hold")).toHaveAccessibleName("Hold to create");
     // A tap is not a signature: nothing is sent until the hold completes.
@@ -278,11 +280,12 @@ test.describe("creating", () => {
     const naming = sent.limits.filter((l) => l.members.includes(TREASURER)).map((l) => l.address).sort();
     expect(naming.length).toBe(2);
     const expected: ConfigAction[] = [{ op: "removeMember", oldMember: TREASURER }, ...naming.map((spendingLimit): ConfigAction => ({ op: "removeSpendingLimit", spendingLimit }))];
-    checkSent(sent, "config.create", expected, CONTROLLER);
+    expect(await verifiedPayer(page, sent.txB64)).toBe(payer);
+    checkSent(sent, "config.create", expected, payer);
   });
 
   test("add a member with create and approve", async ({ page }) => {
-    await open(page);
+    await open(page, { signed: true });
     await page.getByTestId("wc-add-key").fill(NEW_KEY);
     await deviceReady(page);
     await page.getByTestId("wc-create-approve").click();
@@ -291,7 +294,7 @@ test.describe("creating", () => {
     await expect(page.getByTestId("wc-toast")).toHaveText("Proposal #1 created", { timeout: 10_000 });
     await page.mouse.up();
     const sent = await created(page);
-    checkSent(sent, "config.createAndApprove", [{ op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: true, execute: true } }], CONTROLLER);
+    checkSent(sent, "config.createAndApprove", [{ op: "addMember", newMember: { key: NEW_KEY, initiate: true, vote: true, execute: true } }], await verifiedPayer(page, sent.txB64));
   });
 
   test("releasing the hold early sends nothing", async ({ page }) => {
@@ -307,6 +310,86 @@ test.describe("creating", () => {
     await page.waitForTimeout(300);
     expect(await sentCount(page)).toBe(0);
     await expect(page.getByTestId("wc-hold")).toHaveAttribute("data-phase", "idle");
+  });
+});
+
+test.describe("receipt recovery", () => {
+  test("the wallet signature must verify before saving or broadcasting", async ({ page }) => {
+    await open(page, { signed: true });
+    await page.getByTestId("wc-add-key").fill(NEW_KEY);
+    await page.getByTestId("wc-create").click();
+    await page.evaluate(() => {
+      (window as unknown as { __sendWallet: { next: string } }).__sendWallet.next = "wrongSigner";
+    });
+    await hold(page, "wc-hold");
+    await expect(page.getByTestId("wc-sign-failed")).toContainText("Nothing was sent");
+    await page.mouse.up();
+    expect(await sentCount(page)).toBe(0);
+    expect(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith("opensquadron.members.pending.")))).toBe(false);
+  });
+
+  test("a network switch during submission keeps only public details across a reload", async ({ page }) => {
+    const payer = await installTransferWallet(page);
+    await open(page, { signed: true });
+    await page.getByTestId("wc-add-key").fill(NEW_KEY);
+    await page.getByTestId("wc-create").click();
+    await page.getByTestId("wc-hold").waitFor();
+    await page.evaluate(() => {
+      type Port = { device: { rpc: { confirm: (...args: unknown[]) => Promise<unknown> } } };
+      const bank = [...(window as unknown as { __opensquadronChange: Map<string, Port> }).__opensquadronChange.values()][0]!.device.rpc;
+      const confirm = bank.confirm;
+      bank.confirm = async (...args) => {
+        const result = await confirm(...args);
+        const fetch = window.fetch.bind(window);
+        window.fetch = async (url, init) => {
+          if (String(url) === "https://test-vault-b.invalid" && init?.method === "POST") {
+            const request = JSON.parse(String(init.body));
+            if (request.method === "getGenesisHash") {
+              return Response.json({ jsonrpc: "2.0", id: request.id, result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" });
+            }
+          }
+          return fetch(url, init);
+        };
+        return result;
+      };
+    });
+    await hold(page, "wc-hold");
+    await expect(page.getByTestId("wc-sign-failed")).toContainText("different network");
+    await page.mouse.up();
+    const key = `opensquadron.members.pending.v1:mainnet-beta:${MULTISIG}:${payer}`;
+    const receipt = await page.evaluate(k => JSON.parse(localStorage.getItem(k)!), key);
+    expect(Object.keys(receipt).sort()).toEqual(["index", "lastValidBlockHeight", "signature"]);
+    expect(receipt.index).toBe("1");
+    expect(await sentCount(page)).toBe(1);
+    await page.keyboard.press("Escape");
+    await page.getByTestId("wc-check-status").click();
+    await expect(page.getByTestId("wc-pending")).toContainText("different network");
+    expect(await sentCount(page)).toBe(1);
+    await openFixture(page, PAGE, "wc");
+    await expect(page.getByTestId("wc-check-status")).toBeEnabled();
+    await expect(page.getByTestId("wc-create")).toHaveCount(0);
+    await page.getByTestId("wc-check-status").click();
+    await expect(page).toHaveURL(/\/proposals\/1$/);
+    expect(await page.evaluate(k => localStorage.getItem(k), key)).toBeNull();
+    expect(await page.evaluate(() => (window as unknown as { __sendWallet: { calls: number } }).__sendWallet.calls)).toBe(0);
+    expect(await sentCount(page)).toBe(0);
+  });
+
+  test("an unreadable receipt blocks creation for its exact member and network", async ({ page }) => {
+    const key = `opensquadron.members.pending.v1:mainnet-beta:${MULTISIG}:${CONTROLLER}`;
+    await page.addInitScript(k => {
+      localStorage.setItem(k, "{");
+      localStorage.setItem(k.replace("mainnet-beta", "devnet"), "{");
+    }, key);
+    await open(page);
+    await expect(page.getByText(/saved receipt is unreadable/)).toBeVisible();
+    await expect(page.getByTestId("wc-create")).toHaveCount(0);
+    await page.evaluate(k => {
+      localStorage.removeItem(k);
+      window.dispatchEvent(new StorageEvent("storage", { key: k }));
+    }, key);
+    await expect(page.getByTestId("wc-create")).toBeVisible();
+    expect(await sentCount(page)).toBe(0);
   });
 });
 
