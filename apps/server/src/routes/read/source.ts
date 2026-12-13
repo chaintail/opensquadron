@@ -2,7 +2,7 @@ import { TOKEN_PROGRAM_IDS, ValuedBalanceSchema } from '@opensquadron/contracts'
 import type { Address, ProposalView, RpcClient, SquadronSnapshot, ValuedBalance } from '@opensquadron/contracts';
 import { createKeylessMarket, keylessAsset } from '@opensquadron/market';
 import type { KeylessMarket } from '@opensquadron/market';
-import { findMemberNonceAccounts, healthFindings, loadProposalHistory, loadSquadron } from '@opensquadron/squads';
+import { healthFindings, loadProposalHistory, loadSquadron, readMemberNonceEvidence } from '@opensquadron/squads';
 import { createJupiterReader } from '@opensquadron/venue-jupiter';
 import { compare } from '@opensquadron/risk';
 import { HttpError } from '../../core/errors.ts';
@@ -58,8 +58,8 @@ export function createChainReadSource(rpc: RpcClient, options: {
     balancesWithEvidence,
     async health(snapshot) {
       const rows = await proposals(snapshot);
-      const nonce = await findMemberNonceAccounts(rpc, snapshot.members.map(m => m.key), { minContextSlot: snapshot.slot }).then(found => ({ accounts: { found } })).catch(() => ({}));
-      return healthFindings(snapshot, { proposals: rows, nonce }, { now: now(), endpoint: publicEndpoint(rpc.endpoint) });
+      const accounts = await readMemberNonceEvidence(rpc, snapshot.members.map(m => m.key), { minContextSlot: snapshot.slot });
+      return healthFindings(snapshot, { proposals: rows, nonce: { accounts } }, { now: now(), endpoint: publicEndpoint(rpc.endpoint) });
     },
   };
 
