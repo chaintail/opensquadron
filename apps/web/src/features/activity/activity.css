@@ -267,6 +267,20 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }
+.s15-work {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+  flex: 1 1 auto;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.s15-work progress {
+  accent-color: var(--color-you-base);
+  max-width: 100%;
+  height: var(--spacing-2);
+}
 .s15-ledger [role="alert"] { color: var(--color-text-primary); }
 .s15-batches {
   grid-column: 1 / -1;
