@@ -409,7 +409,9 @@ export interface PreparedTransfer extends Prepared {
 }
 
 /** Read the deposit from the outer simulation. Proposal data grows with each instruction and member. */
-async function proposalDeposit(rpc: Rpc, input: TransferInput, planned: PlannedTransfer, prepared: PreparedTx): Promise<Exact> {
+export async function proposalDeposit(
+  rpc: Rpc, input: Pick<TransferInput, "multisig">, planned: Pick<PlannedTransfer, "read">, prepared: PreparedTx,
+): Promise<Exact> {
   const index = BigInt(prepared.transactionIndex!);
   const addresses = [transactionPda(input.multisig, index), proposalPda(input.multisig, index)];
   const response = await rpc.simulate(prepared.txB64, {
