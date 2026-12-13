@@ -1,4 +1,5 @@
-import type { Query, QueryCacheNotifyEvent } from "@tanstack/react-query";
+import type { Query, QueryCacheNotifyEvent, QueryClient } from "@tanstack/react-query";
+import { forgetSharedReads } from "@opensquadron/solana";
 import { AccountModuleError } from "./readError.ts";
 
 export type ReadNotice = {
@@ -17,6 +18,7 @@ function dataRead(q: Query): boolean {
 export class InterruptedReads {
   private interrupted = new WeakSet<Query>();
   private checking = new WeakSet<Query>();
+  private offline = false;
 
   update(event: QueryCacheNotifyEvent, offline: boolean): void {
     const q = event.query;
@@ -34,12 +36,25 @@ export class InterruptedReads {
     }
   }
 
-  canRefresh(q: Query): boolean {
+  private canRefresh(q: Query): boolean {
     return this.interrupted.has(q) && q.isActive() && q.state.status === "success" &&
       q.state.fetchStatus === "idle";
   }
 
+  async refresh(client: QueryClient): Promise<void> {
+    const predicate = (q: Query) => this.canRefresh(q);
+    if (this.offline || !client.getQueryCache().getAll().some(predicate)) return;
+    // A late request might have completed since reconnect. Start this explicit
+    // check without joining it or reusing its two-second display answer.
+    forgetSharedReads();
+    await client.refetchQueries({ type: "active", predicate }, { cancelRefetch: false });
+  }
+
   notice(queries: readonly Query[], offline: boolean): ReadNotice {
+    // Detach pending and completed display reads before paused queries resume.
+    // Existing consumers can finish. Signing transports never share these reads.
+    if (this.offline && !offline) forgetSharedReads();
+    this.offline = offline;
     let reload = false, paused = false, cached = false, refresh = false, checking = false;
     let countPaused = false;
     for (const q of queries) {
