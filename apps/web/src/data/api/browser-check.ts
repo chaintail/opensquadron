@@ -22,6 +22,7 @@ export interface BrowserBridge {
   mount(kind: Kind, overrides?: Partial<Params>, enabled?: boolean): void;
   mountRange(kind: Kind): void;
   range?: ReturnType<typeof hooks.useReadActivityRange>;
+  group?: ReturnType<typeof hooks.useReadActivityGroup>;
   previous?: ReturnType<typeof hooks.useReadActivityRange>;
   versions: number;
   renders: number;
@@ -92,9 +93,11 @@ function Probe<N extends DataHookName>({ name, params, enabled }: { name: N; par
 
 function RangeProbe() {
   const range = hooks.useReadActivityRange();
+  const group = hooks.useReadActivityGroup();
   useEffect(() => {
     bridge.renders++;
-    if (bridge.range !== range) {
+    if (bridge.range !== range || bridge.group !== group) {
+      bridge.group = group;
       bridge.previous = bridge.range;
       bridge.range = range;
       bridge.versions++;

@@ -18,6 +18,8 @@ export interface DataReadContext {
   signal: AbortSignal;
   /** Counts for a strict historical read only. Never delivers partial records. */
   archiveProgress?: (step: ProposalHistoryProgress) => void;
+  /** Refresh the group for a range without updating any full-history query. */
+  activityGroup?: true;
   /** One inclusive check for Activity only. Confirm after verifying gaps and decoding every retained row. */
   archiveRange?: {
     from: string;
