@@ -1,4 +1,5 @@
-import type { Address, AssetRef, ConfigAction, DecodedAction, Member, SpendingLimitPeriod, SpendingLimitView, SquadronSnapshot } from "@opensquadron/contracts";
+import type { Address, AssetRef, ConfigAction, DecodedAction, Member, ProposalView, SpendingLimitPeriod, SpendingLimitView, SquadronSnapshot } from "@opensquadron/contracts";
+import { spendingLimitPda } from "@opensquadron/squads";
 import { rawAmount } from "../core/registry.ts";
 
 export type ConfigDecoded = Extract<DecodedAction, { kind: "config" }>;
@@ -55,6 +56,47 @@ function limitWords(limit: Pick<SpendingLimitView, "vaultIndex" | "mint" | "amou
 
 function thresholdWords(threshold: number, memberList: readonly Member[]): string {
   return `${plural(threshold, "approval")} of ${plural(voters(memberList), "voter")}`;
+}
+
+/** Only changes which can still take effect have a meaningful projection against today's settings. */
+export function isConfigRecord(view: Pick<ProposalView, "kind" | "status" | "stale">): boolean {
+  return view.kind === "config" &&
+    (view.stale || view.status === "executed" || view.status === "rejected" || view.status === "cancelled");
+}
+
+const RECORDED_PERIODS: Record<SpendingLimitPeriod, string> = {
+  oneTime: "once", day: "per day (24 hours)", week: "per week (7 days)", month: "every 30 days",
+};
+
+/** Only the requested operands survive in a ConfigTransaction. In the contract's
+ * two text fields, an empty baseline means there is a single recorded term,
+ * never a comparison. Neither current mint labels nor membership are evidence. */
+export function recordedConfigAction(action: ConfigAction, multisig: Address): ConfigDecoded {
+  const record = (after: string): ConfigDecoded => ({ kind: "config", op: action.op, before: "", after });
+  switch (action.op) {
+    case "addMember":
+      return record(`${action.newMember.key} with ${permissionWords(action.newMember)}`);
+    case "removeMember":
+      return record(action.oldMember);
+    case "changeThreshold":
+      return record(plural(action.newThreshold, "approval"));
+    case "setTimeLock":
+      return record(durationWords(action.newTimeLock));
+    case "setRentCollector":
+      return record(action.newRentCollector ?? "No designated rent collector");
+    case "removeSpendingLimit":
+      return record(action.spendingLimit);
+    case "addSpendingLimit": {
+      const address = spendingLimitPda(multisig, action.createKey);
+      const amount = amountWords(action.amount, action.mint, {});
+      const spenders = action.members.length ? `Spenders · ${action.members.join(", ")}` : "No spenders listed";
+      const recipients = action.destinations.length ? `Recipients · ${action.destinations.join(", ")}` : "Any recipient";
+      return record([
+        `${amount} ${RECORDED_PERIODS[action.period]} from vault ${action.vaultIndex}`,
+        spenders, recipients, `Limit account · ${address}`, `Creation key · ${action.createKey}`,
+      ].join("\n"));
+    }
+  }
 }
 
 function startState(snapshot: SquadronSnapshot): State {
