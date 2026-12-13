@@ -4,6 +4,7 @@
  * fixtures (the recorded mainnet PerpAssetMap and a synthetic trader with a SOL short).
  */
 import { test } from "node:test";
+import { settings } from "../hedge/fixtures/network.ts";
 import assert from "node:assert/strict";
 import { Keypair } from "@solana/web3.js";
 import type { Rpc } from "@opensquadron/contracts";
@@ -33,14 +34,14 @@ async function world() {
 }
 
 test("the close port lists Phoenix next to Jupiter", () => {
-  assert.deepEqual(createClosePort({ pair: { ok: false } }).venues, ["jupiter", "phoenix"]);
+  assert.deepEqual(createClosePort({ settings }).venues, ["jupiter", "phoenix"]);
 });
 
 test("a Phoenix short closes with a reduce-only order, checked on the bytes the wallet signs", async () => {
   const w = await world();
   assert.equal(w.position.venue, "phoenix");
   assert.equal(w.position.side, "short");
-  const deps = { pair: { ok: false } as const, rpc: w.rpc, signTransaction: async (tx: import("@solana/web3.js").VersionedTransaction) => { tx.sign([w.member]); return tx; } };
+  const deps = { settings, rpc: w.rpc, signTransaction: async (tx: import("@solana/web3.js").VersionedTransaction) => { tx.sign([w.member]); return tx; } };
   const draft = await createClosePort(deps).build(w.position, w.snapshot);
   assert.equal(draft.close.kind, "perp.close");
   assert.equal(draft.close.venue, "phoenix");
@@ -55,6 +56,6 @@ test("a Phoenix short closes with a reduce-only order, checked on the bytes the 
 
 test("a Phoenix close for another account is refused", async () => {
   const w = await world();
-  await assert.rejects(createClosePort({ pair: { ok: false }, rpc: w.rpc }).build({ ...w.position, account: w.bank.vault }, w.snapshot),
+  await assert.rejects(createClosePort({ settings, rpc: w.rpc }).build({ ...w.position, account: w.bank.vault }, w.snapshot),
     (e: unknown) => e instanceof CloseError);
 });

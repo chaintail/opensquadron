@@ -86,8 +86,7 @@ export function decodePlan(plan: Pick<InnerPlan, "instructions">, venue: Pick<Cl
 
 /** An already-signed close proposal held until confirmed, failed, or proven expired on both endpoints. */
 export interface PendingClose {
-  readonly draft: CloseDraft;
-  readonly signedB64: string;
+  readonly index: string;
   readonly signature: Sig;
   readonly lastValidBlockHeight: number;
 }
@@ -192,13 +191,13 @@ export interface ClosePort {
 }
 
 export interface ClosePortDeps {
-  /** The two endpoints the signing path compares, from settings. */
-  pair: { ok: true; pair: readonly [string, string] } | { ok: false };
+  /** Derive the RPC pair and both genesis checks from the same settings. */
+  settings: import("../../app/settings.ts").Settings;
   /** Fixed for pinned local recordings only. Release builds use the current clock. */
   now?: () => number;
-  /** The device's two-endpoint client; built from `pair` when absent. */
+  /** The device's two-endpoint client; built from settings when absent. */
   rpc?: Rpc;
-  /** Optional two-endpoint broadcaster pair; built from `pair` when absent. */
+  /** Optional two-endpoint broadcaster pair; built from settings when absent. */
   broadcast?: BroadcastPairClients;
   /** Optional broadcaster timing overrides (used by tests). */
   broadcastOptions?: Pick<BroadcasterConfig, "resendIntervalMs" | "pollIntervalMs" | "expiryPollIntervalMs" | "confirmTimeoutMs" | "now" | "sleep">;

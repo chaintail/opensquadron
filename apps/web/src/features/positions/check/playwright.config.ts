@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-const port = 5192;
+const port = Number(process.env.POSITIONS_PORT ?? 5192);
 export default defineConfig({
   testDir: ".", testMatch: /.*\.spec\.ts$/, workers: 1,
   timeout: 40_000, reporter: [["list"]],

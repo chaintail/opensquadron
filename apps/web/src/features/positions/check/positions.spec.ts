@@ -25,6 +25,7 @@ test.beforeEach(async ({ page }) => {
 
 async function host(page: Page, venue: "jupiter" | "phoenix", suffix = "", holdSigning = false) {
   await injectWallet(page, data.snapshot.members[0]!.key, holdSigning);
+  const calls = { lookups: 0 };
   let bank: ReturnType<typeof createBank>;
   let rpc: Rpc;
   let position: PerpPosition;
@@ -53,6 +54,7 @@ async function host(page: Page, venue: "jupiter" | "phoenix", suffix = "", holdS
   await page.exposeFunction("__s19Call", async (name: string, args: unknown[]) => {
     const allowed = ["getAccount", "getAccounts", "readVerified", "getLatestBlockhash", "simulate", "send", "getSignatureStatuses"];
     if (!allowed.includes(name)) throw new Error("Offline fixture method unavailable");
+    if (name === "getSignatureStatuses") calls.lookups++;
     if (name === "getSignatureStatuses" && suffix.includes("interrupted")) await held;
     const method = rpc[name as keyof Rpc] as (...args: unknown[]) => Promise<unknown>;
     return method.apply(rpc, args);
@@ -60,7 +62,7 @@ async function host(page: Page, venue: "jupiter" | "phoenix", suffix = "", holdS
   await page.goto(harness + "?state=default" + suffix);
   await expect(page.getByTestId("s19")).toBeVisible();
   await expect(page.getByTestId("s19-equity-" + venue)).toBeVisible();
-  return { bank: bank!, p: position!, release };
+  return { bank: bank!, p: position!, release, calls };
 }
 
 function closeHash(multisig: string, p: PerpPosition, update: Partial<DraftPerpOrderInput> = {}, ttl = 90000) {
@@ -205,6 +207,43 @@ test("an interrupted close recovers by signature without another signature or se
   await expect(page.getByTestId("perps-result")).toContainText("Proposal #1 created");
   expect(bank.sent).toHaveLength(1);
   expect(await page.evaluate(() => (window as unknown as { __s20Signed: string[] }).__s20Signed)).toHaveLength(0);
+});
+
+test("a provider changing network during submission keeps the close and only retries its signature", async ({ page }) => {
+  const { bank, p, calls } = await host(page, "phoenix", "&hosted");
+  await review(page, p);
+  await page.evaluate(() => {
+    const state = window as Window & { retry?: boolean };
+    const original = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const stored = Object.keys(localStorage).some(k => k.startsWith("opensquadron.mainnet.perps.v1."));
+      if (String(input) === "https://test-vault-b.invalid" && stored && !state.retry) {
+        return Response.json({ jsonrpc: "2.0", id: JSON.parse(String(init!.body)).id,
+          result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" });
+      }
+      return original(input, init);
+    };
+  });
+  await confirm(page);
+  const notice = page.getByTestId("perps-result");
+  const check = notice.getByRole("button", { name: "Check status" });
+  const receipt = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.includes(".perps.")));
+  await expect(notice).toContainText("different network");
+  const saved = await receipt();
+  expect(saved).toHaveLength(1);
+  expect(calls.lookups).toBe(1);
+  await check.click();
+  await expect(check).toBeEnabled();
+  await expect(notice).toContainText("different network");
+  expect(calls.lookups).toBe(1);
+  expect(await receipt()).toEqual(saved);
+  await page.evaluate(() => { (window as Window & { retry?: boolean }).retry = true; });
+  await check.click();
+  await expect(notice).toContainText("Proposal #1 created");
+  expect(await receipt()).toEqual([]);
+  expect(calls.lookups).toBe(2);
+  expect(bank.sent).toHaveLength(1);
+  expect(await page.evaluate(() => (window as unknown as { __s20Signed: string[] }).__s20Signed)).toHaveLength(1);
 });
 
 test("a corrupted signature never reaches the bank", async ({ page }) => {

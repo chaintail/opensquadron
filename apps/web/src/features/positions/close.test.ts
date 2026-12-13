@@ -4,6 +4,7 @@
  * Regressions for QA-03a BLOCKER-2.
  */
 import { test } from "node:test";
+import { settings, providers } from "../hedge/fixtures/network.ts";
 import assert from "node:assert/strict";
 import { Keypair, PublicKey, SystemProgram, TransactionMessage, VersionedTransaction } from "@solana/web3.js";
 import type { PerpPosition, Rpc } from "@opensquadron/contracts";
@@ -48,7 +49,7 @@ async function landAnother(bank: ReturnType<typeof world>["bank"], member: Keypa
 
 test("the submitted close retains an exact no-slippage bound, reads custody and rejects a wider request", async () => {
   const w = world();
-  const port = createClosePort({ now: venueTime, pair: { ok: false }, rpc: w.rpc });
+  const port = createClosePort({ now: venueTime, settings, rpc: w.rpc });
   const exact = await port.build(w.position, w.snapshot, 0);
   assert.equal(exact.maxSlippageBps, 0);
   assert.equal(exact.position.collateralMint, "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
@@ -61,7 +62,7 @@ test("draft position changes around the wallet never release a signed transactio
   for (const after of [false, true]) {
     const w = world();
     let asked = false;
-    const port = createClosePort({ now: venueTime, pair: { ok: false }, rpc: w.rpc, signTransaction: async tx => {
+    const port = createClosePort({ now: venueTime, settings, rpc: w.rpc, signTransaction: async tx => {
       asked = true;
       tx.sign([w.member]);
       return tx;
@@ -78,7 +79,7 @@ test("draft position changes around the wallet never release a signed transactio
 test("the draft's index comes from both endpoints, not from the cached squadron", async () => {
   const w = world();
   await landAnother(w.bank, w.member);
-  const port = createClosePort({ now: venueTime, pair: { ok: false }, rpc: w.rpc });
+  const port = createClosePort({ now: venueTime, settings, rpc: w.rpc });
   // The cached snapshot still says index 0.
   const draft = await port.build(w.position, w.snapshot);
   assert.equal(draft.env.transactionIndex, "2");
@@ -88,7 +89,7 @@ test("a close whose index moved after the draft is refused before the wallet ope
   const w = world();
   let walletAsked = false;
   const port = createClosePort({
-    now: venueTime, pair: { ok: false }, rpc: w.rpc,
+    now: venueTime, settings, rpc: w.rpc,
     signTransaction: async (tx) => { walletAsked = true; tx.sign([w.member]); return tx; },
   });
   const draft = await port.build(w.position, w.snapshot);
@@ -104,7 +105,7 @@ test("a wallet that returns another message is refused and nothing is sent", asy
   const w = world();
   const attacker = Keypair.generate().publicKey;
   const port = createClosePort({
-    now: venueTime, pair: { ok: false }, rpc: w.rpc,
+    now: venueTime, settings, rpc: w.rpc,
     signTransaction: async () => {
       const drain = new VersionedTransaction(new TransactionMessage({
         payerKey: w.member.publicKey, recentBlockhash: PublicKey.default.toBase58(),
@@ -122,14 +123,14 @@ test("a wallet that returns another message is refused and nothing is sent", asy
 
 test("an unsigned answer from the wallet is refused", async () => {
   const w = world();
-  const port = createClosePort({ now: venueTime, pair: { ok: false }, rpc: w.rpc, signTransaction: async (tx) => tx });
+  const port = createClosePort({ now: venueTime, settings, rpc: w.rpc, signTransaction: async (tx) => tx });
   const draft = await port.build(w.position, w.snapshot);
   await assert.rejects(port.submit(draft, w.member.publicKey.toBase58()), (e: unknown) => e instanceof CloseError && e.failure.kind === "refused");
 });
 
 test("the checked close is signed, sent and confirmed", async () => {
   const w = world();
-  const port = createClosePort({ now: venueTime, pair: { ok: false }, rpc: w.rpc, signTransaction: async (tx) => { tx.sign([w.member]); return tx; } });
+  const port = createClosePort({ now: venueTime, settings, rpc: w.rpc, signTransaction: async (tx) => { tx.sign([w.member]); return tx; } });
   const draft = await port.build(w.position, w.snapshot);
   const result = await port.submit(draft, w.member.publicKey.toBase58());
   assert.equal(result.index, "1");
@@ -139,7 +140,7 @@ test("the checked close is signed, sent and confirmed", async () => {
 test("endpoints that disagree stop the close as an endpoint mismatch", async () => {
   const w = world();
   const rpc: Rpc = { ...w.rpc, readVerified: async (a, o) => ({ ...(await w.rpc.readVerified(a, o)), accounts: [], read: { ...(await w.rpc.readVerified(a, o)).read, match: false } }) };
-  const port = createClosePort({ now: venueTime, pair: { ok: false }, rpc });
+  const port = createClosePort({ now: venueTime, settings, rpc });
   await assert.rejects(port.build(w.position, w.snapshot), (e: unknown) => e instanceof CloseError && e.failure.kind === "endpoints");
 });
 
@@ -184,7 +185,7 @@ test("FIX-SEND2: close goes through the shared broadcaster, re-sends identical b
   };
 
   const port = createClosePort({
-    now: venueTime, pair: { ok: false },
+    now: venueTime, settings,
     rpc: w.rpc,
     broadcast,
     broadcastOptions: {
@@ -235,7 +236,7 @@ test("FIX-SEND2: close goes through the shared broadcaster, re-sends identical b
     getSignatureStatuses: async (sigs) => sigs.map(() => null),
   };
   const deps2 = {
-    now: venueTime, pair: { ok: false as const },
+    now: venueTime, settings,
     rpc: w.rpc,
     broadcast: {
       endpoints: [ep2A, ep2B] as readonly [Rpc, Rpc],
@@ -269,6 +270,7 @@ test("FIX-SEND2: close goes through the shared broadcaster, re-sends identical b
   }
   assert.ok(caught instanceof CloseError && caught.failure.kind === "undecided");
   const pending = caught.failure.pending;
+  assert.deepEqual(Object.keys(pending).sort(), ["index", "lastValidBlockHeight", "signature"]);
   const sendsBeforeWatch = sends2.length;
   const walletBeforeWatch = walletCalls;
 
@@ -297,7 +299,7 @@ for (const when of ["on review", "during signing"] as const) {
     const changed = jupiterSource(w.bank.rpc, { ...w.position, notionalUsd: "112" });
     let asks = 0, receipts = 0;
     const port = createClosePort({
-      now: venueTime, pair: { ok: false }, rpc: { ...w.rpc, readVerified: (...args) => source.readVerified(...args) },
+      now: venueTime, settings, rpc: { ...w.rpc, readVerified: (...args) => source.readVerified(...args) },
       signTransaction: async tx => {
         asks++;
         tx.sign([w.member]);
@@ -323,7 +325,7 @@ for (const kind of ["wallet", "signature", "clock", "index", "provider", "messag
       if (kind === "provider" && asked) result.read.endpoints[1] = "replacement";
       return result;
     } };
-    const port = createClosePort({ rpc, pair: { ok: false }, now: () => now, signTransaction: async tx => {
+    const port = createClosePort({ rpc, settings, now: () => now, signTransaction: async tx => {
       asked = true;
       tx.sign([w.member]);
       if (kind === "signature") tx.signatures[0]!.fill(42);
@@ -343,3 +345,50 @@ for (const kind of ["wallet", "signature", "clock", "index", "provider", "messag
     assert.equal(w.bank.sent.length, kind === "index" ? 1 : 0);
   });
 }
+
+test("closing stops after a wrong-network wallet return and leaves the bank untouched", async () => {
+  const w = world();
+  let signs = 0;
+  let receipts = 0;
+  const port = createClosePort({ settings, now: venueTime, rpc: w.rpc, signTransaction: async tx => {
+    signs++;
+    tx.sign([w.member]);
+    providers.wrongAt = 1;
+    return tx;
+  } });
+  const draft = await port.build(w.position, w.snapshot);
+  await assert.rejects(port.submit(draft, w.member.publicKey.toBase58(), { onSigned: () => { receipts++; } }), /different network/);
+  assert.deepEqual([signs, receipts, w.bank.sent.length], [1, 0, 0]);
+});
+
+test("a close lookup checks the network before disclosing the signature and after the response", async () => {
+  const w = world();
+  const pending = { signature: "1".repeat(63) + "2", lastValidBlockHeight: 301, index: "8" };
+  let lookups = 0;
+  let substituted = false;
+  // Exercise the polling reader used by this harness. The local bank's optional
+  // confirm method would otherwise take precedence over getSignatureStatuses.
+  const rpc: Rpc & { confirm: undefined } = {
+    ...w.rpc, confirm: undefined,
+    async getSignatureStatuses(keys) {
+      lookups++;
+      assert.deepEqual(keys, [pending.signature]);
+      return [{ signature: substituted ? "other" : pending.signature, confirmationStatus: "confirmed", slot: 12, err: null }];
+    },
+  };
+  const watch = () => watchPendingClose({ settings, rpc }, pending);
+  providers.unavailable = true;
+  await assert.rejects(watch(), /verify the network/);
+  assert.equal(lookups, 0);
+  providers.unavailable = false;
+  providers.wrongAt = 2;
+  await assert.rejects(watch(), /different network/);
+  assert.equal(lookups, 1);
+  providers.wrongAt = Infinity;
+  substituted = true;
+  await assert.rejects(watch(), /verify the signature/);
+  substituted = false;
+  assert.deepEqual(await watch(), { index: "8" });
+  assert.equal(lookups, 3);
+  assert.equal(w.bank.sent.length, 0);
+});
