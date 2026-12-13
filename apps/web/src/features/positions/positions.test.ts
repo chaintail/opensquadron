@@ -191,3 +191,20 @@ test("expired position reads, absent prices and contradictory fees do not become
   assert.equal(conflict.metrics[0]!.exact, null);
   assert.match(conflict.valuationNote!, /fee/);
 });
+
+test("a previously approved vault close still blocks a duplicate after a settings change", () => {
+  const position = data.positions[0]!;
+  const action = { kind: "perp.close", account: position.account, venue: position.venue, market: position.symbol,
+    side: position.side, settle: "keeper", limitPrice: "139" } as const;
+  const base = { ...data.proposals[0]!, index: "77", kind: "vault", status: "approved", stale: true, actions: [action] } as ProposalView;
+  const check = (patch: Partial<ProposalView>) => rowView(position, input({ proposals: [{ ...base, ...patch }] }));
+  assert.equal(check({}).reviewIndex, "77");
+  assert.equal(check({}).canClose, false);
+  assert.equal(check({ kind: "batch" }).reviewIndex, "77");
+  assert.equal(check({ kind: "config" }).reviewIndex, null);
+  assert.equal(check({ status: "active" }).reviewIndex, null);
+  assert.equal(check({ status: "draft" }).reviewIndex, null);
+  assert.equal(check({ status: "executed" }).reviewIndex, null);
+  assert.equal(check({ status: "active", stale: false }).reviewIndex, "77");
+  assert.equal(check({ actions: [{ ...action, market: "other" }] }).reviewIndex, null);
+});
