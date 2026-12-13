@@ -13,6 +13,8 @@ import { PerpPositionSchema, ProposalViewSchema, SquadronSnapshotSchema } from "
 import type { Address, PerpPosition, ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import { PolicySchema, ProposalCardSchema, RiskCardSchema, TreasuryCardSchema, worstVerdict } from "@opensquadron/contracts/agentic";
 import type { Policy, ProposalCard, RiskCard, ToolName, TreasuryCard } from "@opensquadron/contracts/agentic";
+import { isConfigRecord } from "@opensquadron/decode";
+import { checkAgentConfigProposal } from "@opensquadron/intel";
 import { displayAction, proposalTitle } from "../tools/index.ts";
 import { compare } from "@opensquadron/risk";
 import type { ToolHandlers } from "../tools/index.ts";
@@ -28,6 +30,48 @@ export interface LocalSquadronData {
   positions: PerpPosition[];
   proposals: ProposalView[];
   proposalCards: ProposalCard[];
+}
+
+function byAgent(snapshot: SquadronSnapshot, row: ProposalView): boolean {
+  return !isConfigRecord(row) && snapshot.members.some(m => m.key === row.creator && m.kind === "agent");
+}
+
+function obsoleteSettings(row: ProposalView): boolean {
+  return row.kind === "config" && row.stale &&
+    (row.status === "active" || row.status === "approved" || row.status === "draft");
+}
+
+function matchesCard(row: ProposalView, card: ProposalCard) {
+  return row.read.match && row.multisig === card.multisig && row.index === card.index &&
+    row.creator === card.creator && row.status === card.status && row.kind === card.proposalKind &&
+    isDeepStrictEqual(row.actions, card.actions) && isDeepStrictEqual(row.flags, card.flags) &&
+    row.approved.length === card.approvals.approved && row.rejected.length === card.approvals.rejected &&
+    row.threshold === card.approvals.threshold;
+}
+
+/** Local recordings do not include the creation transaction or the roster at creation. */
+function recordedSettings(card: ProposalCard, row: ProposalView, snapshot: SquadronSnapshot) {
+  card.byAgent = byAgent(snapshot, row);
+  delete card.runId;
+  if (!isConfigRecord(row)) return;
+  delete card.executableAt;
+  card.findings = card.findings.filter(f => !["agent.configProposal", "proposal.attribution", "proposal.stale", "policy.agentRun"].includes(f.check));
+  card.findings.push(checkAgentConfigProposal(row, snapshot));
+  if (obsoleteSettings(row)) {
+    card.findings.push({
+      check: "proposal.stale", title: "These settings can no longer be applied.", verdict: "review",
+      inputs: { obsoleteConfig: "true" }, sources: [],
+    });
+  }
+  // A legacy projection cannot be converted into original terms without the transaction bytes.
+  if (!card.actions.length || card.actions.some(a => a.kind !== "config" || a.before !== "")) {
+    card.actions = [];
+    card.findings.push({
+      check: "proposal.incomplete", title: "Original settings details are unavailable in this recording.",
+      verdict: "review", inputs: {}, sources: [],
+    });
+  }
+  card.verdict = card.flags.some(f => f.severity === "danger") ? "stop" : worstVerdict(card.findings);
 }
 
 async function fixture(path: string): Promise<unknown> {
@@ -69,12 +113,9 @@ export async function loadStoredSquadron(): Promise<LocalSquadronData> {
   ).length;
   for (const card of data.proposalCards) {
     const row = data.proposals.find(p => p.index === card.index);
-    if (!row || row.creator !== card.creator || row.status !== card.status || row.kind !== card.proposalKind
-        || !isDeepStrictEqual(row.actions, card.actions) || !isDeepStrictEqual(row.flags, card.flags)
-        || row.approved.length !== card.approvals.approved || row.rejected.length !== card.approvals.rejected
-        || row.threshold !== card.approvals.threshold) throw new Error("Inconsistent recorded proposal");
+    if (!row || !matchesCard(row, card)) throw new Error("Inconsistent recorded proposal");
     card.link = identifier + ":proposal:" + card.index;
-    card.byAgent = data.snapshot.members.some(m => m.key === row.creator && m.kind === "agent");
+    card.byAgent = byAgent(data.snapshot, row);
     // There is no creation transaction or service run record to corroborate the recorded memo.
     delete card.runId;
     card.findings = card.findings.filter(f => f.check !== "policy.agentRun");
@@ -146,8 +187,9 @@ export function createStoredHandlers(data: LocalSquadronData): ToolHandlers {
         .map(p => {
           const title = proposalTitle(p.actions, p.kind);
           return {
-            index: p.index, status: p.status, kind: p.kind, title: p.stale ? "Stale · " + title : title,
-            creator: p.creator, byAgent: data.snapshot.members.some(m => m.key === p.creator && m.kind === "agent"),
+            index: p.index, status: p.status, kind: p.kind,
+            title: obsoleteSettings(p) ? "No longer executable · " + title : p.stale && p.kind !== "config" ? "Stale · " + title : title,
+            creator: p.creator, byAgent: byAgent(data.snapshot, p),
             approvals: p.approved.length, threshold: p.threshold, flags: p.flags.map(f => f.code), statusAt: p.statusAt,
           };
         });
@@ -158,6 +200,11 @@ export function createStoredHandlers(data: LocalSquadronData): ToolHandlers {
       const card = data.proposalCards.find(c => c.index === index);
       if (!card) throw new Error("This proposal has no stored analysis");
       const copy = structuredClone(card);
+      if (copy.proposalKind === "config") {
+        const row = data.proposals.find(p => p.index === index);
+        if (!row || row.multisig !== multisig || !matchesCard(row, copy)) throw new Error("Inconsistent recorded settings");
+        recordedSettings(copy, row, data.snapshot);
+      }
       copy.actions = copy.actions.map(displayAction);
       return { structuredContent: copy };
     },

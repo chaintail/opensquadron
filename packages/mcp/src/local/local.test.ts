@@ -174,6 +174,61 @@ test("the stored squadron data answers each read tool with contract-valid output
   assert.equal(hedge.structuredContent.hedge?.after.inBand, true);
 });
 
+test("a saved settings proposal never borrows a later agent role, deadline or before/after comparison", async () => {
+  const saved = structuredClone(data);
+  const row = saved.proposals.find(p => p.kind === "config")!;
+  row.creator = saved.snapshot.members.find(m => m.kind === "agent")!.key;
+  const card = saved.proposalCards[0]!;
+  card.index = row.index;
+  card.proposalKind = "config";
+  card.creator = row.creator;
+  card.status = row.status;
+  card.actions = row.actions;
+  card.flags = row.flags;
+  card.approvals = { approved: row.approved.length, rejected: row.rejected.length, threshold: row.threshold };
+  card.byAgent = true;
+  card.runId = "run-from-a-later-roster";
+  card.executableAt = card.observedAt + 60000;
+  card.findings = [{ check: "agent.configProposal", title: "Agent key", verdict: "stop", inputs: {}, sources: [] }];
+  const handlers = createStoredHandlers(saved);
+  const context = { principal: host().principal, signal: new AbortController().signal };
+  const list = async () => (await handlers.list_proposals({ multisig }, context)).structuredContent.proposals.find(p => p.index === row.index)!;
+  const read = async () => ProposalCardSchema.parse((await handlers.analyze_proposal({ multisig, index: row.index }, context)).structuredContent);
+  const legacy = await read();
+  assert.deepEqual(legacy.actions, []);
+  assert.ok(legacy.findings.some(f => f.check === "proposal.incomplete"));
+  assert.equal(legacy.runId, undefined);
+  assert.equal(card.byAgent, true);
+  assert.equal(card.actions.length, 1);
+  row.actions = card.actions = [{ kind: "config", op: "removeSpendingLimit", before: "", after: other }];
+  for (const status of ["executed", "cancelled", "rejected", "approved", "active"] as const) {
+    card.status = row.status = status;
+    row.stale = status !== "cancelled";
+    const obsolete = status === "approved" || status === "active";
+    const listed = await list();
+    assert.equal(listed.creator, row.creator);
+    assert.equal(listed.byAgent, false);
+    assert.equal(listed.title.startsWith("No longer executable · "), obsolete);
+    const result = await read();
+    assert.equal(result.creator, row.creator);
+    assert.equal(result.byAgent, false);
+    assert.equal(result.runId, undefined);
+    assert.equal(result.executableAt, undefined);
+    assert.deepEqual(result.approvals, card.approvals);
+    assert.deepEqual(result.actions, row.actions);
+    assert.ok(result.findings.some(f => f.check === "agent.configProposal" && f.inputs.creatorKind === "unknown"));
+    assert.equal(result.findings.some(f => f.inputs.obsoleteConfig === "true"), obsolete);
+  }
+  row.stale = false;
+  row.actions = card.actions = [{ kind: "config", op: "changeThreshold", before: "2", after: "1" }];
+  card.verdict = "stop";
+  assert.equal((await list()).byAgent, true);
+  assert.equal((await read()).verdict, "stop");
+  assert.equal((await read()).byAgent, true);
+  row.read.match = false;
+  await assert.rejects(read(), /Inconsistent recorded settings/);
+});
+
 test("stdio and loopback agree on every stored transfer, mixed action and repeated token account", async t => {
   const saved = structuredClone(data);
   const original = saved.proposalCards[0]!;
