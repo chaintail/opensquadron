@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { ProposalView, SquadronSnapshot } from "@opensquadron/contracts";
 import { CheckChip, CountdownChip, FlightStrip, Glyph, KitStyles, ToneTag, clock } from "@opensquadron/ui-web";
-import { useHealth, useProposals, useSquadron } from "../../data/api/index.ts";
+import { useHealth, useDecisionProposals, useSquadron } from "../../data/api/index.ts";
 import { Link, rateLimit, readWait, useIdentity, useParams } from "../../app/index.ts";
 import { ErrorRow, hasLimits, oldRead, Refresh, useNow } from "../members/shared.tsx";
 import { canPropose } from "../members/model.ts";
@@ -89,7 +89,7 @@ export function Health() {
   const now = useNow(10_000);
   const health = useHealth({ multisig });
   const squadron = useSquadron({ multisig });
-  const proposals = useProposals({ multisig });
+  const proposals = useDecisionProposals({ multisig });
   const queries = [health, squadron, proposals];
   const failures = queries.map(readWait);
   const failure = failures.find((q) => q.failed && rateLimit(q.error)) ?? failures.find((q) => q.failed);
