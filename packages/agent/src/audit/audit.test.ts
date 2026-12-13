@@ -48,6 +48,7 @@ import {
   createProposalAuditor,
   createSinkNotificationPublisher,
   createStoreNotificationPublisher,
+  isAuditableProposal,
   sanitizeNotificationText,
   summarizeAuditFindings,
 } from "./server.ts";
@@ -1173,10 +1174,74 @@ test("untrusted memos and token names neither sway verdicts nor enter notificati
 });
 
 // ============================================================================
-// 7. LIFECYCLE EDGE CASES: draft/stale/terminal skipped, batch Review, retry on notify failure, endpoint mismatch Stop
+// 7. LIFECYCLE EDGE CASES: stale boundary, batch Review, retry on notify failure, endpoint mismatch Stop
 // ============================================================================
 
-test("skips draft/stale/terminal proposals, flags batch as Review, stops on endpoint mismatch, and retries after notify failure", async () => {
+test("only open votes and surviving approvals need review, regardless of current permission or time lock", () => {
+  for (const kind of ["vault", "batch", "config"] as const) {
+    for (const stale of [false, true]) {
+      for (const status of ["draft", "executed", "rejected", "cancelled"] as const) {
+        assert.equal(isAuditableProposal({ kind, status, stale }), false);
+      }
+      assert.equal(isAuditableProposal({ kind, status: "active", stale }), !stale);
+      const approved = { kind, status: "approved" as const, stale, threshold: 3, approved: [] };
+      assert.equal(isAuditableProposal(approved), !stale || kind !== "config");
+      assert.equal(isAuditableProposal({ ...approved, executableAt: NOW + 60_000 }), !stale || kind !== "config");
+    }
+  }
+});
+
+test("one audit for an approved vault at the stale boundary, including the original transfer", async () => {
+  const svm = makeSvm();
+  const squad = setupMultisig(svm, { timeLock: 60 });
+  const recipient = Keypair.generate().publicKey;
+  const tx = createVaultTransaction(svm, squad, [solTransferIx(squad.vaultPda, recipient, 100_000n)]);
+  requireSuccess(propose(svm, squad, tx.idx));
+  requireSuccess(approve(svm, squad, tx.idx));
+  // Model the new stale boundary in the account fixture. The read path still
+  // verifies and decodes multisig, transaction and proposal account bytes.
+  const account = svm.getAccount(squad.multisigPda)!;
+  const [state] = multisig.accounts.Multisig.deserialize(account.data);
+  const [data] = multisig.accounts.Multisig.fromArgs({ ...state, staleTransactionIndex: state.transactionIndex }).serialize();
+  svm.setAccount(squad.multisigPda, { ...account, data });
+  const address = squad.multisigPda.toBase58();
+  const deliveries: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: address, rpc: makeReadOnlySvmRpc(svm), webOrigin: WEB_ORIGIN,
+    store: new FileAuditStore(join(tempDir("agt05-boundary-"), "audit")),
+    notify: (n) => { deliveries.push(n); }, now: () => NOW,
+  });
+  const first = await auditor.handleWatcherEvent({ kind: "watcher.proposal", multisig: address });
+  assert.deepEqual(first?.errors, []);
+  assert.deepEqual(first?.audited.map(r => r.index), ["1"]);
+  assert.ok(first!.audited[0]!.findings.some(f => f.code === "NEW_RECIPIENT"));
+  assert.deepEqual((await auditor.scan()).skippedIndexes, ["1"]);
+  assert.equal(await auditor.auditProposal("1"), null);
+  assert.equal(deliveries.length, 1);
+});
+
+test("direct lookups cannot turn drafts, stale votes, stale config approvals or terminal rows into alerts", async () => {
+  const p = makeProposalFixture();
+  let rows: ProposalView[] = [];
+  const delivered: AuditNotification[] = [];
+  const auditor = createProposalAuditor({
+    multisig: p.multisig, rpc: makeReadOnlySvmRpc(makeSvm()), webOrigin: WEB_ORIGIN,
+    store: new FileAuditStore(join(tempDir("agt05-closed-"), "audit")),
+    loadSquadron: async () => makeSnapshotFixture(p.multisig, p.creator),
+    loadProposals: async () => rows,
+    notify: n => { delivered.push(n); }, now: () => NOW,
+  });
+  for (const status of ["draft", "active", "executed", "cancelled", "rejected", "approved"] as const) {
+    rows = [{ ...p, status, kind: "config", stale: status === "active" || status === "approved" }];
+    assert.equal(await auditor.auditProposal(p.index), null);
+  }
+  assert.equal(delivered.length, 0);
+  rows = [{ ...p, kind: "batch", status: "approved", stale: true }];
+  assert.equal((await auditor.auditProposal(p.index))?.summary.verdict, "review");
+  assert.equal(delivered.length, 1);
+});
+
+test("skips drafts, flags batch as Review, stops on endpoint mismatch, and retries after notify failure", async () => {
   const svm = makeSvm();
   const squad = setupMultisig(svm);
   svm.airdrop(squad.vaultPda, 10_000_000_000n);

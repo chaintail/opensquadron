@@ -271,17 +271,28 @@ export function formatChangeRow(change: BriefingChange): { label: string; value:
   }
 }
 
-/** Formats one `BriefingPending` row with optional vote progress and escaped memo from `ProposalView`. */
-export function formatPendingRow(pending: BriefingPending, proposal?: ProposalView): { label: string; value: string } {
+/** The current threshold is useful only for a vote still in progress. A time lock
+ * describes one requirement. Execution also needs fresh checks by a member. */
+export function formatPendingRow(pending: BriefingPending, proposal?: ProposalView, at?: UnixMs): { label: string; value: string } {
   const label = `Proposal #${pending.transactionIndex}`;
-  if (!proposal) {
+  if (!proposal || proposal.index !== pending.transactionIndex || proposal.status !== pending.status) {
     return {
       label,
-      value: pending.status === "approved" ? "Approved, waiting on execute" : "Active, waiting on votes",
+      value: pending.status === "approved" ? "Approved. Check current timing." : "Active, waiting on votes",
     };
   }
-  const votes = `${proposal.approved.length} of ${proposal.threshold} votes`;
-  const statusPart = pending.status === "approved" ? `Approved (${votes})` : `Active (${votes})`;
+  let statusPart: string;
+  if (pending.status === "active") {
+    statusPart = `Active (${proposal.approved.length} of ${proposal.threshold} votes)`;
+  } else {
+    const approved = proposal.stale ? "Approved before a squadron change." : "Approved.";
+    const until = proposal.executableAt;
+    const timing = at === undefined || until === undefined || until < proposal.statusAt
+      ? "Check current timing."
+      : at < until ? "The time lock is still in effect."
+      : "The time lock has elapsed. Review execution checks.";
+    statusPart = `${approved} ${timing}`;
+  }
   const memo = safeMemo(proposal.memo);
   return {
     label,
