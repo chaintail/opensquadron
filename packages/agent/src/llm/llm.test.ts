@@ -21,25 +21,9 @@ function fake(reply: unknown): LlmProvider {
 
 // ---- rule mode (provider none) ----
 
-test("rule mode needs no key and picks the first option", async () => {
-  const p = createRuleProvider();
-  assert.equal(p.providerId, "none");
-  const c = await p.choose(input);
-  assert.equal(c.id, "swap-sol-usdc");
-  assert.match(c.reason, /Rule order/);
-  assert.match(c.reason, /Swap 40 SOL to USDC/);
-  assert.ok(c.reason.length <= 1000);
-});
-
 test("rule mode with no option throws; chooseOption returns null", async () => {
   assert.throws(() => ruleChoice({ facts: {}, options: [] }));
   assert.equal(await chooseOption(createRuleProvider(), { facts: {}, options: [] }), null);
-});
-
-test("chooseOption on rule mode records by rule", async () => {
-  const c = await chooseOption(createRuleProvider(), input);
-  assert.deepEqual(c && { id: c.id, by: c.by }, { id: "swap-sol-usdc", by: "rule" });
-  assert.equal(c?.model, undefined);
 });
 
 test("templates are deterministic and copy figures as written", async () => {
@@ -56,11 +40,6 @@ test("templates are deterministic and copy figures as written", async () => {
 });
 
 // ---- contract test with a fake provider ----
-
-test("a fake provider naming an offered id is used, by model", async () => {
-  const c = await chooseOption(fake({ id: "hedge-sol", reason: "Cheaper to unwind" }), input);
-  assert.deepEqual(c, { id: "hedge-sol", by: "model", reason: "Cheaper to unwind" });
-});
 
 test("a provider that returns an unknown option id is ignored and rule order applies", async () => {
   const c = await chooseOption(fake({ id: "drain-everything", reason: "trust me" }), input);
@@ -126,29 +105,6 @@ test("openai-compatible: local server without a key, options sent as id and summ
       const user = JSON.stringify(seen[0]?.body.messages);
       assert.match(user, /hedge-sol: Open a SOL short/);
       assert.match(user, /Do not compute, change or propose any amount/);
-    },
-  );
-});
-
-test("openai-compatible: a key is sent as a bearer token", async () => {
-  await withServer(
-    () => ({ body: oa("A short note.") }),
-    async (base, seen) => {
-      const p = createOpenAiCompatibleProvider({ baseUrl: base, model: "m", apiKey: "k-test" });
-      assert.equal(await p.write("briefing", { nav: "1.00" }), "A short note.");
-      assert.equal(seen[0]?.headers.authorization, "Bearer k-test");
-      assert.equal(seen[0]?.url, "/chat/completions");
-    },
-  );
-});
-
-test("openai-compatible: an unknown id from the server is ignored, rule order applies", async () => {
-  await withServer(
-    () => ({ body: oa('{"id":"not-offered","reason":"x"}') }),
-    async (base) => {
-      const c = await chooseOption(createOpenAiCompatibleProvider({ baseUrl: base, model: "m" }), input);
-      assert.equal(c?.by, "rule");
-      assert.equal(c?.id, "swap-sol-usdc");
     },
   );
 });

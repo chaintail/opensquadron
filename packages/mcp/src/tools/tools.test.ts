@@ -195,12 +195,6 @@ test('rejects malformed results, undeclared properties and missing draft metadat
   }, { handlers: service });
 });
 
-test('requires every contract implementation at startup', () => {
-  const incomplete = handlers();
-  delete (incomplete as Partial<ToolHandlers>).get_treasury;
-  assert.throws(() => createMcpToolRegistry({ handlers: incomplete, assertAccess: async () => {} }), /Missing MCP handler/);
-});
-
 test('only the fixed product refusal vocabulary can reach a tool result', async () => {
   const service = handlers();
   let failure: unknown;

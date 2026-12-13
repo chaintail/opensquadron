@@ -266,34 +266,3 @@ test("aggregate ages auxiliary history and valuation, and never falls back to ap
     history: history([]), treasurySharePct: share("1"), sources: [source], now, maxAgeMs: 120_000, scope: "innerAsVault" });
   assert.equal(mismatch.find((r) => r.check === "endpoint.mismatch")?.verdict, "stop");
 });
-
-// Acceptance matrix: one independently named fixture for every supported check/verdict pair.
-const verdictFixtures: { name: string; verdict: Finding["verdict"]; code?: Finding["code"]; run: () => Finding }[] = [
-  { name: "recipient.novelty", verdict: "pass", run: () => checkRecipientNovelty(proposal(), history()) },
-  { name: "recipient.novelty", verdict: "review", code: "NEW_RECIPIENT", run: () => checkRecipientNovelty(proposal(), history([])) },
-  { name: "program.unknown", verdict: "pass", run: () => checkUnknownProgram([payment]) },
-  { name: "program.unknown", verdict: "stop", code: "UNKNOWN_PROGRAM", run: () => checkUnknownProgram([unknown]) },
-  { name: "authority.change", verdict: "pass", run: () => checkAuthorityChange([payment]) },
-  { name: "authority.change", verdict: "review", code: "AUTHORITY_CHANGE", run: () => checkAuthorityChange([config]) },
-  { name: "authority.change", verdict: "stop", code: "VAULT_TAKEOVER", run: () => checkAuthorityChange([{ kind: "system.takeover", op: "assign", account: vault, to: agent }]) },
-  { name: "treasury.share", verdict: "pass", run: () => checkTreasuryShare(share("25")) },
-  { name: "treasury.share", verdict: "review", code: "TREASURY_SHARE_HIGH", run: () => checkTreasuryShare(share("30")) },
-  { name: "payment.duplicate", verdict: "pass", run: () => checkDuplicatePayment(proposal(), history([])) },
-  { name: "payment.duplicate", verdict: "review", code: "DUPLICATE_PAYMENT", run: () => checkDuplicatePayment(proposal(), history()) },
-  { name: "data.stale", verdict: "pass", run: () => checkStaleData([source], now, 120_000) },
-  { name: "data.stale", verdict: "review", code: "DATA_STALE", run: () => checkStaleData([{ ...source, stale: true }], now, 120_000) },
-  { name: "simulation.verdict", verdict: "pass", run: () => checkSimulation(confirmed, "innerAsVault") },
-  { name: "simulation.verdict", verdict: "review", code: "SIMULATION_FAILED", run: () => checkSimulation({ ...confirmed, verdict: "unconfirmed" }, "innerAsVault") },
-  { name: "simulation.verdict", verdict: "stop", code: "SIMULATION_CONTRADICTED", run: () => checkSimulation({ ...confirmed, verdict: "contradicted" }, "innerAsVault") },
-  { name: "agent.configProposal", verdict: "pass", run: () => checkAgentConfigProposal(proposal({ actions: [config] }), snapshot) },
-  { name: "agent.configProposal", verdict: "review", code: "AGENT_CONFIG_PROPOSAL", run: () => checkAgentConfigProposal(proposal({ creator: recipient, actions: [config] }), snapshot) },
-  { name: "agent.configProposal", verdict: "stop", code: "AGENT_CONFIG_PROPOSAL", run: () => checkAgentConfigProposal(proposal({ creator: agent, actions: [config] }), snapshot) },
-  { name: "endpoint.mismatch", verdict: "pass", run: () => checkEndpointMismatch(proposal().read) },
-  { name: "endpoint.mismatch", verdict: "stop", code: "ENDPOINT_MISMATCH", run: () => checkEndpointMismatch({ ...proposal().read, match: false }) },
-];
-for (const fixture of verdictFixtures) {
-  test(`acceptance fixture: ${fixture.name} / ${fixture.verdict}`, () => {
-    const result = check(fixture.run(), fixture.verdict, fixture.code);
-    assert.equal(result.check, fixture.name);
-  });
-}

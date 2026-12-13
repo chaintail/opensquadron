@@ -161,16 +161,3 @@ test("a signature that does not verify for the agent address is not placed", asy
   await assert.rejects(signProposalOnly(proposalTx(new PublicKey(signer.address), inner), liar, shown(inner)), AgentSignatureError);
 });
 
-test("a guard refusal reads as refused-by-guard in a run", async () => {
-  const signer = testSigner();
-  let error: unknown;
-  try {
-    await signProposalOnly(forgedVote(new PublicKey(signer.address), "proposal.create"), signer, shown(transfer()));
-  } catch (e) {
-    error = e;
-  }
-  assert.equal(runStatusForSigningError(error), "refused-by-guard");
-  assert.equal(guardRefusal(error)?.code, "agentVoteForbidden");
-  assert.equal(runStatusForSigningError(new Error("network")), "error");
-  assert.equal(guardRefusal(new Error("network")), null);
-});

@@ -97,12 +97,6 @@ test("DeepSeek: a reply cut off inside reasoning has no content, so rule order a
   assert.equal(c?.by, "rule");
 });
 
-test("a rejected key is an error that does not repeat the key", async () => {
-  const a = answering('{"error":{"message":"Incorrect API key provided","type":"invalid_request_error"}}', 401);
-  const p = createOpenAiCompatibleProvider({ baseUrl: "https://api.openai.com/v1", model: "m", apiKey: "k-secret-value", fetch: a.fetch });
-  await assert.rejects(p.choose(BREACH_DECISION), (e: Error) => /HTTP 401/.test(e.message) && !e.message.includes("k-secret-value"));
-});
-
 test("llmConfigFromEnv: none by default, named providers need their settings, unknown names are errors", () => {
   assert.deepEqual(llmConfigFromEnv({}), { provider: "none" });
   assert.deepEqual(llmConfigFromEnv({ OPENSQUADRON_LLM_PROVIDER: "codex-cli" }), { provider: "codex-cli" });

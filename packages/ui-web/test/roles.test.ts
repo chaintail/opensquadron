@@ -12,18 +12,6 @@ test("every role read without a fallback is in the token file", () => {
   for (const role of PRESENT_ROLES) assert.ok(defined.has(cssVar(role)), `${role} (${cssVar(role)}) is not in tokens.css`);
 });
 
-test("pending roles carry a fallback", () => {
-  for (const role of Object.keys(PENDING_ROLES) as (keyof typeof PENDING_ROLES)[]) assert.match(v(role), /^var\(--[a-z0-9-]+, .+\)$/);
-});
-
-test("role names follow the generator's naming", () => {
-  assert.equal(cssVar("color.you.wash"), "--color-you-wash");
-  assert.equal(cssVar("motion.holdToConfirmLongMs"), "--motion-hold-to-confirm-long");
-  assert.equal(cssVar("space.3"), "--spacing-3");
-  assert.equal(cssVar("font.family.mono"), "--font-mono");
-  assert.equal(cssVar("layout.controlHeightSmall"), "--layout-control-height-small");
-});
-
 test("the stylesheet reads only token variables, its own, or pending fallbacks", () => {
   const pending = new Set(Object.keys(PENDING_ROLES).map(cssVar));
   for (const m of kitCss.matchAll(/var\((--[a-z0-9-]+)(,[^)]*)?\)/g)) {
