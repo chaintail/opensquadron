@@ -5,9 +5,10 @@
 import { useMemo, useState } from "react";
 import type { ProposalView, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { DETAIL_PANEL_ORDER } from "@opensquadron/contracts";
+import { isConfigRecord } from "@opensquadron/decode";
 import { perpReference } from "../intel/marketChecks.ts";
 import { quote, outdated } from "../../data/market/prices.ts";
-import { Button, Formation, Gauge, Glyph, IconButton, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
+import { Button, Formation, Gauge, Glyph, IconButton, KeyText, SectionHead, Tag, ToneTag, shortKey } from "@opensquadron/ui-web";
 import { DetailPanels, ReadErrorText, explorerUrl, navigate, readFailure, useSettings } from "../../app/index.ts";
 import { useProposal, useSquadron, useVenueMarkets } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/index.ts";
@@ -40,7 +41,8 @@ function hostOf(url: string): string {
 }
 
 function Head({ p, snapshot, viewer, now, needs, mark, link }: { link: string | null; p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; now: UnixMs; needs: boolean; mark: string | undefined }) {
-  const creator = memberOf(snapshot, p.creator);
+  const record = isConfigRecord(p);
+  const creator = record ? undefined : memberOf(snapshot, p.creator);
   const isAgent = creator?.kind === "agent";
   const isYou = viewer.key !== null && viewer.key === p.creator;
   const name = isYou ? W.you : (creator?.label ?? shortKey(p.creator));
@@ -73,7 +75,7 @@ function Head({ p, snapshot, viewer, now, needs, mark, link }: { link: string | 
             {isAgent ? <Glyph name="dartOpen" /> : initials(creator?.label ?? p.creator)}
           </span>
           <span>
-            {W.proposedBy} <b className="os-t-label">{name}</b>
+            {W.proposedBy} {record ? <KeyText value={p.creator} full /> : <b className="os-t-label">{name}</b>}
           </span>
         </span>
         <span className="os-tags">
@@ -90,12 +92,15 @@ function Head({ p, snapshot, viewer, now, needs, mark, link }: { link: string | 
 /** A decided proposal: what was decided and when, in place of the checks made before the decision. */
 function DecidedBar({ p, now }: { p: ProposalView; now: UnixMs }) {
   const tone = p.status === "executed" ? "pass" : p.status === "rejected" ? "stop" : "review";
+  const explanation = p.kind !== "config" ? W.decidedLine : p.status === "executed"
+    ? "These settings took effect at execution. They may have changed since then."
+    : "This proposal did not change the squadron’s settings.";
   return (
     <div className={`pd-verdict pd-verdict--${tone}`} data-testid="s10-decided">
       <Glyph name={tone === "pass" ? "check" : tone === "stop" ? "x" : "dash"} />
       <p>
         <b className="os-t-label">{`${statusView(p, false)?.word ?? ""} ${createdAt(p, now)}`}</b>
-        <span className="os-t-caption">{W.decidedLine}</span>
+        <span className="os-t-caption">{explanation}</span>
       </p>
     </div>
   );
@@ -154,6 +159,8 @@ function Changes({ p, snapshot, mark }: { p: ProposalView; snapshot: SquadronSna
 function Instructions({ p }: { p: ProposalView }) {
   const [raw, setRaw] = useState(false);
   const message = useMemo(() => rawInstructions(p.innerMessageB64), [p.innerMessageB64]);
+  const record = isConfigRecord(p);
+  const showRaw = raw && !record;
   const toggle = (
     <span className="pp-seg" role="group" aria-label={W.secInstructions} data-testid="s10-raw-toggle">
       <button type="button" className="os-t-label" aria-pressed={!raw} onClick={() => setRaw(false)}>{W.decoded}</button>
@@ -162,11 +169,11 @@ function Instructions({ p }: { p: ProposalView }) {
   );
   return (
     <section className="pd-sec" aria-labelledby="pd-ix">
-      <SectionHead title={W.secInstructions} id="pd-ix" action={toggle} />
+      <SectionHead title={record ? "Original instructions" : W.secInstructions} id="pd-ix" action={record ? undefined : toggle} />
       {p.memo && <p className="pd-memo os-t-body-small">Memo · <bdi>{p.memo}</bdi></p>}
-      <div data-testid={raw ? "s10-raw" : "s10-actions"}>
+      <div data-testid={showRaw ? "s10-raw" : "s10-actions"}>
         {!p.actions.length && !message?.length && <p className="pd-note os-t-body-small">Instruction data unavailable</p>}
-        {raw && message
+        {showRaw && message
           ? message.map((ix, i) => (
               <div key={i} className="pd-ix os-card">
                 <div className="pd-ix__top">
@@ -186,7 +193,9 @@ function Instructions({ p }: { p: ProposalView }) {
                     <b className="os-t-label">{keepNames(proposalDescription(a).title)}</b>
                   </span>
                 </div>
-                {raw ? (a.kind === "unknown" ? <RawIx ix={{ programId: { pubkey: a.programId, isSigner: false, isWritable: false }, keys: a.accounts, dataHex: a.dataHex }} /> : <p className="pd-unavailable os-t-body-small">Raw instruction unavailable</p>) : <ActionLines p={p} a={a} />}
+                {record && a.kind === "config" && (a.before !== "" || !a.after)
+                  ? <p className="pd-unavailable os-t-body-small">Original terms unavailable</p>
+                  : showRaw ? (a.kind === "unknown" ? <RawIx ix={{ programId: { pubkey: a.programId, isSigner: false, isWritable: false }, keys: a.accounts, dataHex: a.dataHex }} /> : <p className="pd-unavailable os-t-body-small">Raw instruction unavailable</p>) : <ActionLines p={p} a={a} />}
               </div>
             ))}
       </div>
@@ -194,7 +203,33 @@ function Instructions({ p }: { p: ProposalView }) {
   );
 }
 
+/** Proposal accounts retain the voters, but not the former roster or its quorum.
+ * An approval and a later cancellation vote by the same key are both meaningful. */
+function RecordedVotes({ p }: { p: ProposalView }) {
+  const votes = [
+    ...p.approved.map(key => ({ key, label: W.approved })),
+    ...p.rejected.map(key => ({ key, label: W.rejected })),
+    ...p.cancelled.map(key => ({ key, label: "Voted to cancel" })),
+  ];
+  return (
+    <section className="pd-sec" aria-labelledby="pd-ap">
+      <SectionHead title="Recorded votes" id="pd-ap" />
+      <div className="os-card pd-rows" data-testid="s10-approvals">
+        {votes.length === 0 && <p className="pd-row os-t-body-small">No votes recorded</p>}
+        {votes.map(({ key, label }) => (
+          <div key={label + key} className="pd-row pd-signer">
+            <Glyph name="dart" />
+            <KeyText value={key} full />
+            <span className="pd-st os-t-caption">{label}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function Approvals({ p, snapshot, viewer, needs }: { p: ProposalView; snapshot: SquadronSnapshot; viewer: Viewer; needs: boolean }) {
+  if (isConfigRecord(p)) return <RecordedVotes p={p} />;
   const rows = approvalRows(p, snapshot, viewer);
   const word = { approved: W.approved, rejected: W.rejected, you: W.waitingOnYou, notYet: W.notYet } as const;
   return (
@@ -344,7 +379,7 @@ export function ProposalDetail({ multisig, index, viewer, walletName, listHref, 
         </div>
       ) : null}
       {isFinished(p) ? <DecidedBar p={p} now={now} /> : <>
-        {!batch && <VerdictBar p={p} previous={previous} />}
+        {!batch && !isConfigRecord(p) && <VerdictBar p={p} previous={previous} />}
         <Timing p={p} snapshot={snapshot} viewer={viewer} now={now} />
       </>}
       {isFinished(p) && !batch ? null : <Flags p={p} />}
