@@ -119,5 +119,40 @@ test("all contract hooks mount in React: loading, success, selection, errors, so
     await cancelPage.evaluate(() => window.web02a.mount("fixture"));
     await cancelPage.waitForFunction(() => window.web02a.aborted === 18);
     assert.equal(await cancelPage.evaluate(() => window.web02a.aborted), 18);
+
+    // One-shot reads have no query client, do not auto-fetch, and cannot
+    // carry a pending request or callable reference across sources.
+    const range = await browser.newPage();
+    await range.route("**/*", route => route.abort());
+    await range.setContent('<div id="root"></div>');
+    await range.addScriptTag({ content: bundle.outputFiles[0]!.text });
+    const mount = async (kind: "fixture" | "waiting" | "changed" | "failing", renders: number) => {
+      await range.evaluate(k => window.web02a.mountRange(k), kind);
+      await range.waitForFunction(n => window.web02a.renders === n, renders);
+    };
+    const input = { multisig: FIXTURE_MULTISIG, from: "1", to: "1", highest: "1" };
+    const read = () => range.evaluate(p => window.web02a.range!(p, new AbortController().signal)
+      .catch(error => error.name), input);
+    await mount("fixture", 1);
+    await mount("fixture", 2);
+    assert.equal(await range.evaluate(() => window.web02a.versions), 1);
+    assert.equal(await range.evaluate(() => window.web02a.calls.fixture), 0);
+    assert.deepEqual(await read(), []);
+    assert.deepEqual(await read(), []);
+    assert.equal(await range.evaluate(() => window.web02a.calls.fixture), 2);
+    await mount("waiting", 3);
+    const pending = read();
+    await range.waitForFunction(() => window.web02a.calls.waiting === 1);
+    await mount("changed", 4);
+    assert.equal(await pending, "AbortError");
+    assert.equal(await range.evaluate(() => window.web02a.aborted), 1);
+    assert.equal(await range.evaluate(p => window.web02a.previous!(p, new AbortController().signal)
+      .catch(error => error.name), input), "AbortError");
+    assert.equal(await range.evaluate(() => window.web02a.calls.waiting), 1);
+    assert.deepEqual(await read(), []);
+    assert.equal(await range.evaluate(() => window.web02a.versions), 3);
+    await mount("failing", 5);
+    assert.equal(await read(), "Error");
+    assert.equal(await range.evaluate(() => window.web02a.calls.failing), 1);
   } finally { await browser.close(); }
 });

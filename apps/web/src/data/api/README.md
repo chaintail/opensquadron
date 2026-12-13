@@ -24,7 +24,22 @@ The shell also clears its cache when endpoints change.
 
 Cache keys include provider identity, hook name and a detached copy of every
 parameter. A new source cannot inherit another source's cached success. The
-shell owns freshness and retry settings; the hooks inherit those settings.
+shell owns freshness and retry settings for queries.
+
+### One Activity range
+
+`useReadActivityRange()` returns a stable function for the selected provider.
+Call `readRange({ multisig, from, to, highest }, signal)` only when a person
+requests a check. All three proposal numbers are positive canonical decimal
+strings. Use the observed transaction index for `highest` and include up to
+500 consecutive proposal numbers, counting both ends.
+
+Each call checks its own scope without a query cache or automatic retry.
+Switching the provider or unmounting cancels the call. The provider must
+confirm the same group, bounds, ceiling, checked count, retained indexes and
+independent source pair. An empty array succeeds only with confirmed gaps.
+Treat the result as a separate, time-limited observation of that range.
+Never pass it to a whole-ledger export, reclaim, decision or signing flow.
 
 These are read projections. Cached proposal content, `read.match`, and
 simulation verdicts never authorise a signature. The signing flow must freshly

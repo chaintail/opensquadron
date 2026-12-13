@@ -1,4 +1,4 @@
-import type { ProposalHistoryProgress } from "@opensquadron/squads";
+import type { ProposalHistoryProgress, ProposalRangeEvidence } from "@opensquadron/squads";
 import type { BatchReview } from "./batch.ts";
 import type { Address, DataHookName, DataHookParams, DataHookResult, ValuedBalance } from "@opensquadron/contracts";
 
@@ -18,6 +18,13 @@ export interface DataReadContext {
   signal: AbortSignal;
   /** Counts for a strict historical read only. Never delivers partial records. */
   archiveProgress?: (step: ProposalHistoryProgress) => void;
+  /** One inclusive check for Activity only. Confirm after verifying gaps and decoding every retained row. */
+  archiveRange?: {
+    from: string;
+    to: string;
+    highest: string;
+    report: (evidence: ProposalRangeEvidence) => void;
+  };
   /** Idle collateral from this positions read only. Never add it to the tokens a vault can send. */
   idleBalances?: (balances: readonly ValuedBalance[]) => void;
   /** A small, independently checked instruction group for the exact batch being reviewed. */
