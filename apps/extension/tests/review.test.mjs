@@ -395,7 +395,7 @@ for (const decision of ["submit", "decline"]) test("standalone Wallet Standard p
     await app.bringToFront();
     if (decision === "decline") {
       await app.getByTestId("s14-decline").click();
-      await expect(site.getByRole("status")).toContainText("No receipt. Check Proposals");
+      await expect(site.getByRole("status")).toHaveText("No receipt. Check Apps in OpenSquadron before trying again.");
       await expect(site.locator("#review")).toBeDisabled();
       await site.bringToFront();
       await site.locator("#disconnect").click();

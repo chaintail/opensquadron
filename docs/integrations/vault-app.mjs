@@ -65,7 +65,7 @@ export async function requestProposal(wallet, account, transaction) {
   const { status, index } = result ?? {}
   if (!["submitted", "pending"].includes(status) || typeof index !== "string" ||
       !/^[1-9]\d{0,19}$/.test(index) || BigInt(index) > 18446744073709551615n) {
-    throw new Error("Check proposal history in OpenSquadron before trying again.")
+    throw new Error("Unrecognized receipt. Check Apps in OpenSquadron before trying again.")
   }
   return { status, index }
 }
