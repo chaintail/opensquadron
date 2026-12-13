@@ -58,7 +58,7 @@ test('getSignaturesForAddressVerified returns empty payload and match: false on 
 test('getTransactionVerified agrees across two endpoints and preserves loadedAddresses and innerInstructions', async () => {
   const { rpc, calls } = fixture(call => {
     assert.equal(call.method, 'getTransaction');
-    assert.deepEqual(call.params[1], { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 0 });
+    assert.deepEqual(call.params[1], { commitment: 'confirmed', encoding: 'json', maxSupportedTransactionVersion: 1 });
     return sampleRawTx();
   });
   const res = await rpc.getTransactionVerified(SIG, { commitment: 'confirmed' });
