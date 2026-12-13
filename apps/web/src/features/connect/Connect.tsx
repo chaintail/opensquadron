@@ -4,8 +4,8 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { WalletReadyState } from "@solana/wallet-adapter-base";
 import type { WalletName } from "@solana/wallet-adapter-base";
 import { Button, Glyph, KeyText, Sheet, ToneTag } from "@opensquadron/ui-web";
-import { Link, useIdentity } from "../../app/index.ts";
-import { parseSquadronInput } from "../squadrons/book.ts";
+import { Link, navigate, useIdentity, useSettings } from "../../app/index.ts";
+import { parseSquadronInput, proposalPath } from "../squadrons/book.ts";
 import { Discovered } from "../squadrons/Discovered.tsx";
 import { Chevron, Dots, Field, Group, Line, List, Page, RowSkeleton } from "./bridge/ui.tsx";
 import { canScan, ScanView } from "./bridge/scan.tsx";
@@ -136,6 +136,7 @@ function WalletPicker({ onDone }: { onDone: () => void }) {
 
 function WatchSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { watch } = useIdentity();
+  const { settings } = useSettings();
   const [value, setValue] = useState("");
   const [invalid, setInvalid] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -146,9 +147,16 @@ function WatchSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
       setScanning(false);
     }
   }, [open]);
+  const target = parseSquadronInput(value);
+  const proposal = target.ok ? target.proposal : undefined;
+  const otherNetwork = !!proposal && settings.network !== "mainnet-beta";
   const submit = (text: string) => {
     const parsed = parseSquadronInput(text);
-    if (parsed.ok && watch(parsed.multisig)) onClose();
+    if (parsed.ok && parsed.proposal) {
+      if (settings.network !== "mainnet-beta") return;
+      onClose();
+      navigate(proposalPath(parsed.multisig, parsed.proposal));
+    } else if (parsed.ok && watch(parsed.multisig)) onClose();
     else setInvalid(true);
   };
   return (
@@ -164,8 +172,9 @@ function WatchSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
         >
           <Field
             label="Address or squadron link"
-            hint="Use a public Solana address. A watched address cannot sign."
-            error={invalid ? "That is not a Solana address." : undefined}
+            hint={proposal ? "Open this public Mainnet proposal without changing your watched address." : "Use a public Solana address or proposal link. A watched address cannot sign."}
+            error={otherNetwork ? "Switch to Mainnet in Settings to open this proposal." :
+              invalid ? "That is not a Solana address." : undefined}
             inputProps={{
               value,
               placeholder: "Paste a public address or link",
@@ -180,7 +189,9 @@ function WatchSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
           />
           <div className="ob-actions">
             {canScan() ? <Button wide onClick={() => setScanning(true)} testId="s01-watch-scan">Scan QR</Button> : null}
-            <Button tone="primary" wide type="submit" testId="s01-watch-open">Open</Button>
+            <Button tone="primary" wide type="submit" disabled={otherNetwork} testId="s01-watch-open">
+              {proposal ? "Open proposal #" + proposal : "Open"}
+            </Button>
           </div>
         </form>
       </Sheet>
@@ -192,7 +203,9 @@ function WatchSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
           onRead={(text) => {
             setScanning(false);
             setValue(text);
-            submit(text);
+            setInvalid(false);
+            const scan = parseSquadronInput(text);
+            if (!scan.ok || !scan.proposal) submit(text);
           }}
         />
       ) : null}

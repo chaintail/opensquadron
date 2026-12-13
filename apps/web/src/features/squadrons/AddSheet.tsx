@@ -6,13 +6,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Glyph, Sheet, ToneTag } from "@opensquadron/ui-web";
 import type { SquadronListItem } from "@opensquadron/contracts";
-import { Link, readFailure } from "../../app/index.ts";
+import { Link, navigate, readFailure, useSettings } from "../../app/index.ts";
 import { shortAddress } from "../../app/address.ts";
 import { useSquadron, useSquadrons } from "../../data/api/index.ts";
 import { useBehindRecheck } from "../../data/live/useBehindRecheck.ts";
 import { Chevron, Field, Line, List } from "../connect/bridge/ui.tsx";
 import { canScan, ScanView } from "../connect/bridge/scan.tsx";
-import { parseSquadronInput } from "./book.ts";
+import { parseSquadronInput, proposalPath } from "./book.ts";
 import { initials } from "./Rows.tsx";
 import { ReadIssue } from "./ReadIssue.tsx";
 import { classifyDiscover, classifyPreview } from "./state.ts";
@@ -21,7 +21,7 @@ type Step = "menu" | "address" | "link" | "scan" | "discover";
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function Preview({ multisig, name, listed, onAdd }: { multisig: string; name: string | undefined; listed: boolean; onAdd: () => void }) {
+function Preview({ multisig, name, listed, onAdd, proposal, onClose }: { proposal: string | undefined; onClose: () => void; multisig: string; name: string | undefined; listed: boolean; onAdd: () => void }) {
   const snapshot = useSquadron({ multisig });
   const state = classifyPreview({ isPending: snapshot.isPending, isError: snapshot.isError, error: snapshot.error });
   useBehindRecheck(state.autoRecheck, () => snapshot.refetch());
@@ -39,7 +39,7 @@ function Preview({ multisig, name, listed, onAdd }: { multisig: string; name: st
       </div>
     );
   }
-  if (state.kind === "invalid" || !snapshot.data) {
+  if (state.kind === "invalid" || !snapshot.data || snapshot.data.multisig !== multisig) {
     return (
       <Line tone="stop" testId="s03-invalid">
         That is not a Squads multisig.
@@ -62,11 +62,17 @@ function Preview({ multisig, name, listed, onAdd }: { multisig: string; name: st
         <span>{plural(s.vaults.length, "vault", "vaults")}</span>
       </span>
       <Line tone="pass">Read from 2 endpoints</Line>
-      <Line>Save on this device without signing.</Line>
+      {proposal ? <>
+        <Line>Review on Mainnet without signing or saving this address.</Line>
+        <Button tone="primary" wide testId="s03-open-proposal" onClick={() => {
+          onClose();
+          navigate(proposalPath(multisig, proposal));
+        }}>Open proposal #{proposal}</Button>
+      </> : <Line>Save on this device without signing.</Line>}
       {listed ? (
         <ToneTag tone="muted" glyph={null} testId="s03-preview-listed">Already added</ToneTag>
       ) : (
-        <Button tone="primary" wide testId="s03-preview-add" onClick={onAdd}>Add squadron</Button>
+        <Button tone={proposal ? "secondary" : "primary"} wide testId="s03-preview-add" onClick={onAdd}>Add squadron</Button>
       )}
     </div>
   );
@@ -121,6 +127,7 @@ export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd
   nameOf: (multisig: string) => string | undefined;
   onAdd: (multisig: string) => void;
 }) {
+  const { settings } = useSettings();
   const [step, setStep] = useState<Step>("menu");
   const [text, setText] = useState("");
   const back = () => {
@@ -136,6 +143,7 @@ export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd
   }, [open]);
 
   const parsed = useMemo(() => (text.trim() === "" ? null : parseSquadronInput(text)), [text]);
+  const otherNetwork = parsed?.ok && parsed.proposal && settings.network !== "mainnet-beta";
   const title = { menu: "Add squadron", address: "Paste address", link: "Paste link", scan: "Scan QR", discover: "Find with my key" }[step];
   const finish = (multisig: string) => {
     onAdd(multisig);
@@ -192,13 +200,15 @@ export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd
             <>
               <Field
                 label={step === "address" ? "Address" : "Squadron link"}
-                error={parsed && !parsed.ok ? "Enter a Solana address or an OpenSquadron link." : undefined}
+                error={otherNetwork ? "Switch to Mainnet in Settings to open this proposal." :
+                  parsed && !parsed.ok ? "Enter a Solana address or an OpenSquadron link." : undefined}
                 errorTestId="s03-invalid"
                 inputProps={{ value: text, onChange: (e) => setText(e.target.value), autoFocus: true, placeholder: step === "address" ? "7xKX…gAsU" : "https://", inputMode: step === "address" ? "text" : "url" }}
                 testId="s03-input"
               />
-              {parsed?.ok ? (
-                <Preview key={parsed.multisig} multisig={parsed.multisig} name={nameOf(parsed.multisig)} listed={listedKeys.includes(parsed.multisig)} onAdd={() => finish(parsed.multisig)} />
+              {parsed?.ok && !otherNetwork ? (
+                <Preview key={parsed.multisig} multisig={parsed.multisig} proposal={parsed.proposal} onClose={onClose}
+                  name={nameOf(parsed.multisig)} listed={listedKeys.includes(parsed.multisig)} onAdd={() => finish(parsed.multisig)} />
               ) : null}
             </>
           ) : null}
@@ -214,7 +224,8 @@ export function AddSheet({ open, onClose, canDiscover, listedKeys, nameOf, onAdd
           onClose={() => setStep("menu")}
           onRead={(value) => {
             setText(value);
-            setStep("address");
+            const scan = parseSquadronInput(value);
+            setStep(scan.ok && scan.proposal ? "link" : "address");
           }}
         />
       ) : null}
