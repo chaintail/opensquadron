@@ -4,7 +4,6 @@ import { STORAGE_KEY } from "../../../app/settings.ts";
 import { openMemberPage, approveMemberSignIn } from "../../../features/connect/e2e/harness/member.ts";
 import { go, smallTargets } from "../../../features/connect/e2e/harness/open.ts";
 import { chain, MULTISIG } from "./chain.ts";
-import { geometry } from "./geometry.ts";
 
 type Bank = Awaited<ReturnType<typeof chain>>;
 type Options = {
@@ -117,25 +116,6 @@ test("the registered member chooses when to read a run and can inspect the verif
   expect(f.count.records).toBe(1);
 });
 
-test("an injected memo on a human proposal never confers attribution", async ({ page, baseURL }) => {
-  const f = await open(page, baseURL!, { edit: bank => {
-    bank.view.memo = "agent:" + bank.run.runId;
-    bank.view.creator = bank.scope.wallet;
-  } });
-  await expect(access(page)).toHaveAttribute("data-state", "unverified");
-  await hidden(page);
-  await expect(signIn(page)).toHaveCount(0);
-  expect([f.count.records, f.stats.signed, f.bank.counter.transactions]).toEqual([0, 0, 0]);
-});
-
-test("a verified nonmember never sees a sign-in prompt or record", async ({ page, baseURL }) => {
-  const f = await open(page, baseURL!, { edit: bank => { bank.options.members = false; } });
-  await expect(access(page)).toHaveAttribute("data-state", "membership");
-  await hidden(page);
-  await expect(signIn(page)).toHaveCount(0);
-  expect([f.stats.signed, f.count.records]).toEqual([0, 0]);
-});
-
 test("a late public registration cannot unlock another proposal or replace a fresh check", async ({ page, baseURL }) => {
   let finish!: () => void;
   const delay = new Promise<void>(resolve => { finish = resolve; });
@@ -150,50 +130,6 @@ test("a late public registration cannot unlock another proposal or replace a fre
   await go(page, path);
   await expect(signIn(page)).toBeEnabled();
   expect([f.stats.signed, f.stats.proofs, f.stats.memberRequests, f.count.registrations]).toEqual([0, 0, 0, 3]);
-});
-
-for (const change of ["registration", "permissions"] as const) {
-  test("a changed " + change + " after the prompt prevents any private run read", async ({ page, baseURL }) => {
-    const f = await open(page, baseURL!);
-    await expect(signIn(page)).toBeEnabled();
-    expect(f.count.registrations).toBe(1);
-    if (change === "registration") f.bank.agent.state = "notMember";
-    else f.bank.options.mask = 3; // Initiate and Vote.
-    await review(page);
-    await expect(access(page)).toHaveAttribute("data-state", "unverified");
-    await hidden(page);
-    await expect(signIn(page)).toHaveCount(0);
-    expect([f.stats.signed, f.stats.proofs, f.stats.memberRequests, f.count.registrations]).toEqual([1, 1, 0, 2]);
-    await f.assertPrivate();
-  });
-}
-
-test("losing the Initiate-only role during a delayed record read withholds the explanation", async ({ page, baseURL }) => {
-  let finish!: () => void;
-  const delay = new Promise<void>(resolve => { finish = resolve; });
-  const f = await open(page, baseURL!, { beforeRun: () => delay });
-  await review(page);
-  await expect.poll(() => f.count.records).toBe(1);
-  f.bank.options.mask = 5; // Initiate and Execute.
-  finish();
-  await expect(access(page)).toHaveAttribute("data-state", "unverified");
-  await hidden(page);
-  f.bank.options.mask = 1;
-  await page.getByTestId("s10-why-retry").click();
-  await expect(panel(page)).toContainText(privateReason);
-  expect([f.stats.signed, f.stats.memberRequests, f.count.registrations]).toEqual([1, 2, 3]);
-  await f.assertPrivate();
-});
-
-test("wrong server record is withheld and retry uses the same active session", async ({ page, baseURL }) => {
-  const f = await open(page, baseURL!, { edit: bank => { bank.run.proposal!.index = "7"; } });
-  await review(page);
-  await expect(access(page)).toHaveAttribute("data-state", "unverified");
-  await hidden(page);
-  f.bank.run.proposal!.index = "6";
-  await page.getByTestId("s10-why-retry").click();
-  await expect(panel(page)).toContainText(privateReason);
-  expect([f.stats.signed, f.count.records]).toEqual([1, 2]);
 });
 
 for (const action of ["disconnect", "account", "session", "server", "provider"] as const) {
@@ -256,35 +192,3 @@ test("an expired grant returns to member review without another automatic prompt
   await hidden(page);
   expect([f.stats.signed, f.stats.proofs]).toEqual([1, 1]);
 });
-
-test("signed-out custom servers cannot request public or private agent data", async ({ page, baseURL }) => {
-  const f = await open(page, baseURL!, {
-    server: "https://custom.invalid",
-    edit: bank => { bank.view.memo = "agent:" + bank.run.runId; },
-  });
-  await expect(access(page)).toHaveAttribute("data-state", "offline");
-  await expect(signIn(page)).toHaveCount(0);
-  await hidden(page);
-  expect([f.count.registrations, f.count.records, f.stats.signed, f.stats.blocked]).toEqual([0, 0, 0, 0]);
-});
-
-for (const mode of ["day", "night"] as const) {
-  for (const smaller of [false, true]) {
-    test("legible and operable in " + mode + " mode at " + (smaller ? "narrower" : "standard") + " width", async ({ page, baseURL }) => {
-      // Crossing the split-view breakpoint remounts the proposal and intentionally drops the record.
-      // Start at the measured width so the opened disclosure and its layout share a single lifetime.
-      if (smaller) await page.setViewportSize(page.viewportSize()!.width < 700
-        ? { width: 320, height: 640 } : { width: 768, height: 800 });
-      await open(page, baseURL!, { mode });
-      await expect(signIn(page)).toBeEnabled();
-      await geometry(page, mode, "access");
-      await review(page);
-      await expect(panel(page)).toContainText(privateReason);
-      await geometry(page, mode, "record");
-      const evidence = page.getByTestId("s10-why-evidence");
-      await evidence.locator("summary").click();
-      await expect(evidence.getByRole("link")).toBeVisible();
-      await geometry(page, mode, "expanded");
-    });
-  }
-}

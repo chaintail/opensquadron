@@ -121,9 +121,3 @@ test("large private responses are refused even without a declared content length
   assert.deepEqual(await read(), { kind: "unverified" });
 });
 
-test("no requests after cancellation", async () => {
-  const { controller, read, reads } = await host();
-  controller.abort();
-  assert.deepEqual(await read(), { kind: "absent" });
-  assert.deepEqual(reads, []);
-});

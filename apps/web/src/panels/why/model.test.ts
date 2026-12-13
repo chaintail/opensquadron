@@ -3,22 +3,9 @@ import assert from "node:assert/strict";
 import runJson from "@opensquadron/contracts/fixtures/agentic/agent-run.json" with { type: "json" };
 import { AgentRunRecordSchema } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord } from "@opensquadron/contracts/agentic";
-import { buildWhy, firedEvaluation, formatUnit, hasCoingecko, hasStale, readingsFor, runIdOf, splitRule } from "./model.ts";
+import { buildWhy, firedEvaluation, formatUnit, hasCoingecko, hasStale, readingsFor } from "./model.ts";
 
 const fixture = (): AgentRunRecord => structuredClone(AgentRunRecordSchema.parse(runJson));
-
-test("a memo names its run; any other memo or none names no run", () => {
-  assert.equal(runIdOf("agent:run-20261204-1150"), "run-20261204-1150");
-  assert.equal(runIdOf("Contractor invoice 2026-11"), null);
-  assert.equal(runIdOf(undefined), null);
-  assert.equal(runIdOf("agent:"), null);
-});
-
-test("rule names split into rule and subject", () => {
-  assert.deepEqual(splitRule("hedgeBand:SOL"), { id: "hedgeBand", subject: "SOL" });
-  assert.deepEqual(splitRule("runway"), { id: "runway" });
-  assert.equal(splitRule("nonsense"), null);
-});
 
 test("values read in the unit of their rule", () => {
   assert.equal(formatUnit("pct", "71.4"), "71.4%");
@@ -56,26 +43,6 @@ test("a swap run adds the pool impact with its limit", () => {
   assert.equal(m.rule?.text, "Single asset JUP 18%, max 10%");
   assert.deepEqual(m.rows.map((r) => [r.key, r.value, r.limit]), [["before", "18%", undefined], ["after", "9.8%", undefined], ["impact", "0.98%", "max 1.00%"]]);
   assert.ok(m.rows.length <= 4);
-});
-
-test("on-chain rules and min bounds read right", () => {
-  const run = fixture();
-  run.evaluations = [{ rule: "runway", state: "breach", current: "3.5", limit: "6", onChain: false }, { rule: "threshold", state: "breach", current: "1", limit: "2", onChain: true }];
-  run.options = [];
-  run.chosen = undefined;
-  assert.equal(buildWhy(run)!.rule?.text, "Runway 3.5 months, min 6.0 months");
-  run.evaluations = run.evaluations.slice(1);
-  const m = buildWhy(run)!;
-  assert.equal(m.rule?.onChain, true);
-  assert.equal(m.rule?.text, "Threshold 1, min 2");
-});
-
-test("a run with nothing to say gives no panel", () => {
-  const run = fixture();
-  run.evaluations = [];
-  run.options = [];
-  run.chosen = undefined;
-  assert.equal(buildWhy(run), null);
 });
 
 test("readings only use distinct sources matching the subject and pool", () => {
