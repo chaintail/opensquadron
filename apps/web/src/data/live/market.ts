@@ -4,7 +4,7 @@ import {
 import type { Address, CallLogEntry, Exact, HistoryRange, MarketData, Reading } from "@opensquadron/contracts";
 import { createKeylessMarket } from "@opensquadron/market/keyless";
 import type { KeylessOptions } from "@opensquadron/market/keyless";
-import { serverRateLimited, unavailable } from "./errors.ts";
+import { MarketNotConfiguredError, serverRateLimited, unavailable } from "./errors.ts";
 
 export interface LiveMarketOptions {
   serverUrl?: string;
@@ -25,9 +25,16 @@ export function liveMarket(options: LiveMarketOptions, signal: AbortSignal) {
   const keyless = createKeylessMarket({ ...options.keyless, jupiter: { ...options.keyless?.jupiter, fetch: requestFetch } });
   const root = options.serverUrl?.replace(/\/$/, "");
   async function get(path: string, query: Record<string, string> = {}): Promise<unknown> {
-    if (!root) unavailable("A market server is required for this read");
+    if (!root) throw new MarketNotConfiguredError();
     const response = await requestFetch(`${root}/v1/market/${path}?${new URLSearchParams(query)}`, { redirect: "error" });
     if (response.status === 429) throw serverRateLimited(response);
+    if (response.status === 503) {
+      const body: unknown = await response.json().catch(() => null);
+      signal.throwIfAborted();
+      if (body && typeof body === "object" && "error" in body && body.error &&
+          typeof body.error === "object" && "code" in body.error &&
+          body.error.code === "PROVIDER_NOT_CONFIGURED") throw new MarketNotConfiguredError();
+    }
     if (!response.ok) unavailable(`Market read failed (${response.status})`);
     return response.json();
   }

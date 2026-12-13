@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { liveMarket } from "./market.ts";
+import { LiveDataError, MarketNotConfiguredError } from "./errors.ts";
 import { context, testSource, LIVE_MULTISIG } from "./testsupport/source.ts";
 import { FIXTURE_USDC } from "../fixture/data.ts";
 
@@ -86,4 +87,22 @@ test("a server 429 is a rate limit with the server's wait; prices still fall bac
   assert.equal(error.code, "RATE_LIMITED");
   assert.ok(error.retryAt! >= before + 7_000 && error.retryAt! <= Date.now() + 7_000);
   assert.equal((await market.prices(["SOL"])).SOL!.source, "jupiter");
+});
+
+test("only an absent market endpoint or an explicit unconfigured response can skip retries", async () => {
+  const unconfigured = { error: { code: "PROVIDER_NOT_CONFIGURED", message: "private provider setting" } };
+  const read = (status: number, body: string) => liveMarket({
+    serverUrl: "https://read.test", fetch: async () => new Response(body, { status }),
+  }, context().signal).history("SOL", "1D");
+  await assert.rejects(liveMarket({}, context().signal).history("SOL", "1D"), MarketNotConfiguredError);
+  await assert.rejects(read(503, JSON.stringify(unconfigured)), (e: unknown) =>
+    e instanceof MarketNotConfiguredError && !e.message.includes("private"));
+  for (const [status, body] of [
+    [503, "outage"], [503, '{"error":{"code":"UPSTREAM_UNAVAILABLE"}}'],
+    [503, '{"code":"PROVIDER_NOT_CONFIGURED"}'], [500, JSON.stringify(unconfigured)],
+  ] as const) {
+    await assert.rejects(read(status, body), (e: unknown) =>
+      e instanceof LiveDataError && e.code === "UNAVAILABLE" && !(e instanceof MarketNotConfiguredError));
+  }
+  await assert.rejects(read(429, JSON.stringify(unconfigured)), { code: "RATE_LIMITED" });
 });
