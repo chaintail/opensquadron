@@ -89,7 +89,8 @@ internal fun Review(
         Panel {
             Note("Requested by")
             Text(source.origin, style = MaterialTheme.typography.titleMedium)
-            Note("The site can request a proposal. Your wallet and the verified accounts decide what can be signed.")
+            Note("Solana Mainnet · Vault ${p.vaultIndex}")
+            Note("This site can request a proposal. The app shares its status, number and address only.")
         }
     }
     Panel(Modifier.testTag("s07-review")) {
