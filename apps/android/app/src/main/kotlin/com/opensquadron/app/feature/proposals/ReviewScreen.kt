@@ -171,15 +171,23 @@ internal fun ReviewContent(
                     payments?.notes?.forEach { Note(it) }
                     if (view.status == ProposalStatus.V_approved) {
                         when {
-                            !view.isOpen() -> Note("A settings change prevents this proposal from running.")
+                            !view.isOpen() -> {
+                                Note("A settings change prevents this proposal from running. Current voters can still cancel.")
+                                if (snapshot.cancellationVotes > 0) {
+                                    Note("${snapshot.cancellationVotes} of ${view.threshold} cancellation votes.")
+                                }
+                            }
                             view.stale -> Message("Approved under earlier settings. This can still execute under the current time lock.")
                         }
                         if (view.isOpen()) {
                             if (snapshot.cancellationVotes > 0) {
                                 Message("${snapshot.cancellationVotes} of ${view.threshold} cancellation votes. Execution remains possible until cancellation is confirmed.")
                             }
-                            Note(if (chainNow < unlock) "Execution needs a separate signature after the time lock ends."
-                                else "The time lock has ended. Execution still needs checks and a separate signature.")
+                            Note(when {
+                                view.kind == ProposalViewKind.V_batch -> "This approved batch is read only on Android. It can execute elsewhere once the time lock ends."
+                                chainNow < unlock -> "Execution needs a separate signature after the time lock ends."
+                                else -> "The time lock has ended. Execution still needs checks and a separate signature."
+                            })
                         }
                     }
                     Note("Status updated ${Fmt.clock(view.statusAt, chainNow)}")

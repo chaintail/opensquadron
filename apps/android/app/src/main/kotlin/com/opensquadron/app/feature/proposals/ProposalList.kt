@@ -24,6 +24,7 @@ import com.opensquadron.app.ui.kit.*
 import opensquadron.chaincore.model.MemberKind
 import opensquadron.chaincore.model.ProposalStatus
 import opensquadron.chaincore.model.ProposalView
+import opensquadron.chaincore.model.ProposalViewKind
 import opensquadron.chaincore.model.Severity
 
 @Composable
@@ -33,12 +34,15 @@ internal fun ProposalList(
     refresh: () -> Unit,
     settings: () -> Unit,
     open: (ProposalTarget) -> Unit,
+    earlier: () -> Unit = {},
 ) {
     val tabs = QueueTab.entries.filter { queue.showMine || it != QueueTab.Mine }
     var requested by rememberSaveable(queue.multisig.value, queue.owner?.value) { mutableStateOf<QueueTab?>(null) }
     val tab = requested?.takeIf { it in tabs } ?: tabs.first()
     val groups = tabs.associateWith { queue.rows(it, now) }
-    val rows = groups.getValue(tab)
+    val rows = if (tab == QueueTab.History) {
+        groups.getValue(tab).sortedWith(compareByDescending<ProposalView> { it.statusAt }.thenByDescending { it.index.value.toULong() })
+    } else groups.getValue(tab)
     var vault by rememberSaveable(tab) { mutableStateOf<Long?>(null) }
     var kind by rememberSaveable(tab) { mutableStateOf<String?>(null) }
     val vaults = rows.mapNotNull { it.vaultIndex }.distinct().sorted()
@@ -56,15 +60,39 @@ internal fun ProposalList(
             item(key = "title") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Proposals", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
-                    TextButton(onClick = refresh, enabled = !queue.refreshing) { Text(if (queue.refreshing) "Updating…" else "Refresh") }
+                    TextButton(onClick = refresh, enabled = !queue.refreshing) {
+                        Text(when {
+                            queue.refreshing -> "Updating…"
+                            queue.range?.browsingEarlier == true || queue.failedEarlier -> "Refresh latest"
+                            else -> "Refresh"
+                        })
+                    }
                 }
-                if (!queue.showMine && queue.squad != null) {
+                if (!queue.showMine && queue.roster != null) {
                     Note(if (queue.member == null) "Viewing only" else "This key can’t vote or execute.")
                 }
             }
             item(key = "tabs") {
-                Segments(tabs.map { "${it.label} ${groups.getValue(it).size}" }, tabs.indexOf(tab)) {
-                    requested = tabs[it]
+                Segments(tabs.map {
+                    val n = groups.getValue(it).size
+                    if (queue.warning != null || queue.roster == null || (queue.partial && n == 0)) it.label
+                    else "${it.label} $n"
+                }, tabs.indexOf(tab)) { requested = tabs[it] }
+            }
+            if (queue.partial || queue.range?.browsingEarlier == true) item(key = "scope") {
+                val range = queue.range
+                Column(verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
+                    range?.let { Note(it.scope, Modifier.testTag("proposal-scope")) }
+                    if (queue.partial) {
+                        Note("Counts and filters cover loaded proposals only. Other votes may still need you.",
+                            Modifier.testTag("proposal-partial"))
+                        if (range?.incomplete?.isNotEmpty() == true) {
+                            val ids = range.incomplete.take(3).joinToString { "#${it.value}" }
+                            val more = if (range.incomplete.size > 3) " and ${range.incomplete.size - 3} more" else ""
+                            Note("Couldn’t verify $ids$more. Refresh to check again.")
+                        }
+                    }
+                    if (range?.browsingEarlier == true) Note("Refresh latest restarts history at the newest proposal.")
                 }
             }
             if (queue.warning != null) item {
@@ -85,6 +113,7 @@ internal fun ProposalList(
                         Note("Reading votes and proposal details…")
                     } else Panel {
                         Heading(when {
+                            queue.partial -> "No matches in the loaded proposals"
                             rows.isNotEmpty() -> "No matching proposals"
                             tab == QueueTab.Mine -> "Nothing needs you"
                             tab == QueueTab.Active -> "No open proposals"
@@ -109,10 +138,23 @@ internal fun ProposalList(
                 ProposalCard(
                     view = row,
                     now = now,
-                    agent = queue.squad?.members?.any { it.key == row.creator && it.kind == MemberKind.V_agent } == true,
-                    request = row.requestLabel(queue.member, now, queue.squad?.members),
+                    agent = queue.roster?.any { it.key == row.creator && it.kind == MemberKind.V_agent } == true,
+                    request = if (queue.warning == null) row.requestLabel(queue.member, now, queue.roster) else null,
                     open = { open(ProposalTarget(row.multisig, row.index)) },
                 )
+            }
+            if (queue.canLoadEarlier) item(key = "earlier") {
+                Column(verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
+                    if (queue.failedEarlier) Note("Couldn’t load earlier proposals. Your previous results are still here.")
+                    OsButton(
+                        when {
+                            queue.refreshing -> "Checking…"
+                            queue.failedEarlier -> "Retry earlier proposals"
+                            else -> "Load earlier proposals"
+                        },
+                        earlier, Modifier.testTag("proposal-earlier"), wide = true, enabled = !queue.refreshing,
+                    )
+                }
             }
         }
     }
@@ -194,9 +236,13 @@ private fun ProposalCard(view: ProposalView, now: Long, agent: Boolean, request:
                 if (warning != null) ToneTag(if (danger) TagTone.Stop else TagTone.Review, warning)
                 if (view.rejected.isNotEmpty() && view.status == ProposalStatus.V_active) ToneTag(TagTone.Review, "${view.rejected.size} rejected")
             }
-            if (view.status == ProposalStatus.V_approved && view.isOpen()) {
-                if (view.stale) Note("Approved under earlier settings. This can still execute.")
-                if (view.cancelled.isNotEmpty()) Note("A vote to cancel does not pause execution.")
+            if (view.kind == ProposalViewKind.V_batch) Note("Batch · Read only on Android")
+            if (view.status == ProposalStatus.V_approved) {
+                when {
+                    !view.isOpen() -> Note("These settings can no longer run. Voters can still cancel.")
+                    view.stale -> Note("Approved under earlier settings. This can still execute under the current time lock.")
+                }
+                if (view.isOpen() && view.cancelled.isNotEmpty()) Note("A vote to cancel does not pause execution.")
             }
         }
     }
