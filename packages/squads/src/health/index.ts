@@ -8,6 +8,6 @@ export { checkTimeLock, checkThreshold, checkControlled, checkSpendingLimits, ch
 export type { HealthOptions, HealthEvidence } from './checks.ts';
 export { loadHealth } from './load.ts';
 export type { LoadHealthOptions } from './load.ts';
-export { SYSTEM_PROGRAM_ID, findMemberNonceAccounts, scanProposalSignatures, nonceOpsInMessage, innerNonceHits, parseNonceAccount, parseWireTransaction, advancesNonceFirst } from './nonce.ts';
+export { SYSTEM_PROGRAM_ID, findMemberNonceAccounts, readMemberNonceEvidence, scanProposalSignatures, nonceOpsInMessage, innerNonceHits, parseNonceAccount, parseWireTransaction, advancesNonceFirst } from './nonce.ts';
 export type { NonceOp, NonceAccountRef, NonceSignatureHit, NonceEvidence, ChainTransaction, HealthHistory, ScanOptions } from './nonce.ts';
 export { compareExact } from './decimal.ts';
