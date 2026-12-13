@@ -197,5 +197,8 @@ for (const colorScheme of ["dark", "light"] as const) test(`one readable local g
       const [send, swap] = Array.from(el.querySelectorAll("a"), child => child.getBoundingClientRect());
       return send!.bottom <= swap!.top && document.documentElement.scrollWidth <= innerWidth;
     })).toBe(true);
+    await page.emulateMedia({ colorScheme: colorScheme === "light" ? "dark" : "light" });
+    await expectReadable(group);
+    await page.emulateMedia({ colorScheme });
   }
 });
