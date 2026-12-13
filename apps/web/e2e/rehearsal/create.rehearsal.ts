@@ -5,13 +5,13 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { Keypair, PublicKey } from "@solana/web3.js";
 import * as sqds from "@sqds/multisig";
+import { BOOK_KEY, LEGACY_BOOK_KEY, bookKey } from "../../src/features/squadrons/storedBook.ts";
 import { assertNoHorizontalOverflow, holdToConfirm } from "../support/page.ts";
 import { attachEd25519Wallet } from "../support/wallet.ts";
 import { startRehearsalChain } from "./litesvm-rpc.ts";
 import { assertLedger, isolate, prepare, sol, supplyMarketAccounts, type Creation, type Journal } from "./creationLedger.ts";
 
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
-const book = "opensquadron.squadrons.v1";
 const normalize = (s: string) => s.replace(/\s+/g, " ").trim();
 const read = (page: Page, key: string) => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? "null"), key);
 
@@ -32,7 +32,7 @@ async function start(page: Page, c: Creation) {
   await expect(page.getByTestId("s04-fee")).toHaveAttribute("data-state", "ready");
   await expect(page.getByTestId("s04-fee")).toContainText(sol(c.charge));
   expect(await read(page, c.receiptKey)).toBeNull();
-  expect((await read(page, book))?.added ?? []).toEqual([]);
+  expect((await read(page, BOOK_KEY))?.added ?? []).toEqual([]);
   return wallet;
 }
 
@@ -164,9 +164,11 @@ async function finish(page: Page, c: Creation, j: Journal, restoreMarkets = fals
   await expect(receive).toBeHidden();
   expect(new URL(page.url()).pathname).toBe(`/s/${j.multisig}`);
   expect(await read(page, c.receiptKey)).toBeNull();
-  expect(await read(page, book)).toMatchObject({
+  expect(await read(page, BOOK_KEY)).toMatchObject({
     added: [j.multisig], current: j.multisig, names: { [j.multisig]: c.label },
   });
+  expect(await read(page, LEGACY_BOOK_KEY)).toBeNull();
+  expect(await read(page, bookKey("devnet"))).toBeNull();
   await page.reload();
   await expect(page.getByTestId("s05-unfunded")).toBeVisible();
   await page.getByTestId("s05-members").click();
