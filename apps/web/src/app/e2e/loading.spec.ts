@@ -55,7 +55,8 @@ test("direct treasury links and deferred screens load with the intended scope", 
     ["/proposals/6/checks", "s18"], ["/proposals", "s09"], ["/assets", "s06"],
     ["/send", "s07"], ["/swap", "swap"], ["/import", "s14"], ["/hedge", "s20"],
     ["/positions", "s19"], ["/market", "s16"], ["/members", "s12"], ["/members/change", "wc"],
-    ["/health", "s13"], ["/policy", "s23"], ["/agents", "s22"], ["/agents/runs", "s22"], ["", "s05"],
+    ["/health", "s13"], ["/risk", "s21"], ["/limits", "s31"], ["/policy", "s23"],
+    ["/agents", "s22"], ["/agents/runs", "s22"], ["", "s05"],
   ] as const) {
     await go(page, root + path);
     await expect(page.getByTestId(id)).toBeVisible();
@@ -64,5 +65,9 @@ test("direct treasury links and deferred screens load with the intended scope", 
   }
   await go(page, "/create");
   await expect(page.getByTestId("s04")).toBeVisible();
+  await go(page, "/notifications");
+  await expect(page.getByTestId("s26")).toBeVisible();
+  await expect(page.getByTestId("page-opening")).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe("/notifications");
   expect(errors).toEqual([]);
 });
