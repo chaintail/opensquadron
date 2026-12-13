@@ -178,7 +178,8 @@ export function ReclaimSheet(props: ReclaimSheetProps) {
     body = (
       <div className="ac-stack" data-testid="s15-pending">
         <Status glyph="bang">Waiting for confirmation</Status>
-        <p className="os-t-body">Check the original signature. Checking again won’t request another signature or resend the transaction.</p>
+        {phase.message && <p className="os-t-body" role="alert">{phase.message}</p>}
+        <p className="os-t-body">Checking again won’t request another signature or resend the transaction.</p>
         <SignatureRow signature={phase.signature} explorer={explorer("tx", phase.signature)} />
         <Button tone="primary" wide onClick={onRetry} testId="s15-check">Check status</Button>
         <Button tone="secondary" wide onClick={onClose} testId="s15-done">{W.done}</Button>

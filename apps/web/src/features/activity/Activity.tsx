@@ -478,7 +478,7 @@ function SheetFlow({ port, stackError, retryStack, multisig, proposal, pending, 
   const sign = useMemo<SignTransaction | undefined>(() => (signTransaction ? (tx) => signTransaction(tx) : undefined), [signTransaction]);
   const { phase, confirm, retry } = useReclaim({
     port: open ? port : null,
-    network: settings.network,
+    settings,
     multisig,
     index: proposal.index,
     signer: signer?.key ?? null,

@@ -7,7 +7,7 @@
  */
 import { defineConfig } from "@playwright/test";
 
-const PORT = 5221;
+const PORT = Number(process.env.ACTIVITY_PORT ?? 5221);
 const SHOTS = process.env.SHOTS ?? "/tmp/claude-1000/opensquadron-shots/WEB-21";
 
 export default defineConfig({

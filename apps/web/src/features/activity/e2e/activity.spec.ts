@@ -30,6 +30,8 @@ interface Steer {
   payments?: boolean;
   noPrices?: boolean;
   noCollector?: boolean;
+  receipts?: { lookupOnly: boolean; hasWire: boolean }[];
+  switchAt?: number;
 }
 type Chain = { mismatch?: boolean; down?: boolean };
 
@@ -534,6 +536,52 @@ test.describe("rent reclaim", () => {
     });
   }
 
+  test("a network switch keeps the reclaim receipt until a verified status-only retry", async ({ page }) => {
+    await boot(page, { steer: { receipts: [] } });
+    await open(page);
+    await ready(page);
+    await page.evaluate(() => {
+      const steer = (globalThis as { __opensquadronActivity?: Steer }).__opensquadronActivity!;
+      const original = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        if (String(input) === "https://test-vault-b.invalid" && steer.receipts!.length >= (steer.switchAt ?? 1)) {
+          return Response.json({ jsonrpc: "2.0", id: JSON.parse(String(init!.body)).id,
+            result: "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG" });
+        }
+        return original(input, init);
+      };
+    });
+    const attempts = () => page.evaluate(() => (globalThis as { __opensquadronActivity?: Steer }).__opensquadronActivity!.receipts);
+    const receipts = () => page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("opensquadron.reclaim.v1.")));
+    const switchAfter = (n: number) => page.evaluate(n => {
+      (globalThis as { __opensquadronActivity?: Steer }).__opensquadronActivity!.switchAt = n;
+    }, n);
+    const sent = { lookupOnly: false, hasWire: true };
+    const lookup = { lookupOnly: true, hasWire: false };
+    const pending = page.getByTestId("s15-pending");
+    const retry = page.getByTestId("s15-check");
+    await page.getByTestId("s15-reclaim-4").click();
+    await hold(page);
+    await expect(pending).toContainText("different network", { timeout: 15_000 });
+    const saved = await receipts();
+    expect(saved).toHaveLength(1);
+    expect(await attempts()).toEqual([sent]);
+    await retry.click();
+    await expect(pending).toContainText("different network");
+    expect(await attempts()).toEqual([sent]);
+    await switchAfter(2);
+    await retry.click();
+    await expect(pending).toContainText("different network");
+    expect(await attempts()).toEqual([sent, lookup]);
+    expect(await receipts()).toEqual(saved);
+    await switchAfter(99);
+    await retry.click();
+    await expect(page.getByTestId("s15-result")).toContainText("Rent reclaimed");
+    expect(await attempts()).toEqual([sent, lookup, lookup]);
+    expect(await receipts()).toEqual([]);
+    expect(await signed(page)).toBe(1);
+  });
+
   test("reload checks the original receipt without requesting or sending a second close", async ({ page }) => {
     await boot(page);
     await page.addInitScript(() => {
@@ -547,7 +595,7 @@ test.describe("rent reclaim", () => {
     await ready(page);
     await page.getByTestId("s15-reclaim-4").click();
     await hold(page);
-    await expect(page.getByTestId("s15-result")).toContainText("Rent reclaimed", { timeout: 20_000 });
+    await expect(page.getByTestId("s15-pending")).toContainText("site storage", { timeout: 20_000 });
     expect(await signed(page)).toBe(1);
     const record = await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith("opensquadron.reclaim.v1.")));
     expect(record).toHaveLength(1);

@@ -36,7 +36,12 @@ with the writer.
    index, the vault from the device read and the hash of the payload whose decode is on the sheet.
    Nothing in the intent comes from the prepared transaction.
 5. After the hold, the wallet's bytes must carry the same message and the payer's signature before
-   anything is sent. Confirmation never rebroadcasts.
+   anything is sent. After the final rent check, verify both providers' genesis hashes and store a
+   public receipt before the first broadcast. A recovered receipt is status-only and carries no wire.
+6. Check the network before a recovered lookup and again before accepting terminal status. Require
+   the original signature, including the nested status. A recovered success must also show closure
+   on both endpoints. Remove only the exact original receipt, under the same lock as reservation.
+   Failed checks and storage errors leave the signature available for another status lookup.
 
 `ReclaimHold.tsx` is the kit's hold with its own words, until D-03 adds a reclaim verb.
 

@@ -24,6 +24,7 @@ interface Steering {
   payments?: boolean;
   noPrices?: boolean;
   noCollector?: boolean;
+  receipts?: { lookupOnly: boolean; hasWire: boolean }[];
 }
 
 function steering(): Steering {
@@ -64,8 +65,15 @@ export function createLocalStack(): ReclaimStack {
   const world = localWorld();
   const rpc = new ClosingRpc(world.chain, world.multisig);
   const decode: PayloadDecoder = (tx) => world.chain.recorded(tx).actions;
+  const port = createReclaimPort({ rpc, decode });
   return {
-    port: createReclaimPort({ rpc, decode }),
+    port: {
+      ...port,
+      broadcast(wire, height, options) {
+        steering().receipts?.push({ lookupOnly: options?.resumeOnly === true, hasWire: wire.length > 0 });
+        return port.broadcast(wire, height, options);
+      },
+    },
     provider: steered(world.provider),
     relocate: { from: world.recorded, to: world.multisig },
   };
