@@ -48,7 +48,7 @@ export function SetupHelp({ check, onServer, onNetwork }: {
   const wallet = walletHelp(identity.mode);
   const services = serviceHelp(session, pair);
   const network = settings.network === "devnet" ? "Devnet" : "Mainnet";
-  const rpc = rpcHelp(network, pair, check.probes);
+  const rpc = rpcHelp(network, pair, check.probes, check.single);
   const endpoint = rpc.edit;
   const busy = session.state === "signing" || session.state === "review";
   const close = () => navigate("/settings", { replace: true });
@@ -70,8 +70,13 @@ export function SetupHelp({ check, onServer, onNetwork }: {
         {pair.ok && !check.probes && <p>Rate limited? Wait before testing again or switch the affected provider.</p>}
         <div className="s02-topic__actions">
           {endpoint && <Button disabled={check.testing} onClick={() => { close(); check.setEditing(endpoint); }} testId="s02-help-edit">
-            {pair.ok ? `Edit endpoint ${endpoint}` : "Set up endpoint 2"}
+            {pair.ok || endpoint === 1 ? `Edit endpoint ${endpoint}` : "Set up endpoint 2"}
           </Button>}
+          {!pair.ok && pair.problem === "secondMissing" && (
+            <Button disabled={check.testing} onClick={check.testPrimary} testId="s02-help-primary-test">
+              {check.testing ? "Testing…" : "Test endpoint 1"}
+            </Button>
+          )}
           {pair.ok && <Button disabled={check.testing} onClick={check.test} testId="s02-help-test">
             {check.testing ? "Testing…" : check.probes ? "Test again" : "Test endpoints"}
           </Button>}

@@ -96,3 +96,17 @@ test("refused browser access identifies the correct endpoint and preserves both 
   assert.equal(both.status, "Both providers refused access");
   assert.equal(both.edit, undefined);
 });
+
+test("one endpoint can diagnose connectivity but can never establish a verified match", () => {
+  const ready = rpcHelp("Mainnet", missing, undefined, ok);
+  assert.equal(ready.status, "Endpoint 1 responded");
+  assert.match(ready.detail, /second independent provider/);
+  assert.equal(ready.edit, 2);
+  for (const probe of [limited, failed, { ...failed, denied: true }]) {
+    const result = rpcHelp("Mainnet", missing, undefined, probe);
+    assert.equal(result.edit, 1);
+    assert.match(result.status, /^Endpoint 1 (rate limited|failed|refused access)$/);
+    assert.doesNotMatch(result.detail, /secret|private-key/);
+  }
+  assert.equal(rpcHelp("Mainnet", pair, undefined, ok).status, "Two providers set");
+});

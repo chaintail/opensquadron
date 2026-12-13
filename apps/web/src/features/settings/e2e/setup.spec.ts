@@ -182,3 +182,42 @@ test("refused browser access names the endpoint without showing server data or c
   expect(calls).toBe(2);
   expect(await page.evaluate(key => localStorage.getItem(key), settingsKey)).toBe(original[settingsKey]);
 });
+
+test("before a second provider is configured a single test diagnoses access but never grants verification", async ({ page }) => {
+  const storageState = storage({ rpcPrimary: "https://a.example.com/private-key?token=secret" });
+  const methods: string[] = [];
+  let denied = true;
+  await open(page, "/settings?help=rpc&test=1", {
+    storage: storageState, rpc: { "a.example.com": { slot: 123 } },
+  });
+  await page.route("https://a.example.com/**", route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    methods.push(route.request().postDataJSON().method);
+    return denied ? route.fulfill({ status: 403, headers: { "access-control-allow-origin": "*" } }) : route.fallback();
+  });
+  const edit = page.getByTestId("s02-help-edit");
+  await expect(edit).toHaveText("Set up endpoint 2");
+  expect(methods).toEqual([]);
+  await page.getByTestId("s02-help-primary-test").click();
+  await expect(sheet(page)).toContainText("Endpoint 1 refused access");
+  await expect(edit).toHaveText("Edit endpoint 1");
+  expect(methods).toEqual(["getMultipleAccounts"]);
+  await geometry(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("s02-primary-edit")).toBeVisible();
+  expect(await page.getByTestId("s02").evaluate(el => el.outerHTML)).not.toMatch(/private-key|secret/);
+  denied = false;
+  await page.getByTestId("s02-primary-test").click();
+  const result = page.getByTestId("s02-rpc-result");
+  await expect(result).toContainText("Endpoint 1 responded");
+  await expect(result).toContainText("Add a second provider");
+  await expect(page.getByTestId("s02-rpc-test")).toHaveCount(0);
+  expect(methods).toEqual(["getMultipleAccounts", "getMultipleAccounts"]);
+  await expect(page.getByTestId("s02-rpc-setup")).toBeVisible();
+  for (const width of [320, 390, 768, 1280]) {
+    await page.setViewportSize({ width, height: 830 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await smallTargets(page, ".ob-check-rpc")).toEqual([]);
+  }
+  expect(await page.evaluate(key => localStorage.getItem(key), settingsKey)).toBe(storageState[settingsKey]);
+});

@@ -29,7 +29,7 @@ function readAfterMount<T>(signal: AbortSignal, load: () => Promise<T>, save: (v
 }
 
 function SettingsLink() {
-  return <Link to="/settings" className="os-btn os-btn--line">Connection settings</Link>;
+  return <Link to="/settings?help=server" className="os-btn os-btn--line">Server setup</Link>;
 }
 
 /** Anonymous capability discovery precedes any sign-in prompt. No preview or ambient session fallback. */
