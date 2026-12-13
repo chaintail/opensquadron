@@ -4,7 +4,7 @@
  * Pure functions, no React, so `node --test` runs them. Every permission shown is one the chain
  * stores (`Member.initiate`, `vote`, `execute`); nothing is inferred from the kind.
  */
-import type { Address, Member, SpendingLimitView, SquadronSnapshot } from "@opensquadron/contracts";
+import { U64Schema, type Address, type Member, type SpendingLimitView, type SquadronSnapshot } from "@opensquadron/contracts";
 import { NBSP, shortKey } from "@opensquadron/ui-web";
 import { verifiedToken, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
 import { W } from "./words.ts";
@@ -84,6 +84,16 @@ export function timeLockText(sec: number): string {
   if (sec >= 3600 && sec % 3600 === 0) return `${sec / 3600}${NBSP}h`;
   if (sec >= 120 && sec % 60 === 0) return `${sec / 60}${NBSP}min`;
   return `${sec}${NBSP}s`;
+}
+
+/**
+ * Squads v4 assigns the next index on vault, config or batch creation. Execution
+ * and account closure leave it unchanged. The stale boundary can never exceed it.
+ */
+export function transactionIndex(snapshot: Pick<SquadronSnapshot, "transactionIndex" | "staleTransactionIndex">): string | null {
+  const { transactionIndex: current, staleTransactionIndex: stale } = snapshot;
+  if (!U64Schema.safeParse(current).success || !U64Schema.safeParse(stale).success || BigInt(stale) > BigInt(current)) return null;
+  return current;
 }
 
 export type SettingId = "threshold" | "timelock" | "config-authority" | "rent-collector";

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createFixtureData } from "../../data/fixture/index.ts";
-import { amountText, canPropose, initialsOf, limitRows, memberRows, policy, settings, timeLockText, vicCaption, vicMembers } from "./model.ts";
+import { amountText, canPropose, initialsOf, limitRows, memberRows, policy, settings, timeLockText, transactionIndex, vicCaption, vicMembers } from "./model.ts";
 
 const NBSP = "\u00a0";
 const CONTROLLER = "4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf";
@@ -9,6 +9,22 @@ const AGENT = "33oevG4WYMgLNRwQ6HqdiNV4oztmkfXnF2hPYNqGMapw";
 const DIRECTOR = "6zLTT1ge6iGxSKH16nWNfp5ttejvajMvtkVRFqrVBz58";
 
 const snapshot = () => createFixtureData().snapshot;
+
+test("transaction index preserves the full on-chain counter even when all transactions are stale", () => {
+  for (const current of ["0", "1", "9007199254740993", "18446744073709551615"]) {
+    assert.equal(transactionIndex({ transactionIndex: current, staleTransactionIndex: current }), current);
+  }
+  assert.equal(transactionIndex({ transactionIndex: "57", staleTransactionIndex: "18" }), "57");
+});
+
+test("an inconsistent or malformed snapshot has no usable transaction index", () => {
+  for (const bad of ["", " 0", "01", "-1", "1.0", "1e9", "18446744073709551616", undefined, null, 1]) {
+    assert.equal(transactionIndex({ transactionIndex: bad as string, staleTransactionIndex: "0" }), null);
+    assert.equal(transactionIndex({ transactionIndex: "3", staleTransactionIndex: bad as string }), null);
+  }
+  assert.equal(transactionIndex({ transactionIndex: "9", staleTransactionIndex: "10" }), null);
+  assert.equal(transactionIndex({ transactionIndex: "9007199254740992", staleTransactionIndex: "9007199254740993" }), null);
+});
 
 test("member rows carry exactly the permissions the chain stores, in the spec's words", () => {
   const rows = memberRows(snapshot(), CONTROLLER);
