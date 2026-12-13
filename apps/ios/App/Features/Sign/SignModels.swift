@@ -116,6 +116,16 @@ public struct VerifiedSigningRead: Equatable, Sendable {
     public let chainNowMs: Int64
     public let readAtMs: Int64
     public let verifiedState: VerifiedProposalState?
+    public let paymentReview: StoredPaymentReview?
+
+    var paymentsVerified: Bool {
+        guard let summary = VaultPaymentSummary(actions), summary.payments.count > 1 else { return true }
+        guard let paymentReview, let state = verifiedState else { return false }
+        return paymentReview.summary == summary && paymentReview.vault == vaultAddress &&
+            paymentReview.instructions == state.resolvedInstructions && paymentReview.payloadHash == payloadHashHex &&
+            state.multisigAddress == multisig && state.transactionIndex == index &&
+            state.accountRead.endpoints == endpoints && ByteCodec.sha256Hex(state.vaultTransactionData) == payloadHashHex
+    }
 
     public init(
         endpoints: [String],
@@ -142,7 +152,8 @@ public struct VerifiedSigningRead: Equatable, Sendable {
         payloadHashHex: String,
         chainNowMs: Int64,
         readAtMs: Int64,
-        verifiedState: VerifiedProposalState? = nil
+        verifiedState: VerifiedProposalState? = nil,
+        paymentReview: StoredPaymentReview? = nil
     ) {
         self.endpoints = endpoints
         self.slot = slot
@@ -169,6 +180,7 @@ public struct VerifiedSigningRead: Equatable, Sendable {
         self.chainNowMs = chainNowMs
         self.readAtMs = readAtMs
         self.verifiedState = verifiedState
+        self.paymentReview = paymentReview
     }
 
     public func chainTime(localNowMs: Int64) -> Int64 {
@@ -262,6 +274,7 @@ public enum SignRules {
         "compute.budget",
         "memo",
     ]
+    static let unverifiedPayments = "Every payment, account and token precision must match on both providers before you can approve or execute."
 
     /// True when any instruction could not be decoded locally into a known semantic action.
     /// Unknown instructions cannot be approved or executed, even with an acknowledgement toggle.
@@ -318,6 +331,7 @@ public enum SignRules {
             if action == .approve && hasUnknownInstruction(read.actions, flags: read.flags) {
                 return .unknownInstruction
             }
+            if action == .approve && !read.paymentsVerified { return .refused(unverifiedPayments) }
             return nil
 
         case .cancel:
@@ -345,6 +359,7 @@ public enum SignRules {
             if hasUnknownInstruction(read.actions, flags: read.flags) {
                 return .unknownInstruction
             }
+            if !read.paymentsVerified { return .refused(unverifiedPayments) }
             let releaseChainMs = read.executableAtMs ?? (read.statusAtMs + read.timeLockSec * 1000)
             if read.chainTime(localNowMs: nowMs) < releaseChainMs {
                 return .locked(releaseAtMs: read.localTime(forChainMs: releaseChainMs))
@@ -373,6 +388,8 @@ public enum SignRules {
         projection: ProposalView? = nil
     ) -> Bool {
         if action == .reject || action == .cancel { return false }
+        if let payments = VaultPaymentSummary(read.actions), payments.grouped,
+           payments.repeated || payments.total == nil { return true }
         if read.flags.contains(where: { flag in
             flag.severity == .danger
                 || flag.code == .AGENT_CONFIG_PROPOSAL
@@ -507,8 +524,9 @@ public enum SignRules {
 
     /// Renders one summary line from ChainCore's shared wording table.
     public static func summary(of actions: [DecodedAction]) -> String {
+        if let payments = VaultPaymentSummary(actions), payments.grouped { return payments.title }
         guard let main = mainAction(actions) else { return "No actions" }
-        let title = keepHyphenatedNames((try? wording.describe(main).title) ?? main.kind)
+        let title = describeAction(main).title
         let extra = actions.filter { $0 != main && !quietKinds.contains($0.kind) }.count
         if extra == 0 { return title }
         return "\(title), and \(extra) more \(extra == 1 ? "action" : "actions")"
@@ -516,6 +534,12 @@ public enum SignRules {
 
     /// Renders title and lines for one action using ChainCore's wording table.
     public static func describeAction(_ action: DecodedAction) -> WordingDescription {
+        if case .transfer(let item) = action {
+            let recipient = KitTime.shortKey(item.to.value).replacingOccurrences(of: "…", with: "...")
+            return WordingDescription(
+                key: action.kind, title: "Send \(VaultPaymentSummary.amount(item)) to \(recipient)", lines: []
+            )
+        }
         if case .config(let change) = action, change.op == .setRentCollector {
             let title = (try? wording.describe(action).title) ?? "Change rent collection"
             let review = RentCollectionChange(change)
@@ -549,11 +573,12 @@ public enum SignRules {
 
     /// "Amount" row on S11: exact value with its unit on one line, or nil if no amount moves.
     public static func amount(of actions: [DecodedAction]) -> String? {
+        if let payments = VaultPaymentSummary(actions), payments.grouped { return payments.total }
         guard let main = mainAction(actions) else { return nil }
         let nbsp = KitNumber.nbsp
         switch main {
         case .transfer(let payload):
-            return exactToken(payload.amount.value, asset: payload.asset)
+            return VaultPaymentSummary.amount(payload)
         case .swap(let payload):
             return exactToken(payload.sellAmount.value, asset: payload.sell)
         case .perpOpen(let payload):
@@ -590,6 +615,8 @@ public enum SignRules {
         a.payloadHashHex == b.payloadHashHex
             && a.endpoints == b.endpoints
             && a.verifiedState?.resolvedInstructions == b.verifiedState?.resolvedInstructions
+            && a.verifiedState?.vaultTransactionData == b.verifiedState?.vaultTransactionData
+            && a.paymentReview == b.paymentReview
             && a.vaultAddress == b.vaultAddress
             && a.statusAtMs == b.statusAtMs
             && a.executableAtMs == b.executableAtMs

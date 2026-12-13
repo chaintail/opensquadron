@@ -343,10 +343,22 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
                 accountRead: verified.read,
                 lookupTableRead: lookupRead
             )
+            let verifiedSlot = max(slot, lookupRead?.accounts.map(\.slot).max() ?? 0)
+            // This read runs on opening the sheet, on the hold and on return
+            // from the wallet. Preserve rejection and cancellation when a
+            // multi-payment proof cannot be obtained.
+            let paymentReview: StoredPaymentReview?
+            if let payments = VaultPaymentSummary(decodeResult.actions), payments.payments.count > 1,
+               programId == SquadsPda.programId {
+                paymentReview = try? await StoredPaymentReview.read(
+                    state: state, actions: decodeResult.actions, rpc: rpc, minimum: verifiedSlot
+                )
+                try Task.checkCancellation()
+            } else { paymentReview = nil }
             return .verified(
                 VerifiedSigningRead(
                     endpoints: verified.read.endpoints,
-                    slot: max(slot, lookupRead?.accounts.map(\.slot).max() ?? 0),
+                    slot: verifiedSlot,
                     multisig: multisig,
                     index: index,
                     txKind: .vault,
@@ -369,7 +381,8 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
                     payloadHashHex: payloadHashHex,
                     chainNowMs: chainNowMs,
                     readAtMs: nowProvider(),
-                    verifiedState: state
+                    verifiedState: state,
+                    paymentReview: paymentReview
                 )
             )
 
@@ -542,6 +555,9 @@ public final class ChainCoreSignBackend: SignChainBackend, @unchecked Sendable {
         }
         let blockhash = verifiedBlock.blockhash
         do {
+            if (action == .approve || action == .execute), !read.paymentsVerified {
+                throw SignPrepareError.refused(SignRules.unverifiedPayments)
+            }
             if (action == .approve || action == .execute), read.requiresSwapProof {
                 guard let state = read.verifiedState, state.multisigAddress == read.multisig,
                       state.transactionIndex == read.index, programId == SquadsPda.programId

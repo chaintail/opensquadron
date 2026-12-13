@@ -40,6 +40,7 @@ public enum ProposalTab: String, CaseIterable, Hashable, Identifiable, Sendable 
 
 public enum ProposalKindWord: String, CaseIterable, Hashable, Sendable {
     case send = "Send"
+    case mixed = "Mixed actions"
     case swap = "Swap"
     case hedge = "Hedge"
     case close = "Close"
@@ -312,12 +313,14 @@ public enum ProposalModel {
     }
 
     public static func title(_ p: ProposalView) -> String {
+        if let payments = VaultPaymentSummary(p.actions), payments.grouped { return payments.title }
         guard let lead = leadAction(p) else { return "#\(p.index.value)" }
         return SignRules.describeAction(lead).title
     }
 
     public static func kindWord(_ p: ProposalView) -> ProposalKindWord {
         if p.kind == .config { return .settingsChange }
+        if VaultPaymentSummary(p.actions)?.hasOtherActions == true { return .mixed }
         guard let lead = leadAction(p) else { return .unknown }
         switch lead {
         case .transfer: return .send
@@ -358,10 +361,11 @@ public enum ProposalModel {
     }
 
     public static func stripAmount(_ p: ProposalView) -> String? {
+        if let payments = VaultPaymentSummary(p.actions), payments.grouped { return payments.total }
         guard let lead = leadAction(p) else { return nil }
         switch lead {
         case .transfer(let payload):
-            return try? KitNumber.tokenAmount(payload.amount.value, symbol: assetLabel(payload.asset), decimals: Int(payload.asset.decimals), .halfEven)
+            return VaultPaymentSummary.amount(payload)
         case .swap(let payload):
             return try? KitNumber.tokenAmount(payload.sellAmount.value, symbol: assetLabel(payload.sell), decimals: Int(payload.sell.decimals), .halfEven)
         case .perpOpen(let payload):
@@ -382,6 +386,7 @@ public enum ProposalModel {
     }
 
     public static func amountLine(_ p: ProposalView, mark: String? = nil) -> String? {
+        if let payments = VaultPaymentSummary(p.actions), payments.grouped { return payments.total }
         guard let lead = leadAction(p) else { return nil }
         switch lead {
         case .perpOpen(let payload):
@@ -531,11 +536,12 @@ public enum ProposalModel {
 
         var rows: [ProposalChangeRow] = []
         if let sim = p.simulation, sim.verdict == .confirmed {
+            let grouped = VaultPaymentSummary(p.actions)?.grouped == true
             for (idx, diff) in sim.diffs.enumerated() {
-                let symbol = assetLabel(diff.asset)
+                let symbol = grouped ? VaultPaymentSummary.unit(diff.asset) : assetLabel(diff.asset)
                 let decimals = Int(diff.asset.decimals)
-                let beforeExact = (try? KitNumber.rawToExact(diff.before.value, decimals: decimals)) ?? "0"
-                let afterExact = (try? KitNumber.rawToExact(diff.after.value, decimals: decimals)) ?? "0"
+                guard let beforeExact = try? KitNumber.rawToExact(diff.before.value, decimals: decimals),
+                      let afterExact = try? KitNumber.rawToExact(diff.after.value, decimals: decimals) else { continue }
                 let delta = ExactDecimalMath.subtract(afterExact, beforeExact)
                 let cmpDelta = (try? KitNumber.compare(delta, "0")) ?? 0
                 let big = ((try? KitNumber.compare(beforeExact, afterExact)) ?? 0) >= 0 ? beforeExact : afterExact
@@ -550,9 +556,12 @@ public enum ProposalModel {
                 let assetText = (hasKeeperOpen && cmpDelta < 0)
                     ? "\(symbol), \(ProposalWords.heldUntilFill)"
                     : symbol
-                let changeText = (try? KitNumber.tokenAmount(delta, symbol: symbol, decimals: decimals, .halfEven, sign: .always)) ?? delta
-                let beforeText = try? KitNumber.tokenAmount(beforeExact, symbol: symbol, decimals: decimals, .halfEven)
-                let afterText = try? KitNumber.tokenAmount(afterExact, symbol: symbol, decimals: decimals, .halfEven)
+                let changeText = grouped ? (cmpDelta > 0 ? "+" : "") + delta + " " + symbol :
+                    ((try? KitNumber.tokenAmount(delta, symbol: symbol, decimals: decimals, .halfEven, sign: .always)) ?? delta)
+                let beforeText = grouped ? beforeExact + " " + symbol :
+                    (try? KitNumber.tokenAmount(beforeExact, symbol: symbol, decimals: decimals, .halfEven))
+                let afterText = grouped ? afterExact + " " + symbol :
+                    (try? KitNumber.tokenAmount(afterExact, symbol: symbol, decimals: decimals, .halfEven))
 
                 rows.append(
                     ProposalChangeRow(
