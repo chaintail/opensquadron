@@ -12,6 +12,7 @@ import type { BlockhashExpiryDecision, EndpointHeightReading } from './expiry.ts
 import { EndpointUnavailableError, HttpError, Transport } from './transport.ts';
 import type { TransportCallOptions, TransportOptions } from './transport.ts';
 import { historyContext, type StaticHistoryHeader } from './history.ts';
+import { balanceTarget, historyBalance, type HistoryBalance, type HistoryBalanceTarget } from './historyBalance.ts';
 import { verificationEndpoint } from './domains.ts';
 import { clampPriorityFee, classifyConfirmationStatus, normalizePriorityFeeOptions } from './fees.ts';
 import type { ResolvedPriorityFeeOptions } from './fees.ts';
@@ -436,7 +437,8 @@ export class SolanaRpc implements RpcClient {
       && a.every((entry, i) => entry.signature === b[i]!.signature && entry.slot === b[i]!.slot && entry.err === b[i]!.err);
     return { signatures: match ? a : [], read: { match, endpoints: [first, second] } };
   }
-  async #transaction(signature: Sig, comm: 'confirmed' | 'finalized', pinned: string): Promise<({ tx: RpcTransaction } & ReturnType<typeof historyContext>) | null> {
+  async #transaction(signature: Sig, comm: 'confirmed' | 'finalized', pinned: string, target?: HistoryBalanceTarget):
+    Promise<({ tx: RpcTransaction; balance?: HistoryBalance } & ReturnType<typeof historyContext>) | null> {
     const result = await this.#transport.call('getTransaction', [
       signature,
       { commitment: comm, encoding: 'json', maxSupportedTransactionVersion: 1 },
@@ -481,22 +483,35 @@ export class SolanaRpc implements RpcClient {
       meta,
       transaction: { signatures, message: { accountKeys, instructions } },
     };
-    return { tx, ...historyContext(row.version, msgObj, tx) };
+    const context = historyContext(row.version, msgObj, tx);
+    return { tx, ...context, ...(target && { balance: historyBalance(row, tx, context, target) }) };
   }
+  /** Explicit finalized inspection compares the complete selected pair, even when the net change would be identical. */
+  async getTransactionVerified(signature: Sig, o: TransactionReadOptions & {
+    includeStaticHeader: true; commitment: 'finalized'; balanceFor: HistoryBalanceTarget;
+  }): Promise<VerifiedTransactionRead & { staticHeader: StaticHistoryHeader | null; balance: HistoryBalance }>;
   /** One confirmed/finalized transaction read from two independent endpoints and compared. */
   async getTransactionVerified(signature: Sig, o: TransactionReadOptions & { includeStaticHeader: true }):
     Promise<VerifiedTransactionRead & { staticHeader: StaticHistoryHeader | null }>;
   async getTransactionVerified(signature: Sig, o?: TransactionReadOptions): Promise<VerifiedTransactionRead>;
-  async getTransactionVerified(signature: Sig, o: TransactionReadOptions & { includeStaticHeader?: true } = {}):
-    Promise<VerifiedTransactionRead & { staticHeader?: StaticHistoryHeader | null }> {
+  async getTransactionVerified(signature: Sig, o: TransactionReadOptions & {
+    includeStaticHeader?: true; balanceFor?: HistoryBalanceTarget;
+  } = {}): Promise<VerifiedTransactionRead & { staticHeader?: StaticHistoryHeader | null; balance?: HistoryBalance }> {
     if (!SIG_PATTERN.test(signature)) throw new Error('Invalid signature');
-    const comm = verifiedCommitment(o.commitment, this.#commitment);
-    const { first, second, a, b } = await this.#pair(endpoint => this.#transaction(signature, comm, endpoint));
-    const match = a?.context === b?.context && sameTransaction(a?.tx ?? null, b?.tx ?? null);
+    const { includeStaticHeader, commitment, balanceFor } = o;
+    const comm = verifiedCommitment(commitment, this.#commitment);
+    const target = balanceFor === undefined ? undefined : balanceTarget(balanceFor);
+    if (target && (commitment !== 'finalized' || includeStaticHeader !== true))
+      throw new Error('Account history requires finalized inspection');
+    const { first, second, a, b } = await this.#pair(endpoint => this.#transaction(signature, comm, endpoint, target));
+    const match = a?.context === b?.context && sameTransaction(a?.tx ?? null, b?.tx ?? null)
+      && (!target || JSON.stringify(a?.balance) === JSON.stringify(b?.balance));
     return {
       transaction: match && a ? a.tx : null,
       read: { match, endpoints: [first, second] },
-      ...(o.includeStaticHeader ? { staticHeader: match && a ? a.staticHeader : null } : {}),
+      ...(includeStaticHeader ? { staticHeader: match && a ? a.staticHeader : null } : {}),
+      ...(target && { balance: match && a?.balance ? a.balance :
+        { kind: 'unavailable', reason: match ? 'missing' : 'different' } }),
     };
   }
   async getProgramAccounts(programId: Address, filters: ProgramAccountFilter[], o: ReadOptions = {}): Promise<AccountInfo[]> {

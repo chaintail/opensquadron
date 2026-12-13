@@ -43,7 +43,7 @@ function budget(raw: Record<string, unknown>) {
  */
 export function historyContext(
   version: unknown, raw: Record<string, unknown>, tx: RpcTransaction,
-): { context: string; staticHeader: StaticHistoryHeader | null } {
+) {
   const v1 = version === '1';
   requireValid(v1 || version === undefined || version === 'legacy' || version === '0', 'Unsupported transaction version');
   requireValid(v1 || !Object.hasOwn(raw, 'transactionConfig'), 'Unexpected transaction configuration');
@@ -52,7 +52,7 @@ export function historyContext(
   requireValid(!v1 || (!Object.hasOwn(raw, 'addressTableLookups') && !hasLoaded), 'Unexpected v1 address lookup');
   const lookups = raw.addressTableLookups == null ? null : array(raw.addressTableLookups).map(entry => {
     const table = object(entry);
-    return [address(table.accountKey), lookupIndexes(table.writableIndexes), lookupIndexes(table.readonlyIndexes)];
+    return [address(table.accountKey), lookupIndexes(table.writableIndexes), lookupIndexes(table.readonlyIndexes)] as const;
   });
   const complete = version !== undefined && raw.header !== undefined && raw.recentBlockhash !== undefined;
   requireValid(!v1 || complete, 'Incomplete v1 message');
@@ -90,5 +90,7 @@ export function historyContext(
   return {
     context: JSON.stringify([version, header, blockhash, lookups, v1 ? budget(raw) : null]),
     staticHeader: isStatic ? header : null,
+    header: complete ? header : null,
+    lookups,
   };
 }
