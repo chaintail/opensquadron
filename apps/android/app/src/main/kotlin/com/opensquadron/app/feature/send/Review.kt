@@ -80,6 +80,7 @@ internal fun Review(
     val recipients = p.payments.distinctBy { it.recipient }.size
     var acknowledged by remember(review, source) { mutableStateOf(false) }
     fun activeRequest() = review.requestActive() && source?.matches(p) != false &&
+        source?.lookups === draft.lookups &&
         (repeated == null || (source?.requestHash == repeated && confirmedRepeat != null))
     val active = review.current(elapsed) && activeRequest()
     val token = p.asset as? TransferAsset.Token
@@ -91,6 +92,10 @@ internal fun Review(
             Text(source.origin, style = MaterialTheme.typography.titleMedium)
             Note("Solana Mainnet · Vault ${p.vaultIndex}")
             Note("This site can request a proposal. The app shares its status, number and address only.")
+            source.lookups?.let { tables ->
+                Note("Both providers verified ${tables.positions.size} addresses from website lookup tables. " +
+                    "The proposal stores those addresses directly.", Modifier.testTag("s07-lookup-summary"))
+            }
         }
     }
     Panel(Modifier.testTag("s07-review")) {
@@ -178,6 +183,20 @@ internal fun Review(
             source?.let {
                 Note("Imported request SHA-256")
                 KeyText(it.requestHash, full = true)
+                it.lookups?.let { tables ->
+                    Heading("Website address tables")
+                    Note("These are the original key positions and table indexes, starting at zero.")
+                    tables.keys.forEachIndexed { i, key ->
+                        Note("Table ${i + 1}")
+                        KeyText(key, Modifier.testTag("s07-table-${i + 1}"), full = true)
+                    }
+                    tables.positions.forEach { entry ->
+                        val tableNumber = tables.keys.indexOf(entry.table) + 1
+                        val access = if (entry.writable) "writable" else "read only"
+                        Note("Key ${entry.position} · $access · table $tableNumber · index ${entry.index}")
+                        KeyText(entry.address, Modifier.testTag("s07-loaded-${entry.position}"), full = true)
+                    }
+                }
             }
             Note("Last valid block height · ${review.block.expires}")
         }

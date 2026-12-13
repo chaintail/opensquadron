@@ -47,12 +47,13 @@ internal class ImportedTransfer(
     requestBytes: ByteArray,
     val origin: String,
     val additional: AdditionalPayments?,
+    val lookups: TransferLookups? = null,
     private val isCurrent: () -> Boolean,
 ) {
     constructor(
         multisig: Address, vaultIndex: Int, creator: Address, recipient: Address, asset: TransferAsset,
         amountRaw: String, compactMessage: ByteArray, requestBytes: ByteArray, origin: String, isCurrent: () -> Boolean,
-    ) : this(multisig, vaultIndex, creator, recipient, asset, amountRaw, compactMessage, requestBytes, origin, null, isCurrent)
+    ) : this(multisig, vaultIndex, creator, recipient, asset, amountRaw, compactMessage, requestBytes, origin, null, null, isCurrent)
 
     init {
         require(origin.length in 1..253 && origin.all { it.code in 33..126 } &&
@@ -70,6 +71,7 @@ internal class ImportedTransfer(
 
     init {
         additional?.repeatedRequest?.let { require(it == requestHash) }
+        require(lookups == null || lookups.requestHash == requestHash)
     }
 
     fun current(): Boolean = runCatching(isCurrent).getOrDefault(false)
@@ -87,7 +89,7 @@ internal class ImportedTransfer(
         val vault = scope.vault.value
         val token = asset as? TransferAsset.Token
         val source = token?.associatedAddress(vault) ?: vault
-        val accounts = rpc.verified(if (token == null) listOf(vault) else listOf(token.mint, source), 0)
+        val accounts = rpc.verified(if (token == null) listOf(vault) else listOf(token.mint, source), lookups?.slot ?: 0)
         val holding = if (token == null) {
             Holding(vaultIndex, "SOL", accounts[vault].lamports().toString(), 9)
         } else {
@@ -96,7 +98,7 @@ internal class ImportedTransfer(
             Holding(vaultIndex, token.mint, balance.toString(), token.decimals, token2022 = token.program == Programs.TOKEN_2022)
         }
         val extra = additional?.withVerifiedLines(additional.lines.map { it.copy(createRecipientAccount = false) })
-        return workflow.preview(TransferDraft(scope, holding, amountRaw, recipient, null, extra), accounts.slot, ::matches)
+        return workflow.preview(TransferDraft(scope, holding, amountRaw, recipient, null, extra, lookups), accounts.slot, ::matches)
     }
 }
 

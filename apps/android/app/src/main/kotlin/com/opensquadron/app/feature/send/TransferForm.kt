@@ -87,6 +87,7 @@ internal data class TransferDraft(
     val recipient: Address,
     val memo: String?,
     val additional: AdditionalPayments? = null,
+    val lookups: TransferLookups? = null,
 ) {
     init {
         ensureTransfer(holding.vault == scope.vaultIndex && !holding.frozen && holding.decimals in 0..255, CHANGED)
@@ -95,6 +96,9 @@ internal data class TransferDraft(
         val recipients = listOf(recipient.value) + additional?.lines.orEmpty().map { it.recipient }
         val repeats = recipients.distinct().size != recipients.size
         ensureTransfer(repeats == (additional?.repeatedRequest != null) && (!repeats || memo == null), DUPLICATE)
+        if (lookups != null) {
+            ensureTransfer(memo == null && (!repeats || additional?.repeatedRequest == lookups.requestHash), CHANGED)
+        }
         ensureTransfer(recipients.all { address ->
             parseRecipient(address)?.value == address && address != scope.multisig.value &&
                 address != scope.vault.value && address != holding.mint
