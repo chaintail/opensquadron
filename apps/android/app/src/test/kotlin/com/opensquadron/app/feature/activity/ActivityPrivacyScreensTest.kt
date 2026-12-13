@@ -72,6 +72,7 @@ class ActivityPrivacyScreensTest {
         override val activityResultRegistry: ActivityResultRegistry = object : ActivityResultRegistry() {
             override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I,
                 options: ActivityOptionsCompat?) {
+                requests += requestCode
                 val intent = contract.createIntent(app, input)
                 assertTrue(contract is ActivityResultContracts.CreateDocument)
                 assertEquals(Intent.ACTION_CREATE_DOCUMENT, intent.action)
@@ -79,7 +80,6 @@ class ActivityPrivacyScreensTest {
                 assertEquals(ledger.name, intent.getStringExtra(Intent.EXTRA_TITLE))
                 assertFalse(ledger.name.contains("Private", ignoreCase = true))
                 assertEquals(if (ledger.format == LedgerFormat.JSON) "application/json" else "text/csv", intent.type)
-                requests += requestCode
                 if (noPicker) throw ActivityNotFoundException()
             }
         }
@@ -106,6 +106,7 @@ class ActivityPrivacyScreensTest {
                 OsTheme(darkTheme = false) {
                     Surface(Modifier.fillMaxSize()) {
                         key(instance) {
+                            assertTrue(picker === LocalActivityResultRegistryOwner.current)
                             val files = rememberExport(feed, book)
                             SideEffect { export = files }
                             ActivityBody(feed, member, rememberContacts(book), labels, files, {}, {})
@@ -130,10 +131,26 @@ class ActivityPrivacyScreensTest {
     private fun open(format: String = "csv", named: Boolean = true): Int {
         if (named) optIn()
         val before = requests.size
-        reach(format).performClick()
-        compose.waitUntil(8_000) { requests.size > before }
-        compose.waitForIdle()
-        assertEquals(before + 1, requests.size)
+        val button = reach(format).assertIsEnabled()
+        val files = export
+        var offered: LedgerExport? = null
+        var allowed = false
+        compose.runOnIdle {
+            val submit = files.launch
+            files.launch = {
+                offered = it
+                allowed = it.current()
+                submit(it)
+            }
+        }
+        button.performClick()
+        // Settle the main looper, including composition and the launch effect, before inspecting
+        // this registry. A wall-clock wait on a plain list doesn't drain the paused looper.
+        compose.runOnIdle {
+            val stage = "offered=${offered != null} allowed=$allowed current=${offered?.current()} " +
+                "same=${files === export} pending=${files.pending != null} message=${files.message}"
+            assertEquals(before + 1, requests.size, stage)
+        }
         if (!noPicker) assertEquals(named, assertNotNull(export.pending).includeLabels)
         return requests.last()
     }
@@ -146,7 +163,7 @@ class ActivityPrivacyScreensTest {
             if (sink == null) registry.dispatchResult(code, Activity.RESULT_CANCELED, null)
             else registry.dispatchResult(code, Activity.RESULT_OK, Intent().setData(uri))
         }
-        if (wait) compose.waitUntil(15_000) { export.pending == null }
+        if (wait) compose.waitUntil(15_000) { compose.runOnIdle { export.pending == null } }
         compose.waitForIdle()
     }
 
@@ -238,6 +255,23 @@ class ActivityPrivacyScreensTest {
         reach("export").performClick()
         reach("export").performClick()
         reach("export-labels").assertIsOff()
+    }
+
+    @Test fun theDocumentContractAcceptsOneDirectPublicReportAndDoesNotReuseItsResult() {
+        mount()
+        val rows = ActivityFilters().apply(listOf(row), emptyList(), emptyMap())
+        val ledger = LedgerExport(h.scope, rows, LedgerFormat.CSV, "1 checked")
+        compose.runOnIdle {
+            export.launch(ledger)
+            assertSame(ledger, export.pending)
+        }
+        compose.runOnIdle {
+            assertEquals(1, requests.size, "pending=${export.pending != null} message=${export.message}")
+        }
+        assertEquals(ledger.asText(), saved(requests.single()).decodeToString())
+        val duplicate = ByteArrayOutputStream()
+        deliver(requests.single(), duplicate)
+        assertEquals(0, duplicate.size())
     }
 
     @Test fun cancelledOrUnavailablePickerAndPartialSaveNeverCarryConsentToRetry() {
