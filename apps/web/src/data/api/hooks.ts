@@ -1,10 +1,11 @@
 import { batchPage, batchVersion } from "./batch.ts";
-import { createContext, createElement, useContext, useEffect, useMemo } from "react";
+import { createContext, createElement, useContext, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { DataHookName, DataHookParams, DataHookResult } from "@opensquadron/contracts";
 import type { DataProvider } from "./provider.ts";
+import type { ProposalHistoryProgress } from "@opensquadron/squads";
 import { historyPage, combineHistory, ledgerLifetime, readRoster, readDecisions, readVenueAccounts } from "./windows.ts";
 import { dataQueryOptions } from "./query.ts";
 
@@ -99,11 +100,26 @@ export function useActivityLedger(
   const provider = useContext(ProviderContext);
   if (!provider) throw new Error("Data hooks require DataProviderRoot inside QueryClientProvider");
   const base = dataQueryOptions(provider, "useProposals", { multisig });
+  const queryKey = [...base.queryKey, "activity-ledger"] as const;
+  const client = useQueryClient();
+  const [meter, setMeter] = useState<{ scope: string; step: ProposalHistoryProgress } | null>(null);
   const query = useQuery({
-    queryKey: [...base.queryKey, "activity-ledger"] as const,
+    queryKey,
     queryFn: async ({ signal }) => {
       const requestedAt = Date.now();
-      const rows = await provider.read("useProposals", { multisig }, { signal });
+      setMeter(null);
+      let previous = "";
+      const rows = await provider.read("useProposals", { multisig }, {
+        signal,
+        archiveProgress(step) {
+          signal.throwIfAborted();
+          // Bound rerenders for very large histories even on fast local nodes.
+          const key = step.phase + ":" + Math.floor(100 * step.checked / Math.max(1, step.total));
+          if (key === previous) return;
+          previous = key;
+          setMeter({ scope, step });
+        },
+      });
       signal.throwIfAborted();
       return { requestedAt, scope, rows };
     },
@@ -117,7 +133,9 @@ export function useActivityLedger(
     if (enabled && changed && !isError && fetchStatus === "idle") void refetch({ cancelRefetch: false });
   }, [enabled, changed, isError, fetchStatus, refetch]);
   const current = changed ? undefined : query.data;
-  return { ...query, data: current?.rows, requestedAt: current?.requestedAt ?? 0 };
+  const stop = () => client.cancelQueries({ queryKey, exact: true });
+  const progress = query.isFetching && !query.failureReason && meter?.scope === scope ? meter.step : null;
+  return { ...query, data: current?.rows, requestedAt: current?.requestedAt ?? 0, progress, stop };
 }
 
 /** Retain successful rows even if a second treasury is unreadable. Show the unavailable set alongside them. */
