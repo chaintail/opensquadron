@@ -40,6 +40,11 @@ export function introducedVote({ source, vote }: NestedVoteReview): string {
 }
 
 export function approvalRule(p: NestedVoteReview["source"]): string {
+  // The verified proposal keeps votes. The threshold and delay come from
+  // today's multisig and cannot prove the rules at a past decision.
+  if (p.status === "executed" || p.status === "rejected" || p.status === "cancelled") {
+    return `Recorded votes · ${p.approved.length} to approve, ${p.rejected.length} to reject, ${p.cancelled.length} to cancel`;
+  }
   const count = p.stale ? `${p.approved.length} approvals recorded · Current threshold ${p.threshold}` :
     `${p.approved.length} of ${p.threshold} approvals`;
   return count + (p.timeLockSec ? ` · ${duration(p.timeLockSec)} wait after approval` : " · No time lock");

@@ -63,6 +63,19 @@ test("a read-only target uses its full on-chain index and independent lock, even
   assert.match(introducedVote(x), /no longer/);
 });
 
+test("an old decision retains its votes, without applying the current threshold or delay to it", () => {
+  const { target } = example();
+  for (const stale of [false, true]) for (const kind of ["config", "vault"] as const) {
+    for (const status of ["executed", "rejected", "cancelled"] as const) {
+      const record = { ...target, kind, status, stale, rejected: [vault], cancelled: [vault] };
+      const words = approvalRule(record);
+      assert.equal(words, "Recorded votes · 1 to approve, 1 to reject, 1 to cancel");
+      assert.equal(approvalRule({ ...record, threshold: 9, timeLockSec: 0 }), words);
+    }
+  }
+  assert.match(approvalRule({ ...target, stale: true, status: "approved" }), /Current threshold 2 · 2 min wait/);
+});
+
 test("rejections replace an approval and use their own cutoff, never a double vote", () => {
   const x = example();
   x.vote.choice = "reject";

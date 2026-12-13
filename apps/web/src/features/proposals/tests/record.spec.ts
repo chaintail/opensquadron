@@ -23,6 +23,7 @@ for (const [index, status] of [["1", "executed"], ["2", "rejected"], ["3", "canc
     await expect(page.locator(".pd-who")).not.toContainText(/Agent|Treasury agent|Initiate|Propose only/i);
     await expect(page.getByTestId("s10-actions").locator("li")).toHaveText([FORMER_MEMBER, "1 approval", "1 minute 5 seconds"]);
     await expect(page.getByTestId("s10-sim-tag")).toHaveCount(0);
+    await expect(page.locator(".pd-back .os-form")).toHaveCount(0);
     await expect(page.getByTestId("s10-flag-AGENT_CONFIG_PROPOSAL")).toHaveCount(0);
     for (const id of ["approve", "execute", "reject"]) await expect(page.getByTestId("s10-" + id)).toHaveCount(0);
     const votes = page.getByTestId("s10-approvals");
@@ -47,6 +48,7 @@ for (const [index, status] of [["1", "executed"], ["2", "rejected"], ["3", "canc
 
 test("settings record • actionable review keeps the real baseline, failure reasons and agent warning", async ({ page }) => {
   await open(page, "6");
+  if (test.info().project.name === "390") await expect(page.locator(".pd-back .os-form")).toBeVisible();
   await expect(page.getByTestId("s10-actions")).toContainText(/Now: .*members/);
   await expect(page.getByTestId("s10-actions")).toContainText(/After: .*action fails/);
   await expect(page.getByTestId("s10-flag-AGENT_CONFIG_PROPOSAL")).toBeVisible();
