@@ -5,7 +5,10 @@
 // The wording table's package reads the Buffer API while it loads; the data layer's shim goes first.
 import "../../data/live/runtime.ts";
 import "@opensquadron/ui-tokens/tokens.css";
-import { AssetPage, Market } from "./Market.tsx";
+import { lazy } from "react";
+
+const AssetPage = lazy(() => import("./Market.tsx").then(m => ({ default: m.AssetPage })));
+const Market = lazy(() => import("./Market.tsx").then(m => ({ default: m.Market })));
 
 export const path = "/s/:multisig/market";
 export const title = "Market";
