@@ -36,7 +36,7 @@ for (const [name, target] of [["entry", entry], ["mount", mount]] as const) {
     await expect(page.getByTestId("s07-hold")).toHaveCount(0);
     expect(page.url()).toBe(url);
     expect(documents).toBe(2);
-    await page.goto(send.split("#")[0], { waitUntil: "commit" });
+    await page.goto(send.replace(/#.*/, ""), { waitUntil: "commit" });
     await expect(page.getByTestId("s07-recipient")).toBeVisible({ timeout: 12_000 });
     await expect(page.getByTestId("s07-recipient")).toHaveValue("");
     await expect(page.getByTestId("s07-draft-stop")).toHaveCount(0);
