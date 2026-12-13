@@ -13,7 +13,7 @@ import { App } from "../../../app/App.tsx";
 import { registerMobileWallet } from "../../../app/wallet.tsx";
 import { createFixtureData, createFixtureProvider } from "../../../data/fixture/index.ts";
 import type { DataProvider } from "../../../data/api/index.ts";
-import { MULTISIG, TREASURER } from "./constants.ts";
+import { MULTISIG, RECIPIENT, TREASURER } from "./constants.ts";
 import type { WalletControl } from "./fakeWallet.ts";
 import { installSigningNetwork } from "../../../../e2e/support/signingNetwork.ts";
 
@@ -72,7 +72,24 @@ function provider(): DataProvider {
     delete row.price;
     delete row.valueUsd;
   }
+  if (which === "recently-paid" || which === "unconfirmed-recipient") {
+    const prior = data.proposals.find(p => p.actions.some(a => a.kind === "transfer"))!;
+    const action = prior.actions.find(a => a.kind === "transfer")!;
+    if (action.kind === "transfer") action.to = RECIPIENT;
+    prior.status = "executed";
+    prior.stale = false;
+    prior.read.match = which === "recently-paid";
+  }
   const real = createFixtureProvider(data);
+  if (which === "recently-paid" || which === "unconfirmed-recipient") return {
+    read(name, args, context) {
+      if (name === "useProposals" && !context.decisionsOnly) {
+        document.documentElement.dataset.recipientRead = context.history ? "recent" : "archive";
+        if (context.history) context.history.report("1", false);
+      }
+      return real.read(name, args, context);
+    },
+  };
   if (which === "loading") return { read: (_n, _p, { signal }) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))) } as DataProvider;
   if (which === "error") return { read: async () => { throw new Error("The read failed."); } } as DataProvider;
   return real;

@@ -5,7 +5,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import { Button, KitStyles, NBSP, SourceChip, Tag, ToneTag, shortKey, usd, Sheet } from "@opensquadron/ui-web";
 import type { AssetRef, ValuedBalance } from "@opensquadron/contracts";
 import { PRICE_FRESH_MS, outdated, positive } from "../../data/market/prices.ts";
-import { useSquadron, useBalances, useProposals } from "../../data/api/index.ts";
+import { useSquadron, useBalances, useProposalHead } from "../../data/api/index.ts";
 import {
   IdentityControl, Link, navigate, ReadErrorText, useIdentity, useLocation, useOpenConnection, useOpenIdentity,
   useParams, usePushedScreen, useSettings,
@@ -336,13 +336,15 @@ function TransferForm({ multisig, assetsPath, vaultIndex, initialMint, initialRe
   const me = members.find(m => m.key === key);
   const { book, scope } = useAddressBook();
   const contacts = useMemo(() => contactsOf(book.state === "ready" ? book.entries : [], members, key), [members, key, book]);
-  const proposals = useProposals({ multisig }, { enabled: entries.some(row => readRecipient(row.recipient).kind === "ok") });
+  const proposals = useProposalHead({ multisig }, { enabled: entries.some(row => readRecipient(row.recipient).kind === "ok") });
   const known = useMemo(() => {
-    // Any member may propose a payment. An unexecuted proposal is not payment history.
-    const prior = (proposals.data ?? []).filter(p => p.status === "executed" && !p.stale)
+    // A proposal alone never establishes a trusted recipient. Older addresses outside the
+    // verified recent window get the same address check as an unfamiliar destination.
+    const prior = (proposals.isError ? [] : proposals.data ?? [])
+      .filter(p => p.status === "executed" && p.read.match && !p.stale && p.multisig === multisig)
       .flatMap(p => p.actions.flatMap(a => (a.kind === "transfer" ? [a.to] : [])));
     return knownRecipients(contacts, prior);
-  }, [contacts, proposals.data]);
+  }, [contacts, proposals.data, proposals.isError, multisig]);
   const vaultAddress = squadron.data?.vaults.find(v => v.index === vaultIndex)?.address;
   const { rows: lines, total, payments, metadata, combinedError, many, max } = evaluate(entries,
     { asset, symbol, held, multisig, vault, vaultAddress, payer: key, contacts, scope, known });

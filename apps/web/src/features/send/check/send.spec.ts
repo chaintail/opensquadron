@@ -140,12 +140,22 @@ test.describe("form rules", () => {
   test("a recipient outside the address book and the squadron is new; a member keeps their label under the full address", async ({ page }) => {
     await open(page);
     await page.getByTestId("s07-recipient").fill(RECIPIENT);
-    await expect(page.getByTestId("s07-new")).toHaveText("New recipient");
+    await expect(page.getByTestId("s07-new")).toHaveText("Check recipient");
     await page.getByTestId("s07-recipient").fill("4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf");
     await expect(page.getByTestId("s07-label")).toHaveText("Controller");
     await expect(page.getByTestId("s07-recipient")).toHaveValue("4KDr9fQ5E6CP17E3wX3cS5QhmAiMGQrreWvsEKTZ4HHf");
     await expect(page.getByTestId("s07-new")).toHaveCount(0);
   });
+
+  for (const mode of ["recently-paid", "unconfirmed-recipient"]) {
+    test("recipient check reads a recent window and respects evidence in " + mode, async ({ page }) => {
+      await open(page, { case: mode });
+      await page.getByTestId("s07-recipient").fill(RECIPIENT);
+      await expect(page.locator("html")).toHaveAttribute("data-recipient-read", "recent");
+      if (mode === "recently-paid") await expect(page.getByTestId("s07-new")).toHaveCount(0);
+      else await expect(page.getByTestId("s07-new")).toHaveText("Check recipient");
+    });
+  }
 
   test("an unsimulated preview cannot be created, and simulates again on request", async ({ page }) => {
     await open(page);
