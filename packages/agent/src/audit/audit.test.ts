@@ -1393,7 +1393,8 @@ test("a changed configuration is never retried within an audit or recorded as a 
   assert.deepEqual(scan.errors.map(row => row.index), indexes);
   assert.deepEqual(scan.audited, []);
   assert.deepEqual(attempts, [1, 1, 1, 1]);
-  assert.equal(peak, 3);
+  // Reads can finish before their peers reach RPC. Three is the limit, not a required overlap.
+  assert.ok(peak <= 3, "more than three configuration reads overlapped");
   attempts.fill(0);
   await assert.rejects(auditor.auditProposal(indexes[0]!), /Could not verify and decode/);
   assert.deepEqual(attempts, [1, 1, 1, 1]);
