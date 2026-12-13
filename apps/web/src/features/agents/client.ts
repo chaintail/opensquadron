@@ -14,13 +14,14 @@ import { parseAgent } from "../policy/protocol.ts";
 import type { Status } from "../policy/protocol.ts";
 
 export type Agent = AgentView & { approval?: Status };
+export type RecordedRun = { state: "recorded"; runId: string; at: number; statusRead: "before" | "after" };
 export const RUN_ID = new RegExp(RUN_ID_PATTERN);
 export const BRIEF_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 export const PAGE_SIZE = 8;
 const badText = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
 
 export type Issue = "unavailable" | "rpc" | "notOffered" | "unconfigured" | "changed" | "missing" |
-  "member" | "signIn" | "limited" | "invalid" | "policy" | "uncertain" | "disabled";
+  "member" | "signIn" | "limited" | "invalid" | "policy" | "uncertain" | "runUncertain" | "disabled";
 
 const messages: Record<Issue, string> = {
   rpc: "The server couldn’t verify the squadron. You can still request a pause.",
@@ -34,6 +35,7 @@ const messages: Record<Issue, string> = {
   limited: "Too many requests. Give the service a moment, then refresh.",
   invalid: "The server sent details that couldn’t be verified. Check your connection settings.",
   policy: "Review the current policy and signatures before running the agent.",
+  runUncertain: "The service couldn’t confirm this run. It may have created a proposal. Check recent runs and proposals before trying again.",
   uncertain: "The result couldn’t be confirmed. Check the latest activity before trying again.",
   disabled: "This server can’t perform that action right now. Your vault is still available.",
 };
@@ -127,6 +129,17 @@ export function validateBriefing(value: unknown, multisig: string, id?: string):
   return briefing;
 }
 
+// A scheduler may write another record while a manual run is in flight.
+// Only the receipt, bound to this response, can identify the requested run.
+function recordedRun(raw: unknown, agent: Agent, previous?: string): RecordedRun {
+  const receipt = (raw as { runReceipt?: Record<string, unknown> }).runReceipt;
+  check(receipt && receipt.state === "recorded" && (receipt.statusRead === "before" || receipt.statusRead === "after"));
+  const { runId, at, statusRead } = receipt;
+  check(typeof runId === "string" && RUN_ID.test(runId) && runId !== previous && runId === agent.lastRunId);
+  check(typeof at === "number" && validDate(at) && at === agent.lastRunAt && at >= agent.createdAt);
+  return { state: "recorded", runId, at, statusRead };
+}
+
 function failure(status: number, raw: unknown, write: boolean): AgentIssue {
   const code = (raw as { error?: { code?: unknown } } | null)?.error?.code;
   if (status === 401) return new AgentIssue("signIn");
@@ -134,6 +147,7 @@ function failure(status: number, raw: unknown, write: boolean): AgentIssue {
   if (status === 429) return new AgentIssue("limited");
   if (status === 404 && code === "AGENT_NOT_OFFERED") return new AgentIssue("notOffered");
   if (status === 404 && (code === "RUN_NOT_FOUND" || code === "BRIEFING_NOT_FOUND")) return new AgentIssue("missing");
+  if (status === 503 && code === "AGENT_RUN_UNCERTAIN") return new AgentIssue("runUncertain");
   if (status === 503 && code === "SQUADRON_UNAVAILABLE") return new AgentIssue("rpc");
   if (status === 503 && code === "AGENT_UNAVAILABLE") return new AgentIssue("unconfigured");
   if (status === 409 && code === "POLICY_REQUIRED") return new AgentIssue("policy");
@@ -233,7 +247,7 @@ export function agentClient(origin: string, multisig: string, member?: MemberFet
         if (profile(raw, multisig).state !== "paused") throw new AgentIssue("uncertain");
       } catch { throw new AgentIssue("uncertain"); }
     },
-    async update(shown: Agent, patch: AgentPatch, signal: AbortSignal) {
+    async update(shown: Agent, patch: AgentPatch, signal: AbortSignal): Promise<Agent & { runReceipt?: RecordedRun }> {
       const action = AgentPatchSchema.parse(patch);
       check(shown.multisig === multisig && Object.keys(action).length === 1);
       check(action.paused !== undefined || action.runNow === true || action.duties !== undefined);
@@ -243,14 +257,18 @@ export function agentClient(origin: string, multisig: string, member?: MemberFet
         const fresh = await status(signal);
         if (!fresh || reviewed(fresh) !== reviewed(shown)) throw new AgentIssue("changed");
       }
-      const raw = await call("", signal, "PATCH", action);
+      const raw = await call("", signal, "PATCH", action).catch(error => {
+        if (action.runNow && error instanceof AgentIssue && error.issue === "uncertain") throw new AgentIssue("runUncertain");
+        throw error;
+      });
       try {
         const agent = profile(raw, multisig);
         check(agent.key === shown.key && agent.createdAt === shown.createdAt);
         if (action.paused !== undefined) check((agent.state === "paused") === action.paused);
         if (action.duties) check(sameDuties(action.duties, agent.duties));
+        if (action.runNow) return { ...agent, runReceipt: recordedRun(raw, agent, shown.lastRunId) };
         return agent;
-      } catch { throw new AgentIssue("uncertain"); }
+      } catch { throw new AgentIssue(action.runNow ? "runUncertain" : "uncertain"); }
     },
     async runs(signal: AbortSignal, before?: string) {
       const list = await call(pagePath("runs", before), signal);

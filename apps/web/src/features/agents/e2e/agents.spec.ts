@@ -40,7 +40,8 @@ async function scenario(page: Page, base: string, mode: Mode = "active", path = 
     policyApproval: { policyHash: hash, version: 1, state: "approved", message: "Local",
       threshold: 2, validSignatures: 2, signers: [voter,""], remainingSignatures: 0 },
   };
-  const state = { defer: undefined as Promise<void> | undefined, missing: mode === "empty", denied: false, tamper: false, change: false, page: false };
+  const state = { runMode: "after" as "after" | "uncertain" | "before", unavailable: false,
+    statusWait: undefined as Promise<void> | undefined, defer: undefined as Promise<void> | undefined, missing: mode === "empty", denied: false, tamper: false, change: false, page: false };
   const fixture = await openMemberPage(page, base, path, async ({ route, method, url, member, wallet }) => {
     const endpoint = "/v1/squadrons/" + multisig;
     const suffix = url.pathname.slice(endpoint.length);
@@ -51,7 +52,8 @@ async function scenario(page: Page, base: string, mode: Mode = "active", path = 
     if (suffix === "/agent" && method === "GET") {
       expect(member).toBe(false);
       if (mode === "off") return bad(404, "AGENT_NOT_OFFERED");
-      if (mode === "rpc") return bad(503, "SQUADRON_UNAVAILABLE");
+      if (state.unavailable) await state.statusWait;
+      if (mode === "rpc" || state.unavailable) return bad(503, "SQUADRON_UNAVAILABLE");
       if (mode === "quiet") return bad(503, "AGENT_UNAVAILABLE");
       if (state.missing) return bad(404, "AGENT_NOT_FOUND");
       profile.policyApproval.signers = [voter, wallet];
@@ -74,7 +76,14 @@ async function scenario(page: Page, base: string, mode: Mode = "active", path = 
       }
       if (value.duties) profile.duties = value.duties;
       if (value.paused !== undefined) profile.state = value.paused ? "paused" : "active";
-      if (value.runNow) { profile.lastRunId = "new-run"; profile.lastRunAt = Date.now(); }
+      if (value.runNow) {
+        if (state.runMode === "uncertain") return bad(503, "AGENT_RUN_UNCERTAIN");
+        profile.lastRunId = "new-run";
+        profile.lastRunAt = Date.now();
+        state.unavailable = state.runMode === "before";
+        const runReceipt = { state: "recorded", runId: profile.lastRunId, at: profile.lastRunAt, statusRead: state.runMode };
+        return route.fulfill({ json: { ...profile, runReceipt, ...(state.unavailable && { policyApproval: undefined }) } });
+      }
       return route.fulfill({ json: value.paused ? { ...profile, policyApproval: undefined, rentLamports: "0" } : profile });
     }
     if (suffix === "/agent/runs") {
@@ -176,6 +185,7 @@ test("review, cancel, run and pause with no automatic write or borrowed balance"
   await page.getByTestId("s22-run-now").click();
   await page.getByTestId("s22-confirm-run").click();
   await expect(page.getByTestId("s22-run-new-run")).toBeVisible();
+  await expect(page.getByTestId("s22-run-receipt").getByRole("link")).toHaveAttribute("href", root + "/runs/new-run");
   expect(s.requests).toContain("GET /policy");
   expect(s.patches).toEqual([{ runNow: true }]);
   await page.getByTestId("s22-pause").click();
@@ -423,3 +433,50 @@ for (const mode of ["day", "night"] as const) {
     }
   });
 }
+
+test("recorded run survives a status outage and stays distinct from a later scheduled run", async ({ page, baseURL }) => {
+  const s = await scenario(page, baseURL!);
+  await s.signIn();
+  s.state.runMode = "before";
+  let release!: () => void;
+  s.state.statusWait = new Promise<void>(resolve => { release = resolve; });
+  await page.getByTestId("s22-run-now").click();
+  await page.getByTestId("s22-confirm-run").click();
+  const receipt = page.getByTestId("s22-run-receipt");
+  try {
+    await expect(receipt).toContainText("Run recorded");
+    await expect(receipt).toContainText("Current agent status is unavailable");
+    await expect(page.getByTestId("s22-run-now")).toBeDisabled();
+    await expect(page.getByTestId("s22-pause")).toBeEnabled();
+  } finally {
+    release();
+  }
+  await expect(page.getByTestId("s22-card")).toHaveCount(0);
+  await expect(receipt.getByRole("link")).toHaveAttribute("href", root + "/runs/new-run");
+  await expect(page.getByTestId("s22-pause")).toBeEnabled();
+  s.profile.lastRunId = "scheduled-check";
+  s.state.unavailable = false;
+  await page.getByRole("button", { name: "Try again", exact: true }).first().click();
+  await expect(page.getByTestId("s22-run-now")).toBeEnabled();
+  await expect(receipt.getByRole("link")).toHaveAttribute("href", root + "/runs/new-run");
+  await expect(receipt).not.toContainText("unavailable");
+  await page.getByTestId("s22-sign-out").click();
+  await expect(receipt).toHaveCount(0);
+  expect(s.patches).toEqual([{ runNow: true }]);
+  await s.clean();
+});
+
+test("uncertain run never silently retries or links an unrelated record", async ({ page, baseURL }) => {
+  const s = await scenario(page, baseURL!);
+  await s.signIn();
+  s.state.runMode = "uncertain";
+  await page.getByTestId("s22-run-now").click();
+  await page.getByTestId("s22-confirm-run").click();
+  await expect(page.getByRole("dialog")).toContainText("Check recent runs and proposals before trying again");
+  await expect(page.getByTestId("s22-confirm-run")).toBeDisabled();
+  await expect(page.getByTestId("s22-run-receipt")).toHaveCount(0);
+  await page.getByRole("button", { name: "Close and refresh" }).click();
+  await expect(page.getByTestId("s22-run-now")).toBeEnabled();
+  expect(s.patches).toEqual([{ runNow: true }]);
+  await s.clean();
+});

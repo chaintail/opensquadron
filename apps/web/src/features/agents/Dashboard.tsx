@@ -6,8 +6,9 @@ import { useAuthority } from "./authority.ts";
 import type { Agent } from "./client.ts";
 import { Access, CopyValue, Section, Stamp } from "./common.tsx";
 import { ServiceIssue, Setup, useControls } from "./controls.tsx";
+import type { ManualResult } from "./controls.tsx";
 import { Membership } from "./Membership.tsx";
-import { balanceLevel, rent } from "./model.ts";
+import { balanceLevel, rent, runPath } from "./model.ts";
 import type { Workspace } from "./workspace.ts";
 
 function Permission({ allow, label, extra = false }: { allow?: boolean | undefined; label: string; extra?: boolean }) {
@@ -18,10 +19,12 @@ function Permission({ allow, label, extra = false }: { allow?: boolean | undefin
   </div>;
 }
 
-function Configured({ work, agent }: { work: Workspace; agent: Agent }) {
+function Configured({ work, agent, staleReceipt, setResult }: {
+  work: Workspace; agent: Agent; staleReceipt: boolean; setResult: (result: ManualResult | null) => void;
+}) {
   const auth = useAuthority(work, agent);
   const { permissions: access, snapshot } = auth;
-  const controls = useControls(work, agent, auth);
+  const controls = useControls(work, agent, auth, staleReceipt, setResult);
   const low = balanceLevel(agent.rentLamports);
   const state = agent.state === "paused" ? "Paused" : access.elevated ? "Review access" :
     snapshot && !access.member ? "Not a member" :
@@ -103,9 +106,29 @@ export function Dashboard({ work }: { work: Workspace }) {
   // A failed public refetch temporarily replaces the outage card with a
   // loading state. Keep the receipt in the member scope across that transition.
   const [pausedAt, confirmed] = useState<number | null>(null);
-  if (work.agent) return <Configured work={work} agent={work.agent} key={work.agent.key + "-" + work.agent.createdAt} />;
+  const [result, setResult] = useState<ManualResult | null>(null);
+  // Keep the exact run link if a new status read fails or a scheduled run
+  // becomes the latest. The route remounts this component on member changes.
+  const linked = result && work.privateAccess && result.multisig === work.multisig && (
+    work.agent ? work.agent.key === result.key && work.agent.createdAt === result.createdAt :
+      work.issue === "rpc" || work.issue === "unconfigured"
+  ) ? result : null;
+  const staleReceipt = !!linked && (!work.agent ||
+    (linked.receipt.statusRead === "before" && work.status.dataUpdatedAt <= linked.statusAt));
+  const notice = linked && (
+    <p role="status" data-testid="s22-run-receipt" className={staleReceipt ? "ag-warning" : "ag-ok"}>
+      Run recorded. {staleReceipt && "Current agent status is unavailable. Refresh before running again. "}
+      <Link to={runPath(work.base, linked.receipt.runId)}>Review the run</Link>
+    </p>
+  );
+  if (work.agent) return <>
+    {notice}
+    <Configured work={work} agent={work.agent} key={work.agent.key + "-" + work.agent.createdAt}
+      staleReceipt={staleReceipt} setResult={setResult} />
+  </>;
   if (work.status.isSuccess || work.issue === "unconfigured" || work.issue === "rpc")
     return <div className="ag-layout">
+      {notice}
       {work.status.isSuccess ? <Setup work={work} /> : <ServiceIssue work={work} pausedAt={pausedAt} confirmed={confirmed} />}
       {work.privateAccess ? <Activity work={work} kind="runs" compact /> : <Access work={work} />}
     </div>;
