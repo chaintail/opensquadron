@@ -15,7 +15,7 @@ The route `/s/:multisig/positions` groups vault positions by venue and orders th
 
 `livePort.ts` and `verifiedClose.ts` verify the current vault and proposal index, read the position and market from the configured endpoint pair, and build one venue instruction. The review uses those direct results. The proposal must decode to one `perp.close` at the displayed limit. Jupiter requests a full close through a keeper. Phoenix uses a reduce-only order for the reviewed lot size.
 
-The hold authorizes proposal creation only. The device verifies the member's permission, current position, account receipts, payload, transaction index and blockhash before the wallet and after its response. It verifies the Ed25519 signature and original message locally. It saves a public receipt before broadcast. After interruption, checking the receipt polls the same signature. Approval and execution have separate reviews at `/s/:multisig/proposals/:index`.
+The hold authorizes proposal creation only. The device verifies the member's permission, current position, account receipts, payload, transaction index and blockhash before the wallet and after its response. It verifies the Ed25519 signature and original message locally. It saves a public receipt before broadcast. The RPC pair and network checks come from one connection. After interruption, check both providers before polling the original signature with no signed wire. Verify the network again before accepting any terminal result or removing an exact matching receipt. A provider switch or an unreadable response leaves the receipt available. Approval and execution have separate reviews at `/s/:multisig/proposals/:index`.
 
 ## Linked close drafts
 

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { settings } from "../hedge/fixtures/network.ts";
 import assert from "node:assert/strict";
 import type { DraftPerpOrderInput } from "@opensquadron/contracts/agentic";
 import { findFullClose, matchesFullClose } from "./draft.ts";
@@ -110,7 +111,7 @@ test("a pending request after an executed close reads as closing and keeps its v
 test("close decodes to exactly one perp.close on the position", async () => {
   const snapshot = data.snapshot;
   const p: PerpPosition = withVaultAccounts(data.positions[0]!);
-  const draft = await createClosePort({ pair: { ok: false } }).build(p, snapshot);
+  const draft = await createClosePort({ settings }).build(p, snapshot);
   assert.equal(draft.actions.length, 1);
   assert.equal(draft.close.kind, "perp.close");
   assert.equal(draft.close.account, p.account);
@@ -126,7 +127,7 @@ test("close decodes to exactly one perp.close on the position", async () => {
 });
 
 test("a position whose account is not its owner's position address does not build", async () => {
-  await assert.rejects(createClosePort({ pair: { ok: false } }).build(data.positions[0]!, data.snapshot), /PDA|mismatch/i);
+  await assert.rejects(createClosePort({ settings }).build(data.positions[0]!, data.snapshot), /PDA|mismatch/i);
 });
 
 test("a plan that decodes to anything but one perp.close stops the close", async () => {

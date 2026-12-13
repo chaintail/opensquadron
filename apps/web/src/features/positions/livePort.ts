@@ -12,11 +12,12 @@ import { compare } from "@opensquadron/risk";
 import {
   BROADCAST_EXPIRED_MESSAGE,
   broadcastTransaction,
-  bytesToBase64,
   createBroadcastPair,
 } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients, BroadcastResult } from "../../data/live/broadcast.ts";
 import { compileVaultMessage } from "../hedge/engine/build.ts";
+import { verifyOutcome, verifyPerpNetwork } from "../hedge/engine/receipt.ts";
+import { endpointPair } from "../../app/settings.ts";
 import { authority, CHANGED, proposalIntent, REFUSED, releaseProposal, requireProposer, type Authority } from "../hedge/engine/guard.ts";
 import { checkPosition, currentPosition, verifiedContext } from "./verifiedClose.ts";
 import { buildCloseDraft, checkCarriedClose, checkDraftUnchanged, CloseError, closeFailure, CLOSE_FRACTION, CLOSE_SLIPPAGE_BPS } from "./close.ts";
@@ -36,13 +37,15 @@ export function closeVenueFor(venue: VenueId): CloseVenue {
 
 function rpcFor(deps: ClosePortDeps): Rpc {
   if (deps.rpc) return deps.rpc;
-  if (!deps.pair.ok) throw new Error("Settings name no second endpoint");
-  return new SolanaRpc([...deps.pair.pair]);
+  const pair = endpointPair(deps.settings);
+  if (!pair.ok) throw new Error("Settings name no second endpoint");
+  return new SolanaRpc([...pair.pair]);
 }
 
 function broadcastPairFor(deps: ClosePortDeps): BroadcastPairClients | undefined {
   if (deps.broadcast) return deps.broadcast;
-  if (!deps.rpc && deps.pair.ok) return createBroadcastPair(deps.pair.pair);
+  const pair = endpointPair(deps.settings);
+  if (!deps.rpc && pair.ok) return createBroadcastPair(pair.pair);
   return undefined;
 }
 
@@ -69,13 +72,11 @@ function validatePlan(draft: CloseDraft, proof: Proof) {
 
 function handleBroadcastResult(
   result: BroadcastResult,
-  draft: CloseDraft,
-  signedB64: string,
-  lastValidBlockHeight: number,
+  pending: PendingClose,
 ): { index: string } {
   switch (result.state) {
     case "confirmed":
-      return { index: draft.env.transactionIndex };
+      return { index: pending.index };
     case "notSent":
       throw new CloseError({ kind: "error", definitive: true, message: result.message });
     case "failed":
@@ -87,7 +88,7 @@ function handleBroadcastResult(
     case "undecided":
       throw new CloseError({
         kind: "undecided",
-        pending: { draft, signedB64, signature: result.signature, lastValidBlockHeight },
+        pending,
         message: result.message,
       });
   }
@@ -99,19 +100,22 @@ export async function watchPendingClose(
   pending: PendingClose,
   signal?: AbortSignal,
 ): Promise<{ index: string }> {
+  const session = { settings: deps.settings, signal };
+  await verifyPerpNetwork(session);
   const rpc = rpcFor(deps);
   const broadcastPair = broadcastPairFor(deps);
   const result = await broadcastTransaction({
     rpc,
     ...(broadcastPair ? { endpoints: broadcastPair.endpoints, checkBlockhashExpiry: broadcastPair.checkBlockhashExpiry } : {}),
     ...deps.broadcastOptions,
-    signed: pending.signedB64,
+    signed: "",
     signature: pending.signature,
     lastValidBlockHeight: pending.lastValidBlockHeight,
     resumeOnly: true,
     ...(signal ? { signal } : {}),
   });
-  return handleBroadcastResult(result, pending.draft, pending.signedB64, pending.lastValidBlockHeight);
+  await verifyOutcome(session, result, pending.signature, true);
+  return handleBroadcastResult(result, pending);
 }
 
 /** Builds, checks, signs and broadcasts one close. Exported for tests; the screen uses `createClosePort`. */
@@ -168,8 +172,10 @@ export async function submitClose(
     if (e instanceof Error && (e.message === CHANGED || e.message === REFUSED)) throw new CloseError({ kind: "refused", message: e.message });
     throw new CloseError(closeFailure(e));
   }
-  const signedB64 = bytesToBase64(signed);
-  options.onSigned?.({ draft, signedB64, signature, lastValidBlockHeight });
+  const session = { settings: deps.settings, signal: options.signal, current: options.current };
+  await verifyPerpNetwork({ ...session, current });
+  const pending = { index: draft.env.transactionIndex, signature, lastValidBlockHeight };
+  options.onSigned?.(pending);
   const broadcastResult = await broadcastTransaction({
     rpc,
     ...(broadcastPair ? { endpoints: broadcastPair.endpoints, checkBlockhashExpiry: broadcastPair.checkBlockhashExpiry } : {}),
@@ -179,10 +185,8 @@ export async function submitClose(
     lastValidBlockHeight,
     ...(options.signal ? { signal: options.signal } : {}),
   });
-  if (broadcastResult.state === "confirmed" && (broadcastResult.signature !== signature || broadcastResult.status.signature !== signature)) {
-    throw new CloseError({ kind: "undecided", message: "Check the original signature again.", pending: { draft, signature, signedB64, lastValidBlockHeight } });
-  }
-  return handleBroadcastResult(broadcastResult, draft, signedB64, lastValidBlockHeight);
+  await verifyOutcome(session, broadcastResult, signature, false);
+  return handleBroadcastResult(broadcastResult, pending);
 }
 
 export function createClosePort(deps: ClosePortDeps): ClosePort {
@@ -190,7 +194,7 @@ export function createClosePort(deps: ClosePortDeps): ClosePort {
     venues: ["jupiter", "phoenix"],
     source: {
       rpc: () => rpcFor(deps),
-      ...((deps.broadcast || (!deps.rpc && deps.pair.ok)) ? { broadcastPair: () => broadcastPairFor(deps)! } : {}),
+      ...((deps.broadcast || (!deps.rpc && endpointPair(deps.settings).ok)) ? { broadcastPair: () => broadcastPairFor(deps)! } : {}),
     },
     async build(position: PerpPosition, snapshot: SquadronSnapshot, maxSlippageBps = CLOSE_SLIPPAGE_BPS) {
       const rpc = rpcFor(deps);

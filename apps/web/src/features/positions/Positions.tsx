@@ -128,6 +128,7 @@ interface CloseApi {
   canPropose?: boolean;
   multisig?: string;
   pending?: boolean;
+  problem?: string | null;
   refresh?: () => void;
 }
 
@@ -142,7 +143,7 @@ function CloseControl({ row, api, wide }: { row: RowView; api: CloseApi; wide: b
     return (
       <span className="s19-failed">
         <FailureNote failure={s.failure} testId={`s19-close-${row.account}-failure`} />
-        <Button tone="line" small={wide} wide={!wide} onClick={() => start(row)} testId={`s19-close-${row.account}`}>
+        <Button tone="line" small={wide} wide={!wide} disabled={api.pending} onClick={() => start(row)} testId={`s19-close-${row.account}`}>
           Try again
         </Button>
       </span>
@@ -203,7 +204,8 @@ function CloseSheet({
             <Tag id="notSimulated" />
             {p.venue === "jupiter" && <Tag id="fillByKeeper" />}
           </span>
-          {api.pending ? <p role="status">Checking the signed proposal. You can return later to check its status.</p> :
+          {api.problem ? <p role="alert">{api.problem}</p> :
+            api.pending ? <p role="status">Checking the signed proposal. You can return later to check its status.</p> :
             s.phase === "submitFailed" ? <FailureNote failure={s.failure} testId="s19-close-failure" /> :
             api.canPropose ?
               <HoldCreate key={s.draft.env.transactionIndex} waitForSheet label={s.phase === "submitting" ? "Checking…" : "Hold to create"}
@@ -496,8 +498,8 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
   }, [loadPort]);
   const signTransaction = canSign && settings.network === "mainnet-beta" ? wallet.signTransaction : undefined;
   const port = useMemo(
-    () => portModule?.createClosePort({ pair: pair.ok ? { ok: true, pair: pair.pair } : { ok: false }, signTransaction: signTransaction as ClosePortDeps["signTransaction"] }) ?? null,
-    [portModule, pair, signTransaction],
+    () => portModule?.createClosePort({ settings, signTransaction: signTransaction as ClosePortDeps["signTransaction"] }) ?? null,
+    [portModule, settings, signTransaction],
   );
 
   const now = useNow();
@@ -573,39 +575,49 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
     submitAbort.current = abort;
     setClose({ account, phase: "submitting", draft, attempt: mine });
     let signed: Receipt | undefined;
+    const current = () => Boolean(currentSuggestion(location, multisig, "close") && mine === generation.current &&
+      adapter?.connected && adapter.publicKey?.toBase58() === creator && (signed ? receipt.matches(signed) : receipt.active()));
     try {
       await receipt.lock(async () => {
-        const result = await port.submit(draft, creator, {
-          signal: abort.signal,
-          ...(handoff ? { acceptsPosition: accepts } : {}),
-          current: () => Boolean(currentSuggestion(location, multisig, "close") && mine === generation.current && adapter?.connected && adapter.publicKey?.toBase58() === creator && receipt.active()),
-          onSigned: ({ signature, lastValidBlockHeight }) => {
-            const entry: Receipt = { signature, lastValidBlockHeight, index: draft.env.transactionIndex, step: "close",
-              venue: draft.position.venue === "phoenix" ? "phoenix" : "jupiter" };
-            receipt.save(entry);
-            signed = entry;
-          },
-        });
-        if (signed && result.index === signed.index) receipt.settle(signed, true);
+        try {
+          const result = await port.submit(draft, creator, {
+            signal: abort.signal,
+            ...(handoff ? { acceptsPosition: accepts } : {}),
+            current,
+            onSigned: ({ signature, lastValidBlockHeight }) => {
+              const entry: Receipt = { signature, lastValidBlockHeight, index: draft.env.transactionIndex, step: "close",
+                venue: draft.position.venue === "phoenix" ? "phoenix" : "jupiter" };
+              receipt.save(entry);
+              signed = entry;
+            },
+          });
+          if (signed && current() && result.index === signed.index) receipt.settle(signed, true);
+        } catch (error) {
+          if (!signed) throw error;
+          if (!current()) return;
+          const failure = closeFailure(error);
+          if (failure.kind === "error" && failure.definitive) receipt.settle(signed, false);
+          else receipt.note(signed, error);
+        }
       });
     } catch (error) {
-      const failure = closeFailure(error);
-      if (!signed) {
-        if (mine === generation.current) setClose({ account, phase: "submitFailed", draft, attempt: mine, failure });
-        return;
-      }
-      if (failure.kind === "error" && failure.definitive) receipt.settle(signed, false);
+      if (mine === generation.current) setClose({ account, phase: "submitFailed", draft, attempt: mine, failure: closeFailure(error) });
+      return;
     }
     if (mine === generation.current) {
       setClose(null);
       void proposals.refetch();
-      requestAnimationFrame(() => document.querySelector('[data-testid="perps-result"]')?.scrollIntoView({ block: "center" }));
+      requestAnimationFrame(() => {
+        if (mine === generation.current && receipt.current()) {
+          document.querySelector('[data-testid="perps-result"]')?.scrollIntoView({ block: "center" });
+        }
+      });
     }
   };
   const api: CloseApi = {
-    multisig, state: close, pending: !!receipt.pending, canPropose: eligible,
+    multisig, state: close, pending: receipt.blocked, problem: receipt.problem, canPropose: eligible,
     refresh: () => { void positions.refetch(); void markets.refetch(); },
-    start: handoff || identity.mode === "watch" || !port || !snapshot || positions.isError ||
+    start: handoff || settings.network !== "mainnet-beta" || identity.mode === "watch" || !port || !snapshot || positions.isError ||
       proposals.isError || !proposals.data || squadron.isError ? null : start,
   };
 
@@ -614,7 +626,7 @@ export function Positions({ loadPort }: { loadPort: LoadPort }) {
       (target && (target.venue === "jupiter" ? jupiter : phoenix).isError) ? "Refresh the unavailable readings before review." :
     selected?.reason ?? (!port || !proposals.data ? "Checking pending proposals…" :
       !eligible ? "Connect a member wallet with proposal permission on mainnet." :
-      receipt.pending ? "Check the previous submission before reviewing this draft." : null);
+      receipt.problem ?? (receipt.pending ? "Check the previous submission before reviewing this draft." : null));
   let body: ReactNode;
   const failure = readFailure(positions);
   if (positions.isPending && !failure.retrying) body = <Skeleton wide={wide} />;
