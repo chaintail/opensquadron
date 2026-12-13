@@ -35,7 +35,7 @@ export const W = {
   editLabel: "Label",
   labelTitle: "Label this row",
   labelField: "Label",
-  labelHint: "Saved on this device for this account and squadron. Included in exports.",
+  labelHint: "Saved on this device for this account and squadron. Choose Include local labels to add it to a download.",
   save: "Save",
   remove: "Remove label",
   cancel: "Cancel",

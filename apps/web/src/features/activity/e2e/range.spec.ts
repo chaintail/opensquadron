@@ -8,6 +8,8 @@ import { download, parseCsv } from "./download.ts";
 const start = String(BigInt(highest) - 2n);
 const newest = String(BigInt(highest) - 499n);
 const label = '=SUM(5,6) "review" 🍐';
+const nickname = '=Range "Treasury"';
+const consent = (page: Page) => page.getByTestId("s15-range-labels");
 const trigger = (page: Page) => page.getByTestId("s15-range-open");
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Export a range" });
 const first = (page: Page) => page.getByRole("textbox", { name: "First proposal number" });
@@ -28,7 +30,7 @@ const release = (page: Page) => page.evaluate(() => { (window as unknown as Harn
 
 /** Use the real paired provider on the local SDK account bank. The thin dev-only
  * bridge carries its coverage report and rows separately through the browser hook. */
-async function setup(page: Page) {
+async function setup(page: Page, names = false) {
   const source = testSource();
   const key = proposalPda(multisig, highest);
   const account = source.store.get(key)!;
@@ -36,6 +38,7 @@ async function setup(page: Page) {
   const [data] = accounts.Proposal.fromArgs({ ...p, status: { __kind: "Executed", timestamp: 1796385590n as never } }).serialize();
   source.store.set(key, { ...account, dataB64: data.toString("base64") });
   const group = await source.provider.read("useSquadron", { multisig }, context());
+  if (names) group.vaults = group.vaults.map(v => ({ ...v, name: nickname }));
   const row = await source.provider.read("useProposal", { multisig, index: highest }, context());
   const transfer = row.actions.find(a => a.kind === "transfer")!;
   const member = group.members[0]!.key;
@@ -118,7 +121,7 @@ async function noAuthority(page: Page) {
 }
 
 test("a filtered watch-only session checks exact high indexes with paired SDK reads and downloads scoped CSV and JSON", async ({ page }) => {
-  const { transfer, source } = await setup(page);
+  const { transfer, source } = await setup(page, true);
   await noAuthority(page);
   await open(page);
   await expect(sheet(page)).toContainText("All vaults · No filters");
@@ -139,6 +142,17 @@ test("a filtered watch-only session checks exact high indexes with paired SDK re
   await expect(preview(page).getByRole("heading")).toBeFocused();
   await expectReadable(sheet(page).locator("form"));
   expect(source.verifiedCalls.map(keys => keys.length)).toEqual([1, 3, 3, 1]);
+  await expect(consent(page)).not.toBeChecked();
+  const publicJSON = (await download(page, "s15-range-json")).text;
+  const publicCSV = (await download(page, "s15-range-csv")).text;
+  const publicRow = JSON.parse(publicJSON).rows[2];
+  expect(publicRow.label).toBeNull();
+  expect(publicRow.vault).toBe("Vault " + publicRow.vault_index);
+  expect(publicJSON + publicCSV).not.toMatch(/SUM|Treasury|kind=|vault=|NEVER_EXPORT|rpc-[ab]\.test/);
+  const [columns, ...records] = parseCsv(publicCSV);
+  expect(records[2]![columns!.indexOf("label")]).toBe("");
+  expect(records[2]![columns!.indexOf("vault")]).toBe(publicRow.vault);
+  await consent(page).check();
   const json = await download(page, "s15-range-json");
   const csv = await download(page, "s15-range-csv");
   const base = `opensquadron-activity-mainnet-beta-${multisig}-range-${start}-${highest}`;
@@ -148,12 +162,16 @@ test("a filtered watch-only session checks exact high indexes with paired SDK re
   expect(file.scope).toMatchObject({ first_inclusive: start, last_inclusive: highest, multisig, vaults: "all", filters: "none",
     indexes_checked: 3, retained_proposals: 1, absent_accounts: 2, executed_proposals: 1 });
   expect(file.rows[0]).toMatchObject({ account: "absent", status_at: null, executed_at: null, amount: null });
-  expect(file.rows[2]).toMatchObject({ proposal: highest, status: "executed", amount: transfer.amount, label });
+  expect(file.rows[2]).toMatchObject({ proposal: highest, status: "executed", amount: transfer.amount, label, vault: nickname });
+  await expect(consent(page)).toBeChecked();
   expect(file.rows[2].transfer_instructions[0]).toMatchObject({ from: transfer.from, to: transfer.to });
   const [header, ...lines] = parseCsv(csv.text);
   expect(lines.map(r => r[header!.indexOf("proposal")])).toEqual([start, String(BigInt(start) + 1n), highest]);
   expect(lines[2]![header!.indexOf("amount")]).toEqual(transfer.amount);
   expect(lines[2]![header!.indexOf("label")]).toEqual("'" + label);
+  expect(lines[2]![header!.indexOf("vault")]).toEqual("'" + nickname);
+  expect(file.rows[2].transfer_instructions).toEqual(publicRow.transfer_instructions);
+  expect(source.verifiedCalls.map(keys => keys.length)).toEqual([1, 3, 3, 1]);
   expect(JSON.parse(lines[2]![header!.indexOf("transfer_instructions")]!)).toEqual(file.rows[2].transfer_instructions);
   await page.keyboard.press("Escape");
   await expect(trigger(page)).toBeFocused();
@@ -210,6 +228,7 @@ test("a failed full scan stays paused while the report renews an expired group a
   await steer(page, "normal");
   await check(page).press("Enter");
   await expect(preview(page)).toContainText("1 retained");
+  await consent(page).check();
   const extra: string[] = [];
   page.on("download", file => extra.push(file.suggestedFilename()));
   // Move the clock without delivering the UI's five-second tick.
@@ -318,6 +337,7 @@ test("a range older than its renewed group and a change of private labels both w
   await steer(page, "normal");
   await check(page).click();
   await expect(preview(page)).toContainText("1 retained");
+  await consent(page).check();
   await page.evaluate(highest => {
     const key = Object.keys(localStorage).find(k => k.startsWith("opensquadron.activity.labels.v2:"))!;
     localStorage.setItem(key, JSON.stringify({ [highest]: "new label" }));
@@ -326,8 +346,49 @@ test("a range older than its renewed group and a change of private labels both w
   await expect(sheet(page).getByRole("alert")).toContainText("Activity changed");
   await expect(preview(page)).toHaveCount(0);
   await check(page).click();
+  await expect(consent(page)).not.toBeChecked();
+  expect((await download(page, "s15-range-json")).text).not.toContain("new label");
+  await consent(page).check();
   const { text } = await download(page, "s15-range-json");
   expect(JSON.parse(text).rows[2].label).toBe("new label");
   expect(await state(page)).toMatchObject({ started: 3, groups: 3, full: 0 });
   await noAuthority(page);
+});
+
+test("a new interval, a late cancelled read, a failed check and reopening always start with private labels off", async ({ page }) => {
+  await setup(page);
+  await open(page);
+  await first(page).fill(start);
+  const ready = async () => {
+    await steer(page, "normal");
+    await check(page).click();
+    await expect(preview(page)).toContainText("1 retained");
+    await expect(consent(page)).not.toBeChecked();
+    expect((await download(page, "s15-range-json")).text).not.toContain("SUM");
+    await consent(page).check();
+  };
+  await ready();
+  await first(page).fill(highest);
+  await expect(preview(page)).toHaveCount(0);
+  await ready();
+  await steer(page, "pause");
+  await check(page).click();
+  await expect.poll(async () => (await state(page)).held).toBe(true);
+  await check(page).click();
+  await release(page);
+  await expect.poll(async () => (await state(page)).late).toBe(1);
+  await expect(preview(page)).toHaveCount(0);
+  await ready();
+  await steer(page, "error");
+  await check(page).click();
+  await expect(sheet(page).getByRole("alert")).toBeVisible();
+  await expect(consent(page)).toHaveCount(0);
+  await ready();
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(trigger(page)).toBeFocused();
+  await open(page);
+  await first(page).fill(start);
+  await ready();
+  expect((await state(page)).full).toBe(0);
 });

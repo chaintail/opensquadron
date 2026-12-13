@@ -4,10 +4,11 @@ import { Button, Sheet, shortKey } from "@opensquadron/ui-web";
 import { ReadErrorText } from "../../app/index.ts";
 import type { Network } from "../../app/settings.ts";
 import { useReadActivityGroup, useReadActivityRange } from "../../data/api/index.ts";
+import { ExportLabels } from "./ExportLabels.tsx";
 import { download } from "./download.ts";
 import { freshLedger, ledgerScope } from "./ledger.ts";
 import {
-  moveRange, newestBounds, rangeCsv, rangeFile, rangeFresh, rangeProblem, rangeReport,
+  moveRange, newestBounds, rangeCsv, rangeFile, rangeFresh, rangeProblem, rangeReport, withRangeLabels,
   type Bounds, type RangeReport, type RangeTimes,
 } from "./range.ts";
 
@@ -19,6 +20,7 @@ interface Props {
   head: string;
   network: Network;
   labels: Readonly<Record<string, string | undefined>>;
+  onOpen: () => void;
 }
 
 type Result = { report: RangeReport; times: RangeTimes };
@@ -46,6 +48,8 @@ function CheckRange({ snapshot, network, labels, observedAt, failed, checking, h
     : { kind: "error", message: "Activity changed. Check the numbers again." };
   const busy = status?.kind === "checking";
   const ready = status?.kind === "ready" ? status.result : undefined;
+  const exportScope = useMemo(() => ({}), [ready, checking]);
+  const [consent, setConsent] = useState<object>();
   const summary = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => () => {
     active.current?.abort();
@@ -93,7 +97,7 @@ function CheckRange({ snapshot, network, labels, observedAt, failed, checking, h
       if (!freshLedger(Date.now(), groupAt, startedAt) && !await renew()) return fail(changed);
       const times = { groupAt, startedAt, checkedAt: Date.now() };
       if (!rangeFresh(times.checkedAt, times)) return fail(tooSlow);
-      const report = rangeReport(input, rows, atStart, network, labels, times);
+      const report = rangeReport(input, rows, atStart, network, times);
       if (!rangeFresh(Date.now(), times)) return fail(tooSlow);
       setOutcome({ source, status: { kind: "ready", result: { report, times } } });
     } catch (reason) {
@@ -105,7 +109,8 @@ function CheckRange({ snapshot, network, labels, observedAt, failed, checking, h
 
   function save(ext: "csv" | "json") {
     if (!ready || checking) return;
-    const { report, times } = ready;
+    const { times } = ready;
+    const report = consent === exportScope ? withRangeLabels(ready.report, snapshot, labels) : ready.report;
     const text = ext === "csv" ? rangeCsv(report) : JSON.stringify(report, null, 2) + "\n";
     if (!rangeFresh(Date.now(), times)) {
       setOutcome({ source, status: { kind: "error", message: expired } });
@@ -156,10 +161,14 @@ function CheckRange({ snapshot, network, labels, observedAt, failed, checking, h
           {scope.batch_headers ? <p className="os-t-caption">Batches show status only. Individual items may have executed earlier.</p> : null}
           <p className="os-t-caption">Checked <time dateTime={scope.checked_at}>{new Date(ready.times.checkedAt).toLocaleTimeString()}</time>. Prices and settlement aren’t checked.</p>
           {!rangeFresh(Date.now(), ready.times) ? <p role="status">{expired}</p> :
-            <div className="s15-form__row">
-              <Button onClick={() => save("csv")} disabled={checking} testId="s15-range-csv">Range CSV</Button>
-              <Button onClick={() => save("json")} disabled={checking} testId="s15-range-json">Range JSON</Button>
-            </div>}
+            <>
+              <ExportLabels id="s15-range-labels" checked={consent === exportScope} disabled={checking}
+                onChange={selected => setConsent(selected ? exportScope : undefined)} />
+              <div className="s15-form__row">
+                <Button onClick={() => save("csv")} disabled={checking} testId="s15-range-csv">Range CSV</Button>
+                <Button onClick={() => save("json")} disabled={checking} testId="s15-range-json">Range JSON</Button>
+              </div>
+            </>}
         </section>
       ) : null}
     </form>
@@ -171,7 +180,7 @@ export function RangeExport(props: Props) {
   return (
     <>
       <button className="s15-find os-t-caption" type="button" aria-haspopup="dialog" aria-expanded={open}
-        data-testid="s15-range-open" onClick={() => setOpen(true)}>Export a range</button>
+        data-testid="s15-range-open" onClick={() => { props.onOpen(); setOpen(true); }}>Export a range</button>
       <Sheet open={open} onClose={() => setOpen(false)} title="Export a range" label="Export a range" testId="s15-range">
         {open ? <CheckRange {...props} /> : null}
       </Sheet>

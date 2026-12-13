@@ -22,6 +22,22 @@ label, vault, asset, amount, usd, usd_price_at, fill_signature`. `export.test.ts
 the fixture squadron to its executed proposals row for row, with a reader that does not share code
 with the writer.
 
+## Choosing what to share
+
+Downloads leave local names out by default. Amounts, public keys and on-chain
+details remain visible. A payment row uses the verified destination address.
+A proposal can list several destinations. Vaults use their numbers and the
+optional label is empty in CSV or null in JSON.
+
+Select **Include local labels** for private accounting. The Activity files can
+then include a saved contact or member nickname, a vault name and an Activity
+note. **Include labels in payments** adds notes and vault names to the
+Payments CSV. **Export a range** offers those fields after the interval
+is checked. No choice is saved. Review it again after a filter, label or account
+change, a new check, or leaving Activity. Changing it makes no network
+requests. Searching by a private label can still narrow the results even
+though the search text stays on the device.
+
 ## Vault transfers
 
 Choose **Vault transfers** to inspect one account outside the proposal list. The vault filter

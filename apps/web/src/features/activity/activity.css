@@ -21,6 +21,39 @@
   padding-bottom: var(--spacing-5);
 }
 .s15-head { display: contents; }
+.s15-export-heading, .s15-payment-export {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--spacing-2);
+}
+.s15-export-heading {
+  display: grid;
+  grid-area: title;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: var(--layout-touch-target-ios);
+}
+.s15-export-heading .s15-title { grid-area: auto; }
+.s15-export-heading .s15-export-labels { justify-self: end; }
+.s15-export-labels {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  align-content: center;
+  column-gap: var(--spacing-2);
+  min-height: var(--layout-touch-target-ios);
+  cursor: pointer;
+}
+.s15-export-labels input {
+  grid-row: 1 / span 2;
+  margin: 0;
+  width: var(--layout-icon-small);
+  height: var(--layout-icon-small);
+  accent-color: var(--color-you-base);
+}
+.s15-export-labels input:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); outline-offset: var(--spacing-1); }
+.s15-export-note { color: var(--color-text-secondary); }
 .s15-page:has(> .resume-local) {
   grid-template-areas: "title" "actions" "resume" "filters" "meta";
 }
@@ -354,6 +387,6 @@ a.s15-row__sig:hover { color: var(--color-text-primary); }
   gap: var(--spacing-3);
 }
 .s15-range :is(label, input) { min-width: 0; font-variant-numeric: tabular-nums; }
-.s15-range :is(input, .os-btn) { min-height: var(--layout-touch-target-ios); }
+.s15-range :is(input[type=text], .os-btn) { min-height: var(--layout-touch-target-ios); }
 .s15-range input[aria-invalid="true"] { border-color: var(--color-verdict-stop); }
 .s15-range h3:focus-visible { outline: var(--stroke-focus) solid var(--color-focus); }

@@ -3,7 +3,7 @@ import { checkEndpointPair } from "@opensquadron/solana";
 import { proposalPda, transactionPda } from "@opensquadron/squads";
 import type { Network } from "../../app/settings.ts";
 import { isAddress } from "../../app/address.ts";
-import { paymentRecords, reportCell } from "./export.ts";
+import { paymentRecords, reportCell, vaultNumber } from "./export.ts";
 import { freshLedger } from "./ledger.ts";
 import { activityRows, kindOf, type ActivityRow } from "./model.ts";
 
@@ -70,8 +70,8 @@ function line(i: string, proposal: ProposalView | undefined, execution: Activity
     kind: proposal ? kindOf(proposal) : null,
     title: execution?.title ?? null,
     vault_index: proposal?.vaultIndex === undefined ? null : String(proposal.vaultIndex),
-    vault: execution?.vaultLabel ?? null,
-    label: execution?.label || null,
+    vault: vaultNumber(execution?.vaultIndex ?? null),
+    label: null as string | null,
     quantity_basis: basis,
     asset: execution?.asset ?? null,
     mint: execution?.mint ?? null,
@@ -87,7 +87,7 @@ function line(i: string, proposal: ProposalView | undefined, execution: Activity
 
 /** This projection never supplies data to the full ledger, ordinary exports, or rent checks. */
 export function rangeReport(input: RangeInput, rows: readonly ProposalView[], snapshot: SquadronSnapshot,
-  network: Network, labels: Readonly<Record<string, string | undefined>>, times: RangeTimes) {
+  network: Network, times: RangeTimes) {
   if (rangeProblem(input) || snapshot.multisig !== input.multisig || snapshot.transactionIndex !== input.highest
     || !Number.isSafeInteger(snapshot.slot) || snapshot.slot <= 0 || !ProposalViewSchema.array().max(500).safeParse(rows).success
     || !rangeFresh(times.checkedAt, times) || (network !== "devnet" && network !== "mainnet-beta"))
@@ -109,7 +109,7 @@ export function rangeReport(input: RangeInput, rows: readonly ProposalView[], sn
     }
     retained.set(p.index, p);
   }
-  const executions = activityRows(rows, { snapshot, labels, contacts: [], prices: {}, settlements: {} });
+  const executions = activityRows(rows, { snapshot, labels: {}, contacts: [], prices: {}, settlements: {} });
   const byNumber = new Map(executions.map(r => [r.index, r]));
   // One row for *every* checked index, including an entirely empty interval.
   const records = Array.from({ length: checked }, (_, offset) => {
@@ -128,6 +128,21 @@ export function rangeReport(input: RangeInput, rows: readonly ProposalView[], sn
 }
 
 export type RangeReport = ReturnType<typeof rangeReport>;
+
+/** Add local names only to the selected copy of an already checked interval. */
+export function withRangeLabels(report: RangeReport, snapshot: SquadronSnapshot,
+  labels: Readonly<Record<string, string | undefined>>): RangeReport {
+  if (snapshot.multisig !== report.scope.multisig || snapshot.transactionIndex !== report.scope.highest)
+    throw new Error("Report no longer matches this squadron");
+  const names = new Map(snapshot.vaults.map(v => [String(v.index), v.name]));
+  return {
+    scope: report.scope,
+    rows: report.rows.map(row => !row.executed_at ? row : {
+      ...row, label: labels[row.proposal] || null,
+      vault: row.vault_index === null ? null : names.get(row.vault_index) ?? row.vault,
+    }),
+  };
+}
 
 export function rangeCsv({ scope, rows }: RangeReport): string {
   const fields = Object.keys(rows[0]!);
