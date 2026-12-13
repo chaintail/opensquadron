@@ -21,7 +21,7 @@ import type { RunnerScheduleHandle, WatcherTriggerEvent } from "../runner/index.
 import { computeInputsHash } from "../runner/server.ts";
 import { DEFAULT_MAX_AGE_MS } from "../tools/index.ts";
 import { publicOrigin, publicRead, runAuditIntelligence } from "./checks.ts";
-import { decodeAuditProposal, maybeSimulateProposal } from "./decode.ts";
+import { decodeAuditProposal, decodeAuditProposalInWindow, maybeSimulateProposal } from "./decode.ts";
 import type { DecodedAuditProposal } from "./decode.ts";
 import type {
   AuditNotification, AuditNotificationStoreLike, AuditNotifier, AuditProposalResult,
@@ -34,6 +34,7 @@ import {
 
 export const DEFAULT_AUDIT_INTERVAL_MS = 60_000;
 export const DEFAULT_AUDIT_HISTORY_LIMIT = 50;
+const DECODE_CONCURRENCY = 3;
 /** A host may coalesce many lifecycle events into one scan. Keep its additional RPC work finite. */
 export const MAX_WATCHER_AUDIT_HINTS = 4;
 
@@ -318,26 +319,24 @@ export class ProposalAuditor {
     snapshot: SquadronSnapshot,
     at: UnixMs,
   ): Promise<{
-    decodedByIndex: Map<U64, DecodedAuditProposal>;
+    decodedByIndex: Map<U64, DecodedAuditProposal | null>;
     history: { value: ProposalView[]; source: "chain"; observedAt: UnixMs; slot: number; stale: boolean; endpoint?: string };
   }> {
-    const settled = await Promise.allSettled(
-      rows.map((row) => decodeAuditProposal(this.#options.rpc, snapshot, row, {
-        ...(this.#options.venues ? { venues: this.#options.venues } : {}),
-        now: at,
-      })),
-    );
-    const decodedByIndex = new Map<U64, DecodedAuditProposal>();
+    // A null marks a failed history decode. An absent entry is an older exact watcher
+    // target which has not yet been decoded. Never turn a mismatch into a second attempt.
+    const decodedByIndex = new Map<U64, DecodedAuditProposal | null>(rows.map(row => [row.index, null]));
     const decodedViews: ProposalView[] = [];
-    let unreadable = 0;
-    for (let i = 0; i < rows.length; i++) {
-      const outcome = settled[i]!;
-      const row = rows[i]!;
-      if (outcome.status === "fulfilled") {
-        decodedByIndex.set(row.index, outcome.value);
-        decodedViews.push(outcome.value.proposal);
-      } else {
-        unreadable++;
+    const signal = AbortSignal.timeout(60_000);
+    for (let i = 0; i < rows.length && !signal.aborted; i += DECODE_CONCURRENCY) {
+      const group = rows.slice(i, i + DECODE_CONCURRENCY);
+      const settled = await Promise.allSettled(group.map(row => decodeAuditProposalInWindow(this.#options.rpc, snapshot, row, {
+        ...(this.#options.venues ? { venues: this.#options.venues } : {}), now: at,
+      }, signal)));
+      for (const outcome of settled) {
+        if (outcome.status !== "fulfilled") continue;
+        const { proposal } = outcome.value;
+        decodedByIndex.set(proposal.index, outcome.value);
+        decodedViews.push(proposal);
       }
     }
     const endpoint = rows[0] ? publicRead(rows[0].read).endpoints[0] : undefined;
@@ -348,7 +347,7 @@ export class ProposalAuditor {
         source: "chain",
         observedAt: at,
         slot: snapshot.slot,
-        stale: unreadable > 0,
+        stale: decodedViews.length < rows.length,
         ...(endpoint ? { endpoint } : {}),
       },
     };
@@ -383,7 +382,7 @@ export class ProposalAuditor {
 
   async #auditOne(input: {
     raw: ProposalView;
-    decoded?: DecodedAuditProposal;
+    decoded?: DecodedAuditProposal | null;
     snapshot: SquadronSnapshot;
     history: { value: ProposalView[]; source: "chain"; observedAt: UnixMs; slot: number; stale: boolean; endpoint?: string };
     policy: Policy | null;
@@ -394,6 +393,7 @@ export class ProposalAuditor {
     const { raw, snapshot, history, policy, treasury, trigger, at } = input;
     const opts = this.#options;
 
+    if (input.decoded === null) throw new Error(`Could not verify and decode proposal #${raw.index}. Refresh its evidence before retrying.`);
     const decoded = input.decoded ?? await decodeAuditProposal(opts.rpc, snapshot, raw, {
       ...(opts.venues ? { venues: opts.venues } : {}),
       now: at,
