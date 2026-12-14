@@ -2,7 +2,7 @@ import type { BuildEnv, InnerPlan, PerpsVenue } from '@opensquadron/contracts';
 import { BuildEnvSchema, PerpPositionSchema, PerpQuoteSchema } from '@opensquadron/contracts';
 import { custodyMetadata, positionState, verifiedAccounts } from './accounts.ts';
 import { decode } from './decode.ts';
-import { CUSTODIES, CUSTODY_MINTS, DECREASE, INCREASE, USDC, USDC_CUSTODY, atoms, bps, counter, decimal, positionAddress, requestIx, u64 } from './wire.ts';
+import { CUSTODIES, CUSTODY_MINTS, DECREASE, INCREASE, USDC, USDC_CUSTODY, USDT, USDT_CUSTODY, atoms, bps, counter, decimal, positionAddress, requestIx, u64 } from './wire.ts';
 import { Buffer } from './bytes.ts';
 
 function env(e: BuildEnv): bigint {
@@ -56,12 +56,18 @@ export const buildClose: PerpsVenue['buildClose'] = async (c, p, fraction, maxSl
   const [whole, digits = ''] = fraction.split('.');
   const denominator = 10n ** BigInt(digits.length), numerator = BigInt(whole!) * denominator + BigInt(digits || '0');
   if (numerator <= 0n || numerator > denominator) throw new Error('Close fraction must be in (0, 1]');
-  const custody = CUSTODIES[p.symbol as keyof typeof CUSTODIES], collateral = p.side === 'short' ? USDC_CUSTODY : custody;
+  const custody = CUSTODIES[p.symbol as keyof typeof CUSTODIES];
+  const shortCandidates = [[USDC_CUSTODY, USDC], [USDT_CUSTODY, USDT]] as const;
+  const matchedShort = p.side === 'short'
+    ? shortCandidates.find(([cAddr]) => positionAddress(e.vault, custody, cAddr, 'short') === p.account)
+    : undefined;
+  const collateral = p.side === 'short' ? (matchedShort?.[0] ?? USDC_CUSTODY) : custody;
+  const expectedMint = p.side === 'short' ? (matchedShort?.[1] ?? USDC) : CUSTODY_MINTS[p.symbol as keyof typeof CUSTODIES];
   if (positionAddress(e.vault, custody, collateral, p.side) !== p.account) throw new Error('Position PDA mismatch');
   const [positionAccount, custodyAccount] = await verifiedAccounts(c, [p.account, collateral]);
   if (!positionAccount || !custodyAccount) throw new Error('Missing position or collateral custody');
   const state = positionState(positionAccount), meta = custodyMetadata(custodyAccount);
-  if (meta.mint !== (p.side === 'short' ? USDC : CUSTODY_MINTS[p.symbol as keyof typeof CUSTODIES])) throw new Error('Collateral custody mint differs from the pinned mint');
+  if (meta.mint !== expectedMint) throw new Error('Collateral custody mint differs from the pinned mint');
   if (state.owner !== e.vault || state.side !== p.side) throw new Error('Position identity mismatch');
   const entire = numerator === denominator;
   // Partial size is rounded down at the on-chain USD6 boundary. Full closes use entirePosition.

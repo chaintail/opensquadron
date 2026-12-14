@@ -10,7 +10,9 @@ export function verificationEndpoint(endpoint: string): { endpoint: string; doma
   const ipv4 = /^(?:\d+\.){3}\d+$/.test(hostname);
   const ipv6 = hostname.startsWith('[');
   const loopback = hostname === 'localhost' || hostname === '[::1]' || (ipv4 && hostname.startsWith('127.'));
-  if (url.protocol !== 'https:' && !loopback) throw new Error('Signing RPC endpoints require HTTPS (except loopback)');
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
+    throw new Error('Signing RPC endpoints require HTTPS (except loopback)');
+  }
   if (ipv4 || ipv6 || hostname === 'localhost') return { endpoint, domain: hostname };
 
   const labels = hostname.split('.');

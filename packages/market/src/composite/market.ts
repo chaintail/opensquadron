@@ -98,15 +98,23 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
   const priceProviders = ranked(options.providers, options.priceOrder ?? DEFAULT_PRICE_ORDER);
   const poolProviders = ranked(options.providers, options.poolOrder ?? DEFAULT_POOL_ORDER);
 
+  const MAX_CACHE_ENTRIES = 512;
+  const MAX_FUTURE_SKEW_MS = 60_000;
   const priceCache = new Map<string, Cached<Reading<Exact>>>();
   const answers = new Map<string, Cached<unknown>>();
+
+  function pruneMap<V>(map: Map<string, Cached<V>>, at: number): void {
+    if (map.size < MAX_CACHE_ENTRIES) return;
+    for (const [k, v] of map) if (at - v.at >= ttl) map.delete(k);
+    while (map.size >= MAX_CACHE_ENTRIES) map.delete(map.keys().next().value!);
+  }
 
   /** The age limit applies to the source's own time when it gave one. */
   function judged(reading: Reading<Exact>, at: number): Reading<Exact> {
     const limit = options.maxAgeBySourceMs?.[reading.source] ?? maxAge;
     const since = reading.sourceAt ?? reading.observedAt;
-    // A source time slightly ahead of this clock is skew, not age.
-    const stale = reading.stale || at - since > limit;
+    // Allow small clock skew ahead of local time, but reject far-future source timestamps as stale.
+    const stale = reading.stale || at - since > limit || since - at > MAX_FUTURE_SKEW_MS;
     return stale === reading.stale ? { ...reading } : { ...reading, stale };
   }
 
@@ -114,7 +122,9 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
     const hit = answers.get(key) as Cached<T> | undefined;
     if (hit && now() - hit.at < ttl) return structuredClone(hit.value);
     const value = await load();
-    answers.set(key, { value: structuredClone(value), at: now() });
+    const observed = now();
+    pruneMap(answers, observed);
+    answers.set(key, { value: structuredClone(value), at: observed });
     return value;
   }
 
@@ -149,8 +159,10 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
       for (const k of missing) {
         const reading = got[k];
         // A provider that answers without an asset no longer stands behind its earlier reading.
-        if (reading) priceCache.set(`${provider.id} ${k}`, { value: structuredClone(reading), at: observed });
-        else priceCache.delete(`${provider.id} ${k}`);
+        if (reading) {
+          pruneMap(priceCache, observed);
+          priceCache.set(`${provider.id} ${k}`, { value: structuredClone(reading), at: observed });
+        } else priceCache.delete(`${provider.id} ${k}`);
       }
       return { failed: false };
     } catch {

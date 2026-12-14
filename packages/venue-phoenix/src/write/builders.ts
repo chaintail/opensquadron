@@ -898,8 +898,11 @@ export const buildOpen: PerpsVenue['buildOpen'] = async (c, q, e) => {
 
   const numBaseLots = exactBaseLots(q.sizeBase, market.baseLotDecimals);
   const requestedCollateral = usdToQuoteLots(q.request.collateralUsd, 'towardZero');
-  const shortfall = requestedCollateral > trader.quoteLotCollateral
-    ? requestedCollateral - trader.quoteLotCollateral
+  const freeCollateral = trader.quoteLotCollateral > trader.lockedDepositQuoteLots
+    ? trader.quoteLotCollateral - trader.lockedDepositQuoteLots
+    : 0n;
+  const shortfall = requestedCollateral > freeCollateral
+    ? requestedCollateral - freeCollateral
     : 0n;
 
   const instructions: Ix[] = [];

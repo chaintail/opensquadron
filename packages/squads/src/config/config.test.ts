@@ -169,7 +169,7 @@ test('time lock, stale config, member permissions and final invariants gate exec
     const index = await f.create([{ op: 'setRentCollector', newRentCollector: null }], false);
     await assert.rejects(f.builders.vote({ ...f.execution(index), vote: 'approve', andExecute: true }), /time lock 0/);
     submit(f.svm, await f.builders.vote({ ...f.execution(index), vote: 'approve' }), [f.owner]);
-    await assert.rejects(f.builders.execute(f.execution(index)), /Simulation failed/);
+    await assert.rejects(f.builders.execute(f.execution(index)), /Time lock not released/);
     advance(f.svm, { secs: 60n });
     assert.equal((await f.execute(index)).rentCollector, null);
   });
