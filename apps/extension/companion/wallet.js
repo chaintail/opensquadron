@@ -106,7 +106,7 @@
     version, name: "OpenSquadron", chains, features, get accounts() { return account ? [account] : []; },
     icon: "data:image/svg+xml;base64," + btoa('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#0c523e"/><path d="M8 19 20 7l12 12-12-4zM8 26l12-6 12 6-12 6z" fill="#f8f6ed"/></svg>'),
   });
-  function register(api) { if (!closed) api.register(wallet); }
+  function register(api) { if (!closed && typeof api?.register === "function") api.register(wallet); }
   function ready(event) { register(event.detail); }
   window.addEventListener("message", receive);
   window.addEventListener("pagehide", forget, { once: true });

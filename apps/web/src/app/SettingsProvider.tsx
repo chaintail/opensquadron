@@ -18,6 +18,8 @@ export function loadSettings(): Settings {
 
 export interface SettingsApi {
   settings: Settings;
+  /** Connection-only settings slice; reference-stable across theme and explorer changes. */
+  connection: Settings;
   /** Browser storage is blocked or full. Settings remain active in this tab. */
   temporary: boolean;
   /** The two endpoints the signing path compares. */
@@ -52,9 +54,23 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     setSnapshot(store.save(null));
   }, []);
 
+  const connection = useMemo<Settings>(
+    () => ({
+      version: 1,
+      network: settings.network,
+      serverUrl: settings.serverUrl,
+      rpcPrimary: settings.rpcPrimary,
+      rpcSecondary: settings.rpcSecondary,
+      explorer: "solscan",
+    }),
+    [settings.network, settings.serverUrl, settings.rpcPrimary, settings.rpcSecondary],
+  );
+  const pair = useMemo(() => endpointPair(connection), [connection]);
+  const endpoint = useMemo(() => readEndpoint(connection), [connection]);
+
   const value = useMemo<SettingsApi>(
-    () => ({ settings, temporary, pair: endpointPair(settings), readEndpoint: readEndpoint(settings), update, reset }),
-    [settings, temporary, update, reset],
+    () => ({ settings, connection, temporary, pair, readEndpoint: endpoint, update, reset }),
+    [settings, connection, temporary, pair, endpoint, update, reset],
   );
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }

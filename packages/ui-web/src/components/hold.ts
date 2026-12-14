@@ -143,10 +143,11 @@ export function HoldToConfirm({ verb, object, onConfirm, long, danger, tone, dis
     cancelAnimationFrame(raf.current);
     const css = getComputedStyle(b).getPropertyValue(isLong ? "--motion-hold-to-confirm-long" : "--motion-hold-to-confirm");
     const duration = parseDuration(css, isLong ? LONG_MS : NORMAL_MS);
+    progress.current = 0;
     holding.current = true;
     setPhase("holding");
     buzz(PRESS_BUZZ);
-    const t0 = performance.now() - progress.current * duration;
+    const t0 = performance.now();
     const step = (now: number) => {
       if (!holding.current) return;
       const k = holdProgress(now - t0, duration);
@@ -162,7 +163,7 @@ export function HoldToConfirm({ verb, object, onConfirm, long, danger, tone, dis
       raf.current = requestAnimationFrame(step);
     };
     // The fill answers in the frame of the press.
-    draw(Math.max(progress.current, 0.002));
+    draw(0.002);
     raf.current = requestAnimationFrame(step);
   }, [isLong, phase]);
 
@@ -183,6 +184,19 @@ export function HoldToConfirm({ verb, object, onConfirm, long, danger, tone, dis
   useEffect(() => {
     if (disabled) cancel();
   }, [disabled, cancel]);
+  useEffect(() => {
+    cancel();
+  }, [isLong, verb, object, cancel]);
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const onVisibility = () => { if (document.hidden) cancel(); };
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [cancel]);
 
   const text = phase === "holding" ? l.holding : phase === "done" ? l.done : l.idle;
   const button = h(
@@ -197,8 +211,8 @@ export function HoldToConfirm({ verb, object, onConfirm, long, danger, tone, dis
       "aria-disabled": phase === "done" || undefined,
       "data-testid": testId,
       "data-phase": phase,
-      onPointerDown: (e: { button: number; pointerId: number; preventDefault(): void }) => {
-        if (e.button !== 0) return;
+      onPointerDown: (e: { button: number; isPrimary?: boolean; pointerId: number; preventDefault(): void }) => {
+        if (e.button !== 0 || e.isPrimary === false) return;
         e.preventDefault();
         // Touch captures the pointer to the button; release it so sliding off cancels.
         if (btn.current?.hasPointerCapture?.(e.pointerId)) btn.current.releasePointerCapture(e.pointerId);

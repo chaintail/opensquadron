@@ -26,7 +26,13 @@ export function liveMarket(options: LiveMarketOptions, signal: AbortSignal) {
   const root = options.serverUrl?.replace(/\/$/, "");
   async function get(path: string, query: Record<string, string> = {}): Promise<unknown> {
     if (!root) throw new MarketNotConfiguredError();
-    const response = await requestFetch(`${root}/v1/market/${path}?${new URLSearchParams(query)}`, { redirect: "error" });
+    const response = await requestFetch(`${root}/v1/market/${path}?${new URLSearchParams(query)}`, {
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      signal: AbortSignal.timeout(8_000),
+    });
     if (response.status === 429) throw serverRateLimited(response);
     if (response.status === 503) {
       const body: unknown = await response.json().catch(() => null);
@@ -41,11 +47,16 @@ export function liveMarket(options: LiveMarketOptions, signal: AbortSignal) {
   async function prices(mints: (Address | "SOL")[]): Promise<Record<string, Reading<Exact>>> {
     const wanted = [...new Set(mints)];
     if (!wanted.length) return {};
-    let primary: Record<string, Reading<Exact>> = {};
+    const primary: Record<string, Reading<Exact>> = {};
     try {
       const raw = options.market ? await options.market.prices(wanted) : root ? await get("prices", { mints: wanted.join(",") }) : {};
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("Invalid price map");
-      primary = Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, ReadingExactSchema.parse(value)]));
+      const map = raw as Record<string, unknown>;
+      for (const mint of wanted) {
+        if (!Object.hasOwn(map, mint)) continue;
+        const parsed = ReadingExactSchema.safeParse(map[mint]);
+        if (parsed.success) primary[mint] = parsed.data;
+      }
     } catch (error) { signal.throwIfAborted(); /* Keyless prices remain available during server outages. */ }
     const missing = wanted.filter(mint => !primary[mint] || primary[mint]!.stale);
     if (missing.length) {

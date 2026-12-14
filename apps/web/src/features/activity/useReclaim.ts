@@ -19,6 +19,7 @@ import { SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts"
 import { terminalFor } from "../send/settlement.ts";
 import { changeReceipt, matchesReceipt, readReceipt, receiptKey, receiptStorage, reserveReceipt, removeReceipt } from "./recovery.ts";
 import { useReviewSigner } from "../../app/reviewSigner.ts";
+import { bindTransactionGuard } from "../../app/transactionGuard.ts";
 import { errorMessage } from "../../app/readError.ts";
 
 /** An already-signed reclaim close held until confirmed, failed, or proven expired on both endpoints. */
@@ -283,7 +284,8 @@ export function useReclaim({ port, settings, multisig, index, signer, pending: i
     setPhase({ p: "wallet", read });
     let signed: Uint8Array;
     try {
-      const out = await signTransaction(VersionedTransaction.deserialize(bytes));
+      const tx = bindTransactionGuard(VersionedTransaction.deserialize(bytes), () => gen === generation.current && reviewing());
+      const out = await signTransaction(tx);
       signed = out.serialize();
     } catch (e) {
       if (gen !== generation.current) return;
