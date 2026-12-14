@@ -87,8 +87,8 @@ async function run(rpc: Rpc, input: Common, scope: SimulationCheck['scope'], txB
 export async function simulateInnerAsVault(rpc: Rpc, input: Common & Omit<Parameters<typeof buildSimulationEnvelope>[0], 'blockhash'>): Promise<SimulationCheck> {
   requireMatch(input.read);
   try {
-    // `run()` passes `replaceRecentBlockhash: true`, so a placeholder blockhash avoids an unnecessary RPC round trip.
-    const txB64 = buildSimulationEnvelope({ ...input, blockhash: PublicKey.default.toBase58() });
+    const blockhash = await rpc.getLatestBlockhash({ commitment: 'confirmed' });
+    const txB64 = buildSimulationEnvelope({ ...input, blockhash: blockhash.blockhash });
     const keeperDeposits = keeperDepositsFor(input.actions, decompileStoredMessage(input.message, input), input.keeperDeposits);
     return await run(rpc, { ...input, keeperDeposits }, 'innerAsVault', txB64, input.feePayer);
   } catch (error) {
