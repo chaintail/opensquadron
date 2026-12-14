@@ -57,15 +57,17 @@ export function resolveServerCoinGeckoPlan(
     ...(options.fetch ? { fetch: options.fetch } : {}),
     timeoutMs: options.timeoutMs ?? core.config.rpcTimeoutMs,
   });
-  // Prevent an unhandled rejection if the server shuts down before any market route awaits detection.
-  detection.catch(() => {});
+  // Evict failed detections so a transient startup blip does not permanently brick CoinGecko.
+  detection.catch(() => {
+    if (byKey.get(digest) === detection) byKey.delete(digest);
+  });
   byKey.set(digest, detection);
   return detection;
 }
 
 /**
  * Build a CoinGecko MarketData adapter from the server environment.
- * Validates COINGECKO_PLAN synchronously; when unset, triggers one shared /key detection call at start.
+ * Validates COINGECKO_PLAN synchronously; when unset, detects the plan lazily on first use and caches it.
  */
 export function createConfiguredCoinGecko(
   core: CoreServices,
@@ -76,14 +78,13 @@ export function createConfiguredCoinGecko(
   if (!config) return undefined;
   if (config.plan) return createCoinGecko({ plan: config.plan, apiKey: config.apiKey, ...options });
 
-  const planPromise = resolveServerCoinGeckoPlan(core, config, {
-    ...(options.fetch ? { fetch: options.fetch } : {}),
-    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-  });
   let resolvedAdapter: CoinGeckoAdapter | undefined;
   async function adapter(): Promise<CoinGeckoAdapter> {
     if (!resolvedAdapter) {
-      const plan = await planPromise;
+      const plan = await resolveServerCoinGeckoPlan(core, config!, {
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+        ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+      });
       resolvedAdapter = createCoinGecko({ plan, apiKey: config!.apiKey, ...options });
     }
     return resolvedAdapter;

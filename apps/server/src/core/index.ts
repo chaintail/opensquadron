@@ -8,7 +8,7 @@ import { startFailureLine } from "./start-failure.ts";
 export { createApp } from "./app.ts";
 export type { AppOptions, CoreServices } from "./app.ts";
 export type { McpHostOptions } from "./mcp.ts";
-export { loadConfig } from "./config.ts";
+export { createSafeAccountReader, loadConfig, parseVaultIndexes, publicEndpointOrigin, resolveSecondaryRpcUrl } from "./config.ts";
 export type { ServerConfig } from "./config.ts";
 export { HttpError } from "./errors.ts";
 export { sessionFrom } from "./auth.ts";

@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { createCallLog, createCoinMarketCap, createCompositeMarket, createKeylessMarket, jsonRpcAccountReader } from "@opensquadron/market";
+import { createCallLog, createCoinMarketCap, createCompositeMarket, createKeylessMarket } from "@opensquadron/market";
 import type { MarketSource } from "@opensquadron/market";
+import { createSafeAccountReader } from "../../core/index.ts";
 import type { CoreServices } from "../../core/index.ts";
 import { createConfiguredCoinGecko } from "../market/index.ts";
 import { createMarketCmcRouter } from "./router.ts";
@@ -31,9 +32,8 @@ function readGate(env: NodeJS.ProcessEnv): unknown {
  */
 export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = process.env) {
   const log = createCallLog();
-  const timeoutMs = core.config.rpcTimeoutMs;
   const providers: MarketSource[] = [
-    createKeylessMarket({ accounts: jsonRpcAccountReader(core.config.rpcUrl, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })) }),
+    createKeylessMarket({ accounts: createSafeAccountReader(core.config.rpcUrl, core.config.rpcTimeoutMs) }),
   ];
   let globalEnabled = false;
 

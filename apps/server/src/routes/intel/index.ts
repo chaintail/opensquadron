@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createCmcTokenClient } from "@opensquadron/intel";
 import type { CoinGeckoTokenSource } from "@opensquadron/intel";
-import { createCallLog, createCoinGecko, createCoinMarketCap, createCompositeMarket, createKeylessMarket, jsonRpcAccountReader } from "@opensquadron/market";
+import { createCallLog, createCoinGecko, createCoinMarketCap, createCompositeMarket, createKeylessMarket } from "@opensquadron/market";
 import type { CoinGeckoAdapter, MarketSource } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
+import { createSafeAccountReader, parseVaultIndexes, resolveSecondaryRpcUrl } from "../../core/index.ts";
 import type { CoreServices } from "../../core/index.ts";
 import { readCoinGeckoEnv, resolveServerCoinGeckoPlan } from "../market/index.ts";
 import { createChainReadSource } from "../read/index.ts";
@@ -42,17 +43,15 @@ function readGateFile(env: NodeJS.ProcessEnv, envVar: string, defaultPath: strin
  * providers answer Review, never Pass.
  */
 export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = process.env) {
-  const secondary = env.READ_RPC_SECONDARY?.trim() || (new URL(core.config.rpcUrl).hostname === "api.mainnet-beta.solana.com"
-    ? "https://solana-rpc.publicnode.com" : "https://api.mainnet-beta.solana.com");
+  const secondary = resolveSecondaryRpcUrl(core.config.rpcUrl, env);
   const rpc = new SolanaRpc([core.config.rpcUrl, secondary], { timeoutMs: core.config.rpcTimeoutMs, retries: 0, batchSize: 1 });
-  const indexes = env.READ_VAULT_INDEXES?.split(",").map((value) => Number(value.trim())) ?? [];
-  if (indexes.some((index) => !Number.isInteger(index) || index < 0 || index > 255)) throw new Error("Invalid READ_VAULT_INDEXES");
+  const indexes = parseVaultIndexes(env.READ_VAULT_INDEXES);
   const read = createChainReadSource(rpc, { vaultIndexes: indexes });
 
   const log = createCallLog();
   const timeoutMs = core.config.rpcTimeoutMs;
   const providers: MarketSource[] = [
-    createKeylessMarket({ accounts: jsonRpcAccountReader(core.config.rpcUrl, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })) }),
+    createKeylessMarket({ accounts: createSafeAccountReader(core.config.rpcUrl, timeoutMs) }),
   ];
 
   const m1Gate = readGateFile(env, "CMC_GATE_FILE", DEFAULT_M1_GATE, "G-M1");
@@ -73,11 +72,10 @@ export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = proces
       providers.push(adapter);
       cgTokenSource = adapter;
     } else {
-      const planPromise = resolveServerCoinGeckoPlan(core, cgConfig, { fetch: cgFetch });
       let resolved: CoinGeckoAdapter | undefined;
       const adapter = async (): Promise<CoinGeckoAdapter> => {
         if (!resolved) {
-          const plan = await planPromise;
+          const plan = await resolveServerCoinGeckoPlan(core, cgConfig, { fetch: cgFetch });
           resolved = createCoinGecko({ plan, apiKey: cgConfig.apiKey, fetch: cgFetch });
         }
         return resolved;

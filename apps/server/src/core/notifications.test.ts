@@ -90,7 +90,7 @@ test("server startup delivers a fixture squadron's new proposal exactly once acr
   await server.notifications.runtime!.watcher.drain(); await setImmediate();
   assert.equal(sends.length, 1); assert.equal(sends[0]!.chat_id, "12345");
   assert.equal(sends[0]!.text, "OpenSquadron\nOpen the app to review an update.");
-  assert.equal(sends[0]!.reply_markup.inline_keyboard[0][0].url, `${origin}/s/${fixture.multisig}/p/1`);
+  assert.equal(sends[0]!.reply_markup.inline_keyboard[0][0].url, `${origin}/s/${fixture.multisig}/proposals/1`);
   const response = await call(socketPath, "/v1/health");
   assert.equal(response.status, 200);
   assert.equal(HealthResponseSchema.parse(response.body).providers.find(p => p.id === "proposal-watcher")?.reason, "running");

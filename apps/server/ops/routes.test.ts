@@ -151,7 +151,7 @@ test("Caddy preserves the app issuer through OAuth, MCP and member API requests"
   const protocol = { accept: "application/json, text/event-stream", "mcp-protocol-version": "2025-11-25" };
   const anonymous = await call("/mcp", mcp, protocol);
   assert.equal(anonymous.status, 401);
-  assert.equal(anonymous.headers["www-authenticate"], `Bearer resource_metadata="${issuer}/.well-known/oauth-protected-resource"`);
+  assert.equal(anonymous.headers["www-authenticate"], `Bearer resource_metadata="${issuer}/.well-known/oauth-protected-resource", scope="read"`);
 
   // Run the real provider with an in-memory grant and an ephemeral fixture wallet.
   const redirect_uri = "https://client.example/callback";
