@@ -527,7 +527,7 @@ test("acceptance: testkit proposal to a new recipient produces one audit.verdict
   assert.equal(notification.severity, "warn");
   assert.equal(notification.title, describePush("audit.verdict", { index: "1" }).title);
   assert.equal(notification.body, "Review — Proposal #1\nFirst payment to a new recipient.");
-  assert.equal(notification.link, `${WEB_ORIGIN}/s/${multisigAddr}/p/1`);
+  assert.equal(notification.link, `${WEB_ORIGIN}/s/${multisigAddr}/proposals/1`);
   assert.equal(notification.dedupeKey, auditDedupeKey(multisigAddr, "1", auditEventId(multisigAddr, "1")));
 
   // Deliver through the frozen NotificationSink contract interface.

@@ -84,7 +84,7 @@ test("SRV-05 acceptance: testkit proposal calls Telegram and FCM once with contr
   assert.deepEqual(calls, [{ channel: "telegram", payload }, { channel: "fcm", payload }]);
   assert.equal(requests[0]!.body.text, "OpenSquadron\nOpen the app to review an update.");
   assert.deepEqual(requests[0]!.body.reply_markup,
-    { inline_keyboard: [[{ text: "Review update", url: `${webOrigin}/s/${address}/p/1` }]] });
+    { inline_keyboard: [[{ text: "Review update", url: `${webOrigin}/s/${address}/proposals/1` }]] });
   assert.deepEqual(requests[1]!.body.message, {
     token: "fcm-test-token", data: { type: "proposal.new", multisig: address, index: "1" }, android: { ttl: "3600s" },
   });

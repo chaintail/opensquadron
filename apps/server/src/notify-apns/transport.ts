@@ -72,6 +72,7 @@ export function transport(environment: Environment, dial: Dial = connect): Trans
             fail();
             if (client?.connecting) client.destroy();
           }, 10_000);
+          timer.unref();
           try {
             client = connection();
             stream = client.request({

@@ -420,7 +420,7 @@ export function buildAuditNotification(input: {
     severity: input.summary.severity,
     title: payload.title,
     body: payload.body,
-    link: `${origin}/s/${multisig}/p/${index}`,
+    link: `${origin}/s/${multisig}/proposals/${index}`,
     dedupeKey: input.dedupeKey,
   });
 

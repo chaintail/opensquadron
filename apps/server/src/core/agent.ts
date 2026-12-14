@@ -19,7 +19,6 @@ import {
   createCoinMarketCap,
   createCompositeMarket,
   createKeylessMarket,
-  jsonRpcAccountReader,
 } from "@opensquadron/market";
 import type { CoinGeckoAdapter, MarketSource } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
@@ -40,7 +39,13 @@ import type {
 } from "../agent-host/runner/index.ts";
 import { readCoinGeckoEnv, resolveServerCoinGeckoPlan } from "../routes/market/coingecko.ts";
 import type { CoreServices } from "./app.ts";
-import { parseAgentSquadrons, validateAgentSquadrons } from "./config.ts";
+import {
+  createSafeAccountReader,
+  parseAgentSquadrons,
+  parseVaultIndexes,
+  resolveSecondaryRpcUrl,
+  validateAgentSquadrons,
+} from "./config.ts";
 
 const DEFAULT_M1_GATE = fileURLToPath(new URL("../../../../proof/gates/m1.json", import.meta.url));
 const DEFAULT_M2_GATE = fileURLToPath(new URL("../../../../proof/gates/m2.json", import.meta.url));
@@ -86,18 +91,6 @@ function parseBriefingIntervalMs(env: NodeJS.ProcessEnv): number {
   return value;
 }
 
-function resolveSecondaryRpcUrl(primaryUrl: string, env: NodeJS.ProcessEnv): string {
-  const configured = env.READ_RPC_SECONDARY?.trim();
-  if (configured) return configured;
-  const hostname = new URL(primaryUrl).hostname;
-  if (hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]") {
-    return primaryUrl;
-  }
-  return hostname === "api.mainnet-beta.solana.com"
-    ? "https://solana-rpc.publicnode.com"
-    : "https://api.mainnet-beta.solana.com";
-}
-
 export function createServerAgentHost(
   core: CoreServices,
   options: ServerAgentHostOptions = {},
@@ -135,7 +128,7 @@ export function createServerAgentHost(
   const log = createCallLog();
   const providers: MarketSource[] = [
     createKeylessMarket({
-      accounts: jsonRpcAccountReader(core.config.rpcUrl, (url, init) => fetcher(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })),
+      accounts: createSafeAccountReader(core.config.rpcUrl, timeoutMs, fetcher),
       jupiter: { fetch: fetcher },
     }),
   ];
@@ -165,11 +158,10 @@ export function createServerAgentHost(
         if (auditCoingecko === undefined) auditCoingecko = adapter;
         providers.push(adapter);
       } else {
-        const planPromise = resolveServerCoinGeckoPlan(core, cgConfig, { fetch: cgFetch });
         let resolved: CoinGeckoAdapter | undefined;
         const resolveAdapter = async (): Promise<CoinGeckoAdapter> => {
           if (!resolved) {
-            const plan = await planPromise;
+            const plan = await resolveServerCoinGeckoPlan(core, cgConfig, { fetch: cgFetch });
             resolved = createCoinGecko({ plan, apiKey: cgConfig.apiKey, fetch: cgFetch });
           }
           return resolved;
@@ -208,7 +200,7 @@ export function createServerAgentHost(
 
   const host = createAgentHost(core, {
     ...options,
-    readVaultIndexes: options.readVaultIndexes ?? env.READ_VAULT_INDEXES?.split(",").map(value => Number(value.trim())) ?? [],
+    readVaultIndexes: options.readVaultIndexes ?? parseVaultIndexes(env.READ_VAULT_INDEXES),
     allowedSquadrons,
     rpc,
     ...(secondaryRpc ? { secondaryRpc } : {}),
