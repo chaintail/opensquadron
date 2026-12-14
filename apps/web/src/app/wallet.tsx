@@ -6,10 +6,10 @@
  * more wallet-standard wallet, so Seed Vault Wallet and any other MWA wallet on the phone connect
  * through the same list. The app never holds a key.
  */
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import type { ReactNode } from "react";
 import { ConnectionProvider, WalletProvider } from "@solana/wallet-adapter-react";
-import type { WalletError } from "@solana/wallet-adapter-base";
+import type { Adapter, WalletError } from "@solana/wallet-adapter-base";
 import {
   createDefaultAuthorizationCache,
   createDefaultWalletNotFoundHandler,
@@ -41,12 +41,15 @@ export function registerMobileWallet(): void {
   });
 }
 
+const EMPTY_WALLETS: never[] = [];
+
 export function WalletProviders({ children, onError }: { children: ReactNode; onError: (error: WalletError, walletName?: string) => void }) {
   const { readEndpoint } = useSettings();
   const config = useMemo(() => ({ commitment: "confirmed" as const }), []);
+  const handleError = useCallback((e: WalletError, adapter?: Adapter) => onError(e, adapter?.name), [onError]);
   return (
     <ConnectionProvider endpoint={readEndpoint} config={config}>
-      <WalletProvider wallets={[]} autoConnect localStorageKey={WALLET_STORAGE_KEY} onError={(e, adapter) => onError(e, adapter?.name)}>
+      <WalletProvider wallets={EMPTY_WALLETS} autoConnect localStorageKey={WALLET_STORAGE_KEY} onError={handleError}>
         {children}
       </WalletProvider>
     </ConnectionProvider>

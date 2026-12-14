@@ -25,7 +25,19 @@ function afterThrottle(query: Query) {
   return !isGroupAccountFailure(error) || (rateLimit(error)?.retryAt ?? 0) <= Date.now();
 }
 
-export function createQueryClient(provider: DataProvider): QueryClient {
+export function subscribeSharedReadReset(client: QueryClient): () => void {
+  return client.getQueryCache().subscribe(event => {
+    if (event.type !== "updated") return;
+    // Discard a successful first leg if its peer failed. Both automatic
+    // and manual retries should obtain a new pair of observations.
+    if (event.action.type === "failed" || (event.action.type === "error" &&
+        event.query.queryKey[3] === "useSquadron" && isGroupAccountFailure(event.action.error))) {
+      forgetSharedReads();
+    }
+  });
+}
+
+export function createQueryClient(provider: DataProvider, options: { subscribe?: boolean } = {}): QueryClient {
   const client = new QueryClient({
     defaultOptions: {
       queries: { staleTime: 15_000, gcTime: 5 * 60_000, retry: retryRead, retryDelay: retryReadDelay, refetchOnWindowFocus: true, refetchInterval: rereadDelay },
@@ -42,14 +54,6 @@ export function createQueryClient(provider: DataProvider): QueryClient {
     refetchOnReconnect: afterThrottle,
     refetchOnWindowFocus: afterThrottle,
   });
-  client.getQueryCache().subscribe(event => {
-    if (event.type !== "updated") return;
-    // Discard a successful first leg if its peer failed. Both automatic
-    // and manual retries should obtain a new pair of observations.
-    if (event.action.type === "failed" || (event.action.type === "error" &&
-        event.query.queryKey[3] === "useSquadron" && isGroupAccountFailure(event.action.error))) {
-      forgetSharedReads();
-    }
-  });
+  if (options.subscribe !== false) subscribeSharedReadReset(client);
   return client;
 }

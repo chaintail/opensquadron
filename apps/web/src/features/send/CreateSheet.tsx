@@ -18,6 +18,7 @@ import type { SimulationCheck } from "@opensquadron/contracts";
 import { navigate, readErrorLine, useSettings } from "../../app/index.ts";
 import { sameConnection, SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import { useReviewSigner } from "../../app/reviewSigner.ts";
+import { bindTransactionGuard } from "../../app/transactionGuard.ts";
 import { fromRaw, sum } from "@opensquadron/risk";
 import { BROADCAST_EXPIRED_MESSAGE } from "../../data/live/broadcast.ts";
 import type { BroadcastPairClients } from "../../data/live/broadcast.ts";
@@ -215,7 +216,12 @@ export function CreateSheet(props: {
     try {
       const request = signing.signTransaction;
       if (!request || !walletMatches()) throw new Error(ADDED.changed);
-      const signed = await request(toTransaction(value.prepared)).catch(() => { throw new Error(ADDED.walletClosed); });
+      const tx = bindTransactionGuard(toTransaction(value.prepared), () =>
+        mine === run.current && walletMatches() && readSubmission(receiptKey).kind === "empty");
+      const signed = await request(tx).catch((err) => {
+        if (err instanceof SigningNetworkError) throw err;
+        throw new Error(ADDED.walletClosed);
+      });
       if (mine !== run.current) return;
       if (!walletMatches()) throw new Error(ADDED.changed);
       const verified = verifiedReply(value, input.creator, signed);

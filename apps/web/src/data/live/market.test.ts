@@ -82,3 +82,21 @@ test("only an absent market endpoint or an explicit unconfigured response can sk
   }
   await assert.rejects(read(429, JSON.stringify(unconfigured)), { code: "RATE_LIMITED" });
 });
+
+test("a single malformed server price does not discard valid mints and uses secure fetch options", async () => {
+  const seenInit: RequestInit[] = [];
+  const market = liveMarket({ serverUrl: "https://read.test", fetch: async (input, init) => {
+    const url = String(input);
+    if (url.startsWith("https://read.test/")) {
+      seenInit.push(init ?? {});
+      return Response.json({ [FIXTURE_USDC]: reading("1"), SOL: { bad: true } });
+    }
+    return new Response('{"So11111111111111111111111111111111111111112":{"usdPrice":145}}');
+  } }, context().signal);
+  const result = await market.prices(["SOL", FIXTURE_USDC]);
+  assert.deepEqual(result[FIXTURE_USDC], reading("1"));
+  assert.equal(result.SOL!.value, "145");
+  assert.equal(seenInit[0]?.credentials, "omit");
+  assert.equal(seenInit[0]?.cache, "no-store");
+  assert.equal(seenInit[0]?.referrerPolicy, "no-referrer");
+});

@@ -17,13 +17,20 @@ import { vaultQuery } from "./vaultRefresh.ts";
 import { DataProviderRoot } from "../data/api/index.ts";
 import type { DataProvider } from "../data/api/index.ts";
 import { createDeferredProvider } from "./deferredProvider.ts";
-import { createQueryClient } from "./readClient.ts";
+import { createQueryClient, subscribeSharedReadReset } from "./readClient.ts";
 import { AgentRunReaderProvider } from "../panels/why/data.ts";
 import type { AgentRunReader } from "../panels/why/data.ts";
 
 /** Cached reads belong to the endpoints they came from: a change of endpoints drops them. */
 function DataCache({ provider, children }: { provider: DataProvider; children: ReactNode }) {
-  const client = useMemo(() => createQueryClient(provider), [provider]);
+  const client = useMemo(() => createQueryClient(provider, { subscribe: false }), [provider]);
+  useEffect(() => {
+    const unsubscribe = subscribeSharedReadReset(client);
+    return () => {
+      unsubscribe();
+      void client.cancelQueries();
+    };
+  }, [client]);
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 

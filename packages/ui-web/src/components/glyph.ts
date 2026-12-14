@@ -68,7 +68,7 @@ export type GlyphName = keyof typeof G;
 export const GLYPH_NAMES = Object.keys(G) as GlyphName[];
 
 export function Glyph({ name, className }: { name: GlyphName; className?: string }): ReactElement {
-  const body = G[name] ?? G.dash;
+  const body = Object.hasOwn(G, name) ? G[name] : G.dash;
   return h("svg", {
     className: className ? `os-glyph ${className}` : "os-glyph",
     viewBox: "0 0 24 24",

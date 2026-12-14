@@ -8,7 +8,7 @@ import { verifySignedTransaction } from "../sign/intent.ts";
 import { CHANGED, ensureFresh, quoteClient, Stop } from "./quote.ts";
 import { checkSwapPolicy } from "./policy.ts";
 import { bindTransactionGuard } from "../../app/transactionGuard.ts";
-import { verifySigningNetwork } from "../../app/cluster.ts";
+import { SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import type { Settings } from "../../app/settings.ts";
 import { recheckReview } from "./proposal.ts";
 import type { Review } from "./proposal.ts";
@@ -54,8 +54,8 @@ function remember(key: string, pending: Pending) {
   throw new Stop("Couldn’t save the swap receipt. Nothing was sent. Check site storage and try again.");
 }
 
-export async function settle(device: Device, key: string, pending: Pending) {
-  const run = () => resolveReceipt(device, key, pending);
+export async function settle(device: Device, key: string, pending: Pending, signal?: AbortSignal) {
+  const run = () => resolveReceipt(device, key, pending, undefined, signal);
   if (!globalThis.navigator?.locks) return run();
   return navigator.locks.request(key, { ifAvailable: true }, lock => {
     if (!lock) throw new Stop("Another tab is already checking this swap. Try again shortly.");
@@ -63,21 +63,25 @@ export async function settle(device: Device, key: string, pending: Pending) {
   });
 }
 
-async function resolveReceipt(device: Device, key: string, pending: Pending, signed?: Uint8Array) {
+async function resolveReceipt(device: Device, key: string, pending: Pending, signed?: Uint8Array, signal?: AbortSignal) {
+  if (signal?.aborted) return;
   if (device.settings.network !== "mainnet-beta") throw new Stop("Return to Mainnet to check this swap.");
   if (!matches(key, pending)) throw new Stop("This receipt changed. Review the latest swap status.");
   if (!signed) {
     await verifySigningNetwork(device.settings);
+    if (signal?.aborted) return;
     if (!matches(key, pending)) throw new Stop("This receipt changed. Review the latest swap status.");
   }
   const result = await broadcastTransaction({
     rpc: device.rpc, ...device.broadcast, signed: signed ?? "", signature: pending.signature,
     lastValidBlockHeight: pending.lastValidBlockHeight, resumeOnly: !signed,
+    ...(signal ? { signal } : {}),
   });
-  if (result.state === "cancelled" || result.state === "undecided" ||
+  if (signal?.aborted || result.state === "cancelled" || result.state === "undecided" ||
       ("signature" in result && result.signature !== pending.signature)) return;
   // Providers can change networks even when the saved URL stays the same.
   await verifySigningNetwork(device.settings);
+  if (signal?.aborted) return;
   if (!matches(key, pending)) throw new Stop("This receipt changed. Review the latest swap status.");
   try { localStorage.removeItem(key); }
   catch { /* A surviving receipt can only trigger another status check. */ }
@@ -95,8 +99,9 @@ export async function submit(options: {
   current: () => boolean;
   onWallet: () => void;
   onPending: (pending: Pending) => void;
+  signal?: AbortSignal;
 }) {
-  const { device, review, sign, current } = options;
+  const { device, review, sign, current, signal } = options;
   const { quote, creator, prepared } = review;
   const key = pendingKey(quote.input.multisig, creator);
   const guard = () => {
@@ -116,7 +121,8 @@ export async function submit(options: {
     try {
       const tx = bindTransactionGuard(VersionedTransaction.deserialize(bytes.slice()), () => { guard(); return true; });
       signed = (await sign(tx)).serialize();
-    } catch {
+    } catch (err) {
+      if (err instanceof SigningNetworkError) throw err;
       throw new Stop("The wallet did not sign. Close this review to try again.");
     }
     guard();
@@ -130,7 +136,7 @@ export async function submit(options: {
     const pending = { signature: result.signature, lastValidBlockHeight: prepared.lastValidBlockHeight, index: quote.env.transactionIndex };
     remember(key, pending);
     options.onPending(pending);
-    return resolveReceipt(device, key, pending, signed);
+    return resolveReceipt(device, key, pending, signed, signal);
   };
   if (!navigator.locks) return run();
   return navigator.locks.request(key, { ifAvailable: true }, lock => {
