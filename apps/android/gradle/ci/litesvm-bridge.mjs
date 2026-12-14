@@ -8,7 +8,31 @@
  * alive until SIGTERM/SIGINT arrives (or stdin closes when `--exit-on-stdin-eof` is passed).
  */
 import { createServer } from 'node:http';
+import { createConnection } from 'node:net';
 import { startRehearsalChain } from '../../../web/e2e/rehearsal/litesvm-rpc.ts';
+
+function canConnect(host, port) {
+  return new Promise((resolveConnect) => {
+    const socket = createConnection({ host, port });
+    socket.once('connect', () => {
+      socket.destroy();
+      resolveConnect(true);
+    });
+    socket.once('error', () => {
+      socket.destroy();
+      resolveConnect(false);
+    });
+  });
+}
+
+async function resolveLoopbackLiteralUrl(rawUrl) {
+  const parsed = new URL(rawUrl);
+  if (parsed.hostname !== 'localhost') return rawUrl;
+  const port = Number(parsed.port);
+  if (await canConnect('127.0.0.1', port)) return `http://127.0.0.1:${port}`;
+  if (await canConnect('::1', port)) return `http://[::1]:${port}`;
+  return rawUrl;
+}
 
 function readBody(req) {
   return new Promise((resolveBody, reject) => {
@@ -123,9 +147,11 @@ async function main() {
     process.stdin.once('close', () => { void shutdown(); });
   }
 
+  const primaryUrl = await resolveLoopbackLiteralUrl(chain.endpoints[0]);
+  const secondaryUrl = await resolveLoopbackLiteralUrl(chain.endpoints[1]);
   const config = {
-    primaryUrl: chain.endpoints[0],
-    secondaryUrl: chain.endpoints[1],
+    primaryUrl,
+    secondaryUrl,
     multisig: chain.multisig,
     vault: chain.vault,
     proposalIndex: chain.proposalIndex,
