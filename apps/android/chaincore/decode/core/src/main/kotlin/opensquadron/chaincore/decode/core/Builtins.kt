@@ -6,12 +6,26 @@ import opensquadron.chaincore.rpc.Base58
 import opensquadron.chaincore.rpc.Pda
 
 /** System layouts and action mapping follow the MIT describe port; notice in LICENSE.public-v4-client. */
-internal fun decodeSystem(ix: Ix, @Suppress("UNUSED_PARAMETER") context: DecodeContext): DecodeResult? {
+internal fun decodeSystem(ix: Ix, context: DecodeContext): DecodeResult? {
     val r = Cursor(decodeBase64(ix.dataB64))
     val tag = r.u32()
     val account = ix.key(0)
-    fun create(amount: BigInteger, owner: String): DecodeResult = action(DecodedActionAccountCreate(
-        detail = "Create account ${ix.key(1).value}, ${rawAmount(amount, 9)} SOL rent, owner $owner"))
+    fun create(amount: BigInteger, owner: String): DecodeResult {
+        val created = ix.key(1)
+        val flags = if (created.value == context.vault || created.value in context.squadronKeys) {
+            listOf(riskFlag(RiskCode.V_VAULT_TAKEOVER, mapOf(
+                "account" to created.value,
+                "op" to if (tag == 3L) "Create Account With Seed" else "Create Account",
+                "to" to owner,
+            )))
+        } else {
+            emptyList()
+        }
+        return DecodeResult(
+            listOf(DecodedActionAccountCreate(detail = "Create account ${created.value}, ${rawAmount(amount, 9)} SOL rent, owner $owner")),
+            flags,
+        )
+    }
     fun transfer(amount: BigInteger, destination: Int): DecodeResult = action(DecodedActionTransfer(
         asset = AssetRef(AssetMint("SOL"), "SOL", 9), from = account, to = ix.key(destination), amount = Exact(rawAmount(amount, 9))))
     fun takeover(assign: Boolean, owner: String?, space: BigInteger = BigInteger.ZERO): DecodeResult {
@@ -71,7 +85,14 @@ internal fun decodeToken(ix: Ix, context: DecodeContext): DecodeResult? {
             require(asset.mint.value != "SOL" && asset.decimals in 0..255)
             Base58.address(asset.mint.value)
             val destination = if (tag == 12) 2 else 1
-            ix.key(if (tag == 12) 3 else 2) // authority, including token multisig authority
+            val authority = if (tag == 12) 3 else 2
+            ix.key(authority) // authority, including token multisig authority
+            // Token-2022 TransferHook extra accounts (non-signer or writable keys beyond authority) can invoke arbitrary CPIs.
+            if (ix.programId.value == Programs.TOKEN_2022 &&
+                ix.keys.drop(authority + 1).any { !it.isSigner || it.isWritable }
+            ) {
+                return null
+            }
             accountMatches(0, asset); accountMatches(destination, asset)
             action(DecodedActionTransfer(asset = asset, from = ix.key(0), to = ix.key(destination),
                 amount = Exact(rawAmount(amount, asset.decimals))))
