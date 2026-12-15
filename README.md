@@ -112,7 +112,7 @@ RPC_URL=https://api.mainnet-beta.solana.com READ_RPC_SECONDARY=https://solana-rp
   --agent GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa
 ```
 
-It loads no key and sends nothing. The agent drafts only when a holding is over `--max-asset`. To run the hosted agent itself, see [the agent key](#the-agent-key) and the [operations guide](apps/server/ops).
+It loads no key and sends nothing. It drafts only when a holding is over `--max-asset` and the Jupiter route guarantees at least the minimum the agent worked out from CoinGecko prices. When we repeated the check a few minutes later, the route fell 0.12% short and the agent drafted nothing. To run the hosted agent itself, see [the agent key](#the-agent-key) and the [operations guide](apps/server/ops).
 
 ## Treasury Brief
 
