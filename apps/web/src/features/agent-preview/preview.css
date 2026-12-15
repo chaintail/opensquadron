@@ -1,0 +1,16 @@
+.ap { max-width:var(--layout-content-max); margin-inline:auto; padding-block:var(--spacing-4) }
+.ap-grid,.ap-evidence { display:grid; gap:var(--spacing-4); grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(var(--layout-phone-width) * .8)),1fr)) }
+.ap-evidence { grid-template-columns:repeat(auto-fit,minmax(min(100%,calc(var(--layout-phone-width) * .48)),1fr)) }
+.ap-evidence dd { font-size:var(--type-heading-size); font-weight:var(--font-weight-semibold); font-variant-numeric:tabular-nums }
+.ap .ag-card { gap:var(--spacing-3); padding:var(--spacing-5) }
+.ap-policy label { margin-top:var(--spacing-3) }
+.ap-policy input { width:100%; accent-color:var(--color-you-base); cursor:pointer }
+.ap-bar { position:relative; border-radius:var(--radius-pill); background:var(--color-line-subtle); height:var(--spacing-3) }
+.ap-bar div { height:100%; background:var(--color-you-base); border-radius:inherit }
+.ap-bar i { position:absolute; top:calc(-1 * var(--spacing-1)); bottom:calc(-1 * var(--spacing-1)); width:var(--spacing-1); background:var(--color-text-primary) }
+.ap .ap-breach { background:var(--color-verdict-review-wash); color:var(--color-verdict-review) }
+.ap .ap-decision { font-variant-numeric:tabular-nums }
+.ap details summary { cursor:pointer }
+.ap .ag-tabs button { border:0; background:transparent; border-radius:var(--radius-pill); color:inherit; padding:var(--spacing-2) var(--spacing-3); min-height:var(--layout-touch-target); font:inherit; cursor:pointer }
+.ap .ag-tabs button[aria-pressed=true] { background:var(--color-surface-raised); box-shadow:var(--elevation-card); font-weight:var(--font-weight-semibold) }
+.ap-receipt { border-top:var(--stroke-hairline,1px) solid var(--color-line-subtle); padding-top:var(--spacing-2) }

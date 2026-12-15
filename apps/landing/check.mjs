@@ -39,7 +39,7 @@ for (const engine of [chromium, webkit]) {
       assert.equal(await primary.getAttribute('href'), origin.slice(0, -1));
       const targets = await page.locator('a').evaluateAll(nodes => nodes.map(a => a.href).sort());
       assert.deepEqual(targets, [origin, project, project, 'https://tryfolio.io/',
-        origin + 'squadrons', project + '#the-agent-key', project + '/tree/main/apps/android'].sort());
+        origin + 'squadrons', origin + 'agent', project + '/tree/main/apps/android'].sort());
       if (reducedMotion === 'reduce') {
         assert.ok(await splash.isHidden());
         assert.equal(await page.evaluate(() => document.getAnimations().length), 0);
