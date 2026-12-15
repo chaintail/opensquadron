@@ -233,6 +233,8 @@ export function Landing() {
         {returning && identity.mode !== "wallet" ? (
           <Link to="/connect" data-testid="landing-connect"><Glyph name="wallet" /> Find with wallet</Link>
         ) : null}
+        <Link to="/agent">Try the treasury agent <Glyph name="right" /></Link>
+        <Link to="/intelligence">Treasury exposure <Glyph name="right" /></Link>
         <Link to="/proof" data-testid="landing-proof"><Glyph name="doc" /> Transaction proof</Link>
         {links.apk ? <a href={links.apk} target="_blank" rel="noopener noreferrer" data-testid="landing-apk">Android <Glyph name="external" /></a> : null}
         {links.repo ? <a href={links.repo} target="_blank" rel="noopener noreferrer" data-testid="landing-repo">Source <Glyph name="external" /></a> : null}

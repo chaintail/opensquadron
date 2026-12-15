@@ -264,17 +264,38 @@ function Dock({ p, squadron, keyAddr, open, now }: { p: ProposalView; squadron?:
   return null;
 }
 
-function useNow(): number {
+function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), intervalMs);
     return () => clearInterval(t);
-  }, []);
+  }, [intervalMs]);
   return now;
 }
 
+function SignSummary({ view, squadron, keyAddr, behind, paused, updatedAt, settlement, open }: {
+  view: ProposalView; squadron: SquadronSnapshot | undefined; keyAddr: Address | null; behind: boolean; paused: boolean;
+  updatedAt: number; settlement: ReturnType<typeof useSettlement>["data"]; open: (a: SheetAction) => void;
+}) {
+  const at = squadron ? unlockTime(view, squadron) : undefined;
+  const countingDown = view.status === "approved" && at !== undefined && Date.now() < at;
+  const now = useNow(countingDown ? 1000 : 15_000);
+  const old = behind || paused || now - updatedAt > FRESH_MS;
+  return (
+    <>
+      {old ? (
+        <div className="sg-dock__meta">
+          <SourceChip reading={{ source: "chain", observedAt: updatedAt, stale: behind }} now={now} freshMs={FRESH_MS} testId="sign-age" />
+        </div>
+      ) : null}
+      <SigningStrip p={view} squadron={squadron} keyAddr={keyAddr} now={now} settlement={settlement} />
+      <Dock p={view} squadron={squadron} keyAddr={keyAddr} open={open} now={now} />
+    </>
+  );
+}
+
 function SignBody({ stack, multisig, index, action }: { stack: SignStack; multisig: string; index: string; action: SheetAction | null }) {
-  const now = useNow();
   const { identity } = useIdentity();
   const keyAddr = identity.mode === "wallet" ? identity.key : null;
   const squadron = useSquadron({ multisig });
@@ -309,10 +330,48 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
   }, [refetchProposal]);
   useEffect(() => {
     if (!settling) return;
-    // Every poll reads the chain, never the previous poll's kept answer.
-    const t = setInterval(() => { forgetSharedReads(); void refetchSettlement(); }, 2000);
-    return () => clearInterval(t);
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let inFlight = false;
+    const schedule = () => {
+      if (!alive || document.visibilityState !== "visible") return;
+      clearTimeout(timer);
+      timer = setTimeout(poll, 2000);
+    };
+    const poll = () => {
+      if (!alive || inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
+      // Every poll reads the chain, never the previous poll's kept answer.
+      forgetSharedReads();
+      void Promise.resolve(refetchSettlement()).finally(() => {
+        inFlight = false;
+        schedule();
+      });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") poll();
+      else clearTimeout(timer);
+    };
+    schedule();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [settling, refetchSettlement]);
+
+  const [agedOut, setAgedOut] = useState(() => Date.now() - proposal.dataUpdatedAt > FRESH_MS);
+  useEffect(() => {
+    const remaining = FRESH_MS - (Date.now() - proposal.dataUpdatedAt);
+    if (remaining <= 0) {
+      setAgedOut(true);
+      return;
+    }
+    setAgedOut(false);
+    const t = setTimeout(() => setAgedOut(true), remaining + 50);
+    return () => clearTimeout(t);
+  }, [proposal.dataUpdatedAt]);
 
   const base = basePath(multisig, index);
   const open = useCallback((a: SheetAction) => navigate(`${base}/${ACTION_SLUG[a]}`), [base]);
@@ -351,17 +410,11 @@ function SignBody({ stack, multisig, index, action }: { stack: SignStack; multis
   if (proposal.isPending || squadron.isPending || readState.kind === "loading") return <PageSkeleton paused={paused} />;
   const view = p!;
   const behind = readState.kind === "stale";
-  const old = behind || paused || now - proposal.dataUpdatedAt > FRESH_MS;
+  const old = behind || paused || agedOut;
   return (
     <div className="sg-page" data-testid="sign-page" role="region" aria-label="Signing review" tabIndex={-1} ref={retryFocus.root}>
       {paused && <StatusBlock wrap>Offline. Showing the last signing review.</StatusBlock>}
-      {old ? (
-        <div className="sg-dock__meta">
-          <SourceChip reading={{ source: "chain", observedAt: proposal.dataUpdatedAt, stale: behind }} now={now} freshMs={FRESH_MS} testId="sign-age" />
-        </div>
-      ) : null}
-      <SigningStrip p={view} squadron={squadron.data} keyAddr={keyAddr} now={now} settlement={s} />
-      <Dock p={view} squadron={squadron.data} keyAddr={keyAddr} open={open} now={now} />
+      <SignSummary view={view} squadron={squadron.data} keyAddr={keyAddr} behind={behind} paused={paused} updatedAt={proposal.dataUpdatedAt} settlement={s} open={open} />
       <SheetHost stack={stack} multisig={multisig} index={index} action={action} projection={view} snapshot={squadron.data} earlier={old || proposal.isStale} settlement={s} onClose={close} />
     </div>
   );
@@ -425,16 +478,16 @@ function SheetFlow({ stack, multisig, index, action, open, projection, snapshot,
   stack: SignStack; multisig: string; index: string; action: SheetAction; open: boolean; projection: ProposalView; snapshot: SquadronSnapshot | undefined; earlier: boolean;
   settlement: ReturnType<typeof useSettlement>["data"]; onClose: () => void;
 }) {
-  const { settings } = useSettings();
+  const { settings, connection } = useSettings();
   const queries = useQueryClient();
   const { signer, adapter, sign, ended, current } = useSheetSigner(open);
   const guard = useRef<((read: SigningRead) => boolean) | null>(null);
   const grantGuard = useRef<GrantReview | null>(null);
   const swapGuard = useRef<((read: SigningRead) => Promise<boolean>) | null>(null);
   const recovery = useMemo(() => ({
-    network: settings.network,
-    verify: () => verifySigningNetwork(settings),
-  }), [settings]);
+    network: connection.network,
+    verify: () => verifySigningNetwork(connection),
+  }), [connection]);
   const { phase, confirm, retry, continueMemoryOnly } = useSignFlow({
     engine: open ? stack.engine : null,
     recovery,
@@ -459,7 +512,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, snapshot,
   const inProgress = useRef(false);
   const accepted = useRef<{ read: SigningRead; gate: SigningGate; acknowledged: boolean; scope: object; until: number } | null>(null);
   const warnings = JSON.stringify([projection.flags, projection.simulation?.verdict]);
-  const scope = useMemo(() => ({}), [stack.engine, multisig, index, action, signer?.key, settings, sign, open, warnings, authority?.stamp]);
+  const scope = useMemo(() => ({}), [stack.engine, multisig, index, action, signer?.key, connection, sign, open, warnings, authority?.stamp]);
   const active = useRef<{ scope: object; read: SigningRead | null } | null>(null);
   useLayoutEffect(() => {
     active.current = { scope, read: reviewRead };
@@ -480,7 +533,7 @@ function SheetFlow({ stack, multisig, index, action, open, projection, snapshot,
       const permit = accepted.current;
       if (!permit || !reviewRead?.swap || !read.swap || permit.scope !== scope ||
           !sameShown(action, permit.read, read) || !signer || adapter?.publicKey?.toBase58() !== signer.key) return false;
-      const [updated] = await Promise.all([prices.refresh(read.swap), verifySigningNetwork(settings)]);
+      const [updated] = await Promise.all([prices.refresh(read.swap), verifySigningNetwork(connection)]);
       return current?.() === true && active.current?.scope === scope && accepted.current === permit &&
         adapter.publicKey?.toBase58() === signer.key && sameSigningRisk(permit.gate, updated);
     };

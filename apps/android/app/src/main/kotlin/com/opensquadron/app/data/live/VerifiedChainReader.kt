@@ -693,10 +693,20 @@ internal class VerifiedChainReader(
                     receiptOut = extraReceipts,
                 )
                 val vault = SquadsLivePda.vault(multisig.value, storedTx.vaultIndex)
+                val squadronKeys = buildSet {
+                    add(vault)
+                    add(multisig.value)
+                    add(txPda)
+                    add(proposalPda)
+                    for (i in storedTx.ephemeralSignerBumps.indices) {
+                        add(SquadsPda.ephemeral(txPda, i).pubkey)
+                    }
+                }
                 val instructions = StoredMessages.decompile(storedTx.message, lookupTables)
                 val decodeContext = resolveVerifiedDecodeContext(
                     instructions = instructions,
                     vault = vault,
+                    squadronKeys = squadronKeys,
                     minContextSlot = minSlot,
                     expectedEndpoints = baseRead.endpoints,
                     receiptOut = extraReceipts,
@@ -874,6 +884,7 @@ internal class VerifiedChainReader(
     private fun resolveVerifiedDecodeContext(
         instructions: List<Ix>,
         vault: String,
+        squadronKeys: Set<String>,
         minContextSlot: Long,
         expectedEndpoints: List<String>,
         receiptOut: MutableList<VerifiedReadAccountsItem>,
@@ -894,6 +905,7 @@ internal class VerifiedChainReader(
             vault = vault,
             percolatorPortfolioOwners = portfolioOwners,
             requireVerifiedPortfolioOwners = true,
+            squadronKeys = squadronKeys,
         )
     }
 

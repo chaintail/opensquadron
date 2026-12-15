@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import { PublicKey } from "@solana/web3.js";
 import { AddressSchema } from "@opensquadron/contracts";
 import type { Address } from "@opensquadron/contracts";
+import { jsonRpcAccountReader } from "@opensquadron/market";
+import type { AccountReader } from "@opensquadron/market";
 import { checkEndpointPair } from "@opensquadron/solana";
 import { z } from "zod";
 import { apnsConfig } from "../notify-apns/index.ts";
@@ -236,6 +238,59 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     }),
     agentSquadrons: c.AGENT_SQUADRONS ?? Object.freeze([] as Address[]),
   });
+}
+
+export function parseVaultIndexes(raw: string | undefined): number[] {
+  if (raw === undefined) return [];
+  const trimmed = raw.trim();
+  if (trimmed === "") return [];
+  const parts = trimmed.split(",").map((value) => value.trim());
+  if (parts.some((value) => !/^(0|[1-9][0-9]{0,2})$/.test(value))) {
+    throw new Error("Invalid READ_VAULT_INDEXES");
+  }
+  const indexes = parts.map((value) => Number(value));
+  if (indexes.some((index) => !Number.isInteger(index) || index < 0 || index > 255)) {
+    throw new Error("Invalid READ_VAULT_INDEXES");
+  }
+  return indexes;
+}
+
+export function resolveSecondaryRpcUrl(primaryUrl: string, env: NodeJS.ProcessEnv): string {
+  const configured = env.READ_RPC_SECONDARY?.trim();
+  if (configured) return configured;
+  const orbitflare = env.ORBITFLARE_RPC_URL?.trim();
+  if (orbitflare && orbitflare !== primaryUrl) return orbitflare;
+  const hostname = new URL(primaryUrl).hostname;
+  if (hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]") {
+    return primaryUrl;
+  }
+  return hostname === "api.mainnet-beta.solana.com"
+    ? "https://solana-rpc.publicnode.com"
+    : "https://api.mainnet-beta.solana.com";
+}
+
+/** Strips userinfo, path credentials, and query strings from an endpoint URL while preserving any `#fragment`. */
+export function publicEndpointOrigin(endpoint: string): string {
+  const url = new URL(endpoint);
+  return url.hash ? `${url.origin}${url.hash}` : url.origin;
+}
+
+/** Wraps `jsonRpcAccountReader` with `redirect: "error"`, timeout, and origin-only endpoint attribution so RPC keys never leak. */
+export function createSafeAccountReader(
+  rpcUrl: string,
+  timeoutMs: number,
+  fetcher: typeof fetch = fetch,
+): AccountReader {
+  const origin = new URL(rpcUrl).origin;
+  const inner = jsonRpcAccountReader(rpcUrl, (url, init) =>
+    fetcher(url, { ...init, redirect: "error", signal: AbortSignal.timeout(timeoutMs) }),
+  );
+  return {
+    async read(addresses) {
+      const result = await inner.read(addresses);
+      return { ...result, endpoint: origin };
+    },
+  };
 }
 
 export type ServerConfig = ReturnType<typeof loadConfig>;

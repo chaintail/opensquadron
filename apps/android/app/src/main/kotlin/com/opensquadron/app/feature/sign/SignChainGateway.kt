@@ -1306,10 +1306,41 @@ class LiveSignChainGateway(
         } catch (error: Exception) {
             return BuildTransactionResult.Failure(error.message ?: "Could not build sized execute transaction.")
         }
+        val finalTxB64 = Base64.getEncoder().encodeToString(finalTx.wire)
+        if (finalUnits != MAX_COMPUTE_UNITS) {
+            val finalSimulation = try {
+                runInterruptible(ioDispatcher) {
+                    val raw = verifiedRpc.simulate(
+                        txB64 = finalTxB64,
+                        sigVerify = false,
+                        replaceRecentBlockhash = true,
+                        commitment = commitment,
+                    )
+                    ContractJson.decode<SimulationResult>("SimulationResult", raw.toString())
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return BuildTransactionResult.Failure(error.message ?: "Execute final simulation request failed.")
+            }
+            val finalErr = finalSimulation.err
+            if (finalErr != null) {
+                val reason = classifySimulationError(finalErr, finalSimulation.logs)
+                val check = SimulationCheck(
+                    scope = SimulationCheckScope.V_execute,
+                    verdict = SimulationCheckVerdict.V_contradicted,
+                    reason = reason,
+                    error = finalErr,
+                    unitsConsumed = finalSimulation.unitsConsumed,
+                    diffs = emptyList(),
+                )
+                return BuildTransactionResult.ExecuteSimulationFailed(check)
+            }
+        }
 
         val view = snapshot.proposal
         val prepared = PreparedTx(
-            txB64 = Base64.getEncoder().encodeToString(finalTx.wire),
+            txB64 = finalTxB64,
             purpose = purpose,
             multisig = view.multisig,
             transactionIndex = view.index,

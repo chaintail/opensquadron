@@ -311,6 +311,10 @@ export function checkTokenSecurity(input: TokenCheckInputs, options: TokenCheckO
           pushUnique(reviewReasons, "token2022MintCloseAuthority");
           inputs.mintCloseAuthority = m.extensions.mintCloseAuthority;
         }
+        if (m.extensions.permissionedBurnAuthority) {
+          pushUnique(reviewReasons, "token2022PermissionedBurn");
+          inputs.permissionedBurnAuthority = m.extensions.permissionedBurnAuthority;
+        }
       }
     }
   } else {

@@ -748,7 +748,13 @@ class SquadronCoalescer<T> {
       return this.#start(multisig, slot, trigger, execute, options.onTimeout);
     }
     if (slot.queued !== null) {
-      if (force) slot.queued.force = true;
+      if (force) {
+        slot.queued.trigger = trigger;
+        slot.queued.execute = execute;
+        if (options.onTimeout !== undefined) slot.queued.onTimeout = options.onTimeout;
+        else delete slot.queued.onTimeout;
+        slot.queued.force = true;
+      }
       return slot.queued.promise;
     }
     const { promise, resolve, reject } = Promise.withResolvers<T | null>();

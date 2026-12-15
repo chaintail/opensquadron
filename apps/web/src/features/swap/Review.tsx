@@ -45,6 +45,7 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
   const [frozen] = useState({ creator, quote, device, marketKey: checks.key });
   const ongoing = useRef(false);
   const live = useRef(false);
+  const submitAbort = useRef<AbortController | null>(null);
   const { input, env } = quote;
   const until = Math.min(quote.started + QUOTE_LIFETIME, quote.site ? quote.site.receivedAt + SITE_LIFETIME : Infinity);
   const seconds = Math.ceil((until - now) / 1000);
@@ -64,7 +65,10 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
 
   useLayoutEffect(() => {
     live.current = true;
-    return () => { live.current = false; };
+    return () => {
+      live.current = false;
+      submitAbort.current?.abort();
+    };
   }, []);
   useEffect(() => {
     let stopped = false;
@@ -83,6 +87,8 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
   async function confirm() {
     if (ongoing.current || !review || !canHold || !signer.signTransaction || !signer.current() || phase !== "ready") return;
     ongoing.current = true;
+    const abort = new AbortController();
+    submitAbort.current = abort;
     setPhase("checking");
     let submitted: Pending | undefined;
     try {
@@ -91,6 +97,7 @@ export function ReviewSheet({ device, creator, quote, active, checks, now, close
         current: () => signer.current() && eligible.current && wallet.wallet?.adapter.publicKey?.toBase58() === creator,
         onWallet: () => setPhase("wallet"),
         onPending: record => { submitted = record; pending?.(record); setPhase("confirming"); },
+        signal: abort.signal,
       });
       if (!live.current) return;
       if (index) created(index);

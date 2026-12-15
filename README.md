@@ -12,7 +12,8 @@
 </p>
 
 <p align="center">
-  <a href="https://app.opensquadron.com"><b>Open the app</b></a> ·
+  <a href="https://app.opensquadron.com/agent"><b>Try the treasury agent</b></a> ·
+  <a href="https://app.opensquadron.com">Open the app</a> ·
   <a href="https://shared.claude.do/public/opensquadron-pitch.mp4">Watch the video (3 min)</a> ·
   <a href="https://shared.claude.do/public/opensquadron-technical-walkthrough.mp4">Product walkthrough</a> ·
   <a href="https://opensquadron.com">opensquadron.com</a> ·
@@ -21,6 +22,107 @@
 </p>
 
 ---
+
+## A treasury agent for Squads multisigs
+
+A team sets a rule, for example "no more than 45% of the treasury in SOL" or "at least 12 months of stablecoin runway". The agent reads the vault on Solana and the prices and pools on CoinGecko. When a rule is broken, it works out how much to sell without moving the pool too far and drafts the swap as a Squads proposal. Members vote and execute. The agent's key can do neither, and the Squads program enforces that.
+
+**Try it in 30 seconds: [app.opensquadron.com/agent](https://app.opensquadron.com/agent).** No wallet needed.
+
+1. The page opens on six real mainnet transactions. In two of them, Squads refused the agent's key when it tried to vote and to execute.
+2. Choose **Simulator**. The example vault holds 1,000 SOL and 25,000 USDC, priced live by CoinGecko. SOL is over the limit, so you see the proposed sale.
+3. Raise the SOL limit to 95%. The agent holds.
+4. Lower the pool impact limit. The sale splits into more steps.
+
+| Proposed sale | Pools behind the size | Squads refuses the agent's key |
+| --- | --- | --- |
+| [![Proposed sale](docs/video/agent/proposal.png)](docs/video/agent/proposal.png) | [![Direct pools](docs/video/agent/pools.png)](docs/video/agent/pools.png) | [![Squads refusals](docs/video/agent/refused.png)](docs/video/agent/refused.png) |
+
+### What runs today
+
+| Part | What it does | State |
+| --- | --- | --- |
+| **Simulator**, `/agent` | Runs the agent's [sizing code](packages/agent/src/tools/rebalance.ts) on example balances with live CoinGecko data, in your browser. It creates no proposal. | Public page |
+| **Hosted agent**, [`packages/agent`](packages/agent) and [`agent-host`](apps/server/src/agent-host) | Every 60 seconds, and when the watcher sees a change, it checks its own permissions on two RPC endpoints, reads the vault, evaluates the policy the members signed, sizes a sale or a hedge, and submits one proposal. It respects a daily limit, does not repeat an open proposal and keeps a log of every run. | In the server, off until the operator adds a key and lists the squadron. No squadron is enabled on app.opensquadron.com today. |
+| **Draft check**, [`tools/agent`](tools/agent) | Takes the same steps on a real squadron once and stops at an unsigned proposal. | Run on 16 December 2026 |
+
+In the [recorded draft check](tools/agent/draft-2026-12-16.json), our mainnet vault held 48.1% SOL against a 45% limit. The agent code read 3 balances, 3 CoinGecko prices and the pools, and drafted one proposal: sell 0.033314683 SOL for at least 1.841431 USDC. The draft passed the guard that allows proposals and nothing else. Nothing was signed or sent. The limit came from the command line, not from a policy signed by members.
+
+Fixed rules decide whether to act and how much to sell. A language model is optional. It can only pick among options the rules have already sized.
+
+### How CoinGecko API is used
+
+[CoinGecko](https://www.coingecko.com/en/api/) is the only price source the agent may act on. Without fresh CoinGecko data it proposes nothing.
+
+| Endpoint | Used for |
+| --- | --- |
+| `/simple/price`, `/simple/token_price/solana` | Value of every holding, share of each token, runway |
+| `/onchain/networks/solana/tokens/{mint}/pools` | Pool reserves, which set the largest sale within the impact limit |
+
+The simulator counts only direct SOL/USDC pools. It stops when a reading is more than a minute old. Every screen with this data shows the source, the time and "Powered by Coingecko API". The result is an estimate. A real swap also needs a fresh route and a minimum output.
+
+### How Solana is used
+
+- **Squads v4 holds the money.** The agent's key is a member with the Initiate permission only. It can create a proposal. On mainnet, Squads refused its [vote](https://solscan.io/tx/Z4XW5p4TrLE5iRYqkHYFnsiUvGBSX8f4rPrcZXwXXQMAoh7CEFEQ4PPo7LLS1wuAJ9KKaWwQH7pP6txDh7RTqDy) and its [execution](https://solscan.io/tx/3YVD4aWMgsscxSAGbf9a9QJskJE7d8yyghyoPiuoHHoQJ3R6rfFNuH37dDthXfkASyTi5J9hVsdfFbjxFjK4KQvD).
+- **The full path ran on mainnet.** On 4 December our test script used the agent's key to [create a hedge proposal](https://solscan.io/tx/4sb1Ezwczk8bpk6jc4aVbhSH2KHyP4CcLSeAwYurHeJhiaQEgjDFMvTEATj1fsLBNDnZFXt7Ke3J9gW5evuJPhp5). Two members approved it and [one executed it](https://solscan.io/tx/3brpFT636g4UKSbksfWNXvNyxU9rFjJ4ud4goWugBwuFnuPVywUig1xj4eKRmtF9EeHAwg3XufPEw2CS8UadJLW5) after the time lock.
+- **Swaps go through Jupiter.** The proposal carries the route and the minimum output.
+
+### What was built when
+
+OpenSquadron is new. The first commit is from 4 December 2026.
+
+- **4 to 9 December:** the Squads client, transaction decoding, the hedge planner, and the hosted agent with its policy, sizing and permission checks. We entered this version in the Solana Perps and Prediction Markets hackathon on 9 December.
+- **14 to 16 December, for CoinGecko's Long Tail hackathon:** the public treasury agent page at `/agent`, the Treasury Brief at `/intelligence`, the keyless local preview, the draft check on a real vault, and fixes to the server, the decoders and the Android app.
+
+## Set it up
+
+You need Git and Node.js 24. This takes no wallet and no API key.
+
+```sh
+git clone https://github.com/chaintail/opensquadron.git
+cd opensquadron
+npm ci
+node apps/web/ops/treasury-preview.mjs
+```
+
+Open [the treasury agent](http://127.0.0.1:5197/agent) or [the Treasury Brief](http://127.0.0.1:5197/intelligence). The preview gets market data and public account reads from the OpenSquadron API. It forwards no sign-in and no transactions. Stop it with Ctrl+C.
+
+### Run with your own API key
+
+The names of all settings are in [`.env.example`](.env.example). The server reads them from its environment, so export `COINGECKO_API_KEY` and `COINGECKO_PLAN` (`pro` or `demo`) in the terminal first. Then start the API from the repository root.
+
+```sh
+HOST=127.0.0.1 PORT=4321 SIWS_ORIGIN=http://127.0.0.1:5173 \
+  DATABASE_PATH=:memory: RPC_URL=https://api.mainnet-beta.solana.com \
+  npm -w @opensquadron/server start
+```
+
+In a second terminal, start the web app and open [the treasury agent](http://127.0.0.1:5173/agent).
+
+```sh
+VITE_SERVER_URL=http://127.0.0.1:4321 npm -w @opensquadron/web run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
+To repeat the draft check with the same two variables:
+
+```sh
+RPC_URL=https://api.mainnet-beta.solana.com READ_RPC_SECONDARY=https://solana-rpc.publicnode.com \
+  node tools/agent/draft-check.ts --max-asset 45 \
+  --multisig 87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt \
+  --agent GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa
+```
+
+It loads no key and sends nothing. It drafts only when a holding is over `--max-asset` and the Jupiter route guarantees at least the minimum the agent worked out from CoinGecko prices. When we repeated the check a few minutes later, the route fell 0.12% short and the agent drafted nothing. To run the hosted agent itself, see [the agent key](#the-agent-key) and the [operations guide](apps/server/ops).
+
+## Treasury Brief
+
+What would a price drop cost a treasury? Open [/intelligence](https://app.opensquadron.com/intelligence), paste a public wallet or vault address, or use our mainnet vault. Pick a holding and a percentage. The page shows each token's share, the loss, and how the holding compares with its largest direct pool. **Copy scenario brief** gives you the figures with their time and a link that loads fresh prices.
+
+Balances come from Solana, including Token-2022 accounts. Prices and pools come from CoinGecko, and each figure names its source. A missing or old price is left out of the total. Pool reserves include both sides, so they do not predict what a sale returns. A multisig and its vault have different addresses. Use the vault.
+
+[![Treasury Brief on desktop](docs/video/brief/report.png)](docs/video/brief/report.png)
+
+There is also a [native Android walkthrough](apps/android/README.md) for Seeker.
 
 ## Open a squadron
 

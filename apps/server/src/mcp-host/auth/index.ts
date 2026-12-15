@@ -14,6 +14,7 @@ import type {
   OAuthClientRegistration, OAuthProtectedResourceMetadata, SubmitProposalInput, SubmitProposalResult,
 } from "@opensquadron/contracts/agentic";
 import { Auth } from "../../core/auth.ts";
+import { clientAddress } from "../../core/client-ip.ts";
 import type { CoreServices } from "../../core/app.ts";
 import { address, createAccess, McpAuthError } from "./access.ts";
 import type { AccessOptions } from "./access.ts";
@@ -138,7 +139,8 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
   });
   const limit = (req: Request, label: string, max: number) => {
     store.prune();
-    const result = core.store.rateLimit(`mcp:${label}:${req.socket.remoteAddress ?? "local"}`, max, 60_000, now());
+    const peer = clientAddress(req, core.config.trustedProxyPeer);
+    const result = core.store.rateLimit(`mcp:${label}:${peer}`, max, 60_000, now());
     if (!result.allowed) throw new McpAuthError(429, "slow_down", "Too many connection attempts. Try again shortly.");
   };
   router.post(OAUTH_PATHS.register, express.json({ limit: "8kb" }), async (req, res) => {
@@ -270,7 +272,12 @@ export function createMcpAuth(core: CoreServices, options: McpAuthOptions) {
   router.use((req, res, next) => {
     // Expose only our OAuth surface, never the provider's development or OIDC endpoints.
     if (![OAUTH_PATHS.authorize, OAUTH_PATHS.token, "/oauth/revoke"].some(path => req.path === path || req.path.startsWith(`${path}/`))) { next(); return; }
-    if (req.path === OAUTH_PATHS.token) limit(req, "token", 30);
+    if ((req.path === OAUTH_PATHS.authorize || req.path.startsWith(`${OAUTH_PATHS.authorize}/`)) && req.method !== "GET") {
+      res.setHeader("Allow", "GET");
+      res.status(405).json({ error: "invalid_request", error_description: "Use GET for authorization." });
+      return;
+    }
+    if (req.path === OAUTH_PATHS.token || req.path === "/oauth/revoke") limit(req, "token", 30);
     callback(req, res);
   });
   const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _next) => {

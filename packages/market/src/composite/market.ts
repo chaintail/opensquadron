@@ -98,15 +98,23 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
   const priceProviders = ranked(options.providers, options.priceOrder ?? DEFAULT_PRICE_ORDER);
   const poolProviders = ranked(options.providers, options.poolOrder ?? DEFAULT_POOL_ORDER);
 
+  const MAX_CACHE_ENTRIES = 512;
+  const MAX_FUTURE_SKEW_MS = 60_000;
   const priceCache = new Map<string, Cached<Reading<Exact>>>();
   const answers = new Map<string, Cached<unknown>>();
+
+  function pruneMap<V>(map: Map<string, Cached<V>>, at: number): void {
+    if (map.size < MAX_CACHE_ENTRIES) return;
+    for (const [k, v] of map) if (at - v.at >= ttl) map.delete(k);
+    while (map.size >= MAX_CACHE_ENTRIES) map.delete(map.keys().next().value!);
+  }
 
   /** The age limit applies to the source's own time when it gave one. */
   function judged(reading: Reading<Exact>, at: number): Reading<Exact> {
     const limit = options.maxAgeBySourceMs?.[reading.source] ?? maxAge;
     const since = reading.sourceAt ?? reading.observedAt;
-    // A source time slightly ahead of this clock is skew, not age.
-    const stale = reading.stale || at - since > limit;
+    // Allow small clock skew ahead of local time, but reject far-future source timestamps as stale.
+    const stale = reading.stale || at - since > limit || since - at > MAX_FUTURE_SKEW_MS;
     return stale === reading.stale ? { ...reading } : { ...reading, stale };
   }
 
@@ -114,7 +122,9 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
     const hit = answers.get(key) as Cached<T> | undefined;
     if (hit && now() - hit.at < ttl) return structuredClone(hit.value);
     const value = await load();
-    answers.set(key, { value: structuredClone(value), at: now() });
+    const observed = now();
+    pruneMap(answers, observed);
+    answers.set(key, { value: structuredClone(value), at: observed });
     return value;
   }
 
@@ -136,26 +146,36 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
     throw new Error(`Every provider failed for ${what}: ${last instanceof Error ? last.message : String(last)}`);
   }
 
-  async function pricesFrom(provider: MarketSource, keys: string[]): Promise<{ failed: boolean }> {
+  async function pricesFrom(provider: MarketSource, keys: string[]) {
+    // A cache eviction must never remove a quote from an in-progress comparison.
+    const quotes = new Map<string, Cached<Reading<Exact>>>();
     const at = now();
     const missing = keys.filter((k) => {
       const hit = priceCache.get(`${provider.id} ${k}`);
+      if (hit) quotes.set(k, hit);
       return !hit || at - hit.at >= ttl;
     });
-    if (missing.length === 0) return { failed: false };
+    if (missing.length === 0) return { failed: false, quotes };
     try {
       const got = await provider.prices(missing as (Address | "SOL")[]);
       const observed = now();
       for (const k of missing) {
         const reading = got[k];
         // A provider that answers without an asset no longer stands behind its earlier reading.
-        if (reading) priceCache.set(`${provider.id} ${k}`, { value: structuredClone(reading), at: observed });
-        else priceCache.delete(`${provider.id} ${k}`);
+        if (reading) {
+          pruneMap(priceCache, observed);
+          const quote = { value: structuredClone(reading), at: observed };
+          quotes.set(k, quote);
+          priceCache.set(`${provider.id} ${k}`, quote);
+        } else {
+          quotes.delete(k);
+          priceCache.delete(`${provider.id} ${k}`);
+        }
       }
-      return { failed: false };
+      return { failed: false, quotes };
     } catch {
       // The last good reading, if any, is served below and judged stale.
-      return { failed: true };
+      return { failed: true, quotes };
     }
   }
 
@@ -171,12 +191,12 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
       let any = false;
       for (const key of keys) {
         const readings: Reading<Exact>[] = [];
-        priceProviders.forEach((p, i) => {
-          const hit = priceCache.get(`${p.id} ${key}`);
+        outcomes.forEach(({ quotes, failed }) => {
+          const hit = quotes.get(key);
           if (!hit) return;
           let reading = judged(hit.value, at);
           // A provider that failed now can only offer what it said before.
-          if (outcomes[i]!.failed && at - hit.at >= ttl) reading = { ...reading, stale: true };
+          if (failed && at - hit.at >= ttl) reading = { ...reading, stale: true };
           readings.push(reading);
         });
         if (readings.length === 0) continue;

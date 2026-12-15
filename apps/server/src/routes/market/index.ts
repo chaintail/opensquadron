@@ -1,4 +1,5 @@
-import { createKeylessMarket, jsonRpcAccountReader } from "@opensquadron/market";
+import { createKeylessMarket } from "@opensquadron/market";
+import { createSafeAccountReader } from "../../core/index.ts";
 import type { CoreServices } from "../../core/index.ts";
 import { createConfiguredCoinGecko } from "./coingecko.ts";
 import { createMarketRouter } from "./market.ts";
@@ -14,9 +15,8 @@ export type { CoinGeckoEnvConfig, ServerCoinGeckoOptions } from "./coingecko.ts"
  * Without a key, prices come from the keyless readers and pools and history answer 503.
  */
 export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = process.env) {
-  const timeoutMs = core.config.rpcTimeoutMs;
   const keyless = createKeylessMarket({
-    accounts: jsonRpcAccountReader(core.config.rpcUrl, (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })),
+    accounts: createSafeAccountReader(core.config.rpcUrl, core.config.rpcTimeoutMs),
   });
   const coingecko = createConfiguredCoinGecko(core, env);
   return createMarketRouter({ keyless, ...(coingecko ? { coingecko } : {}) });

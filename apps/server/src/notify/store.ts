@@ -188,5 +188,11 @@ export class NotificationStore {
     this.db.prepare(`UPDATE notify_deliveries SET delivered=?, claim=NULL, claimed_until=0, next_at=?
       WHERE device_id=? AND event_key=? AND claim=?`)
       .run(delivered ? 1 : 0, now + delay, delivery.device.id, delivery.notification.dedupeKey, claim);
+    if (delivered) {
+      // Prune delivered rows older than 24h while keeping notify_events intact for deduplication.
+      this.db.prepare(`DELETE FROM notify_deliveries WHERE delivered=1 AND event_key IN
+        (SELECT event_key FROM notify_event_time WHERE queued_at<=?)`)
+        .run(now - 86_400_000);
+    }
   }
 }

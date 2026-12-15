@@ -68,14 +68,22 @@ private fun Summary(checks: Checks, assessment: Assessment, now: Long) {
     }
     assessment.detail?.let { Note(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
     if (checks.issue != null && checks.rows.isNotEmpty()) Note("Showing the last available observations.")
-    if (checks.rows.any { row -> row.sources.any { it.source == Source.V_coingecko } }) Note("Powered by CoinGecko API")
+    if (checks.rows.any { row -> row.sources.any { it.source == Source.V_coingecko } }) CoinGeckoCredit()
 }
 
 private fun Finding.figure(): String? {
     val gap = gap()
     val tolerance = inputs["tolerancePct"]
     return when {
-        gap != null && tolerance != null -> "Gap ${gap.clean(36)}% · tolerance ${tolerance.clean(36)}%"
+        gap != null && tolerance != null -> {
+            val label = when (check) {
+                "market.swapMinimum" -> "Below reference"
+                "market.minReceived" -> "Shortfall"
+                "market.perpLimit" -> "Adverse price gap"
+                else -> "Gap"
+            }
+            "$label ${gap.clean(36)}% · tolerance ${tolerance.clean(36)}%"
+        }
         "tradeSharePct" in inputs -> "${inputs.getValue("tradeSharePct").clean(36)}% of pool"
         "widestBps" in inputs -> "Widest gap ${inputs.getValue("widestBps").clean(36)} bps"
         else -> null

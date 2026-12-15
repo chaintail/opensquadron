@@ -6,12 +6,15 @@
  * after the hold, for exactly those bytes; what it returns must carry the same message.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useWallet } from "@solana/wallet-adapter-react";
+import { forgetSharedReads } from "@opensquadron/solana";
 import { describe, describeConfigActions } from "@opensquadron/decode";
 import type { Address, SquadronSnapshot } from "@opensquadron/contracts";
 import { Sheet, shortKey } from "@opensquadron/ui-web";
 import { navigate, readErrorLine, useSettings } from "../../app/index.ts";
 import { useReviewSigner } from "../../app/reviewSigner.ts";
+import { bindTransactionGuard } from "../../app/transactionGuard.ts";
 import { BROADCAST_EXPIRED_MESSAGE, bytesToBase64 } from "../../data/live/broadcast.ts";
 import { HoldCreate } from "../send/HoldCreate.tsx";
 import { verifySignedTransaction } from "../sign/intent.ts";
@@ -55,6 +58,7 @@ export function CreateSheet(props: {
 }) {
   const { open, onClose, nameOf } = props;
   const { settings } = useSettings();
+  const queries = useQueryClient();
   const originalSettings = useRef(settings);
   const callbacks = useRef({ onClose, onPendingChange: props.onPendingChange });
   callbacks.current = { onClose, onPendingChange: props.onPendingChange };
@@ -109,6 +113,8 @@ export function CreateSheet(props: {
         if (!current() || outcome.state === "cancelled") return;
         if (outcome.state === "confirmed") {
           callbacks.current.onPendingChange(null);
+          forgetSharedReads();
+          void queries.invalidateQueries({ queryKey: ["opensquadron", "data"] });
           const index = entry.value.intent.transactionIndex ?? "";
           showToast(C.created(index));
           callbacks.current.onClose();
@@ -138,7 +144,7 @@ export function CreateSheet(props: {
         setPhase({ at: "failed", value: entry.value, message, pending: entry });
       }
     },
-    [device, routeMultisig, sameAccount, receiptKey],
+    [device, queries, routeMultisig, sameAccount, receiptKey],
   );
 
   const prepare = useCallback(async () => {
@@ -206,8 +212,11 @@ export function CreateSheet(props: {
         let signed;
         try {
           if (!signing.signTransaction) throw new Error("no signer");
-          signed = await signing.signTransaction(toTransaction(value.prepared));
-        } catch {
+          const tx = bindTransactionGuard(toTransaction(value.prepared), () =>
+            run.current === mine && currentContext() && readSubmission(receiptKey).kind === "empty");
+          signed = await signing.signTransaction(tx);
+        } catch (err) {
+          if (err instanceof SigningNetworkError) throw err;
           throw new Error(C.walletClosed);
         }
         if (run.current !== mine) return;

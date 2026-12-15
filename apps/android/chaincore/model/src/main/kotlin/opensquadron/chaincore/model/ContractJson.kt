@@ -44,7 +44,7 @@ object ContractJson {
     }
 
     private val definitions: JsonObject by lazy {
-        val stream = requireNotNull(ContractJson::class.java.getResourceAsStream("core.schema.json")) {
+        val stream = requireNotNull(ContractJson::class.java.getResourceAsStream("/opensquadron/chaincore/model/core.schema.json")) {
             "Generated core schema resource is missing"
         }
         stream.bufferedReader(Charsets.UTF_8).use { codec.parseToJsonElement(it.readText()).jsonObject.getValue("\$defs").jsonObject }

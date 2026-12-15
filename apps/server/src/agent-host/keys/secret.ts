@@ -39,7 +39,12 @@ export class ServerSecret {
   /** From raw bytes; the caller keeps and wipes `bytes`. */
   static fromBytes(bytes: Uint8Array): ServerSecret {
     if (bytes.length < 32) throw new AgentKeyError("secretInvalid");
-    return new ServerSecret(createSecretKey(Buffer.from(bytes)));
+    const copy = Buffer.from(bytes);
+    try {
+      return new ServerSecret(createSecretKey(copy));
+    } finally {
+      copy.fill(0);
+    }
   }
 
   /** Hex (64 or more hex digits) or base64 / base64url text that decodes to at least 32 bytes. */
@@ -85,10 +90,14 @@ export class ServerSecret {
     let key: Buffer | undefined;
     try {
       if (sealed.alg !== SEAL_ALGORITHM) throw new Error("algorithm");
-      key = this.#derive(Buffer.from(sealed.salt, "base64"));
-      const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(sealed.iv, "base64"), { authTagLength: 16 });
+      const salt = Buffer.from(sealed.salt, "base64");
+      const iv = Buffer.from(sealed.iv, "base64");
+      const tag = Buffer.from(sealed.tag, "base64");
+      if (salt.length !== 32 || iv.length !== 12 || tag.length !== 16) throw new Error("dimensions");
+      key = this.#derive(salt);
+      const decipher = createDecipheriv("aes-256-gcm", key, iv, { authTagLength: 16 });
       decipher.setAAD(additionalData(multisig, address));
-      decipher.setAuthTag(Buffer.from(sealed.tag, "base64"));
+      decipher.setAuthTag(tag);
       return Buffer.concat([decipher.update(Buffer.from(sealed.ct, "base64")), decipher.final()]);
     } catch {
       throw new AgentKeyError("keyUnreadable");
