@@ -22,6 +22,20 @@
 
 ---
 
+## Try the treasury demos
+
+From a checkout of this revision, use Node.js 24 and run these commands at the repository root.
+
+```sh
+npm ci
+node apps/web/ops/treasury-preview.mjs
+```
+
+- [Treasury Agent](http://127.0.0.1:5197/agent) uses sample balances and live market data. Raise the SOL limit to 95%, then return it to 45% and lower the impact limit. Open **Mainnet proof** for the six transaction links.
+- [Treasury Brief](http://127.0.0.1:5197/intelligence) reads public holdings. Choose **Explore the OpenSquadron mainnet vault**, select a token and move the price slider. **Copy scenario brief** copies the timestamped figures and a link to recalculate the scenario.
+
+No wallet or API key is needed. This local preview contacts the public OpenSquadron API for market and Solana account reads. Only enter public addresses. It does not forward sign-in or transaction requests. Stop it with Ctrl+C. If you prefer to use your own providers, follow [the self-hosted setup](#run-with-your-own-api-key).
+
 ## OpenSquadron for Seeker
 
 [Open the native Android walkthrough](apps/android/README.md) to inspect the public vault, model a SOL decline and verify your own key through Mobile Wallet Adapter. The December wallet check signs a single-use local message. No SOL or voting rights are required.
@@ -42,7 +56,7 @@ Choose **Mainnet proof** to inspect two historical runs on Solana. In one, a pro
 | --- | --- | --- |
 | [![Proposed sale](docs/video/agent/proposal.png)](docs/video/agent/proposal.png) | [![Direct pools](docs/video/agent/pools.png)](docs/video/agent/pools.png) | [![Squads refusals](docs/video/agent/refused.png)](docs/video/agent/refused.png) |
 
-### Run the preview locally
+### Run with your own API key
 
 After `npm ci`, export `COINGECKO_API_KEY` and the matching `COINGECKO_PLAN` in the server terminal only. See [the environment example](.env.example). Start the API from the repository root.
 
@@ -72,7 +86,7 @@ Choose **Explore the OpenSquadron mainnet vault** or paste a public wallet or va
 
 ### Try the report
 
-Follow the local preview setup above with `COINGECKO_API_KEY` and `COINGECKO_PLAN` exported on the server, a mainnet `RPC_URL`, and `VITE_SERVER_URL` pointing at the API. Open [Treasury Brief](http://127.0.0.1:5173/intelligence), select a holding, choose a percentage decline and use **Copy scenario brief**. The link includes the public address, mint and drop. The copied figures preserve the original snapshot. The link recalculates them with current data.
+For self-hosting, follow the API setup above with `COINGECKO_API_KEY` and `COINGECKO_PLAN` exported on the server, a mainnet `RPC_URL`, and `VITE_SERVER_URL` pointing at the API. Open [Treasury Brief](http://127.0.0.1:5173/intelligence), select a holding, choose a percentage decline and use **Copy scenario brief**. The link includes the public address, mint and drop. The copied figures preserve the original snapshot. The link recalculates them with current data.
 
 [![Treasury Brief on desktop](docs/video/brief/report.png)](docs/video/brief/report.png)
 [Open the same scenario on a phone](docs/video/brief/mobile.png)
