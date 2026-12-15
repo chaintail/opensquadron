@@ -51,7 +51,7 @@ export default function Preview() {
     </header>
     {proof ? <Evidence/> : <>
     <div className="ag-line">
-      <p>Sample balances · Live CoinGecko data · No wallet required</p>
+      <p>Example balances · Live CoinGecko data · No wallet required</p>
       <button type="button" className="os-btn os-btn--secondary os-btn--small" disabled={!server || feed.isFetching}
         onClick={() => void feed.refetch()}>{feed.isFetching ? "Checking…" : "Refresh market"}</button>
     </div>
@@ -109,7 +109,7 @@ function Evidence() {
     {["A proposal needs two human votes", "What happens if the agent tries to approve or execute?"].map((title, index) =>
       <section className="os-card ag-card" key={title}>
         <h2 className="os-t-heading">{title}</h2>
-        <p>{index === 0 ? "Jupiter Perps · The agent key could initiate a proposal. Two members approved it, then one executed it."
+        <p>{index === 0 ? "Jupiter Perps · The agent’s key created the proposal from our test script. Two members approved it, then one executed it."
           : "In a separate permission check, Squads rejected both requests with Unauthorized (6004)."}</p>
         {receipts.slice(index === 0 ? 0 : 4, index === 0 ? 4 : 6).map(([label, signature, at]) =>
           <div className="ag-line ap-receipt" key={signature}>

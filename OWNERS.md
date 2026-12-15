@@ -294,4 +294,5 @@ MCP-05: packages/mcp/README.md
 SQ-09: docs/guides/**
 L-13: apps/landing/**
 A-30: apps/android/app/src/main/kotlin/com/opensquadron/app/feature/activity/**
+LT-01: apps/web/src/features/agent-preview/** apps/web/src/features/intelligence/** apps/android/docs/** docs/video/agent/** docs/video/brief/** docs/video/script/long-tail.md tools/agent/**
 ```
