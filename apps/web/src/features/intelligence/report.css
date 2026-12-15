@@ -16,3 +16,4 @@
 .iq-track,.iq-track span { display:block; height:var(--spacing-2); background:var(--color-line-subtle); border-radius:var(--radius-pill) }
 .iq-track span { background:var(--color-verdict-pass) }
 .iq-line small { display:block; margin:var(--spacing-2) }
+.iq-actions textarea { width:100%; color:inherit; background:var(--color-surface-raised); padding:var(--spacing-3) }

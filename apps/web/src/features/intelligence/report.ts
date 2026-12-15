@@ -2,7 +2,7 @@ import { SolanaRpc } from "@opensquadron/solana";
 import { add, compare, divide, fromRaw, multiply, quantize, subtract, sum } from "@opensquadron/risk";
 import type { Reading } from "@opensquadron/contracts";
 import { liveMarket } from "../../data/live/market.ts";
-import { WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
+import { VERIFIED_USDC_MINT, WRAPPED_SOL_MINT } from "../../data/live/tokens.ts";
 import { assetName, MAX_MINTS, outdated } from "../../data/market/prices.ts";
 
 const rounding = "halfEven";
@@ -76,6 +76,13 @@ export async function readReport(address: string, endpoint: string, serverUrl: s
 export async function largestPool(mint: string, serverUrl: string, signal: AbortSignal) {
   const key = mint === "SOL" ? WRAPPED_SOL_MINT : mint;
   const pools = await marketFor(serverUrl, signal).pools(key);
-  return pools.filter(p => (p.baseMint === key || p.quoteMint === key) && compare(p.reserveUsd, "0") > 0)
-    .sort((a,b) => compare(b.reserveUsd,a.reserveUsd))[0];
+  const now = Date.now();
+  const eligible = pools.flatMap(pool => {
+    const other = pool.baseMint === key ? pool.quoteMint : pool.quoteMint === key ? pool.baseMint : null;
+    const pair = other === VERIFIED_USDC_MINT ? "USDC" : other === WRAPPED_SOL_MINT ? "SOL" : null;
+    if (!pair || other === key || compare(pool.reserveUsd, "0") <= 0 ||
+        outdated({...pool, stale: false}, now)) return [];
+    return [{...pool, pair}];
+  });
+  return eligible.sort((a, b) => compare(b.reserveUsd, a.reserveUsd))[0];
 }
