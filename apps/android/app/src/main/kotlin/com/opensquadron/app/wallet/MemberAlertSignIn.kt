@@ -11,8 +11,8 @@ internal enum class MemberPurpose(internal val statement: String) {
 }
 
 /**
- * Every detached message has a fixed template, a single use and an account. Only the two
- * member purposes below are present in the shipped app. No free-form signing entry exists.
+ * Every detached message has a fixed template, a single use and an account. The local key check
+ * is separate from the two server sign-in purposes. No free-form signing entry exists.
  */
 internal sealed class WalletStatement(val member: String, val issuedAt: Long, private val lifetime: Long) {
     abstract val message: String
