@@ -42,7 +42,13 @@ No wallet or API key is needed. This local preview contacts the public OpenSquad
 
 ## Treasury agent for Squads multisigs
 
-**Would you give an AI a key to your treasury?** At `/agent`, see two transactions Squads refused and the separate proposal that humans approved and executed. Choose **Simulator** to try the December Long Tail demo without a wallet. The simulator uses sample balances of 1,000 SOL and 25,000 USDC. Set the exposure limit below the current SOL share to see a proposed sale. Raise the limit above it to see the agent hold. The impact estimate covers the listed pools only. A routed swap can access other liquidity.
+**Would you give an AI a key to your treasury?** At `/agent`, see two transactions Squads refused and the separate proposal that humans approved and executed.
+
+### What we built since December 1
+
+We added a [wallet-free walkthrough](apps/web/src/features/agent-preview) that pairs the original agent’s on-chain history with an interactive CoinGecko simulator. The six receipts come from earlier mainnet runs. The live simulation is separate.
+
+Choose **Simulator** to try your own limits. The simulator uses sample balances of 1,000 SOL and 25,000 USDC. Set the exposure limit below the current SOL share to see a proposed sale. Raise the limit above it to see the agent hold. The impact estimate covers the listed pools only. A routed swap can access other liquidity.
 
 ### How CoinGecko API is used
 
