@@ -12,7 +12,7 @@ internal fun decodeSystem(ix: Ix, context: DecodeContext): DecodeResult? {
     val account = ix.key(0)
     fun create(amount: BigInteger, owner: String): DecodeResult {
         val created = ix.key(1)
-        val flags = if (created.value == context.vault || created.value in context.squadronKeys) {
+        val flags = if (owner != Programs.SYSTEM && (created.value == context.vault || created.value in context.squadronKeys)) {
             listOf(riskFlag(RiskCode.V_VAULT_TAKEOVER, mapOf(
                 "account" to created.value,
                 "op" to if (tag == 3L) "Create Account With Seed" else "Create Account",
