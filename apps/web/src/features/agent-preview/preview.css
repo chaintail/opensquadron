@@ -11,6 +11,8 @@
 .ap .ap-breach { background:var(--color-verdict-review-wash); color:var(--color-verdict-review) }
 .ap .ap-decision { font-variant-numeric:tabular-nums }
 .ap details summary { cursor:pointer }
-.ap .ag-tabs button { border:0; background:transparent; border-radius:var(--radius-pill); color:inherit; padding:var(--spacing-2) var(--spacing-3); min-height:var(--layout-touch-target); font:inherit; cursor:pointer }
+.ap .ag-tabs button { flex:1 0 auto; border:0; background:transparent; border-radius:var(--radius-pill); color:inherit; padding:var(--spacing-2) var(--spacing-3); min-height:var(--layout-touch-target); font:inherit; cursor:pointer }
 .ap .ag-tabs button[aria-pressed=true] { background:var(--color-surface-raised); box-shadow:var(--elevation-card); font-weight:var(--font-weight-semibold) }
 .ap-receipt { border-top:var(--stroke-hairline,1px) solid var(--color-line-subtle); padding-top:var(--spacing-2) }
+.ap a.ap-receipt { min-height:var(--layout-touch-target); text-decoration:none }
+.ap a.ap-receipt:hover strong, .ap a.ap-receipt:focus-visible strong { text-decoration:underline }

@@ -29,10 +29,10 @@ A team sets a rule, for example "no more than 45% of the treasury in SOL" or "at
 
 **Try it in 30 seconds: [app.opensquadron.com/agent](https://app.opensquadron.com/agent).** No wallet needed.
 
-1. The example vault holds 1,000 SOL and 25,000 USDC, priced live by CoinGecko. SOL is over the limit, so you see the proposed sale.
-2. Raise the SOL limit to 95%. The agent holds.
-3. Lower the pool impact limit. The sale splits into more steps.
-4. Open **Mainnet proof** for six real transactions, including two where Squads refused the agent's key.
+1. The page opens on six real mainnet transactions. In two of them, Squads refused the agent's key when it tried to vote and to execute.
+2. Choose **Simulator**. The example vault holds 1,000 SOL and 25,000 USDC, priced live by CoinGecko. SOL is over the limit, so you see the proposed sale.
+3. Raise the SOL limit to 95%. The agent holds.
+4. Lower the pool impact limit. The sale splits into more steps.
 
 | Proposed sale | Pools behind the size | Squads refuses the agent's key |
 | --- | --- | --- |

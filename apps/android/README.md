@@ -13,7 +13,7 @@ Open **Open a link or address** and paste this public mainnet Squads multisig.
 87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt
 ```
 
-Tap **Check details** and compare the address, threshold and timelock. Choose **Add and open** to watch without a wallet. On Home, scroll to **What if SOL falls?** and choose a 10%, 20% or 30% decline. Open **Proposals → History** to inspect earlier decisions. You can complete this walkthrough without signing a message or sending a transaction.
+Tap **Check details** and compare the address, threshold and timelock. Choose **Add and open** to watch without a wallet. On Home, choose a 10%, 20% or 30% decline under **What if SOL falls?** Compare the native SOL value before and after the drop. If the token read is incomplete, refresh Home to retry. Open **Proposals → History** to inspect earlier decisions. You can complete this walkthrough without signing a message or sending a transaction.
 
 ### Verify your key with Mobile Wallet Adapter
 
@@ -35,7 +35,7 @@ The scenario requires a complete vault read and a positive CoinGecko quote no mo
 
 The native Kotlin app checks Squads accounts through two independent Solana RPC providers. The December update keeps the public PublicNode endpoint within its ten-account request limit while retaining both checks. Voting members can connect through Mobile Wallet Adapter. The wallet handles signing. Watching a public address grants no voting rights.
 
-<img src="docs/multisig.png" alt="Checking the public multisig and voting threshold" width="260"> <img src="docs/sol-impact.png" alt="Estimated change in native SOL value for a 30 percent decline" width="260"> <img src="docs/approvals.png" alt="Decoded Jupiter position and two recorded votes" width="260"> <img src="docs/verified-key.png" alt="Verified test wallet signature on Android" width="260">
+<img src="docs/multisig.png" alt="Checking the public multisig and voting threshold" width="260"> <img src="docs/sol-impact.png" alt="Estimated change in native SOL value for a 20 percent decline" width="260"> <img src="docs/approvals.png" alt="Decoded Jupiter position and two recorded votes" width="260"> <img src="docs/verified-key.png" alt="Verified test wallet signature on Android" width="260">
 
 ## Build
 

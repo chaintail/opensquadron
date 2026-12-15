@@ -25,28 +25,31 @@ function Policy({title, value, min, max, step, change, unit}: {
 export default function Preview() {
   const {settings} = useSettings();
   const server = settings.network === "mainnet-beta" ? settings.serverUrl : "";
-  const [proof, setProof] = useState(false);
+  const [proof, setProof] = useState(true);
   const [limit,setLimit] = useState(45);
   const [impact,setImpact] = useState(10);
   const [tick,setTick] = useState(Date.now);
   useEffect(() => {
+    if (proof) return;
     const id = setInterval(() => setTick(Date.now()), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [proof]);
   const feed = useQuery({
     queryKey: ["agent-preview",server], enabled: !!server && !proof, retry: false,
-    queryFn: ({signal}) => observe(server, signal), refetchInterval: 30_000,
+    queryFn: ({signal}) => observe(server, signal),
+    // CoinGecko prices often arrive 30 to 50 seconds old and sizing stops at 60, so read again before they expire.
+    refetchInterval: 10_000,
   });
   const model = feed.data && !feed.isError ? decide(feed.data, limit, impact, Math.max(tick,feed.dataUpdatedAt)) : null;
   const result = model && !("stop" in model) ? model : null;
   const sale = result?.sale;
   return <article className="ag-page ag-stack ap">
     <header className="ag-line">
-      <div><span className="os-t-label ag-muted">OpenSquadron · Rules preview</span>
-        <h1 className="os-t-page-title">Treasury agent</h1></div>
+      <div><span className="os-t-label ag-muted">Treasury agent · Squads v4</span>
+        <h1 className="os-t-page-title">{proof ? "Agents draft. Humans vote and execute." : "Simulate a proposal"}</h1></div>
       <nav className="ag-tabs" aria-label="Agent walkthrough">
-        <button type="button" aria-pressed={!proof} onClick={() => setProof(false)}>Simulator</button>
         <button type="button" aria-pressed={proof} onClick={() => setProof(true)}>Mainnet proof</button>
+        <button type="button" aria-pressed={!proof} onClick={() => setProof(false)}>Simulator</button>
       </nav>
     </header>
     {proof ? <Evidence/> : <>
@@ -62,7 +65,7 @@ export default function Preview() {
         <small>{result ? money(result.navUsd) + " at current prices" : "Valuation pending"}</small>
         <Policy title="Maximum SOL exposure" value={limit} min={5} max={95} step={5} change={setLimit} unit="%"/>
         <Policy title="Maximum pool impact" value={impact} min={1} max={50} step={1} change={setImpact} unit=" bps"/>
-        <small>100 basis points (bps) equal 1%. Lower the limit to see why the agent splits a sale.</small>
+        <small>100 bps = 1%. This estimate covers the direct pools below. A routed swap may find more liquidity.</small>
       </section>
       <section className="os-card ag-card ap-decision" aria-live="polite">
         {!result ? <><h2 className="os-t-heading">No trade sized</h2><p>{!server ? "Choose mainnet and configure the market server in Settings."
@@ -96,7 +99,7 @@ export default function Preview() {
     </section>}
     </>}
     <footer className="ag-line">
-      <p>In a live squadron, the agent drafts. Members vote and execute.</p>
+      <p>This walkthrough cannot submit transactions.</p>
       <a href="https://github.com/chaintail/opensquadron#the-agent-key" target="_blank" rel="noreferrer">Permission proof ↗</a>
       <Link to="/squadrons">Open a squadron →</Link>
     </footer>
@@ -105,19 +108,34 @@ export default function Preview() {
 
 function Evidence() {
   return <>
-    <p>Two recorded Solana mainnet runs from 4 December 2026. Each link opens the original transaction on Solscan.</p>
-    {["A proposal needs two human votes", "What happens if the agent tries to approve or execute?"].map((title, index) =>
-      <section className="os-card ag-card" key={title}>
-        <h2 className="os-t-heading">{title}</h2>
-        <p>{index === 0 ? "Jupiter Perps · The agent’s key created the proposal from our test script. Two members approved it, then one executed it."
-          : "In a separate permission check, Squads rejected both requests with Unauthorized (6004)."}</p>
-        {receipts.slice(index === 0 ? 0 : 4, index === 0 ? 4 : 6).map(([label, signature, at]) =>
-          <div className="ag-line ap-receipt" key={signature}>
-            <span><small>{new Date(at * 1000).toISOString().slice(11,19)} UTC</small><strong>{label}</strong></span>
-            <a href={"https://solscan.io/tx/" + signature} target="_blank" rel="noreferrer" className="os-t-mono-small">
-              {signature.slice(0,8)}…{signature.slice(-6)} ↗
-            </a>
-          </div>)}
-      </section>)}
+    <p>CoinGecko supplies prices and pool liquidity for the draft. Squads enforces the agent’s permissions on chain.</p>
+    <div className="ap-grid">
+      <Run title="Can the agent vote or execute?" denied rows={receipts.slice(4)}>
+        We tried to vote and execute with the agent’s key. Squads rejected both attempts with error 6004 (Unauthorized).
+      </Run>
+      <Run title="How a proposal passed" rows={receipts.slice(0,4)}>
+        In a separate run, our test script used the agent’s key to propose a Jupiter hedge. Two members approved it. One executed after the time lock.
+      </Run>
+    </div>
+    <small>Solana mainnet · 4 December 2026 · Open any transaction on Solscan to inspect the signatures.</small>
   </>;
+}
+
+function Run({title, denied, rows, children}: {
+  title: string;
+  denied?: boolean;
+  rows: readonly (typeof receipts)[number][];
+  children: string;
+}) {
+  return <section className="os-card ag-card">
+    <span className={"ag-badge " + (denied ? "ap-breach" : "ag-ok")}>{denied ? "Denied" : "Executed"}</span>
+    <h2 className="os-t-heading">{title}</h2>
+    <p>{children}</p>
+    {rows.map(([label, signature, at]) =>
+      <a className="ag-line ap-receipt" key={signature} href={"https://solscan.io/tx/" + signature}
+        target="_blank" rel="noreferrer" aria-label={label + " on Solscan, opens in a new tab"}>
+        <span><small>{new Date(at * 1000).toISOString().slice(11,19)} UTC</small><strong>{label}</strong></span>
+        <span className="os-t-mono-small">{signature.slice(0,5)}…{signature.slice(-4)} ↗</span>
+      </a>)}
+  </section>;
 }
