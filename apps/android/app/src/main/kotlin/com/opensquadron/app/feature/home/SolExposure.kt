@@ -1,10 +1,13 @@
 package com.opensquadron.app.feature.home
 
-import com.opensquadron.app.feature.squadrons.Note
-import com.opensquadron.app.feature.squadrons.Panel
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -12,6 +15,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import com.opensquadron.app.feature.squadrons.Note
+import com.opensquadron.app.feature.squadrons.Panel
+import com.opensquadron.app.shell.theme.OsSpacing
 import com.opensquadron.app.ui.kit.CoinGeckoCredit
 import com.opensquadron.app.ui.kit.Fmt
 import com.opensquadron.app.ui.kit.Rounding
@@ -24,19 +34,34 @@ internal fun SolExposure(amount: String, spot: ReadingExact, now: Long) {
     val price = spot.value.value.toBigDecimalOrNull() ?: return
     if (quantity.signum() <= 0 || price.signum() <= 0) return
     var drop by remember { mutableStateOf(20) }
-    val loss = quantity.multiply(price).multiply(BigDecimal(drop)).movePointLeft(2)
+    val current = quantity.multiply(price)
+    val loss = current.multiply(BigDecimal(drop)).movePointLeft(2)
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.extraLarge
     Panel {
-        Text("What if SOL falls?", style = MaterialTheme.typography.titleMedium)
+        Text("What if SOL falls?", style = MaterialTheme.typography.titleLarge)
         Note("$amount SOL at ${Fmt.usd(spot.value.value, Rounding.HalfEven)} · ${Fmt.clock(spot.sourceAt ?: spot.observedAt, now)}")
-        Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceEvenly,
-            modifier = androidx.compose.ui.Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().selectableGroup().background(colors.surfaceVariant, shape).padding(OsSpacing.xs)) {
             for (percent in listOf(10, 20, 30)) {
-                FilterChip(selected = drop == percent, onClick = { drop = percent }, label = { Text("−$percent%") })
+                val active = percent == drop
+                Row(
+                    Modifier.weight(1f).heightIn(min = OsSpacing.touchTarget).clip(shape)
+                        .background(if (active) colors.primary else colors.surfaceVariant)
+                        .selectable(active, role = Role.RadioButton, onClick = { drop = percent }),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("−$percent%", color = if (active) colors.onPrimary else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleMedium)
+                }
             }
         }
         val value = if (loss < BigDecimal("0.01")) "Less than $0.01" else Fmt.usd(loss.toPlainString(), Rounding.HalfEven)
-        Text("$value less in vault value", style = MaterialTheme.typography.titleMedium)
-        Note("Native SOL only · Excludes wrapped SOL and hedges")
+        Text("$value less", style = MaterialTheme.typography.headlineMedium)
+        val before = Fmt.usd(current.toPlainString(), Rounding.HalfEven)
+        val after = Fmt.usd(current.subtract(loss).toPlainString(), Rounding.HalfEven)
+        Text("Native SOL value   $before → $after", style = MaterialTheme.typography.titleMedium)
+        Note("Excludes wrapped SOL and hedges")
         CoinGeckoCredit()
     }
 }
