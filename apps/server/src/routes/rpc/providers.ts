@@ -52,7 +52,35 @@ const UNHEALTHY_CODES = new Set([-32005, -32014, -32015]);
 
 export const isUnhealthy = (r: JsonRpcResponse): boolean => !!r.error && UNHEALTHY_CODES.has(r.error.code);
 
-const MAX_RESPONSE_CHARS = 16_000_000;
+const MAX_RESPONSE_BYTES = 16_000_000;
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+  const declared = Number(response.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) throw new Error("too large");
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) throw new Error("too large");
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error("too large");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return Buffer.concat(chunks, total).toString("utf8");
+}
 
 /** One upstream POST. Throws ProviderFailure for anything that should move to the next provider. */
 export async function callProvider(
@@ -64,13 +92,17 @@ export async function callProvider(
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify(payload),
+      redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch { throw new ProviderFailure(`${provider.name} unreachable`); }
   if (response.status === 429) throw new ProviderFailure(`${provider.name} answered 429`, busyMs(response.headers.get("retry-after")));
   if (!response.ok) throw new ProviderFailure(`${provider.name} answered ${response.status}`);
   let text: string;
-  try { text = await response.text(); } catch { throw new ProviderFailure(`${provider.name} read failed`); }
-  if (text.length > MAX_RESPONSE_CHARS) throw new ProviderFailure(`${provider.name} response too large`);
+  try { text = await readBoundedText(response, MAX_RESPONSE_BYTES); }
+  catch (err) {
+    throw new ProviderFailure(err instanceof Error && err.message === "too large"
+      ? `${provider.name} response too large` : `${provider.name} read failed`);
+  }
   try { return JSON.parse(text); } catch { throw new ProviderFailure(`${provider.name} sent invalid JSON`); }
 }

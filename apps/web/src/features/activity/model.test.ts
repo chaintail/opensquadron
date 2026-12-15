@@ -4,7 +4,7 @@ import type { ProposalView } from "@opensquadron/contracts";
 import { createFixtureData } from "../../data/fixture/index.ts";
 import {
   activityRows, applyFilters, contactsOf, labelsKey, LabelConflict, legacyLabels, LEGACY_LABELS_KEY, movedBy, priceAt, PRICE_WINDOW_MS, readLabels, reclaimable, reclaimState,
-  writeLabel,
+  resolveVault, writeLabel,
 } from "./model.ts";
 import type { PriceBook, RowInputs } from "./model.ts";
 
@@ -130,4 +130,14 @@ test("payments use the full verified amount and retain every address for search"
   assert.equal(bad.amount, null);
   assert.equal(bad.priceAt, null);
   assert.equal(bad.payments?.length, 2);
+});
+
+test("resolveVault rejects empty, padded, or malformed query values instead of matching vault 0", () => {
+  assert.equal(resolveVault(null, data.snapshot), "all");
+  assert.equal(resolveVault("all", data.snapshot), "all");
+  assert.equal(resolveVault("", data.snapshot), "all");
+  assert.equal(resolveVault("   ", data.snapshot), "all");
+  assert.equal(resolveVault("00", data.snapshot), "all");
+  assert.equal(resolveVault("-0", data.snapshot), "all");
+  assert.equal(resolveVault("0", data.snapshot), 0);
 });

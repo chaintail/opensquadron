@@ -8,6 +8,7 @@ import { useWallet } from "@solana/wallet-adapter-react";
 import type { CreateSquadronArgs } from "@opensquadron/contracts";
 import { Button, Sheet, shortKey } from "@opensquadron/ui-web";
 import { useReviewSigner } from "../../app/reviewSigner.ts";
+import { bindTransactionGuard } from "../../app/transactionGuard.ts";
 import { loadSettings, useSettings } from "../../app/SettingsProvider.tsx";
 import { sameConnection, SigningNetworkError, verifySigningNetwork } from "../../app/cluster.ts";
 import { BEHIND_RECHECK_DELAYS_MS, isEndpointBehindError } from "../../data/live/index.ts";
@@ -181,7 +182,8 @@ export function SignSheet(props: {
       setPhase({ at: "wallet" });
       let response;
       try {
-        response = await review.signTransaction(toTransaction(value.prepared));
+        const tx = bindTransactionGuard(toTransaction(value.prepared), () => current(mine) && loadReceipt(owner) === null);
+        response = await review.signTransaction(tx);
       } catch (error) {
         if (current(mine)) setPhase({ at: "failed", message: error instanceof SigningNetworkError ? error.message : WORDS.walletRefused(walletName) });
         return;

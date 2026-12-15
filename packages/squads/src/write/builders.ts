@@ -30,7 +30,7 @@ export class WriteBuilders {
     this.options = options;
   }
 
-  private feeOptions(): Pick<WriteBuilderOptions, 'priorityFee' | 'maxPriorityFeeLamports'> {
+  protected feeOptions(): Pick<WriteBuilderOptions, 'priorityFee' | 'maxPriorityFeeLamports'> {
     return {
       ...(this.options?.priorityFee !== undefined ? { priorityFee: this.options.priorityFee } : {}),
       ...(this.options?.maxPriorityFeeLamports !== undefined ? { maxPriorityFeeLamports: this.options.maxPriorityFeeLamports } : {}),

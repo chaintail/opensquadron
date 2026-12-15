@@ -1,12 +1,12 @@
 import { PublicKey } from '@solana/web3.js';
 import * as squads from '@sqds/multisig';
 import { CreateConfigProposalArgsSchema, ExecuteArgsSchema, VoteArgsSchema } from '@opensquadron/contracts';
-import type { CreateConfigProposalArgs, ExecuteArgs, PreparedTx, Rpc, VoteArgs } from '@opensquadron/contracts';
+import type { CreateConfigProposalArgs, ExecuteArgs, PreparedTx, Rpc, VoteArgs, WriteBuilderOptions } from '@opensquadron/contracts';
 import { decodeMultisig, decodeSquadsAccount, requireAddress, spendingLimitView } from '../read/accounts.ts';
 import { WriteBuilders } from '../write/builders.ts';
-import { SimulationFailure, prepare } from '../write/wire.ts';
+import { SimulationFailure, chainTime, prepare } from '../write/wire.ts';
 import { Buffer } from '../write/bytes.ts';
-import { assertTransactionHash, reviewedTransactionHash } from '../write/safety.ts';
+import { TimeLockNotReleased, assertTransactionHash, reviewedTransactionHash } from '../write/safety.ts';
 import { orphaned, sdkAction, spendingAccounts } from './actions.ts';
 import { limits, read } from './state.ts';
 
@@ -14,8 +14,8 @@ const MAX_INDEX = (1n << 64n) - 1n;
 
 export class ConfigBuilders extends WriteBuilders {
   readonly spendingLimitReaders?: readonly [Rpc, Rpc];
-  constructor(rpc: Rpc, spendingLimitReaders?: readonly [Rpc, Rpc]) {
-    super(rpc);
+  constructor(rpc: Rpc, spendingLimitReaders?: readonly [Rpc, Rpc], options?: WriteBuilderOptions) {
+    super(rpc, undefined, options);
     this.spendingLimitReaders = spendingLimitReaders;
   }
 
@@ -49,7 +49,7 @@ export class ConfigBuilders extends WriteBuilders {
       }
       try {
         const tx = await prepare(this.rpc, { purpose: 'proposal.create', multisig: a.multisig,
-          transactionIndex: index.toString(), feePayer: a.creator, squadsInstructions: names, preludePrograms: [] }, instructions, []);
+          transactionIndex: index.toString(), feePayer: a.creator, squadsInstructions: names, preludePrograms: [] }, instructions, [], this.feeOptions());
         if ((await this.configState(a.multisig)).state.transactionIndex.toString() !== current.toString()) continue;
         return tx;
       } catch (error) {
@@ -73,7 +73,7 @@ export class ConfigBuilders extends WriteBuilders {
     return 'config';
   }
 
-  private async configExecution(a: ExecuteArgs, expectedHash?: string) {
+  private async configExecution(a: ExecuteArgs, expectedHash?: string, approving = false) {
     if (a.prelude) throw new Error('Config execution does not accept an outer prelude');
     const multisigPda = new PublicKey(a.multisig), index = BigInt(a.index), member = new PublicKey(a.member);
     const [transactionPda] = squads.getTransactionPda({ multisigPda, index });
@@ -90,6 +90,18 @@ export class ConfigBuilders extends WriteBuilders {
       throw new Error('Proposal identity mismatch');
     }
     if (index <= BigInt(state.staleTransactionIndex.toString())) throw new Error('Stale config proposal cannot execute');
+    if (approving && state.timeLock !== 0) throw new Error('Approve-and-execute requires time lock 0');
+    const status = proposal.status;
+    const approved = new Set(proposal.approved.map(k => k.toBase58()));
+    if (approving && state.timeLock === 0 && status.__kind === 'Active') approved.add(a.member);
+    if ((status.__kind !== 'Approved' && !(approving && state.timeLock === 0 && status.__kind === 'Active'))
+      || approved.size < state.threshold) {
+      throw new Error('Execute requires an Approved proposal and its approval threshold');
+    }
+    if (status.__kind === 'Approved' && state.timeLock > 0) {
+      const release = BigInt(status.timestamp.toString()) + BigInt(state.timeLock);
+      if (await chainTime(this.rpc) < release) throw new TimeLockNotReleased(release);
+    }
     if (transaction.actions.some(action => action.__kind === 'RemoveMember')) {
       const surviving = orphaned(multisigPda, transaction.actions,
         await limits(this.rpc, this.spendingLimitReaders, a.multisig, info.slot));
@@ -109,7 +121,7 @@ export class ConfigBuilders extends WriteBuilders {
     if (await this.transactionKind(a.multisig, a.index) === 'vault') return super.execute(a);
     const { ix } = await this.configExecution(a);
     return prepare(this.rpc, { purpose: 'proposal.execute', multisig: a.multisig, transactionIndex: a.index,
-      feePayer: a.member, squadsInstructions: ['config_transaction_execute'], preludePrograms: [] }, [ix], []);
+      feePayer: a.member, squadsInstructions: ['config_transaction_execute'], preludePrograms: [] }, [ix], [], this.feeOptions());
   }
 
   // The write builder's vote binds VaultTransaction accounts only, so plain votes on a
@@ -132,7 +144,7 @@ export class ConfigBuilders extends WriteBuilders {
       cancel: squads.instructions.proposalCancelV2 }[a.vote];
     return prepare(this.rpc, { purpose: 'proposal.vote', multisig: a.multisig, transactionIndex: a.index, feePayer: a.member,
       squadsInstructions: [a.vote === 'cancel' ? 'proposal_cancel_v2' : `proposal_${a.vote}`], preludePrograms: [] },
-    [vote({ multisigPda, transactionIndex, member: new PublicKey(a.member) })], []);
+    [vote({ multisigPda, transactionIndex, member: new PublicKey(a.member) })], [], this.feeOptions());
   }
 
   override async vote(input: VoteArgs): Promise<PreparedTx> {
@@ -141,11 +153,11 @@ export class ConfigBuilders extends WriteBuilders {
     if (await this.transactionKind(a.multisig, a.index) === 'vault') return super.vote({ ...a, ...{ expectedTransactionHash: expectedHash } });
     if (!a.andExecute) return this.configVote(a, expectedHash);
     if (a.vote !== 'approve') throw new Error('Approve-and-execute requires an approve vote and time lock 0');
-    const { state, ix } = await this.configExecution(a, expectedHash);
+    const { state, ix } = await this.configExecution(a, expectedHash, true);
     if (state.timeLock !== 0) throw new Error('Approve-and-execute requires time lock 0');
     const approve = squads.instructions.proposalApprove({ multisigPda: new PublicKey(a.multisig),
       transactionIndex: BigInt(a.index), member: new PublicKey(a.member) });
     return prepare(this.rpc, { purpose: 'proposal.vote', multisig: a.multisig, transactionIndex: a.index,
-      feePayer: a.member, squadsInstructions: ['proposal_approve', 'config_transaction_execute'], preludePrograms: [] }, [approve, ix], []);
+      feePayer: a.member, squadsInstructions: ['proposal_approve', 'config_transaction_execute'], preludePrograms: [] }, [approve, ix], [], this.feeOptions());
   }
 }

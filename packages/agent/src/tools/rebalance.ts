@@ -29,6 +29,13 @@ export interface SaleContext {
   maxAgeMs: number;
 }
 
+// The read-only simulator can size a concentration sale without fabricating a signed policy.
+type SizingBalance = Pick<ValuedBalance, "vaultIndex" | "asset" | "amount" | "valueUsd" | "price">;
+type ConcentrationContext = Omit<SaleContext, "policy" | "assessment"> & {
+  policy: Pick<Policy, "maxSingleAssetPct" | "maxPoolImpactBps">;
+  assessment: Pick<Assessment, "valueByAsset" | "navUsd"> & { balances: SizingBalance[] };
+};
+
 export type SaleResult = { ok: true; sale: SaleSize } | { ok: false; reason: string };
 
 const CENT = "0.01";
@@ -74,7 +81,7 @@ export function proceedsSaleUsd(neededUsd: Exact, reserveUsd: Exact): Exact | nu
 }
 
 /** The vault holding of `asset` with the largest value, and its fresh pools. */
-function holdingOf(ctx: SaleContext, asset: string): { row: ValuedBalance; pools: PoolLiquidity[]; reserve: Exact } | { reason: string } {
+function holdingOf(ctx: ConcentrationContext, asset: string): { row: SizingBalance; pools: PoolLiquidity[]; reserve: Exact } | { reason: string } {
   const rows = ctx.assessment.balances
     .filter((b) => assetKey(b.asset.mint) === asset)
     .sort((a, b) => compare(b.valueUsd!, a.valueUsd!) || a.vaultIndex - b.vaultIndex);
@@ -92,7 +99,7 @@ function holdingOf(ctx: SaleContext, asset: string): { row: ValuedBalance; pools
  * `effect` gives the rule's figures after the tranche from its USD value at mark and its proceeds.
  */
 function tranche(
-  ctx: SaleContext, rule: string, asset: string, row: ValuedBalance, pools: PoolLiquidity[], wantedUsd: Exact,
+  ctx: ConcentrationContext, rule: string, asset: string, row: SizingBalance, pools: PoolLiquidity[], wantedUsd: Exact,
   effect: (trancheUsd: Exact, proceedsUsd: Exact) => Record<string, Exact>,
 ): SaleResult {
   const mint = poolMint(row.asset.mint);
@@ -135,7 +142,7 @@ function tranche(
 }
 
 /** A sale that brings `asset` back under the single-asset cap. */
-export function sizeConcentrationSale(ctx: SaleContext, asset: string): SaleResult {
+export function sizeConcentrationSale(ctx: ConcentrationContext, asset: string): SaleResult {
   const { assessment, policy } = ctx;
   const held = holdingOf(ctx, asset);
   if ("reason" in held) return { ok: false, reason: held.reason };

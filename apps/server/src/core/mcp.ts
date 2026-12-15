@@ -5,7 +5,7 @@ import type { Address } from "@opensquadron/contracts";
 import type { AgentView } from "@opensquadron/contracts/agentic";
 import { createCmcTokenClient } from "@opensquadron/intel";
 import type { CoinGeckoTokenSource } from "@opensquadron/intel";
-import { createCallLog, createCoinGecko, createCoinMarketCap, createCompositeMarket, createKeylessMarket, jsonRpcAccountReader } from "@opensquadron/market";
+import { createCallLog, createCoinGecko, createCoinMarketCap, createCompositeMarket, createKeylessMarket } from "@opensquadron/market";
 import type { CoinGeckoAdapter, MarketSource } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
 import { createDiscoveryCache, discoverSquadrons } from "@opensquadron/squads";
@@ -20,6 +20,7 @@ import { readCoinGeckoEnv, resolveServerCoinGeckoPlan } from "../routes/market/i
 import { createChainReadSource } from "../routes/read/index.ts";
 import type { ReadSource } from "../routes/read/index.ts";
 import type { CoreServices } from "./app.ts";
+import { createSafeAccountReader, parseVaultIndexes, resolveSecondaryRpcUrl } from "./config.ts";
 import { createHostedTools } from "./mcpServices.ts";
 import type { MemberReader } from "./membership.ts";
 
@@ -82,17 +83,15 @@ function buildDefaultServices(
   now: () => number,
 ): McpServices {
   const env = options.env ?? process.env;
-  const secondary = env.READ_RPC_SECONDARY?.trim() || (new URL(core.config.rpcUrl).hostname === "api.mainnet-beta.solana.com"
-    ? "https://solana-rpc.publicnode.com" : "https://api.mainnet-beta.solana.com");
+  const secondary = resolveSecondaryRpcUrl(core.config.rpcUrl, env);
   const rpc = new SolanaRpc([core.config.rpcUrl, secondary], {
     fetch: fetcher, timeoutMs: core.config.rpcTimeoutMs, retries: 0, batchSize: 1,
   });
-  const vaultIndexes = env.READ_VAULT_INDEXES?.split(",").map(value => Number(value.trim())) ?? [];
-  if (vaultIndexes.some(index => !Number.isInteger(index) || index < 0 || index > 255)) throw new Error("Invalid READ_VAULT_INDEXES");
+  const vaultIndexes = parseVaultIndexes(env.READ_VAULT_INDEXES);
   const log = createCallLog();
   const timeoutMs = core.config.rpcTimeoutMs;
   const keyless = createKeylessMarket({
-    accounts: jsonRpcAccountReader(core.config.rpcUrl, (url, init) => fetcher(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })),
+    accounts: createSafeAccountReader(core.config.rpcUrl, timeoutMs, fetcher),
     jupiter: { fetch: fetcher, now, timeoutMs }, pyth: { now },
   });
   const readSource = options.readSource ?? createChainReadSource(rpc, { market: keyless, vaultIndexes, now });
@@ -113,11 +112,10 @@ function buildDefaultServices(
       providers.push(adapter);
       cgTokenSource = adapter;
     } else {
-      const planPromise = resolveServerCoinGeckoPlan(core, cgConfig, { fetch: cgFetch });
       let resolved: CoinGeckoAdapter | undefined;
       const adapter = async (): Promise<CoinGeckoAdapter> => {
         if (!resolved) {
-          const plan = await planPromise;
+          const plan = await resolveServerCoinGeckoPlan(core, cgConfig, { fetch: cgFetch });
           resolved = createCoinGecko({ plan, apiKey: cgConfig.apiKey, fetch: cgFetch });
         }
         return resolved;

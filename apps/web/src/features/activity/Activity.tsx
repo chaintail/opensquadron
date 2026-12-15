@@ -660,11 +660,11 @@ function SheetFlow({ port, stackError, retryStack, multisig, proposal, pending, 
   nameOf: (key: Address) => string; explorer: (kind: "tx" | "address", value: string) => string; onClose: () => void; onSettled: (index: string) => void;
 }) {
   const { identity } = useIdentity();
-  const { settings } = useSettings();
+  const { connection } = useSettings();
   const signer = identity.mode === "wallet" ? { key: identity.key, wallet: identity.walletName } : null;
   const { phase, confirm, retry } = useReclaim({
     port: open ? port : null,
-    settings,
+    settings: connection,
     multisig,
     index: proposal.index,
     signer: signer?.key ?? null,

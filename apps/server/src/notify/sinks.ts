@@ -45,7 +45,7 @@ export function createSinkFactory(options: SenderOptions): SinkFactory {
         if (!config || !paired || !origin || new URL(origin).origin !== origin || !origin.startsWith("https://")
           || device.binding?.scope !== paired.scope || !/^[1-9][0-9]{0,15}$/.test(device.target)
           || payload.multisig !== device.multisig || !device.events.includes(payload.type)) return undefined;
-        const link = origin + "/s/" + payload.multisig + (payload.index === undefined ? "" : "/p/" + payload.index);
+        const link = origin + "/s/" + payload.multisig + (payload.index === undefined ? "" : "/proposals/" + payload.index);
         return { channel: "telegram", async send(notification) {
           if (notification.link !== link || notification.type !== payload.type) return { delivered: false, action: "drop" };
           const started = (options.now ?? Date.now)();

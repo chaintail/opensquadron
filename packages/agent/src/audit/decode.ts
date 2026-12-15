@@ -220,20 +220,41 @@ export async function decodeAuditProposalInWindow(
   const actions: DecodedAction[] = [];
   const flags: RiskFlag[] = [];
   const venues = options.venues ?? [];
+  const coreAuthoritative = new Set<string>([
+    "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+    "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+    "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL",
+    "11111111111111111111111111111111",
+    "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+  ]);
+  const vaultAddress = view.vaultIndex !== undefined
+    ? snapshot.vaults.find(v => v.index === view.vaultIndex)?.address
+    : undefined;
+  const decodeContext = {
+    ...resolved.context,
+    ...(vaultAddress ? { vault: vaultAddress } : {}),
+    squadronKeys: new Set<string>([
+      snapshot.multisig,
+      ...(vaultAddress ? [vaultAddress] : []),
+      ...snapshot.vaults.map(v => v.address),
+    ]),
+  };
   for (const ix of instructions) {
-    let venueAction: DecodedAction | null = null;
-    for (const venue of venues) {
-      const decoded = venue.decode(ix);
-      if (decoded !== null) {
-        venueAction = decoded;
-        break;
+    if (!coreAuthoritative.has(ix.programId)) {
+      let venueAction: DecodedAction | null = null;
+      for (const venue of venues) {
+        const decoded = venue.decode(ix);
+        if (decoded !== null) {
+          venueAction = decoded;
+          break;
+        }
+      }
+      if (venueAction) {
+        actions.push(venueAction);
+        continue;
       }
     }
-    if (venueAction) {
-      actions.push(venueAction);
-      continue;
-    }
-    const core = decodeInstructions([ix], resolved.context);
+    const core = decodeInstructions([ix], decodeContext);
     actions.push(...core.actions);
     flags.push(...core.flags);
   }

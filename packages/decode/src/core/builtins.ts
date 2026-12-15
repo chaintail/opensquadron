@@ -34,7 +34,7 @@ function amount(call: DecodedCall): string {
 }
 const result = (action: DecodedAction, flags: RiskFlag[] = []): DecodeResult => ({ actions: [action], flags });
 
-const system: InstructionDecoder = ix => {
+const system: InstructionDecoder = (ix, context) => {
   const call = decodeSystemInstruction(ix);
   if (!call) return null;
   const account = key(ix, 0);
@@ -49,8 +49,18 @@ const system: InstructionDecoder = ix => {
       return result({ kind: "system.takeover", op: assign ? "assign" : "allocate", account, ...(to ? { to } : {}) },
         call.accountTakeover ? [riskFlag("VAULT_TAKEOVER", { account, op: call.name, ...(to ? { to } : {}) })] : []);
     }
-    case "Create Account": case "Create Account With Seed":
-      return result({ kind: "account.create", detail: `Create account ${key(ix, 1)}, ${amount(call)} SOL rent, owner ${field(call, "Owner program")}` });
+    case "Create Account": case "Create Account With Seed": {
+      const created = key(ix, 1);
+      const ownerProgram = String(field(call, "Owner program"));
+      const targetsProtected = created === context.vault || context.squadronKeys?.has(created) === true;
+      if (targetsProtected && ownerProgram !== SYSTEM_PROGRAM_ID) {
+        return result(
+          { kind: "system.takeover", op: "assign", account: created, to: ownerProgram },
+          [riskFlag("VAULT_TAKEOVER", { account: created, op: call.name, to: ownerProgram })],
+        );
+      }
+      return result({ kind: "account.create", detail: `Create account ${created}, ${amount(call)} SOL rent, owner ${ownerProgram}` });
+    }
     default:
       // Contracts have no nonce action. Keep its bytes visible and flag nonce use.
       if (call.name.includes("Nonce")) {
@@ -109,12 +119,16 @@ const token: InstructionDecoder = (ix, context) => {
   const bytes = decodeBase64(ix.dataB64);
   const r = new ByteReader(bytes);
   const tag = r.u8();
+  const isToken2022 = ix.programId === TOKEN_2022_PROGRAM_ID.toBase58();
   const shape = (length: number, accounts: number): void => {
     if (bytes.length !== length || ix.keys.length < accounts) throw new Error("Invalid token instruction shape");
   };
   switch (tag) {
     case 3: {
       shape(9, 3);
+      // On Token-2022, non-signer or writable extra keys carry transfer-hook CPI targets while the vault authority is signer.
+      // Classic Token-2022 multisig transfers only append non-writable signers.
+      if (isToken2022 && ix.keys.slice(3).some(k => !k.isSigner || k.isWritable)) return null;
       const raw = r.u64();
       const asset = context.tokenAccounts?.get(key(ix, 0));
       if (!asset || asset.mint === "SOL") return null;
@@ -124,6 +138,9 @@ const token: InstructionDecoder = (ix, context) => {
     }
     case 12: {
       shape(10, 4);
+      // On Token-2022, non-signer or writable extra keys carry transfer-hook CPI targets while the vault authority is signer.
+      // Classic Token-2022 multisig transfers only append non-writable signers.
+      if (isToken2022 && ix.keys.slice(4).some(k => !k.isSigner || k.isWritable)) return null;
       const raw = r.u64();
       const asset = checkedAsset(key(ix, 1), r.u8(), context);
       for (const index of [0, 2]) {
@@ -148,7 +165,9 @@ const token: InstructionDecoder = (ix, context) => {
         phoenixKeyMatches(ix, 0, false, true) &&
         (!checked || (decimals === 6 && phoenixKeyMatches(ix, 1, false, false, PHOENIX_CANONICAL_MINT))) &&
         phoenixKeyMatches(ix, checked ? 2 : 1, false, false, PHOENIX_EMBER_STATE) &&
-        phoenixKeyMatches(ix, ownerIndex, true, false) &&
+        // Compiled Squads messages promote vault signer to writable and are validated at sequence level (e.g. marginChecks);
+        // keep single-instruction Ember Approve matching strict readonly signer only for non-compiled vectors.
+        (ix.keys[ownerIndex]?.isSigner === true && ix.keys[ownerIndex]?.isWritable === false) &&
         account === phoenixAta(key(ix, ownerIndex), PHOENIX_CANONICAL_MINT)
       ) {
         return result({
@@ -297,7 +316,10 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 function phoenixKeyMatches(ix: Ix, index: number, signer: boolean, writable: boolean, expected?: string): boolean {
   const meta = ix.keys[index];
-  return !!meta && meta.isSigner === signer && meta.isWritable === writable && (expected === undefined || meta.pubkey === expected);
+  if (!meta || meta.isSigner !== signer) return false;
+  // Compiled Squads VaultTransactions promote the vault payer (signer) to writable across every instruction.
+  const writableOk = signer ? (!writable || meta.isWritable) : meta.isWritable === writable;
+  return writableOk && (expected === undefined || meta.pubkey === expected);
 }
 
 function phoenixValidArenas(ix: Ix, start: number, end: number): boolean {

@@ -1,6 +1,16 @@
 package com.opensquadron.app.feature.home
 
+import com.opensquadron.app.ui.kit.CoinGeckoCredit
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,7 +46,6 @@ import com.opensquadron.app.feature.squadrons.readableLabel
 import com.opensquadron.app.shell.Feature
 import com.opensquadron.app.shell.ShellNavigator
 import com.opensquadron.app.shell.theme.OsSpacing
-import com.opensquadron.app.ui.kit.AllocationBar
 import com.opensquadron.app.ui.kit.Fmt
 import com.opensquadron.app.ui.kit.OsButton
 import com.opensquadron.app.ui.kit.Rounding
@@ -82,7 +91,8 @@ internal fun Home(
     val model = overview?.takeIf {
         selected == null && verified != null && verified.incompleteVaults.isEmpty() && it.reconciles(items, now)
     }
-    Panel {
+    val segments = model?.let { allocation(items, it, now) }.orEmpty()
+    BalancePanel {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Note(if (model == null) "SOL balance" else "Net asset value", Modifier.weight(1f))
             choose()
@@ -92,31 +102,35 @@ internal fun Home(
             verified != null -> Fmt.sumExact(items.filter { it.mint == "SOL" }.map { it.exact }) + " SOL"
             else -> "—"
         }
-        BasicText(
-            text = value,
-            modifier = Modifier.fillMaxWidth().testTag("s05-nav"),
-            style = MaterialTheme.typography.displayMedium.copy(
-                color = MaterialTheme.colorScheme.onSurface, fontFeatureSettings = "tnum",
-            ),
-            autoSize = TextAutoSize.StepBased(
-                minFontSize = MaterialTheme.typography.titleSmall.fontSize,
-                maxFontSize = MaterialTheme.typography.displayMedium.fontSize,
-            ),
-            maxLines = 1,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(OsSpacing.md)) {
+            BasicText(
+                text = value,
+                modifier = Modifier.weight(1f).testTag("s05-nav"),
+                style = MaterialTheme.typography.displayMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface, fontFeatureSettings = "tnum",
+                ),
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = MaterialTheme.typography.titleSmall.fontSize,
+                    maxFontSize = MaterialTheme.typography.displayMedium.fontSize,
+                ),
+                maxLines = 1,
+            )
+            if (segments.isNotEmpty()) AllocationRing(segments)
+        }
         if (model != null) {
             val changes = listOfNotNull(
                 model.dayChangePct?.let { Fmt.percent(it.value, 1, Rounding.HalfEven, SignStyle.Always) },
                 model.dayChangeUsd?.let { Fmt.usd(it.value, Rounding.HalfEven, SignStyle.Always) },
             )
             if (changes.isNotEmpty()) Text("${changes.joinToString(" · ")} today", Modifier.testTag("s05-day-change"))
-            val segments = allocation(items, model, now)
-            if (segments.isNotEmpty()) {
-                AllocationBar(segments, "In vaults by asset", Modifier.testTag("s05-alloc"))
-            }
+            if (segments.isNotEmpty()) AllocationKey(segments)
             Note("Estimate from $server · ${Fmt.clock(model.observedAt, now)}")
+            if (model.balances.any { it.price?.source == opensquadron.chaincore.model.Source.V_coingecko }) {
+                CoinGeckoCredit()
+            }
         } else if (!loading && verified != null) {
             Note(when {
+                verified.incompleteVaults.isNotEmpty() -> "SOL only · Token balances are incomplete"
                 selected != null -> "SOL only · View all tokens in Assets"
                 server == null -> "SOL only · Prices unavailable"
                 reads.overview == null -> "Checking portfolio prices…"
@@ -131,11 +145,26 @@ internal fun Home(
             member in identity.members -> "Member"
             else -> "Watching"
         }
-        Note(listOfNotNull(role, member?.let { Fmt.shortKey(it.value) }, identity.thresholdText).joinToString(" · "),
-            Modifier.testTag("s05-metric-threshold"))
+        Text(
+            listOfNotNull(role, member?.let { Fmt.shortKey(it.value) }, identity.thresholdText).joinToString(" · "),
+            Modifier.testTag("s05-metric-threshold").background(
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), MaterialTheme.shapes.medium,
+            ).padding(horizontal = OsSpacing.md, vertical = OsSpacing.sm),
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 
     Queue(reads, identity, member, selected, nav, features)
+
+    val spot = reads.solPrice
+    if (verified != null && verified.incompleteVaults.isEmpty() && spot != null &&
+        spot.source == opensquadron.chaincore.model.Source.V_coingecko && !spot.isOld(now)
+    ) {
+        val sol = items.filter { it.mint == "SOL" }
+        if (sol.isNotEmpty() && sol.all { it.canonicalUnit && it.decimals == 9 }) {
+            SolExposure(Fmt.sumExact(sol.map { it.exact }), spot, now)
+        }
+    }
     NavRow("View assets", "Balances and receive addresses", "s05-assets") { nav.open(AssetsFeature.route) }
     if (server != null) {
         when (val state = reads.health) {
@@ -190,6 +219,13 @@ private fun Queue(
     val list = features.singleOrNull { it.route == "proposals" }
     var expanded by remember(selected) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().testTag("s05-needs"), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
+        if (list != null && rows.isEmpty() && reads.queue != null && reads.queueComplete) {
+            Column(Modifier.testTag("s05-empty")) {
+                NavRow("All proposals", if (selected == null) "No pending proposals found." else "No pending proposals for this vault.",
+                    "s05-all-proposals") { nav.open(list.route) }
+            }
+            return@Column
+        }
         Heading(if (needs.isEmpty()) "Pending proposals" else "Needs you")
         when {
             reads.proposals == null -> Note("Checking proposals…")
@@ -275,6 +311,57 @@ private fun ProposalSummary(proposal: ProposalView, priority: Attention, route: 
             Note("Created by ${Fmt.shortKey(proposal.creator.value)}")
             proposal.memo?.let { Note("Memo · ${readableLabel(it, 120)}") }
             proposal.flags.forEach { flag -> Note(flag.code.name.removePrefix("V_").replace('_', ' ')) }
+        }
+    }
+}
+
+@Composable
+private fun BalancePanel(content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val ink = colors.onPrimary
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge, color = colors.primary, contentColor = ink) {
+        MaterialTheme(colorScheme = colors.copy(primary = ink, onSurface = ink, onSurfaceVariant = ink.copy(alpha = 0.84f))) {
+            Column(Modifier.padding(OsSpacing.lg), verticalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AllocationRing(segments: List<Segment>) {
+    val total = Fmt.sumExact(segments.map { it.value })
+    val ink = MaterialTheme.colorScheme.onSurface
+    Canvas(Modifier.size(OsSpacing.touchTarget + OsSpacing.xl).testTag("s05-alloc")) {
+        val stroke = OsSpacing.sm.toPx()
+        val diameter = size.minDimension - stroke
+        var start = -90f
+        segments.forEachIndexed { i, segment ->
+            val arc = 360f * Fmt.ratioBetween(Fmt.shareOf(segment.value, total), "0", "100")
+            val gap = if (segments.size > 1) minOf(4f, arc / 4) else 0f
+            drawArc(ink.copy(alpha = 1f - i * 0.22f), start + gap / 2, arc - gap, false,
+                topLeft = androidx.compose.ui.geometry.Offset(stroke / 2, stroke / 2),
+                size = androidx.compose.ui.geometry.Size(diameter, diameter), style = Stroke(stroke))
+            start += arc
+        }
+    }
+}
+
+@Composable
+private fun AllocationKey(segments: List<Segment>) {
+    segments.chunked(2).forEachIndexed { row, pair ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OsSpacing.lg)) {
+            for ((column, segment) in pair.withIndex()) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(OsSpacing.sm)) {
+                    val ink = MaterialTheme.colorScheme.onSurface.copy(alpha = 1f - (row * 2 + column) * 0.22f)
+                    Box(Modifier.size(OsSpacing.sm).background(ink, CircleShape))
+                    Text(segment.label, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(segment.share.orEmpty(), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+            if (pair.size == 1 && segments.size > 1) Box(Modifier.weight(1f))
         }
     }
 }

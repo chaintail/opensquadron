@@ -30,12 +30,12 @@ function unscaled(n: bigint, places: number): Exact {
   return normalize(`${negative ? "-" : ""}${whole}${places > 0 ? `.${fraction}` : ""}`);
 }
 
-/** Integer square root, rounded down. */
+/** Integer square root, rounded down. Uses pure BigInt bit-length initialization (no JS Number floats). */
 function isqrt(n: bigint): bigint {
   if (n < 0n) throw new RangeError("Square root of a negative number");
   if (n < 2n) return n;
-  let x = BigInt(Math.floor(Math.sqrt(Number(n))));
-  // Newton steps from a close start; the loop settles on floor(sqrt(n)).
+  let x = 1n << BigInt(Math.ceil(n.toString(2).length / 2));
+  // Newton steps from above; the loop settles on floor(sqrt(n)).
   for (;;) {
     const y = (x + n / x) >> 1n;
     if (y >= x) break;

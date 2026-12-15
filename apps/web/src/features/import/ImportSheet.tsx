@@ -156,14 +156,17 @@ export function ImportSheet(props: {
       if (!request || !matches()) throw new ImportStop("changed", CHANGED);
       const transaction = bindTransactionGuard(toTransaction(value.prepared), () =>
         serial.current === mine && !!matches() && readSubmission(receiptKey).kind === "empty");
-      const signed = await request(transaction).catch(() => { throw new ImportStop("changed", STATES.walletClosed); });
+      const signed = await request(transaction).catch((err) => {
+        if (err instanceof SigningNetworkError) throw err;
+        throw new ImportStop("changed", STATES.walletClosed);
+      });
       if (mine !== serial.current) return;
       if (!matches()) throw new ImportStop("changed", CHANGED);
       const verified = verifiedReply(value, input.creator, signed);
       if (!verified) throw new ImportStop("changed", STATES.walletChanged);
       entry = verified;
     } catch (error) {
-      if (mine === serial.current) setPhase({ at: "stopped", message: error instanceof ImportStop ? error.message : STATES.walletChanged });
+      if (mine === serial.current) setPhase({ at: "stopped", message: error instanceof ImportStop || error instanceof SigningNetworkError ? error.message : STATES.walletChanged });
       return;
     }
 

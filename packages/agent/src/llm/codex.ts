@@ -102,6 +102,7 @@ async function run(config: CodexCliConfig, prompt: string): Promise<string> {
         } else resolve(text);
       };
       const timer = setTimeout(() => finish(new Error(`codex run timed out after ${timeoutMs} ms`)), timeoutMs);
+      timer.unref();
       child.on("error", (e) => finish(new Error(`codex could not start: ${(e as NodeJS.ErrnoException).code ?? "error"}`)));
       child.stdout.on("data", (d: Buffer) => {
         size += d.length;

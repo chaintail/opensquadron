@@ -14,14 +14,13 @@ function parse(value: Exact): Decimal {
 function format({ coefficient, scale }: Decimal): Exact {
   if (coefficient === 0n) return "0";
   const negative = coefficient < 0n;
-  const digits = (negative ? -coefficient : coefficient).toString().split("");
-  let fraction = "";
-  while (scale > 0n) {
-    fraction = (digits.pop() ?? "0") + fraction;
-    scale -= 1n;
-  }
-  fraction = fraction.replace(/0+$/, "");
-  return (negative ? "-" : "") + (digits.join("") || "0") + (fraction ? "." + fraction : "");
+  const raw = (negative ? -coefficient : coefficient).toString();
+  const places = Number(scale);
+  if (places === 0) return (negative ? "-" : "") + raw;
+  const padded = raw.padStart(places + 1, "0");
+  const whole = padded.slice(0, padded.length - places);
+  const fraction = padded.slice(padded.length - places).replace(/0+$/, "");
+  return (negative ? "-" : "") + whole + (fraction ? "." + fraction : "");
 }
 
 function aligned(a: Exact, b: Exact): [bigint, bigint, bigint] {

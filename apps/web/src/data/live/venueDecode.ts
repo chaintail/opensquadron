@@ -12,13 +12,23 @@ const WEB_DECODER_REGISTRY = createDecoderRegistry().register(
   decodeSwapInstruction,
 );
 
+/** Programs whose context-aware core decoders and risk flags must never be bypassed by context-free venue adapters. */
+const CORE_AUTHORITATIVE_PROGRAMS = new Set<string>([
+  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb",
+  "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB",
+]);
+
 /**
- * One instruction through the registered venues first, then the general registry. A venue that
- * claims its program but returns `unknown` (an operation it does not word) keeps the raw action
- * and gets the same UNKNOWN_PROGRAM warning the general registry raises, so S10 and S11 both
- * ask for the acknowledgement.
+ * One instruction through context-authoritative core decoders (Token/Token-2022/System/Percolator),
+ * then registered venues, then the general registry. This ensures vault/portfolio context and
+ * core risk flags (like TOKEN_DELEGATE_OR_CLOSE or closeRentRecipientNotVault) are never dropped
+ * by context-free venue adapters.
  */
 export function decodeWithVenues(ix: Ix, venues: readonly VenueDecoder[], context: DecodeContext): DecodeResult {
+  if (CORE_AUTHORITATIVE_PROGRAMS.has(ix.programId)) {
+    return decodeInstructions([ix], context, WEB_DECODER_REGISTRY);
+  }
   for (const decode of venues) {
     const action = decode(ix);
     if (!action) continue;

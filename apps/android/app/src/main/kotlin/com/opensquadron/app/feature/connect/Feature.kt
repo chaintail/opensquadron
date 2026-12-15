@@ -55,6 +55,8 @@ import com.opensquadron.app.ui.kit.KeyText
 import com.opensquadron.app.ui.kit.OsButton
 import com.opensquadron.app.ui.kit.TagTone
 import com.opensquadron.app.ui.kit.ToneTag
+import com.opensquadron.app.wallet.Authorization
+import com.opensquadron.app.wallet.KeyCheck
 import com.opensquadron.app.wallet.ConnectOutcome
 import com.opensquadron.app.wallet.MwaWalletTransport
 import com.opensquadron.app.wallet.PreferencesAuthorizationStore
@@ -157,6 +159,11 @@ object ConnectFeature : Feature {
                     KeyText(session.member.value, full = true)
                     if (!available && list != null && help != SeekerHelp.Unavailable) {
                         Note("Couldn’t confirm your wallet is available. Switch wallets to reconnect.")
+                    }
+                    if (connection != null && available && !confirm && lock != LockState.Locked) {
+                        androidx.compose.runtime.key(connection.account.address, connection.walletPackage) {
+                            VerifyKey(connection, bridge)
+                        }
                     }
                     if (confirm) {
                         Note("Disconnect on this phone and turn off local alerts? Saved squadrons stay on this device.")
@@ -262,4 +269,46 @@ internal fun connectProblem(outcome: ConnectOutcome): String = when (outcome) {
     ConnectOutcome.Busy -> "Another wallet request is in progress."
     is ConnectOutcome.Failed -> "Couldn’t connect. Unlock your wallet and try again."
     is ConnectOutcome.Connected -> error("A successful connection has no error")
+}
+
+@Composable
+private fun VerifyKey(connection: Authorization, bridge: WalletBridge) {
+    val scope = rememberCoroutineScope()
+    var check by remember { mutableStateOf<KeyCheck?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Boolean?>(null) }
+    val review = check
+    if (review == null) {
+        when (result) {
+            true -> Note("Signature verified on this phone. This wallet controls the key above.")
+            false -> Note("Key not verified. Try again with the same wallet and account.")
+            null -> Note("Check you can sign with this key before sharing it with your team.")
+        }
+        OsButton("Verify my key", {
+            check = KeyCheck.prepare(connection)
+            result = null
+        }, wide = true)
+    } else {
+        Note("Review this one-time message")
+        Text(review.message, style = MaterialTheme.typography.bodySmall)
+        OsButton(if (busy) "Waiting for wallet…" else "Sign message", {
+            if (!busy) {
+                busy = true
+                scope.launch {
+                    try {
+                        review.verifyOnPhone(bridge) { AppLock.Main.state.value != LockState.Locked }
+                        result = true
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        result = false
+                    } finally {
+                        check = null
+                        busy = false
+                    }
+                }
+            }
+        }, enabled = !busy, wide = true)
+        if (!busy) TextButton(onClick = { check = null }) { Text("Cancel") }
+    }
 }

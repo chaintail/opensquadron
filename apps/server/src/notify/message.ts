@@ -27,6 +27,6 @@ export function notificationMessage(input: {
   const dedupeKey = createHash("sha256").update(JSON.stringify([input.multisig, input.index ?? null, input.type, input.eventId])).digest("hex");
   const notification: Notification = { type: input.type, title: payload.title, body: payload.body,
     severity: input.severity ?? "info", dedupeKey,
-    link: `${origin.origin}/s/${input.multisig}${input.index === undefined ? "" : `/p/${input.index}`}` };
+    link: `${origin.origin}/s/${input.multisig}${input.index === undefined ? "" : `/proposals/${input.index}`}` };
   return { payload, notification };
 }

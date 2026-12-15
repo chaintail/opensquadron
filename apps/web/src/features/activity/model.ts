@@ -316,9 +316,9 @@ export function resolveKind(value: string | null): KindFilter {
 }
 
 export function resolveVault(value: string | null, snapshot: Pick<SquadronSnapshot, "vaults">): VaultFilter {
-  if (value === null || value === "all") return "all";
+  if (value === null || value === "all" || !/^(0|[1-9][0-9]{0,2})$/.test(value)) return "all";
   const n = Number(value);
-  return Number.isInteger(n) && snapshot.vaults.some((v) => v.index === n) ? n : "all";
+  return snapshot.vaults.some((v) => v.index === n) ? n : "all";
 }
 
 export function vaultOptions(snapshot: Pick<SquadronSnapshot, "vaults">): { index: number; label: string }[] {

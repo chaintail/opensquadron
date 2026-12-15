@@ -173,3 +173,20 @@ test("corrupt, overlong, unexpected or inaccessible receipt data is not equivale
   Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => { throw new Error("blocked"); } });
   assert.deepEqual(swapReceipt(key), { kind: "unavailable" });
 });
+
+test("aborting settle cancels broadcast polling immediately and leaves receipt intact", async t => {
+  const f = offline();
+  const data = browser(t, f.fetch);
+  const key = pendingKey(f.multisig, CREATOR);
+  data.set(key, JSON.stringify(saved));
+  const abort = new AbortController();
+  for (const endpoint of f.device.broadcast.endpoints) {
+    endpoint.getSignatureStatuses = async () => {
+      abort.abort();
+      return [{ signature: saved.signature, err: null, slot: 99, confirmationStatus: "processed" }];
+    };
+  }
+  const result = await settle(f.device, key, saved, abort.signal);
+  assert.equal(result, undefined);
+  assert.equal(data.get(key), JSON.stringify(saved));
+});

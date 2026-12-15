@@ -46,6 +46,7 @@ internal object Ed25519 {
         val aPoint = decodePoint(publicKey) ?: return false
         if (isSmallOrder(aPoint)) return false
         val rPoint = decodePoint(rBytes) ?: return false
+        if (isSmallOrder(rPoint)) return false
 
         val digest = MessageDigest.getInstance("SHA-512").apply {
             update(rBytes)

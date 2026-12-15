@@ -1,5 +1,6 @@
 package com.opensquadron.app.feature.assets
 
+import com.opensquadron.app.ui.kit.CoinGeckoCredit
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.Bitmap
@@ -180,7 +181,12 @@ internal fun Assets(
             if (total != null) {
                 Text("Vault total · ${Fmt.usd(total, Rounding.HalfEven)}", style = MaterialTheme.typography.titleLarge)
             }
-            if (model != null) Note("Prices from $server · ${Fmt.clock(model.observedAt, now)}")
+            if (model != null) {
+                Note("Prices from $server · ${Fmt.clock(model.observedAt, now)}")
+                if (items.any { it.projection(model)?.price?.source == opensquadron.chaincore.model.Source.V_coingecko }) {
+                    CoinGeckoCredit()
+                }
+            }
             else if (server != null && reads.overview != null) Note("Portfolio prices unavailable")
         }
     }

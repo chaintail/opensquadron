@@ -32,15 +32,19 @@ export function ReclaimHold({ index, onConfirm, disabled, testId }: { index: str
 
   const fill = () => btn.current?.querySelector<HTMLElement>(".os-hold__fill") ?? null;
 
+  const draw = (k: number) => {
+    btn.current?.style.setProperty("--os-p", String(k));
+    const f = fill();
+    if (f) f.style.transform = `scaleX(${k})`;
+  };
+
   const cancel = useCallback(() => {
     if (!holding.current) return;
     holding.current = false;
     cancelAnimationFrame(raf.current);
     const f = fill();
-    if (f) {
-      f.style.transition = "transform var(--motion-fast) var(--motion-ease-out)";
-      f.style.transform = "scaleX(0)";
-    }
+    if (f) f.style.transition = "transform var(--motion-fast) var(--motion-ease-out)";
+    draw(0);
     progress.current = 0;
     setPhase("idle");
   }, []);
@@ -52,14 +56,15 @@ export function ReclaimHold({ index, onConfirm, disabled, testId }: { index: str
     const duration = parseDuration(getComputedStyle(b).getPropertyValue("--motion-hold-to-confirm")) ?? 1100;
     const f = fill();
     if (f) f.style.transition = "none";
+    progress.current = 0;
     holding.current = true;
     setPhase("holding");
-    const t0 = performance.now() - progress.current * duration;
+    const t0 = performance.now();
     const step = (now: number) => {
       if (!holding.current) return;
       const k = holdProgress(now - t0, duration);
       progress.current = k;
-      if (f) f.style.transform = `scaleX(${k})`;
+      draw(k);
       if (k >= 1) {
         holding.current = false;
         setPhase("done");
@@ -68,7 +73,7 @@ export function ReclaimHold({ index, onConfirm, disabled, testId }: { index: str
       }
       raf.current = requestAnimationFrame(step);
     };
-    if (f) f.style.transform = "scaleX(0.002)";
+    draw(0.002);
     raf.current = requestAnimationFrame(step);
   }, [phase]);
 
@@ -76,6 +81,15 @@ export function ReclaimHold({ index, onConfirm, disabled, testId }: { index: str
   useEffect(() => {
     if (disabled) cancel();
   }, [disabled, cancel]);
+  useEffect(() => {
+    const onVisibility = () => { if (document.hidden) cancel(); };
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", cancel);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [cancel]);
 
   const text = phase === "holding" ? W.holdHolding : phase === "done" ? W.holdDone : W.holdIdle;
   const cls = ["os-btn", "os-btn--wide", "os-hold", phase === "done" && "is-done"].filter(Boolean).join(" ");
@@ -90,7 +104,7 @@ export function ReclaimHold({ index, onConfirm, disabled, testId }: { index: str
       data-testid={testId}
       data-phase={phase}
       onPointerDown={(e) => {
-        if (e.button !== 0) return;
+        if (e.button !== 0 || !e.isPrimary) return;
         e.preventDefault();
         if (btn.current?.hasPointerCapture?.(e.pointerId)) btn.current.releasePointerCapture(e.pointerId);
         btn.current?.focus({ preventScroll: true });

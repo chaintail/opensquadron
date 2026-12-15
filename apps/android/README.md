@@ -5,6 +5,38 @@ Kotlin and Compose approver app, Seeker first. Gradle builds run in CI and in th
 - `app/`: the Compose app (shell, `ui/kit`, `wallet`, `auth`, `data`, `feature/<screen>`, `panel/<panel>`, `push`).
 - `chaincore/`: plain Kotlin JVM build (rpc, accounts, tx, decode, model), included by the app as a composite build when its folder exists. Its vector tests run without the Android toolchain.
 
+## Try the Seeker app
+
+Open **Open a link or address** and paste this public mainnet Squads multisig.
+
+```text
+87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt
+```
+
+Tap **Check details** and compare the address, threshold and timelock. Choose **Add and open** to watch without a wallet. On Home, choose a 10%, 20% or 30% decline under **What if SOL falls?** Compare the native SOL value before and after the drop. If the token read is incomplete, refresh Home to retry. Open **Proposals → History** to inspect earlier decisions. You can complete this walkthrough without signing a message or sending a transaction.
+
+### Verify your key with Mobile Wallet Adapter
+
+Before asking the team to add you as a voter, check that the wallet can sign with the exact public key you plan to share. From Home, choose **Connect wallet**, pick a wallet and check the app identity. For emulator testing use Solana Mobile’s Fake Wallet with test accounts only. Never approve an unverified app with a real wallet.
+
+1. Compare **Your key** with the intended public key and tap **Verify my key**.
+2. Read the one-time statement and choose **Sign message** within 90 seconds.
+3. Compare the text in the wallet and sign. The app verifies the exact signed bytes against the connected public key on the phone, then discards the signature. Cancelling or using another account does not pass the check.
+
+This December feature requires no SOL, server session or treasury membership. It verifies control of the key. Only the treasury can grant voting rights.
+
+### How CoinGecko API is used
+
+The December update adds a scenario for the native SOL in the selected vaults. The app requests the SOL price through the server’s `/v1/market/prices?mints=SOL` endpoint. It multiplies the verified SOL quantity by the [CoinGecko](https://www.coingecko.com/en/api/) price and the percentage decline using decimal arithmetic. The figure excludes wrapped SOL, other tokens and hedges. The total portfolio estimate may use other providers.
+
+The scenario requires a complete vault read and a positive CoinGecko quote no more than five minutes old. Refresh Home if the quote expires. To enable market data in a local build, set `OPENSQUADRON_SERVER_URL=https://app.opensquadron.com` in the Gradle environment. Keep the provider key on the server.
+
+### How Solana Mobile is used
+
+The native Kotlin app checks Squads accounts through two independent Solana RPC providers. The December update keeps the public PublicNode endpoint within its ten-account request limit while retaining both checks. Voting members can connect through Mobile Wallet Adapter. The wallet handles signing. Watching a public address grants no voting rights.
+
+<img src="docs/multisig.png" alt="Checking the public multisig and voting threshold" width="260"> <img src="docs/sol-impact.png" alt="Estimated change in native SOL value for a 20 percent decline" width="260"> <img src="docs/approvals.png" alt="Decoded Jupiter position and two recorded votes" width="260"> <img src="docs/verified-key.png" alt="Verified test wallet signature on Android" width="260">
+
 ## Build
 
 CI runs these from the repository root (`.github/workflows/android-debug.yml`):

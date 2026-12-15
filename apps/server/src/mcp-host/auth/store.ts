@@ -99,5 +99,18 @@ export class AuthStore {
     this.db.prepare("DELETE FROM mcp_confirm WHERE expires_at <= ?").run(now);
     this.db.prepare("DELETE FROM mcp_grants WHERE id NOT IN (SELECT id FROM mcp_oauth WHERE model = 'Grant')").run();
     this.db.prepare("DELETE FROM mcp_activity WHERE grant_id NOT IN (SELECT id FROM mcp_grants)").run();
+    // Bound ungranted dynamic client registrations so POST /oauth/register cannot grow SQLite indefinitely.
+    const clientCutoffSec = Math.floor((now - 7 * 24 * 3600 * 1000) / 1000);
+    this.db.prepare(`DELETE FROM mcp_oauth WHERE model = 'Client'
+      AND id NOT IN (SELECT json_extract(payload, '$.clientId') FROM mcp_oauth WHERE model = 'Grant')
+      AND (
+        CAST(json_extract(payload, '$.client_id_issued_at') AS INTEGER) <= ?
+        OR id NOT IN (
+          SELECT id FROM mcp_oauth WHERE model = 'Client'
+            AND id NOT IN (SELECT json_extract(payload, '$.clientId') FROM mcp_oauth WHERE model = 'Grant')
+          ORDER BY CAST(json_extract(payload, '$.client_id_issued_at') AS INTEGER) DESC
+          LIMIT 500
+        )
+      )`).run(clientCutoffSec);
   }
 }

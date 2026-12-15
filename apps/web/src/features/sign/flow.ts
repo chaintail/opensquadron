@@ -1000,10 +1000,11 @@ export function createSignFlowController(options: ControllerOptions): SignFlowCo
             let signed: Uint8Array;
             try {
               const transaction = VersionedTransaction.deserialize(bytes);
-              // The wallet boundary verifies both networks asynchronously. A newly
-              // identified agent must also stop that exact packet at handoff.
-              if (guardAccess) bindTransactionGuard(transaction, () => alive && generation === gen &&
-                stillOwned() && !releaseProblem(read) && (options.beforeWallet?.(read) ?? true));
+              // The wallet boundary verifies both networks asynchronously. Guard every
+              // signing handoff so an expired, superseded, or newly flagged review
+              // stops the exact packet at handoff.
+              bindTransactionGuard(transaction, () => alive && generation === gen &&
+                stillOwned() && (!guardAccess || !releaseProblem(read)) && (options.beforeWallet?.(read) ?? true));
               const out = await signTransaction(transaction);
               signed = out.serialize();
             } catch (e) {

@@ -8,6 +8,8 @@ function post(port, message) {
 function close(s, reason = "closed") {
   if (!sessions.delete(s)) return;
   clearTimeout(s.timer);
+  s.onConnected?.(false);
+  s.onConnected = null;
   for (const port of [s.site, s.app]) {
     if (!port) continue;
     post(port, { kind: "closed", reason });
@@ -102,6 +104,8 @@ chrome.runtime.onConnect.addListener((site) => {
   });
   state(s, "connected");
   post(site, { kind: "connected", address: s.grant.address, publicKey: s.grant.key });
+  s.onConnected?.(true);
+  s.onConnected = null;
 });
 
 async function popup(message) {
@@ -124,10 +128,14 @@ async function popup(message) {
       if (!live(s) || !doc?.documentId || doc.frameId !== 0 || doc.result !== s.grant.origin) throw new Error();
       s.documentId = doc.documentId;
       const target = { tabId: tab.id, documentIds: [s.documentId] };
+      const attached = new Promise((resolve) => {
+        const timer = setTimeout(() => { s.onConnected = null; resolve(false); }, 2000);
+        s.onConnected = (ok) => { clearTimeout(timer); resolve(ok); };
+      });
       await chrome.scripting.executeScript({ target, world: "ISOLATED", files: ["bridge.js"] });
-      if (!live(s)) throw new Error();
+      if (!live(s) || !(await attached) || !live(s) || !s.site) throw new Error();
       await chrome.scripting.executeScript({ target, world: "MAIN", files: ["wallet.js"] });
-      if (!live(s)) throw new Error();
+      if (!live(s) || !s.site) throw new Error();
       return { state: "connected" };
     } catch { close(s, "unavailable"); return { state: "unavailable" }; }
   }

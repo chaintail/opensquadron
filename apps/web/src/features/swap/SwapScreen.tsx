@@ -150,19 +150,26 @@ function SwapForm({ multisig, search, initial, reset }: {
     void queryClient.invalidateQueries({ predicate: query => ["useProposals", "useSquadron", "useOverview"].includes(String(query.queryKey[3])) });
     navigate(`/s/${multisig}/proposals/${n}`);
   };
+  const settleAbort = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     setChecking(false);
     setNotice("");
-    return () => { check.current = null; };
+    return () => {
+      check.current = null;
+      settleAbort.current?.abort();
+    };
   }, [receiptKey, device]);
   const checkReceipt = async () => {
     if (!receipt || !device || check.current) return;
     const attempt = {};
     check.current = attempt;
+    settleAbort.current?.abort();
+    const abort = new AbortController();
+    settleAbort.current = abort;
     setChecking(true);
     setNotice("");
     try {
-      const n = await settle(device, receiptKey, receipt);
+      const n = await settle(device, receiptKey, receipt, abort.signal);
       if (check.current !== attempt) return;
       if (n) created(n);
       else setNotice("Confirmation is still pending. Check again before proposing another swap.");

@@ -107,7 +107,11 @@ class LiveRepositories(
         configDecoder = configDecoder,
         maxProposals = config.maxProposals,
         maxScan = config.maxScan,
-        maxVerifiedAccountsPerBatch = config.maxVerifiedAccountsPerBatch,
+        // PublicNode's public Solana endpoint rejects getMultipleAccounts above ten keys.
+        // Apply the lower limit to both sides so each batch compares the same accounts.
+        maxVerifiedAccountsPerBatch = if (listOf(config.primaryRpcEndpoint, config.verificationRpcEndpoint).any {
+                java.net.URI(it).host.equals("solana-rpc.publicnode.com", ignoreCase = true)
+            }) minOf(config.maxVerifiedAccountsPerBatch, 10) else config.maxVerifiedAccountsPerBatch,
     )
     private val server = ServerApiClient(config.serverBaseUrl, serverTransport)
 
