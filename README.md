@@ -48,9 +48,15 @@ No wallet or API key is needed. This local preview contacts the public OpenSquad
 
 [CoinGecko](https://www.coingecko.com/en/api/) supplies SOL and USDC prices and on-chain pool reserves. The preview keeps fresh direct SOL/USDC pairs, removes duplicate pools and passes the estimate to the [agent’s sizing function](packages/agent/src/tools/rebalance.ts). Missing or stale market evidence stops sizing. The result is an estimate. An actual swap needs a fresh route and a minimum output.
 
+### What does the AI decide?
+
+The [hosted agent](apps/server/src/agent-host/runner/host.ts) checks the vault against the team’s active policy. If a limit is crossed, [the sizing tools](packages/agent/src/tools/options.ts) calculate amounts and filter the available actions. A configured model can pick an eligible option by ID and give a reason. It cannot set the amount. With no model, or if the model returns an invalid choice, the [selection step](packages/agent/src/llm/choose.ts) uses rule order. The [runner](packages/agent/src/runner/runner.ts) checks the chosen option against policy again before it drafts a proposal.
+
+You can see the difference between a decision and a transaction without connecting a wallet. **Simulator** runs the sizing rules locally with live prices. It never calls a model or signs anything. **Mainnet proof** shows what the agent key could do on chain. The receipts establish permissions. They do not identify a model.
+
 ### How Solana is used
 
-**Mainnet proof** shows two historical runs on Solana. In one, a proposal-only agent initiated a hedge, two members approved it and an executor ran it. In the other, Squads rejected the agent’s attempts to approve and execute. Each receipt links to the original transaction. The simulator sends no transactions. Signing a message with a current member wallet is only needed for private agent activity, briefings and management.
+**Mainnet proof** shows two historical runs on Solana. In one, a proposal-only agent initiated a hedge, two members approved it and an executor ran it. In the other, Squads rejected the agent’s attempts to approve and execute. Each receipt links to the original transaction. Signing a message with a current member wallet is only needed for private agent activity, briefings and management.
 
 | Mainnet permissions | Example proposal | CoinGecko pools |
 | --- | --- | --- |
