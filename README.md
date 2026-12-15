@@ -22,6 +22,10 @@
 
 ---
 
+## OpenSquadron for Seeker
+
+[Open the native Android walkthrough](apps/android/README.md) to inspect the public vault, model a SOL decline and verify your own key through Mobile Wallet Adapter. The December wallet check signs a single-use local message. No SOL or voting rights are required.
+
 ## Treasury agent for Squads multisigs
 
 **Should the treasury sell SOL today?** Try the December Long Tail addition at `/agent`. No wallet or membership is required. The simulator uses sample balances of 1,000 SOL and 25,000 USDC. Set the exposure limit below the current SOL share to see a proposed sale. Raise the limit above it to see the agent hold. Tighten the impact limit to see how liquidity constrains the order.
@@ -53,6 +57,25 @@ In another terminal run the web app and open [the treasury agent](http://127.0.0
 ```sh
 VITE_SERVER_URL=http://127.0.0.1:4321 npm -w @opensquadron/web run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
+
+## Treasury Brief
+
+What would a sharp token price drop cost a public treasury? The December addition at `/intelligence` lets a community analyst answer that question, copy a timestamped summary and share the underlying scenario. Anyone can reopen it with fresh prices. No wallet or membership is required.
+
+### How Solana is used
+
+Choose **Explore the OpenSquadron mainnet vault** or paste a public wallet or vault address. The report reads native SOL plus SPL Token and Token-2022 balances. It checks the mint accounts for decimals and combines balances across token accounts. A Squads multisig and its vault have different addresses. Use the vault to see its holdings.
+
+### How CoinGecko API is used
+
+[CoinGecko](https://www.coingecko.com/en/api/) prices determine each token’s share of the priced balance and its contribution to the selected downside scenario. The report names each price source and leaves stale or missing prices out of the total. It also compares the holding with the largest fresh direct SOL or USDC pool returned for that mint. Pool reserves include both sides. A sale can return a different amount.
+
+### Try the report
+
+Follow the local preview setup above with `COINGECKO_API_KEY` and `COINGECKO_PLAN` exported on the server, a mainnet `RPC_URL`, and `VITE_SERVER_URL` pointing at the API. Open [Treasury Brief](http://127.0.0.1:5173/intelligence), select a holding, choose a percentage decline and use **Copy scenario brief**. The link includes the public address, mint and drop. The copied figures preserve the original snapshot. The link recalculates them with current data.
+
+[![Treasury Brief on desktop](docs/video/brief/report.png)](docs/video/brief/report.png)
+[Open the same scenario on a phone](docs/video/brief/mobile.png)
 
 ## Open a squadron
 
