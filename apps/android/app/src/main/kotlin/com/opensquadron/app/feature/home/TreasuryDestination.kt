@@ -109,8 +109,8 @@ private fun ScopedTreasury(session: SquadronSession, address: Address, assets: B
                     key(indexes, selected) {
                         var balances by remember { mutableStateOf<BalanceRead?>(null) }
                         var loading by remember { mutableStateOf(true) }
-                        var now by remember { mutableStateOf(System.currentTimeMillis()) }
-                        LaunchedEffect(Unit) {
+                        var now by remember(reads) { mutableStateOf(System.currentTimeMillis()) }
+                        LaunchedEffect(reads) {
                             while (true) {
                                 delay(5_000)
                                 now = System.currentTimeMillis()
@@ -184,6 +184,11 @@ private fun rememberReads(identity: SquadronIdentity, session: SquadronSession, 
             }
         }
         if (portfolioServer != null) {
+            if (!assets) launch {
+                val sol = opensquadron.chaincore.model.AssetMint("SOL")
+                val prices = repositories.market.prices(listOf(sol))
+                if (prices is RepositoryResult.Success) reads = reads.copy(solPrice = prices.value[sol])
+            }
             launch {
                 val overview = validateOverview(repositories.squadrons.overview(address), identity)
                 reads = reads.copy(overview = overview)

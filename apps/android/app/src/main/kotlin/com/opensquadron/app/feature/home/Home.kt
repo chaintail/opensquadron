@@ -1,5 +1,6 @@
 package com.opensquadron.app.feature.home
 
+import com.opensquadron.app.ui.kit.CoinGeckoCredit
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -115,6 +116,9 @@ internal fun Home(
                 AllocationBar(segments, "In vaults by asset", Modifier.testTag("s05-alloc"))
             }
             Note("Estimate from $server · ${Fmt.clock(model.observedAt, now)}")
+            if (model.balances.any { it.price?.source == opensquadron.chaincore.model.Source.V_coingecko }) {
+                CoinGeckoCredit()
+            }
         } else if (!loading && verified != null) {
             Note(when {
                 selected != null -> "SOL only · View all tokens in Assets"
@@ -136,6 +140,16 @@ internal fun Home(
     }
 
     Queue(reads, identity, member, selected, nav, features)
+
+    val spot = reads.solPrice
+    if (verified != null && verified.incompleteVaults.isEmpty() && spot != null &&
+        spot.source == opensquadron.chaincore.model.Source.V_coingecko && !spot.isOld(now)
+    ) {
+        val sol = items.filter { it.mint == "SOL" }
+        if (sol.isNotEmpty() && sol.all { it.canonicalUnit && it.decimals == 9 }) {
+            SolExposure(Fmt.sumExact(sol.map { it.exact }), spot, now)
+        }
+    }
     NavRow("View assets", "Balances and receive addresses", "s05-assets") { nav.open(AssetsFeature.route) }
     if (server != null) {
         when (val state = reads.health) {

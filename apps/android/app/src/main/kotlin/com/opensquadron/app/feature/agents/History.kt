@@ -54,7 +54,7 @@ internal fun LazyListScope.runDetail(desk: AgentDesk, now: Long) {
             Note("Input hash · checked on this device")
             KeyText(run.inputsHash, full = true)
             Note("These are historical readings. Check current values before acting.")
-            if (run.inputs.any { it.reading.source == Source.V_coingecko }) Note("Powered by CoinGecko API")
+            if (run.inputs.any { it.reading.source == Source.V_coingecko }) CoinGeckoCredit()
         }
     }
     item { Heading("Rules · ${run.evaluations.size}") }
@@ -119,7 +119,7 @@ internal fun LazyListScope.briefing(desk: AgentDesk, now: Long) {
             report.previousAt?.let { Note("Previous briefing · ${Fmt.clock(it, now)}") }
             val sources = report.nav.priceSources.distinct()
             Note(sources.joinToString(" · ") { it.sourceName() }.ifBlank { "No price sources supplied" })
-            if (Source.V_coingecko in sources) Note("Powered by CoinGecko API")
+            if (Source.V_coingecko in sources) CoinGeckoCredit()
         }
     }
     item { Heading("Changes · ${report.changes.size}") }

@@ -29,6 +29,7 @@ internal data class TreasuryReads(
     val health: RepositoryResult<List<Finding>>? = null,
     val healthAt: Long? = null,
     val queueComplete: Boolean = false,
+    val solPrice: ReadingExact? = null,
 ) {
     val stopped get() = clockMismatch || proposals is RepositoryResult.EndpointMismatch ||
         overview is RepositoryResult.EndpointMismatch || positions is RepositoryResult.EndpointMismatch ||
