@@ -146,13 +146,16 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
     throw new Error(`Every provider failed for ${what}: ${last instanceof Error ? last.message : String(last)}`);
   }
 
-  async function pricesFrom(provider: MarketSource, keys: string[]): Promise<{ failed: boolean }> {
+  async function pricesFrom(provider: MarketSource, keys: string[]) {
+    // A cache eviction must never remove a quote from an in-progress comparison.
+    const quotes = new Map<string, Cached<Reading<Exact>>>();
     const at = now();
     const missing = keys.filter((k) => {
       const hit = priceCache.get(`${provider.id} ${k}`);
+      if (hit) quotes.set(k, hit);
       return !hit || at - hit.at >= ttl;
     });
-    if (missing.length === 0) return { failed: false };
+    if (missing.length === 0) return { failed: false, quotes };
     try {
       const got = await provider.prices(missing as (Address | "SOL")[]);
       const observed = now();
@@ -161,13 +164,18 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
         // A provider that answers without an asset no longer stands behind its earlier reading.
         if (reading) {
           pruneMap(priceCache, observed);
-          priceCache.set(`${provider.id} ${k}`, { value: structuredClone(reading), at: observed });
-        } else priceCache.delete(`${provider.id} ${k}`);
+          const quote = { value: structuredClone(reading), at: observed };
+          quotes.set(k, quote);
+          priceCache.set(`${provider.id} ${k}`, quote);
+        } else {
+          quotes.delete(k);
+          priceCache.delete(`${provider.id} ${k}`);
+        }
       }
-      return { failed: false };
+      return { failed: false, quotes };
     } catch {
       // The last good reading, if any, is served below and judged stale.
-      return { failed: true };
+      return { failed: true, quotes };
     }
   }
 
@@ -183,12 +191,12 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
       let any = false;
       for (const key of keys) {
         const readings: Reading<Exact>[] = [];
-        priceProviders.forEach((p, i) => {
-          const hit = priceCache.get(`${p.id} ${key}`);
+        outcomes.forEach(({ quotes, failed }) => {
+          const hit = quotes.get(key);
           if (!hit) return;
           let reading = judged(hit.value, at);
           // A provider that failed now can only offer what it said before.
-          if (outcomes[i]!.failed && at - hit.at >= ttl) reading = { ...reading, stale: true };
+          if (failed && at - hit.at >= ttl) reading = { ...reading, stale: true };
           readings.push(reading);
         });
         if (readings.length === 0) continue;
