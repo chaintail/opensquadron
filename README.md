@@ -22,6 +22,38 @@
 
 ---
 
+## Treasury agent for Squads multisigs
+
+**Should the treasury sell SOL today?** Try the December Long Tail addition at `/agent`. No wallet or membership is required. The simulator uses sample balances of 1,000 SOL and 25,000 USDC. Set the exposure limit below the current SOL share to see a proposed sale. Raise the limit above it to see the agent hold. Tighten the impact limit to see how liquidity constrains the order.
+
+### How CoinGecko API is used
+
+[CoinGecko](https://www.coingecko.com/en/api/) supplies SOL and USDC prices and on-chain pool reserves. The preview keeps fresh direct SOL/USDC pairs, removes duplicate pools and passes the estimate to the [agent’s sizing function](packages/agent/src/tools/rebalance.ts). Missing or stale market evidence stops sizing. The result is an estimate. An actual swap needs a fresh route and a minimum output.
+
+### How Solana is used
+
+Choose **Mainnet proof** to inspect two historical runs on Solana. In one, a proposal-only agent initiated a hedge, two members approved it and an executor ran it. In the other, Squads rejected the agent’s attempts to approve and execute. Each receipt links to the original transaction. The simulator sends no transactions. Signing a message with a current member wallet is only needed for private agent activity, briefings and management.
+
+| Exposure limit | Liquidity evidence | Authority check |
+| --- | --- | --- |
+| [![Proposed sale](docs/video/agent/proposal.png)](docs/video/agent/proposal.png) | [![Direct pools](docs/video/agent/pools.png)](docs/video/agent/pools.png) | [![Squads refusals](docs/video/agent/refused.png)](docs/video/agent/refused.png) |
+
+### Run the preview locally
+
+After `npm ci`, export `COINGECKO_API_KEY` and the matching `COINGECKO_PLAN` in the server terminal only. See [the environment example](.env.example). Start the API from the repository root.
+
+```sh
+HOST=127.0.0.1 PORT=4321 SIWS_ORIGIN=http://127.0.0.1:5173 \
+  DATABASE_PATH=:memory: RPC_URL=https://api.mainnet-beta.solana.com \
+  npm -w @opensquadron/server start
+```
+
+In another terminal run the web app and open [the treasury agent](http://127.0.0.1:5173/agent).
+
+```sh
+VITE_SERVER_URL=http://127.0.0.1:4321 npm -w @opensquadron/web run dev -- --host 127.0.0.1 --port 5173 --strictPort
+```
+
 ## Open a squadron
 
 OpenSquadron is an open-source interface for [Squads v4](https://squads.so/) multisigs on Solana. Folio built it to manage shared vaults. Anyone can inspect a squadron using its public address. A connected wallet can take the actions its members have authorized.
