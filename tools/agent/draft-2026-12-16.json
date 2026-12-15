@@ -1,0 +1,467 @@
+{
+  "format": "opensquadron-agent-draft-check-v1",
+  "startedAt": "2026-12-15T18:05:03.502Z",
+  "finishedAt": "2026-12-15T18:05:08.825Z",
+  "network": "mainnet-beta",
+  "endpoints": [
+    "mainnet.helius-rpc.com",
+    "solana-rpc.publicnode.com"
+  ],
+  "multisig": "87FSQbixxUHcahHJpS6sumK1g7FTbzsNKtQRQtmPFyqt",
+  "agent": "GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa",
+  "threshold": 2,
+  "policy": {
+    "signedByMembers": false,
+    "version": 1,
+    "monthlySpendUsd": "1",
+    "minRunwayMonths": 0,
+    "maxSingleAssetPct": 45,
+    "maxExecutionDiscountBps": 100,
+    "maxProviderSpreadBps": 100,
+    "maxPoolImpactBps": 10,
+    "hedgeBandPct": [],
+    "maxLeverage": "3",
+    "agent": {
+      "mayPropose": true,
+      "maxProposalsPerDay": 1,
+      "actions": [
+        "alert",
+        "swap"
+      ]
+    }
+  },
+  "balances": [
+    {
+      "vault": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+      "asset": "SOL",
+      "decimals": 9,
+      "amount": "515779659"
+    },
+    {
+      "vault": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+      "asset": "octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+      "decimals": 9,
+      "amount": "10366566968542"
+    },
+    {
+      "vault": "H8vtGf29iP8LyHcqThvDnyhkLFx1H4T5uNGVNpsQQThE",
+      "asset": "USDC",
+      "decimals": 6,
+      "amount": "23942336"
+    }
+  ],
+  "inputs": [
+    {
+      "name": "vault.0.SOL.amount",
+      "value": "515779659",
+      "source": "chain",
+      "observedAt": 1797357904452,
+      "slot": 481900419,
+      "stale": false
+    },
+    {
+      "name": "vault.0.octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ.amount",
+      "value": "10366566968542",
+      "source": "chain",
+      "observedAt": 1797357904452,
+      "slot": 481900419,
+      "stale": false
+    },
+    {
+      "name": "vault.0.EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v.amount",
+      "value": "23942336",
+      "source": "chain",
+      "observedAt": 1797357904452,
+      "slot": 481900419,
+      "stale": false
+    },
+    {
+      "value": "0.9996300840030199",
+      "source": "coingecko",
+      "observedAt": 1797357905398,
+      "sourceAt": 1797357884000,
+      "stale": false,
+      "name": "price.EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"
+    },
+    {
+      "value": "55.53106878215254",
+      "source": "coingecko",
+      "observedAt": 1797357905255,
+      "sourceAt": 1797357884000,
+      "stale": false,
+      "name": "price.SOL"
+    },
+    {
+      "value": "0.0006720465606359169",
+      "source": "coingecko",
+      "observedAt": 1797357905398,
+      "sourceAt": 1797357900000,
+      "stale": false,
+      "name": "price.octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ"
+    },
+    {
+      "name": "pool.7Bqxw8DRkHJc1iGcxbXJFqH9NPtJABetRSFQJsPEYaJp.reserveUsd",
+      "value": "1624239364.938",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.A7M5wtZHfAPfmcWZBuUUYknq4uxpNFxZCsBV5hjyvff4.reserveUsd",
+      "value": "1053529850.5258",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.5Vft3zLgyn7MgVRDbDghUP9fQ21HBxQceLy4bdrGmfeJ.reserveUsd",
+      "value": "1614713122.1495",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.E7g5wowF7tcqNgsdtBkrYxaR4vCKL1WpqUYtkskPRGya.reserveUsd",
+      "value": "875323896.824",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE.reserveUsd",
+      "value": "13867655.8191",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.BfkhhP42qK6DBDKfnViez1oKoTQ2bufr5iNvv1k8nNqJ.reserveUsd",
+      "value": "116075641.3662",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.8dkA9BXJ8veUjW79u8VVpY8f1vRkTJkBV6VRdkR9bu6h.reserveUsd",
+      "value": "116121593.8824",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.3dmfqtWjhYyVUUnzVQW9NVui2norku7QHCnAGw8oPeAc.reserveUsd",
+      "value": "116091883.9874",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.3ucNos4NbumPLZNWztqGHNFFgkHeRMBQAVemeeomsUxv.reserveUsd",
+      "value": "4901580.9007",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.7ZxMaXY9BqP1ZjhwrHLWjL8FgV6bH8a2DApWj6gD9emP.reserveUsd",
+      "value": "115840876.4519",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.2HN5wb5iiQQj7yyWKyJKzjdpux7cNFyXqKq6jS4GgLVu.reserveUsd",
+      "value": "9689252.8233",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.CRjgLJqRWRZs1m9KUV6wf1gEToNcAxUSgigJRHN7ZDQT.reserveUsd",
+      "value": "115963462.2182",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.5rCf1DM8LjKTw4YqhnoLcngyZYeNnQqztScTogYHAS6.reserveUsd",
+      "value": "2406488.86",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.HktfL7iwGKT5QHjywQkcDnZXScoh811k7akrMZJkCcEF.reserveUsd",
+      "value": "2782427.3732",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2.reserveUsd",
+      "value": "9205776.3958",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.9t55QacHsyL1MBtSA6dPmpooEGSmN22T3wL12RiHVATa.reserveUsd",
+      "value": "11338471.7441",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.2TAgfogn8JRwwTnsGKUa6WUT5Xdv1iMEzfEDMor68X9C.reserveUsd",
+      "value": "2628547.2513",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.B5EwJVDuAauzUEEdwvbuXzbFFgEYnUqqS37TUM1c4PQA.reserveUsd",
+      "value": "1522441.753",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.CeaZcxBNLpJWtxzt58qQmfMBtJY8pQLvursXTJYGQpbN.reserveUsd",
+      "value": "3361243.2294",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.89H89zom8X3x52soiNLhscxSP1WWfsGLMj8LABUxsAJg.reserveUsd",
+      "value": "13483346.6592",
+      "source": "coingecko",
+      "observedAt": 1797357905619,
+      "stale": false
+    },
+    {
+      "name": "pool.Df7vWhJQXNvtQACxiDBFYba8ogaAi7oqTGvsW7jYphHD.reserveUsd",
+      "value": "4027.1544",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.91efUuunJSyi11NXmibJXLsg3UxAEzgKWJYcXFLRvT3r.reserveUsd",
+      "value": "1113.1775",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.FGLM8SwD6creA6Fy2FUzzXU9vK89qDk4NrwkZof4y8Vc.reserveUsd",
+      "value": "2246.0304",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.GBTAPSxfha9saGJn6bZuRbh6hK5kfNE1QDJzgpYMpK5E.reserveUsd",
+      "value": "1298.5877",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.HSFrYQV3LLTErPSHuatngXMoETCzkd4dFjTr7iFcDLt2.reserveUsd",
+      "value": "1.9113",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.Fa5izCeRcZb21kbMwRk5iJxQg7ohpcGHu8HTHYoX5v35.reserveUsd",
+      "value": "2529.2711",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.8gqdcdCWtshRax3wm7GmgJtWDuPv4V6W8xBLvSV5dubU.reserveUsd",
+      "value": "1231.6436",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.B43vy1b6MAH53BCgqdxqQcdVbUPVA2wdcqyzwiuqsibt.reserveUsd",
+      "value": "2068.3155",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.BqFwfmsaxthTcteG76kLm9tv4k6pXYdewSz1w6Kfp7k3.reserveUsd",
+      "value": "1115.9733",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.969rkeBRLNXKSZtw24DmkshFECPa3TR4wD8nvLFh5rQR.reserveUsd",
+      "value": "1081.8329",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.6iHeoxwBn8iexyLD6F46FvJPkUsDZnFzN6s7BmN6N47F.reserveUsd",
+      "value": "769.6895",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.2DxbZppA9g8RMBaJ3ziYNAVMM9iHZQvo2UQsy3wyvM8o.reserveUsd",
+      "value": "317.186",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.6fKRPFBexchKTJfwxBcGsvRWni8LbubqygCtTNGfNsxx.reserveUsd",
+      "value": "441.6457",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.EQsMYhrXMUpHkx8XMgVghgeR6X13Q9N3L6CAHaP4Ncu2.reserveUsd",
+      "value": "552.4691",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.JCVk71tu1wW3PYKHStDx1WUdC2qiy1qf22xCNAYSnj5r.reserveUsd",
+      "value": "309.8023",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.26WLRv42Si1edzcaGizfhkvpneGumX3bgmpwpCPKfeag.reserveUsd",
+      "value": "228.7369",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.FJm58o4An5vrGCGoQ7DC6DVYSRRJhEkZ3WbtYXjJwMJS.reserveUsd",
+      "value": "140.7112",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.7bfvJp44d5ZmPmFnDxdBEDUBcrQP6LpNbiPdRE4JzGjZ.reserveUsd",
+      "value": "55.5869",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.SwG2vrkV3PPCh4aT92rmkggZfiHapCAqKcXBPAxGV9E.reserveUsd",
+      "value": "26.4189",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    },
+    {
+      "name": "pool.3t5fcfQ7cLRe1Cydoy19miMWcLaF335V2FVEKTErom5N.reserveUsd",
+      "value": "20.9116",
+      "source": "coingecko",
+      "observedAt": 1797357905811,
+      "stale": false
+    }
+  ],
+  "evaluations": [
+    {
+      "rule": "runway",
+      "state": "pass",
+      "current": "23.93",
+      "limit": "0",
+      "onChain": false
+    },
+    {
+      "rule": "singleAsset:SOL",
+      "state": "breach",
+      "current": "48.10344306",
+      "limit": "45",
+      "onChain": false
+    },
+    {
+      "rule": "singleAsset:octo82drBEdm8CSDaEKBymVn86TBtgmPnDdmE64PTqJ",
+      "state": "pass",
+      "current": "11.70065678",
+      "limit": "45",
+      "onChain": false
+    },
+    {
+      "rule": "leverage",
+      "state": "pass",
+      "current": "1",
+      "limit": "3",
+      "onChain": false
+    },
+    {
+      "rule": "threshold",
+      "state": "pass",
+      "current": "2",
+      "limit": "2",
+      "onChain": true
+    },
+    {
+      "rule": "timeLock",
+      "state": "pass",
+      "current": "60",
+      "limit": "0",
+      "onChain": true
+    },
+    {
+      "rule": "agentPermission",
+      "state": "pass",
+      "current": "1",
+      "limit": "1",
+      "onChain": true
+    }
+  ],
+  "status": "options",
+  "reasons": [],
+  "option": {
+    "id": "swap.singleasset.sol",
+    "summary": "Sell 0.033314683 SOL (1.85 USD, 0.0001 bps pool impact) for at least 1.841431 USDC to bring SOL under its single-asset cap: SOL at 45% of NAV.",
+    "effect": {
+      "singleAsset:SOL": "45",
+      "saleUsd": "1.85",
+      "trancheUsd": "1.84999995312860792774482",
+      "tranches": "1",
+      "capUsd": "2914457.92",
+      "poolImpactBps": "0.0001",
+      "proceedsUsd": "1.84999995",
+      "sellAmount": "0.033314683",
+      "minBuyAmount": "1.841431",
+      "executionDiscountBps": "50.0007"
+    }
+  },
+  "draft": {
+    "runId": "run-20261215T180507Z-b8213f92",
+    "memo": "agent:run-20261215T180507Z-b8213f92",
+    "transactionIndex": "8",
+    "vaultMessageSha256": "b2dd47bcc1eadbbf60fb73b5b4387b6803a2719b0797cea3d0659f451675fc2a",
+    "transactions": [
+      {
+        "action": "vault.create",
+        "unsignedTxB64": "AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAQADB+mgGzHjSqSgn0hr+2XSUkDwsk6uMYwk9kYUawDDXNp7aZueVZiAuX02c3f6x97Qj0bJkn3ItnzKUr6FukvS+kOnIVB0nahUCSbXdNsArlNbnuuWRsltkGEV7/7Ufun4Z+IBWey7OzJjPvl6u8+G7To2+uclnSpVnAY8Ll6HltKxAwZGb+UhFzL/7K26csOb57yM5bvF9xJrLEObOkAAAAAGgcTOR+IjaLixVV7Ih68JLvx++7Zso/Uvv2jUrJy3qAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA76Ph0N8Hbr3EgCzzL0i53X3qkxtTROYklpyR2EzdhtQEBAAFAqCGAQAEAAkDECcAAAAAAAAFBQECAAAG8wUw+k6o0OLa0wAAvQIAAAEBBxLvwvu4Fmxnaec94a0olr5Cip693gVvHCIplMIVzKl2TRyUFTBaczdThPUURGthdCv+DEct58UEn2FNQYQCUNw9voBnj7Jenh4Uc7F4sy1NXcGEHOJ01BYlp7qDLF5+t0W7Pda2pnGc3R0WktKvNfpBJorRv4iVoUOTn784IlhxGfXyb4o/nn+6d0cPFBPmUKZ4EVZLKuWY5mIcburZi74iieJ/mkkOagUIRksszWMNCgHFsDMiMCfHN+J1rwoXyWjr7Hhs4wMvsND+5EvnM9ItxXQJT0DCkZg+BAKhnpzKa7+u4OWxQ3OysaRc+YtX49eO9K1d2uhMZp0sOsj7h4vzjJclj04kifG7PRApFI4NgwtaE5na/xCEBI572Nvp+FkGm4hX/quBhPtof2NGGMA12sQ53BrrO1WYoPAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABt324ddloZPZy+FGzut5rBy0he1fWzeROoz1hX7/AKnG+nrzvtutOj1l82qryXQxsbvkwtL24OR8pgIDRS9dYQR51VvyMcBu7nTFbs5oFQf9sbLeo/SOUQKxzaJWvBOPtD/6J/XX9kp0wJsfKVh53ksJqzbfyd1RSzIap7OM5ei1w1W367Ykl8/1heeE1Ct6pgMZQ89eFMSv0TWee6UaMEcn0nz5UKgy0QJ34xepN6SZQQ1LggwZ6QPHCYVaRRN9zNbBTO0ZD5TB0ZEBaayT6GzFN/sZJShMvBo8S2hacJIGCAYAAQAJCgsBAAEKAgABDAACAAAAe1f8AQAAAAALAQEBABEIBgACAAwKCwEAAQ0WAAECCQwLCw0ODQ8QAxEEBQABAgYHCycAu2T6zDHErxR7V/wBAAAAAEBnHAAAAAAAMgAAAAAAAQAAADAQJwABCwMBAAABAAkAASMAAABhZ2VudDpydW4tMjAyNjEyMTVUMTgwNTA3Wi1iODIxM2Y5MgUFAQMAAAYR3DxJ4B5sT58IAAAAAAAAAAAA"
+      }
+    ],
+    "proposalOnlyGuard": "passed"
+  },
+  "signed": false,
+  "sent": false
+}

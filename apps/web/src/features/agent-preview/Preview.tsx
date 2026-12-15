@@ -36,7 +36,9 @@ export default function Preview() {
   }, [proof]);
   const feed = useQuery({
     queryKey: ["agent-preview",server], enabled: !!server && !proof, retry: false,
-    queryFn: ({signal}) => observe(server, signal), refetchInterval: 30_000,
+    queryFn: ({signal}) => observe(server, signal),
+    // CoinGecko prices often arrive 30 to 50 seconds old and sizing stops at 60, so read again before they expire.
+    refetchInterval: 10_000,
   });
   const model = feed.data && !feed.isError ? decide(feed.data, limit, impact, Math.max(tick,feed.dataUpdatedAt)) : null;
   const result = model && !("stop" in model) ? model : null;
@@ -52,7 +54,7 @@ export default function Preview() {
     </header>
     {proof ? <Evidence/> : <>
     <div className="ag-line">
-      <p>Sample balances · Live CoinGecko data · No wallet required</p>
+      <p>Example balances · Live CoinGecko data · No wallet required</p>
       <button type="button" className="os-btn os-btn--secondary os-btn--small" disabled={!server || feed.isFetching}
         onClick={() => void feed.refetch()}>{feed.isFetching ? "Checking…" : "Refresh market"}</button>
     </div>
@@ -112,7 +114,7 @@ function Evidence() {
         We tried to vote and execute with the agent’s key. Squads rejected both attempts with error 6004 (Unauthorized).
       </Run>
       <Run title="How a proposal passed" rows={receipts.slice(0,4)}>
-        In a separate run, the agent proposed a Jupiter hedge. Two members approved it. One executed after the time lock.
+        In a separate run, our test script used the agent’s key to propose a Jupiter hedge. Two members approved it. One executed after the time lock.
       </Run>
     </div>
     <small>Solana mainnet · 4 December 2026 · Open any transaction on Solscan to inspect the signatures.</small>
