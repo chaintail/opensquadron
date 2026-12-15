@@ -31,7 +31,7 @@ npm ci
 node apps/web/ops/treasury-preview.mjs
 ```
 
-- [Treasury Agent](http://127.0.0.1:5197/agent) uses sample balances and live market data. Raise the SOL limit to 95%, then return it to 45% and lower the impact limit. Open **Mainnet proof** for the six transaction links.
+- [Treasury Agent](http://127.0.0.1:5197/agent) opens on six Solana receipts. Choose **Simulator** for sample balances and live market data. Raise the SOL limit to 95%, then return it to 45% and lower the impact limit. Open **Mainnet proof** for the six transaction links.
 - [Treasury Brief](http://127.0.0.1:5197/intelligence) reads public holdings. Choose **Explore the OpenSquadron mainnet vault**, select a token and move the price slider. **Copy scenario brief** copies the timestamped figures and a link to recalculate the scenario.
 
 No wallet or API key is needed. This local preview contacts the public OpenSquadron API for market and Solana account reads. Only enter public addresses. It does not forward sign-in or transaction requests. Stop it with Ctrl+C. If you prefer to use your own providers, follow [the self-hosted setup](#run-with-your-own-api-key).
@@ -42,7 +42,7 @@ No wallet or API key is needed. This local preview contacts the public OpenSquad
 
 ## Treasury agent for Squads multisigs
 
-**Should the treasury sell SOL today?** Try the December Long Tail addition at `/agent`. No wallet or membership is required. The simulator uses sample balances of 1,000 SOL and 25,000 USDC. Set the exposure limit below the current SOL share to see a proposed sale. Raise the limit above it to see the agent hold. Tighten the impact limit to see how liquidity constrains the order.
+**Would you give an AI a key to your treasury?** At `/agent`, see two transactions Squads refused and the separate proposal that humans approved and executed. Choose **Simulator** to try the December Long Tail demo without a wallet. The simulator uses sample balances of 1,000 SOL and 25,000 USDC. Set the exposure limit below the current SOL share to see a proposed sale. Raise the limit above it to see the agent hold. The impact estimate covers the listed pools only. A routed swap can access other liquidity.
 
 ### How CoinGecko API is used
 
@@ -50,11 +50,11 @@ No wallet or API key is needed. This local preview contacts the public OpenSquad
 
 ### How Solana is used
 
-Choose **Mainnet proof** to inspect two historical runs on Solana. In one, a proposal-only agent initiated a hedge, two members approved it and an executor ran it. In the other, Squads rejected the agent’s attempts to approve and execute. Each receipt links to the original transaction. The simulator sends no transactions. Signing a message with a current member wallet is only needed for private agent activity, briefings and management.
+**Mainnet proof** shows two historical runs on Solana. In one, a proposal-only agent initiated a hedge, two members approved it and an executor ran it. In the other, Squads rejected the agent’s attempts to approve and execute. Each receipt links to the original transaction. The simulator sends no transactions. Signing a message with a current member wallet is only needed for private agent activity, briefings and management.
 
-| Exposure limit | Liquidity evidence | Authority check |
+| Mainnet permissions | Example proposal | CoinGecko pools |
 | --- | --- | --- |
-| [![Proposed sale](docs/video/agent/proposal.png)](docs/video/agent/proposal.png) | [![Direct pools](docs/video/agent/pools.png)](docs/video/agent/pools.png) | [![Squads refusals](docs/video/agent/refused.png)](docs/video/agent/refused.png) |
+| [![Two refusals and a completed proposal](docs/video/agent/refused.png)](docs/video/agent/refused.png) | [![Proposed sale](docs/video/agent/proposal.png)](docs/video/agent/proposal.png) | [![Direct pools](docs/video/agent/pools.png)](docs/video/agent/pools.png) |
 
 ### Run with your own API key
 
