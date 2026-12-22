@@ -48,6 +48,9 @@ public protocol Feature {
     /// Every argument in the route continues to be required on every link.
     var optionalLinkArguments: Set<String> { get }
 
+    /// Validate the original URL before converting external arguments into a screen.
+    func linkArguments(_ url: URL, matching values: [String: String]) -> RouteArgs?
+
     /// The tab whose stack a link to this screen opens in (S10 opens in Proposals). Nil keeps the
     /// current tab.
     var homeTab: String? { get }
@@ -63,6 +66,9 @@ public extension Feature {
     var glyph: KitGlyph? { nil }
     var links: [String] { [] }
     var optionalLinkArguments: Set<String> { [] }
+    func linkArguments(_ url: URL, matching values: [String: String]) -> RouteArgs? {
+        RouteArgs(values)
+    }
     var homeTab: String? { nil }
 
     func barTitle(_ args: RouteArgs) -> String { title }
@@ -91,9 +97,12 @@ public extension SquadronHeader {
 /// Route arguments of the current screen, already decoded.
 public struct RouteArgs: Hashable, Sendable {
     public let values: [String: String]
+    /// Distinguishes a new external review from an existing on-screen review of the same index.
+    public let reviewID: UUID?
 
-    public init(_ values: [String: String] = [:]) {
+    public init(_ values: [String: String] = [:], reviewID: UUID? = nil) {
         self.values = values
+        self.reviewID = reviewID
     }
 
     /// The argument's value. A route always fills every argument it names; a name the route does

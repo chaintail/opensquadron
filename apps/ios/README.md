@@ -67,6 +67,25 @@ the bundle id against `docs/decisions/owner.json`, writes `App/Shell/Generated/S
 Each build runs `registry.py check`. With no tab screen in the build, the app shows `StartSurface`:
 the unaltered mark at 40% of the safe height on the system background with the product name.
 
+## Proposal links on iPhone
+
+The public review address is `https://app.opensquadron.com/s/<multisig>/proposals/<index>`.
+The app still accepts the short `/p/` path and `opensquadron://s/` links. Use the squadron
+switcher to paste or scan a link without a website association. A link supplies only the
+multisig address and positive decimal index. A reviewer checks the address in the app.
+
+Direct opening from the website requires [Associated Domains](https://developer.apple.com/documentation/xcode/supporting-associated-domains).
+The app-only capability template is `App/Shell/AssociatedDomains.entitlements`. Default
+builds omit it. Opt in only with a matching profile and the HTTPS association file at
+`https://app.opensquadron.com/.well-known/apple-app-site-association`. Its app ID uses
+the profile’s Application Identifier Prefix followed by `.com.opensquadron.app`.
+Use the same prefix for the website’s `APPLE_APP_ID_PREFIX` build setting. Keep any
+notification entitlement in the app’s combined entitlements file.
+
+[SwiftUI delivers Universal Links](https://developer.apple.com/documentation/swiftui/view/oncontinueuseractivity(_:perform:))
+to `onOpenURL`. The shell also validates continued web activities. Simulator URL tests
+exercise the app handlers. Website delivery requires a separate device check.
+
 ## Kit
 
 | Part | Swift | Notes |

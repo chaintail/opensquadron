@@ -7,6 +7,7 @@ public final class ShellNavigator: ObservableObject {
     @Published public var selectedTab: String
     @Published public var paths: [String: [ShellRoute]] = [:]
     @Published public var sheet: ShellRoute?
+    private var pendingLink: ShellRoute?
 
     public init(layout: ShellLayout) {
         self.layout = layout
@@ -44,12 +45,20 @@ public final class ShellNavigator: ObservableObject {
     /// A link from outside (`opensquadron://`, the web host, a push): its screen opens in its home
     /// tab with that tab's stack reset under it, so back leads to the tab's first screen.
     @discardableResult
-    public func openLink(_ url: URL) -> Bool {
+    public func openLink(_ url: URL, foreground: Bool = true) -> Bool {
         guard let target = layout.resolve(link: url) else { return false }
-        let home = layout.entry(target.pattern)?.feature.homeTab
-        sheet = nil
-        show(target, inTab: home, resetStack: true)
+        pendingLink = target
+        resumeLink(foreground: foreground)
         return true
+    }
+
+    /// Only retain validated navigation, never the wallet URL. Cold launches and
+    /// locked phones wait here until the active, unlocked foreground.
+    func resumeLink(foreground: Bool) {
+        guard foreground, let target = pendingLink else { return }
+        pendingLink = nil
+        let home = layout.entry(target.pattern)?.feature.homeTab
+        show(target, inTab: home, resetStack: true)
     }
 
     func show(_ target: ShellRoute, inTab home: String?, resetStack: Bool = false) {

@@ -1,0 +1,112 @@
+# Ops backup/restore/recovery, offline release artifact verification,
+# companion extension & landing checks, and real server Docker container smoke.
+#
+# Runner: GitHub-hosted ubuntu-latest only. No self-hosted runners, no
+# pull_request_target, and no repository secrets.
+name: Ops & release verification
+
+on:
+  pull_request:
+  merge_group:
+    types:
+      - checks_requested
+  push:
+    branches:
+      - main
+      - "release/**"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ops-verify-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && github.event_name != 'merge_group' }}
+
+jobs:
+  ops-and-release-verify:
+    name: Ops & offline release verification
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run encrypted SQLite WAL backup and restore tests
+        run: node --test ops/backups/snapshot.test.ts
+
+      - name: Run recovery rehearsal
+        run: node ops/recovery/rehearse.ts
+
+      - name: Run verifier unit tests
+        run: node --test scripts/verify/*.test.mjs
+
+      - name: Build production web bundle
+        run: npm -w @opensquadron/web run build
+
+      - name: Verify offline vectors, proof, cut1, and served web bundle integrity
+        run: node scripts/verify/offline-artifacts.mjs
+
+  extension-and-landing:
+    name: Extension & landing checks
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium and WebKit
+        run: npx --no-install playwright install --with-deps chromium webkit
+
+      - name: Package and test companion extension
+        run: |
+          work=$(mktemp -d)
+          trap 'node -e "require(\"node:fs\").rmSync(process.argv[1], { recursive: true, force: true })" "$work"' EXIT
+          python3 apps/extension/package.py "$work/companion.zip"
+          python3 -m zipfile -e "$work/companion.zip" "$work/unpacked"
+          OSQ_COMPANION_DIRECTORY="$work/unpacked" node --test --test-concurrency=1 apps/extension/tests/*.test.mjs
+
+      - name: Run landing page offline acceptance checks
+        run: node apps/landing/check.mjs
+
+  server-docker-smoke:
+    name: Server Docker backup & restart smoke
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Build server Docker image
+        run: docker build -f apps/server/ops/Dockerfile -t opensquadron-server:ci .
+
+      - name: Run container volume, health, encrypted backup/restore, and restart smoke drill
+        run: node scripts/verify/server-docker-smoke.mjs --skip-build --image opensquadron-server:ci

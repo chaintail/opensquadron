@@ -32,7 +32,7 @@ A team sets a rule, for example "no more than 45% of the treasury in SOL" or "at
 1. The page opens on six real mainnet transactions. In two of them, Squads refused the agent's key when it tried to vote and to execute.
 2. Choose **Simulator**. The example vault holds 1,000 SOL and 25,000 USDC, priced live by CoinGecko. SOL is over the limit, so you see the proposed sale.
 3. Raise the SOL limit to 95%. The agent holds.
-4. Lower the pool impact limit. The sale splits into more steps.
+4. Return the SOL limit to 45% so you can see the proposed sale again. Lower the pool impact limit to 1 basis point and compare the number of steps.
 
 | Proposed sale | Pools behind the size | Squads refuses the agent's key |
 | --- | --- | --- |
@@ -48,7 +48,7 @@ A team sets a rule, for example "no more than 45% of the treasury in SOL" or "at
 
 In the [recorded draft check](tools/agent/draft-2026-12-16.json), our mainnet vault held 48.1% SOL against a 45% limit. The agent code read 3 balances, 3 CoinGecko prices and the pools, and drafted one proposal: sell 0.033314683 SOL for at least 1.841431 USDC. The draft passed the guard that allows proposals and nothing else. Nothing was signed or sent. The limit came from the command line, not from a policy signed by members.
 
-Fixed rules decide whether to act and how much to sell. A language model is optional. It can only pick among options the rules have already sized.
+Fixed rules decide whether to act and how much to sell. The hosted agent can ask a language model to choose among [eligible options](packages/agent/src/tools/options.ts) and explain its choice. If no model is configured or the choice is invalid, the [selector](packages/agent/src/llm/choose.ts) follows rule order. The [runner](packages/agent/src/runner/runner.ts) checks the choice against policy before drafting. The browser simulator runs without a model.
 
 ### How CoinGecko API is used
 

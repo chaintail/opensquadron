@@ -25,6 +25,7 @@ on:
       - "packages/contracts/fixtures/**"
       - "packages/contracts/schema/core/DetailPanelId.json"
       - "docs/decisions/owner.json"
+      - "apps/web/e2e/rehearsal/litesvm-rpc.ts"
       - ".github/workflows/android-debug.yml"
   pull_request:
     paths:
@@ -36,7 +37,11 @@ on:
       - "packages/contracts/fixtures/**"
       - "packages/contracts/schema/core/DetailPanelId.json"
       - "docs/decisions/owner.json"
+      - "apps/web/e2e/rehearsal/litesvm-rpc.ts"
       - ".github/workflows/android-debug.yml"
+  merge_group:
+    types:
+      - checks_requested
   workflow_dispatch:
 
 permissions:
@@ -44,7 +49,7 @@ permissions:
 
 concurrency:
   group: android-debug-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && github.event_name != 'merge_group' }}
 
 env:
   GRADLE_ARGS: >-
@@ -75,6 +80,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install Node dependencies for LiteSVM bridge
+        run: npm ci
 
       - name: Read the Gradle version
         id: gradle
@@ -92,6 +101,45 @@ jobs:
 
       - name: Build debug and release and run debug unit tests
         run: gradle $GRADLE_ARGS :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
+
+      - name: Run Android dual-RPC LiteSVM bridge test
+        run: |
+          set -euo pipefail
+          bridge_json=/tmp/osq-android-litesvm-bridge.json
+          bridge_log=/tmp/osq-android-litesvm-bridge.stderr.log
+          : > "$bridge_json"
+          : > "$bridge_log"
+          node apps/android/gradle/ci/litesvm-bridge.mjs > "$bridge_json" 2> "$bridge_log" &
+          bridge_pid=$!
+          cleanup() {
+            if kill -0 "$bridge_pid" 2>/dev/null; then
+              kill "$bridge_pid" 2>/dev/null || true
+              wait "$bridge_pid" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+          ready=0
+          for _ in $(seq 1 120); do
+            if [ -s "$bridge_json" ] && python3 -c 'import json, sys; d = json.loads(open(sys.argv[1], encoding="utf-8").readline()); assert "controlUrl" in d' "$bridge_json" 2>/dev/null; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$bridge_pid" 2>/dev/null; then
+              cat "$bridge_log" >&2
+              echo "LiteSVM bridge exited before emitting configuration JSON" >&2
+              exit 1
+            fi
+            sleep 0.25
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat "$bridge_log" >&2
+            echo "Timed out waiting for LiteSVM bridge JSON" >&2
+            exit 1
+          fi
+          OSQ_ANDROID_LITESVM_JSON="$(head -n 1 "$bridge_json")"
+          export OSQ_ANDROID_LITESVM_JSON
+          curl -sf "$(node -e 'console.log(JSON.parse(process.env.OSQ_ANDROID_LITESVM_JSON).controlUrl)')/health"
+          gradle $GRADLE_ARGS :app:testDebugUnitTest --rerun --tests "com.opensquadron.app.feature.sign.SignLiteSvmBridgeTest"
 
       - name: Check the debug APK
         run: node apps/android/gradle/ci/check-apk.mjs --debug "$APK_DEBUG" $FORBID

@@ -8,13 +8,24 @@ on:
       - "package*.json"
       - ".nvmrc"
       - ".github/workflows/web-e2e.yml"
+  push:
+    branches:
+      - main
+      - "release/**"
+    paths:
+      - "apps/web/**"
+      - "packages/**"
+      - "package*.json"
+      - ".nvmrc"
+      - ".github/workflows/web-e2e.yml"
+  merge_group:
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
   group: web-e2e-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') && github.event_name != 'merge_group' }}
 
 jobs:
   fixtures:
@@ -42,3 +53,26 @@ jobs:
         run: |
           export CHROME_PATH="$(node -p 'require("playwright").chromium.executablePath()')"
           npx --no-install playwright test -c src/app/e2e/playwright.config.ts signing.spec.ts --workers=1 --forbid-only
+
+  production-rehearsal:
+    name: Production bundle rehearsal
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install playwright install --with-deps chromium
+      - name: Exercise live provider and signing engine against dual LiteSVM RPCs
+        run: node --test apps/web/e2e/rehearsal/rehearsal.test.ts
+      - name: Build production web bundle
+        run: npm -w @opensquadron/web run build
+      - name: Exercise production bundle signing and payment rehearsals
+        run: npx -w @opensquadron/web playwright test -c e2e/playwright.rehearsal.config.ts

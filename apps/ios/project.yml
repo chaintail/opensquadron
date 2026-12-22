@@ -38,6 +38,7 @@ targets:
           - "**/Tests/**"
           - "Shell/Scripts"
           - "Shell/Scripts/**"
+          - "Shell/AssociatedDomains.entitlements"
           - "**/*.md"
           - "**/.gitignore"
     dependencies:
@@ -81,7 +82,9 @@ targets:
         LSApplicationQueriesSchemes:
           - phantom
           - solflare
-        NSCameraUsageDescription: Scan a squadron QR code.
+        NSUserActivityTypes:
+          - NSUserActivityTypeBrowsingWeb
+        NSCameraUsageDescription: Scan a squadron or proposal QR code.
         NSFaceIDUsageDescription: Unlock OpenSquadron with Face ID.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
