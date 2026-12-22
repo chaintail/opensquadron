@@ -378,7 +378,7 @@ test("Gap #11: real Telegram HTTP, FCM OAuth+HTTP (503 retry), and TLS HTTP/2 AP
   assert.equal(telegramCalls.length, 1);
   assert.equal(telegramCalls[0]!.url, `/bot${bot.config.botToken}/sendMessage`);
   assert.equal(telegramCalls[0]!.body.chat_id, String(telegramChatId));
-  assert.equal(telegramCalls[0]!.body.reply_markup.inline_keyboard[0][0].url, `${WEB_ORIGIN}/s/${multisigAddr}/p/1`);
+  assert.equal(telegramCalls[0]!.body.reply_markup.inline_keyboard[0][0].url, `${WEB_ORIGIN}/s/${multisigAddr}/proposals/1`);
 
   assert.equal(apnsCalls.length, 1);
   assert.equal(apnsCalls[0]!.headers[":method"], "POST");
