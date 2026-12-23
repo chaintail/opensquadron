@@ -33,6 +33,7 @@ internal fun Source.sourceName() = when (this) {
     Source.V_cmc -> "CoinMarketCap"
     Source.V_pyth -> "Pyth"
     Source.V_jupiter -> "Jupiter"
+    Source.V_dexscreener -> "DexScreener"
     Source.V_percolator -> "Percolator"
     Source.V_phoenix -> "Phoenix"
 }
@@ -68,7 +69,6 @@ private fun Summary(checks: Checks, assessment: Assessment, now: Long) {
     }
     assessment.detail?.let { Note(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
     if (checks.issue != null && checks.rows.isNotEmpty()) Note("Showing the last available observations.")
-    if (checks.rows.any { row -> row.sources.any { it.source == Source.V_coingecko } }) CoinGeckoCredit()
 }
 
 private fun Finding.figure(): String? {

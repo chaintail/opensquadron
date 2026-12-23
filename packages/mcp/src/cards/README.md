@@ -47,7 +47,6 @@ The risk card keeps breaches visible and puts the list of passing checks and the
 
 ## Rules the code holds
 
-- The attribution of C1 and C3 is the one in the tool result; C2 and C4 use the line of `docs/listings/coingecko-attribution.md`. A test holds both to that file.
 - Decoded lines come from the wording table through a port of `describe()`; a test compares both for every action kind.
 - A link opens only as https, or http on this machine.
 - The press and hold of C4 is the only path to `submit_proposal`; a click never reaches it. The confirm code is never put into the page.

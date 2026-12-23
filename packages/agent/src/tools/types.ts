@@ -38,10 +38,8 @@ export interface TreasuryRead {
   observedAt: UnixMs;
 }
 
-/** Prices and pool depth for the treasury's assets, as one provider answered. */
+/** Prices and pool depth for the treasury's assets. No price means the treasury cannot be valued. */
 export interface MarketRead {
-  /** The provider that answered, or null when no CoinGecko reading was available. */
-  provider: "coingecko" | null;
   /** By asset key as held (`SOL` or the mint). */
   prices: Record<string, Reading<Exact>>;
   /** By asset key as held. Pools of native SOL are those of the wrapped mint. */
@@ -49,7 +47,6 @@ export interface MarketRead {
   /** Why a reading is missing, in plain words. */
   gaps: string[];
   observedAt: UnixMs;
-  attribution?: { text: string; url: string };
 }
 
 /** Settings of the sizers. Every field has a default. */

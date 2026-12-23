@@ -23,7 +23,7 @@ import type {
   AgentCreateRequest, AgentCreated, AgentDuty, AgentPatch, AgentRunRecord, LlmProviderId, Policy,
 } from "@opensquadron/contracts/agentic";
 import { describePush } from "@opensquadron/decode";
-import type { CmcTokenClient, CoinGeckoTokenSource } from "@opensquadron/intel";
+import type { CmcTokenClient } from "@opensquadron/intel";
 import type { CompositeMarket } from "@opensquadron/market";
 import {
   DEFAULT_LOOKUP_MAX_SIGNATURES_PER_PROPOSAL,
@@ -310,10 +310,6 @@ export interface AgentHostPollResult {
   errors: Address[];
 }
 
-export type AuditCoinGeckoSource =
-  | CoinGeckoTokenSource
-  | (() => Promise<CoinGeckoTokenSource | undefined>);
-
 export interface AgentHostOptions {
   rpc: RpcClient;
   /** Optional secondary RPC used to cross-check spending-limit discovery across both endpoints. */
@@ -325,13 +321,8 @@ export interface AgentHostOptions {
   source?: TreasurySource;
   /** Additional observed vaults. This does not authorize new proposal sources. */
   readVaultIndexes?: readonly number[];
-  coingecko?: MarketData;
-  /** Composite or single market source passed to the proposal auditor and briefing fallback. */
-  market?: AuditMarketSource | CompositeMarket;
-  /** CoinGecko on-chain token source for the proposal auditor (sync adapter or lazy resolver). */
-  auditCoingecko?: AuditCoinGeckoSource;
-  /** Parsed G-M2 gate result passed to the proposal auditor. */
-  coingeckoGate?: unknown;
+  /** Prices and pools for sizing, the proposal auditor and briefings. */
+  market?: AuditMarketSource;
   /** CoinMarketCap token client passed to the proposal auditor. */
   cmc?: CmcTokenClient;
   /** HTTPS web origin used for `audit.verdict` notification links (defaults to `core.config.siwsOrigin`). */
@@ -432,22 +423,6 @@ function keyErrorToHttp(error: unknown): never {
     throw new HttpError(error.status, `AGENT_${error.code.toUpperCase()}`, error.message);
   }
   throw error;
-}
-
-function isCoinGeckoTokenSource(value: unknown): value is CoinGeckoTokenSource {
-  return typeof value === "object"
-    && value !== null
-    && "plan" in value
-    && typeof (value as { plan?: unknown }).plan === "string"
-    && "onchainTokenInfo" in value
-    && typeof (value as { onchainTokenInfo?: unknown }).onchainTokenInfo === "function";
-}
-
-function isCompositeMarket(value: AuditMarketSource | CompositeMarket | undefined): value is CompositeMarket {
-  return typeof value === "object"
-    && value !== null
-    && "attributions" in value
-    && typeof (value as CompositeMarket).attributions === "function";
 }
 
 function resolveBriefingStore(core: CoreServices, options: AgentHostOptions): BriefingStore {
@@ -822,12 +797,7 @@ export class AgentHost {
   readonly #keys: AgentKeyServiceLike | null;
   readonly #source: TreasurySource;
   readonly #readVaultIndexes: number[];
-  readonly #coingecko: MarketData | undefined;
-  readonly #market: AuditMarketSource | CompositeMarket | undefined;
-  readonly #auditCoingeckoSource: AuditCoinGeckoSource | undefined;
-  #resolvedAuditCoingecko: CoinGeckoTokenSource | undefined;
-  #auditCoingeckoResolved = false;
-  readonly #coingeckoGate: unknown;
+  readonly #market: AuditMarketSource | undefined;
   readonly #cmc: CmcTokenClient | undefined;
   readonly #webOrigin: string;
   readonly #auditNotify: AuditNotifier;
@@ -911,11 +881,7 @@ export class AgentHost {
     this.#secondaryRpc = options.secondaryRpc;
     this.#auditRpc = options.auditRpc ?? options.rpc;
     this.#keys = options.keys;
-    this.#coingecko = options.coingecko;
     this.#market = options.market;
-    this.#auditCoingeckoSource = options.auditCoingecko
-      ?? (isCoinGeckoTokenSource(options.coingecko) ? options.coingecko : undefined);
-    this.#coingeckoGate = options.coingeckoGate;
     this.#cmc = options.cmc;
     this.#webOrigin = options.webOrigin ?? core.config.siwsOrigin;
     this.#auditLoadProposals = options.auditLoadProposals;
@@ -2301,35 +2267,13 @@ export class AgentHost {
     return options.allowImplicitAudit ? ["audit"] : [];
   }
 
-  async #resolveAuditCoingecko(): Promise<CoinGeckoTokenSource | undefined> {
-    if (this.#auditCoingeckoResolved) return this.#resolvedAuditCoingecko;
-    const src = this.#auditCoingeckoSource;
-    if (!src) {
-      this.#auditCoingeckoResolved = true;
-      return undefined;
-    }
-    if (typeof src === "function") {
-      try {
-        this.#resolvedAuditCoingecko = await src();
-        this.#auditCoingeckoResolved = true;
-      } catch {
-        return undefined;
-      }
-      return this.#resolvedAuditCoingecko;
-    }
-    this.#resolvedAuditCoingecko = src;
-    this.#auditCoingeckoResolved = true;
-    return this.#resolvedAuditCoingecko;
-  }
-
   async #auditorFor(multisig: Address): Promise<ProposalAuditor | null> {
     if (!isValidHttpsOrigin(this.#webOrigin)) return null;
     const agentKey = this.#safeGetKey(multisig)?.address;
     const existing = this.#auditors.get(multisig);
     if (existing && existing.agentKey === agentKey) return existing.auditor;
 
-    const cgTokens = await this.#resolveAuditCoingecko();
-    const rawAuditMarket: AuditMarketSource | undefined = this.#market ?? this.#coingecko;
+    const rawAuditMarket = this.#market;
     const auditMarket: AuditMarketSource | undefined = rawAuditMarket
       ? {
           prices: (mints) => this.#withExecContext(this.#auditContext, () => rawAuditMarket.prices(mints)),
@@ -2365,8 +2309,6 @@ export class AgentHost {
       policy: () => this.store.getActivePolicy(multisig),
       ...(auditMarket ? { market: auditMarket } : {}),
       ...(this.#venues.length > 0 ? { venues: this.#venues } : {}),
-      ...(cgTokens ? { coingecko: cgTokens } : {}),
-      ...(this.#coingeckoGate !== undefined ? { coingeckoGate: this.#coingeckoGate } : {}),
       ...(this.#cmc ? { cmc: this.#cmc } : {}),
       ...(this.#auditLoadProposals
         ? { loadProposals: (rpc, m, o) => this.#withExecContext(this.#auditContext, () => this.#auditLoadProposals!(rpc, m, o)) }
@@ -2382,29 +2324,6 @@ export class AgentHost {
     });
     this.#auditors.set(multisig, { auditor, agentKey });
     return auditor;
-  }
-
-  #briefingMarket(): MarketData | null {
-    if (this.#coingecko) return this.#coingecko;
-    if (isCompositeMarket(this.#market)) {
-      const composite = this.#market;
-      const cgAttr = composite.attributions().find((a) => a.provider === "coingecko");
-      const cmcAttr = composite.attributions().find((a) => a.provider === "cmc");
-      const id = cgAttr ? "coingecko" : cmcAttr ? "cmc" : "keyless";
-      return {
-        id,
-        ...(cgAttr ? { attribution: { text: cgAttr.text, url: cgAttr.url } } : {}),
-        prices: (mints) => composite.prices(mints),
-        pools: (mint) => composite.pools(mint),
-        history: (mint, range) => composite.history(mint, range),
-        tokenInfo: (mint) => composite.tokenInfo(mint),
-      };
-    }
-    const source = this.#market;
-    if (source && "id" in source && "history" in source && "tokenInfo" in source &&
-        (source.id === "keyless" || source.id === "coingecko" || source.id === "cmc") &&
-        typeof source.history === "function" && typeof source.tokenInfo === "function") return source as MarketData;
-    return null;
   }
 
   #extractAuditChecks(multisig: Address, since: UnixMs | null, at: UnixMs): BriefingAuditCheck[] {
@@ -2446,7 +2365,7 @@ export class AgentHost {
     return runBriefingDuty({
       multisig,
       source: this.#source,
-      market: this.#briefingMarket(),
+      market: this.#market ?? null,
       isPaused: () => signal.aborted || this.#safeGetKey(multisig)?.paused === true ||
         (this.store.getProfile(multisig)?.duties.includes("briefing") === false),
       policy: () => this.store.getActivePolicy(multisig),
@@ -2551,7 +2470,7 @@ export class AgentHost {
         return `No active policy: proposing is disabled until human voting members sign and promote a policy (pending v${pending.policy.version}: ${pendingApproval.message}).`;
       },
       policySignatures: (policy) => this.store.listActivePolicySignatures(multisig, policy.hash),
-      coingecko: this.#coingecko,
+      market: this.#market,
       ...(this.#swap ? { swap: this.#swap } : {}),
       ...(this.#venues.length > 0 ? { hedge: (now) => ({ venues: this.#venues, ctx: { rpc: this.#rpc, now } }) } : {}),
       llm: this.#llm,

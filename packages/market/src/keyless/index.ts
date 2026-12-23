@@ -5,7 +5,7 @@
  * oracle read from chain through an injected account reader.
  */
 export { KEYLESS_ASSETS, WRAPPED_SOL_MINT, keylessAsset, type KeylessAsset } from "./assets.ts";
-export { fetchJupiterPrices, JUPITER_PRICE_BASE, type FetchLike, type JupiterPriceOptions } from "./jupiter.ts";
+export { fetchJupiterDayChanges, fetchJupiterPrices, JUPITER_PRICE_BASE, type FetchLike, type JupiterPriceOptions } from "./jupiter.ts";
 export {
   PYTH_MAX_AGE_MS,
   PYTH_RECEIVER_PROGRAM,
@@ -16,4 +16,4 @@ export {
   type PythPrice,
   type PythReadOptions,
 } from "./pyth.ts";
-export { KEYLESS_CORE_KEYS, createKeylessMarket, keylessPrices, type KeylessMarket, type KeylessOptions } from "./prices.ts";
+export { KEYLESS_CORE_KEYS, createKeylessMarket, keylessDayChanges, keylessPrices, type KeylessMarket, type KeylessOptions } from "./prices.ts";

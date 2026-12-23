@@ -29,7 +29,7 @@ export interface BriefingNav {
   /** Signed change since the previous briefing; `null` on the first briefing. */
   changeUsd: Exact | null;
   runwayMonths?: Exact;
-  /** Sources of the prices the NAV used; `coingecko` here puts the attribution row under the block. */
+  /** Sources of the prices the NAV used. */
   priceSources: Source[];
 }
 

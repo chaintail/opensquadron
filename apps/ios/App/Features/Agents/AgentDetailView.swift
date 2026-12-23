@@ -289,6 +289,7 @@ extension AgentDate {
         switch source {
         case .coingecko: return "CoinGecko"
         case .cmc: return "CoinMarketCap"
+        case .dexscreener: return "DexScreener"
         case .chain: return "On-chain"
         default: return source.rawValue.capitalized
         }

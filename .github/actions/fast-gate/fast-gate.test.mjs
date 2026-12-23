@@ -35,7 +35,7 @@ test('workspace discovery finds all repository workspaces and reverse dependency
   // Shared package propagates transitively and skips unrelated workspaces.
   const marketChange = computeAffected({
     workspaces,
-    changedFiles: ['packages/market/src/coingecko/index.ts'],
+    changedFiles: ['packages/market/src/cmc/index.ts'],
   });
   assert.deepEqual(marketChange.direct, ['@opensquadron/market']);
   assert.ok(marketChange.affected.includes('@opensquadron/intel'));

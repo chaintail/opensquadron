@@ -24,7 +24,7 @@ test("acknowledgement gate: disabled hold reading anyway until checked", () => {
 
 test("source chip uses both clocks, including the exact age limit and stale flags", () => {
   const now = 2_000_000;
-  for (const [source, freshMs] of [["pyth", 60_000], ["coingecko", 120_000], ["cmc", 120_000]] as const) {
+  for (const [source, freshMs] of [["pyth", 60_000], ["dexscreener", 120_000], ["cmc", 120_000]] as const) {
     const render = (observedAt: number, sourceAt: number, stale = false) =>
       html(h(SourceChip, { reading: { source, observedAt, sourceAt, stale }, now, freshMs }));
     const boundary = now - freshMs;

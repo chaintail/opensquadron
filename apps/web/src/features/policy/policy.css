@@ -2,7 +2,7 @@
  * S23 Policy. Token roles only (packages/ui-tokens); the kit (packages/ui-web) draws the tags,
  * chips, section heads, cards, keys and the sheet. Media queries cannot read custom properties, so
  * the breakpoints are written as the values of `layout.desktopMin` (900) and `layout.wideMin` (1181).
- * Pieces the kit lacks (rule row, attribution row, number field, switch, out glyph) are drawn here
+ * Pieces the kit lacks (rule row, number field, switch, out glyph) are drawn here
  * and are change requests to D-03; see README.md.
  */
 
@@ -80,7 +80,6 @@
 .pl-summary--button:focus-visible,
 .pl-input:focus-visible,
 .pl-switch:focus-visible,
-.pl-attribution__link:focus-visible,
 .pl-rule__out:focus-visible {
   outline: var(--stroke-focus) solid var(--color-focus);
   outline-offset: var(--stroke-focus-offset);
@@ -286,21 +285,6 @@
 .pl-price__gap {
   color: var(--color-pnl-down);
   font-weight: var(--font-weight-semibold);
-}
-
-/* ---------- attribution ---------- */
-.pl-attribution {
-  margin: 0;
-  color: var(--color-text-secondary);
-}
-.pl-attribution__link {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  min-height: var(--layout-touch-target);
-  color: inherit;
-  text-decoration: underline;
-  text-underline-offset: var(--spacing-1);
 }
 
 /* ---------- version card ---------- */

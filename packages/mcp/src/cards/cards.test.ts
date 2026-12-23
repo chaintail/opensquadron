@@ -18,7 +18,7 @@ import type { VNode } from "./client/vnode.ts";
 import { describeAction, shortenKeys } from "./client/words.ts";
 import { RULE_DEFS, ruleView } from "./client/rules.ts";
 import { checkRow, decidingFinding, verdictNumber, worstFirst } from "./client/checks.ts";
-import { COINGECKO_ATTRIBUTION, DRAFT_IDLE, FLAG_TITLES, allocationRows, cardView, draftExpiry, holdLabel, safeHref, simulationTag, submitMode } from "./client/views.ts";
+import { DRAFT_IDLE, FLAG_TITLES, allocationRows, cardView, draftExpiry, holdLabel, safeHref, simulationTag, submitMode } from "./client/views.ts";
 import type { CardEnv } from "./client/views.ts";
 import { readSubmitResult, restoreUi } from "./client/app.ts";
 import { STATES, STATE_NOW } from "./states.ts";
@@ -55,7 +55,7 @@ test("a template inlines only the faces its type sets, from the card subsets", (
 });
 
 test("a template makes no outside request and writes no markup", () => {
-  const allowedUrls = new Set(["http://www.w3.org/2000/svg", COINGECKO_ATTRIBUTION.url]);
+  const allowedUrls = new Set(["http://www.w3.org/2000/svg"]);
   for (const id of CARD_IDS) {
     const html = cardTemplate(id);
     const noData = html.replace(/data:[a-z/0-9+.-]+;base64,[A-Za-z0-9+/=]+/g, "data:");
@@ -340,10 +340,9 @@ test("links open only https, or http on this machine", () => {
   assert.equal(safeHref("https://opensquadron.pages.dev/s/x"), "https://opensquadron.pages.dev/s/x");
   assert.equal(safeHref("http://localhost:5173/s/x"), "http://localhost:5173/s/x");
   for (const bad of ["javascript:alert(1)", "data:text/html,x", "http://evil.example/", "//evil.example", "file:///etc/passwd", "", undefined, "not a url"]) assert.equal(safeHref(bad), undefined, String(bad));
-  const hostile = { ...state<TreasuryCard>("c1-default"), link: "javascript:alert(1)", attribution: { text: "x", url: "javascript:alert(1)" } } as TreasuryCard;
+  const hostile = { ...state<TreasuryCard>("c1-default"), link: "javascript:alert(1)" } as TreasuryCard;
   const n = cardView(hostile, env);
   assert.equal(byTestId(n, "c1-open")!.attrs.href, undefined);
-  assert.equal(byTestId(n, "c1-attribution")!.attrs.href, undefined);
 });
 
 test("a value from a tool result stays text", () => {

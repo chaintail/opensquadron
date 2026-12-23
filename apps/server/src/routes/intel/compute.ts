@@ -2,8 +2,8 @@ import type {
   Address, DecodedAction, Finding, PoolLiquidity, ProposalView, ReadOptions,
   Reading, Rpc, SimulationCheck, SquadronSnapshot, UnixMs, ValuedBalance, VerifiedRead,
 } from "@opensquadron/contracts";
-import { checkMarket, checkProposal, extractTokenMints, inspectProposalTokens, parseCoinGeckoTokenGate } from "@opensquadron/intel";
-import type { CmcTokenClient, CoinGeckoTokenSource, PriceReading } from "@opensquadron/intel";
+import { checkMarket, checkProposal, extractTokenMints, inspectProposalTokens } from "@opensquadron/intel";
+import type { CmcTokenClient, PriceReading } from "@opensquadron/intel";
 import { keylessAsset, WRAPPED_SOL_MINT } from "@opensquadron/market";
 import { computeTreasuryShare, DEFAULT_MAX_AGE_MS } from "@opensquadron/agent";
 import type { AuditTreasury } from "@opensquadron/agent";
@@ -18,16 +18,10 @@ export interface IntelMarket {
 export interface IntelTokenClients {
   /** Product RPC client supporting two-endpoint byte-compared `readVerified`. */
   rpc: Pick<Rpc, "readVerified">;
-  /** CoinGecko paid-tier adapter (`onchainTokenInfo`, `pools`, `poolDetail`), or a lazy resolver when plan is auto-detected. */
-  coingecko?: CoinGeckoTokenSource | (() => Promise<CoinGeckoTokenSource | undefined>);
-  /** Parsed `proof/gates/m2.json`. Required to enable any CoinGecko token endpoint. */
-  coingeckoGate?: unknown;
   /** Gate-driven CoinMarketCap token client (`createCmcTokenClient`). */
   cmc?: CmcTokenClient;
   /** Optional read options forwarded to `rpc.readVerified`. */
   readOptions?: ReadOptions;
-  /** When true, also inspect CoinGecko pool detail if G-M2 proved it. */
-  includePoolDetail?: boolean;
 }
 
 export interface IntelInputs {
@@ -78,28 +72,6 @@ const unavailableRpc: Pick<Rpc, "readVerified"> = {
   },
 };
 
-function unavailableCoinGecko(gate: unknown): CoinGeckoTokenSource {
-  let plan: "pro" | "demo" = "pro";
-  try {
-    plan = parseCoinGeckoTokenGate(gate, "pro").keyAccepted ? "pro" : "demo";
-  } catch {
-    plan = "pro";
-  }
-  const fail = async (): Promise<never> => { throw new Error("CoinGecko unavailable"); };
-  return { plan, onchainTokenInfo: fail, pools: fail, poolDetail: fail };
-}
-
-async function resolveCoinGecko(tokens: IntelTokenClients | undefined): Promise<CoinGeckoTokenSource | undefined> {
-  if (!tokens?.coingecko) return undefined;
-  if (typeof tokens.coingecko !== "function") return tokens.coingecko;
-  try {
-    return await tokens.coingecko();
-  } catch {
-    // A configured CoinGecko client whose plan check failed must surface as unavailable (Review), never Pass.
-    return unavailableCoinGecko(tokens.coingeckoGate);
-  }
-}
-
 /** Every finding for one proposal: transaction checks, market checks for swaps/perps, and token security checks. */
 export async function proposalFindings(input: IntelInputs): Promise<Finding[]> {
   const { proposal, snapshot, now } = input;
@@ -139,14 +111,10 @@ export async function proposalFindings(input: IntelInputs): Promise<Finding[]> {
 
   let tokenFindings: Finding[] = [];
   if (extractTokenMints(proposal.actions).length > 0) {
-    const coingecko = await resolveCoinGecko(input.tokens);
     tokenFindings = await inspectProposalTokens(proposal.actions, {
       rpc: input.tokens?.rpc ?? unavailableRpc,
       readOptions: { minContextSlot: snapshot.slot, ...input.tokens?.readOptions },
-      ...(coingecko ? { coingecko } : {}),
-      ...(input.tokens?.coingeckoGate === undefined ? {} : { coingeckoGate: input.tokens.coingeckoGate }),
       ...(input.tokens?.cmc ? { cmc: input.tokens.cmc } : {}),
-      ...(input.tokens?.includePoolDetail === undefined ? {} : { includePoolDetail: input.tokens.includePoolDetail }),
       now: clock,
       maxAgeMs: input.maxAgeMs,
     });

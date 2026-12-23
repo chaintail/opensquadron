@@ -107,6 +107,7 @@ export const SOURCE_NAMES: Record<Source, string> = {
   cmc: "CoinMarketCap",
   pyth: "Pyth",
   jupiter: "Jupiter",
+  dexscreener: "DexScreener",
   percolator: "Percolator",
   phoenix: "Phoenix",
 };

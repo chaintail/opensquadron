@@ -94,8 +94,3 @@ export function ActivityLinks({ work }: { work: Workspace }) {
     <Link to={work.base + "/policy"}>Policy</Link>
   </div>;
 }
-
-export function Attribution({ id }: { id: string }) {
-  return <a className="ag-attribution os-t-caption" href="https://www.coingecko.com/en/api/" rel="noreferrer noopener"
-    target="_blank" data-testid={id}>Powered by Coingecko API</a>;
-}

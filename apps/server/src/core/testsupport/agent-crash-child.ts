@@ -3,7 +3,7 @@
  *
  * Boots the real `startServer` + `loadConfig` from `core/index.ts` against on-disk SQLite,
  * `AGENT_KEY_SECRET`, `AGENT_KEYS_DIR`, `AGENT_SQUADRONS`, and loopback LiteSVM RPC servers,
- * supplying only offline CoinGecko pricing and a local swap planner so no external SaaS API
+ * supplying only offline prices and a local swap planner so no external SaaS API
  * is contacted during the test.
  */
 import { PublicKey } from "@solana/web3.js";
@@ -18,15 +18,14 @@ import { loadConfig, startServer } from "../index.ts";
 const SWAP_PROGRAM = "JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4";
 const SOL_POOL = new PublicKey(Uint8Array.from({ length: 32 }, (_, i) => (4 * 31 + i * 7) % 256)).toBase58();
 
-const coingecko: MarketData = {
-  id: "coingecko",
+const market: Pick<MarketData, "prices" | "pools"> = {
   async prices(mints) {
     const t = Date.now();
     const map: Record<string, string> = { SOL: "150", [USDC_MINT]: "1" };
     return Object.fromEntries(
       mints.flatMap((m) =>
         map[m]
-          ? [[m, { value: map[m]!, source: "coingecko" as const, observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/api/v3/simple/price" }]]
+          ? [[m, { value: map[m]!, source: "cmc" as const, observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/v2/cryptocurrency/quotes/latest" }]]
           : [],
       ),
     );
@@ -40,12 +39,10 @@ const coingecko: MarketData = {
       quoteMint: USDC_MINT,
       reserveUsd: "40000000",
       volume24hUsd: "1000000",
-      source: "coingecko" as const,
+      source: "dexscreener" as const,
       observedAt: Date.now() - 5_000,
     }];
   },
-  async history() { return []; },
-  async tokenInfo() { return { flags: [] }; },
 };
 
 async function swap(r: SwapPlanRequest): Promise<InnerPlan> {
@@ -92,7 +89,7 @@ if (import.meta.main) {
     agent: {
       env: process.env,
       source,
-      coingecko,
+      market,
       swap,
       intervalMs: 600_000,
       minRunIntervalMs: 0,

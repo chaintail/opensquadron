@@ -35,11 +35,11 @@
       "sources": [
         {
           "value": "138.20",
-          "source": "coingecko",
+          "source": "jupiter",
           "observedAt": 1796382898500,
           "sourceAt": 1796382862000,
           "stale": false,
-          "endpoint": "/onchain/simple/networks/solana/token_price"
+          "endpoint": "https://lite-api.jup.ag/price/v3"
         }
       ]
     },

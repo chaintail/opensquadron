@@ -69,7 +69,6 @@ export const AGENTIC_SCHEMAS = {
   DraftMeta: tools.DraftMetaSchema,
   // cards
   CardId: cards.CardIdSchema,
-  Attribution: cards.AttributionSchema,
   AllocationLine: cards.AllocationLineSchema,
   TreasuryCard: cards.TreasuryCardSchema,
   ProposalCard: cards.ProposalCardSchema,

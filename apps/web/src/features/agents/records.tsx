@@ -11,7 +11,7 @@ import { formatUnit, splitRule } from "../../panels/why/model.ts";
 import { verifyRunProposal } from "../../panels/why/proof.ts";
 import { FRESH_MS } from "../assets/model.ts";
 import { BRIEF_ID, RUN_ID, AgentIssue } from "./client.ts";
-import { Attribution, CopyValue, Loading, Problem, Section, Stamp } from "./common.tsx";
+import { CopyValue, Loading, Problem, Section, Stamp } from "./common.tsx";
 import { briefingPath, changed, outcome, runPath, trigger, words } from "./model.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -124,7 +124,6 @@ function Run({ work, run }: { work: Workspace; run: AgentRunRecord }) {
           </span>
         </div>)}
       </div>
-      {run.inputs.some(r => r.source === "coingecko") && <Attribution id="s24-attribution" />}
     </Section>
     <Section title="Options" id="s24-options">
       {!options.length && <p className="ag-muted">No action was considered.</p>}
@@ -191,7 +190,6 @@ function Report({ work, report }: { work: Workspace; report: Briefing }) {
       {summary && <div className="ag-summary" data-testid="s25-summary">
         <small>{summary.writer === "model" ? "Model summary" : "Summary"}</small><p><bdi>{summary.text}</bdi></p>
       </div>}
-      {nav.priceSources.includes("coingecko") && <Attribution id="s25-attribution" />}
     </div>
     <Block work={work} title="Changes" id="changes" empty={previousAt ? "No changes reported." : "This is the first briefing."}
       rows={report.changes.map(row => {

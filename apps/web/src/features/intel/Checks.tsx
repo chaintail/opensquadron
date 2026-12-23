@@ -8,9 +8,9 @@ import "@opensquadron/ui-tokens/tokens.css";
 import { Button, Glyph, IconButton, KitStyles, SectionHead, age, clock } from "@opensquadron/ui-web";
 import { navigate, useIdentity, useParams } from "../../app/index.ts";
 import { useProposal, useSquadron } from "../../data/api/index.ts";
-import { FRESH_MS, PROVIDER, SECTIONS, proposalHref, usesCoingecko } from "./model.ts";
+import { FRESH_MS, PROVIDER, SECTIONS, proposalHref } from "./model.ts";
 import type { CheckView, InputRow, Section } from "./model.ts";
-import { AttributionRow, Bone, Note, RefreshIcon, ToleranceControl, VERDICT_GLYPH, VerdictChip } from "./parts.tsx";
+import { Bone, Note, RefreshIcon, ToleranceControl, VERDICT_GLYPH, VerdictChip } from "./parts.tsx";
 import { IntelStyles } from "./styles.ts";
 import { PriceComparison } from "../market/PriceComparison.tsx";
 import { useChecks, useTolerance } from "./useChecks.ts";
@@ -181,9 +181,8 @@ function Loaded({ p, c, editable }: { p: ProposalView; c: Checks; editable: bool
           <SectionHead title={SECTION_WORD[section]} id={`ck-${section}`} />
           <div className="os-card">
             {views.map((v) => <Block key={v.key} view={v} now={c.now} />)}
-            {section === "market" && usesCoingecko(views) ? <AttributionRow testId="s18-attribution" /> : null}
           </div>
-          {section === "market" && <PriceComparison assets={c.assets} checks={c.checks} now={c.now} credited={usesCoingecko(views)} />}
+          {section === "market" && <PriceComparison assets={c.assets} checks={c.checks} now={c.now} />}
         </section>
       ))}
       <div className="ck-dock" style={style} data-testid="s18-dock">

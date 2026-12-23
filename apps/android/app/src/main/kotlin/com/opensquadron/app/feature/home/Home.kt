@@ -1,6 +1,5 @@
 package com.opensquadron.app.feature.home
 
-import com.opensquadron.app.ui.kit.CoinGeckoCredit
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -125,9 +124,6 @@ internal fun Home(
             if (changes.isNotEmpty()) Text("${changes.joinToString(" · ")} today", Modifier.testTag("s05-day-change"))
             if (segments.isNotEmpty()) AllocationKey(segments)
             Note("Estimate from $server · ${Fmt.clock(model.observedAt, now)}")
-            if (model.balances.any { it.price?.source == opensquadron.chaincore.model.Source.V_coingecko }) {
-                CoinGeckoCredit()
-            }
         } else if (!loading && verified != null) {
             Note(when {
                 verified.incompleteVaults.isNotEmpty() -> "SOL only · Token balances are incomplete"
@@ -158,7 +154,7 @@ internal fun Home(
 
     val spot = reads.solPrice
     if (verified != null && verified.incompleteVaults.isEmpty() && spot != null &&
-        spot.source == opensquadron.chaincore.model.Source.V_coingecko && !spot.isOld(now)
+        !spot.stale && now - (spot.sourceAt ?: spot.observedAt) in 0..300_000L
     ) {
         val sol = items.filter { it.mint == "SOL" }
         if (sol.isNotEmpty() && sol.all { it.canonicalUnit && it.decimals == 9 }) {

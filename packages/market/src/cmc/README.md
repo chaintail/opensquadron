@@ -30,7 +30,7 @@ Supported endpoints enabled by G-M1:
 | `pools` discovery | `/v4/dex/spot-pairs/latest` | Request Solana pools with `dex_slug` (default `raydium,orca,meteora`), matching the mint as base and quote separately; accepts case-insensitive `network_slug` (`Solana`). Deduplicates by pool address. |
 | `pools` quotes | `/v4/dex/pairs/quotes/latest` | Quote explicitly supplied `pairs` not already covered by discovery (or when discovery is disabled) on Solana in batches of at most 100; selects USD by conversion ID `2781`; filters to pools containing the requested mint. Liquidity is provider-reported total USD reserve, not executable depth. |
 
-When quotes are disabled, `prices` returns an empty record and `tokenInfo` returns no cap/volume. When DEX endpoints are disabled, `pools` returns an empty array. `history` explicitly rejects: pair OHLCV and token-liquidity query endpoints are excluded from the candidate set (`CMC_EXCLUDED_ENDPOINTS`) because G-M1 measured HTTP 500 and HTTP 400 errors on them.
+When quotes are disabled, `prices` returns an empty record and `tokenInfo` returns no cap/volume. When DEX endpoints are disabled, `pools` returns an empty array. Pair OHLCV and token-liquidity query endpoints are excluded from the candidate set (`CMC_EXCLUDED_ENDPOINTS`) because G-M1 measured HTTP 500 and HTTP 400 errors on them.
 
 Each enabled call is GET to the fixed authenticated host `https://pro-api.coinmarketcap.com`, with a default 10-second timeout and redirects rejected. The key is carried only in `X-CMC_PRO_API_KEY`. Errors expose only the static endpoint path. No response body or transport error is logged, and no retries, plan changes or public-host fallback consume further quota.
 

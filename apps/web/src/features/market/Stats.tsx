@@ -11,10 +11,10 @@ import type { Exact, PoolLiquidity, Reading, UnixMs } from "@opensquadron/contra
 import { compare, divide, multiply, subtract } from "@opensquadron/risk";
 import { LiveValue, SectionHead, percent, shortKey } from "@opensquadron/ui-web";
 import { positive, quote } from "../../data/market/prices.ts";
-import { usePools, usePriceHistory, usePrices } from "../../data/api/index.ts";
+import { useDayChange, usePools, usePrices } from "../../data/api/index.ts";
 import { ROUND, WRAPPED_SOL, dayChange, fullMoney, summaryReading, priceText, shortMoney } from "./model.ts";
 import type { HeldAsset } from "./model.ts";
-import { Attribution, ReadingChip } from "./parts.tsx";
+import { ReadingChip } from "./parts.tsx";
 import { ErrorLine } from "./Strip.tsx";
 
 /** Names for the pair of a pool: the held assets, wrapped SOL as SOL, any other mint by its short key. */
@@ -59,12 +59,12 @@ function liquidityGap(mark: Exact, liquidity: Exact): string | null {
 
 export function AssetMarketStats({ asset, known, now, title = "Market", batch }: { batch?: Record<string, Reading<Exact>>; asset: HeldAsset; known: readonly HeldAsset[]; now: UnixMs; title?: string }): ReactElement {
   const prices = usePrices({ mints: [asset.mint] }, { enabled: !batch });
-  const history = usePriceHistory({ mint: asset.mint, range: "1D" });
+  const changes = useDayChange({ mints: [asset.mint] });
   const mint = asset.mint === "SOL" ? WRAPPED_SOL : asset.mint;
   const pools = usePools({ mint });
 
   const reading: Reading<Exact> | undefined = quote((batch ?? prices.data)?.[asset.mint]) ?? undefined;
-  const change = history.data ? dayChange(history.data, now) : null;
+  const change = dayChange(changes.data?.[asset.mint], now);
   const top = (pools.data ?? [])
     .filter((p) => p.baseMint !== p.quoteMint && [p.baseMint, p.quoteMint].includes(mint)
       && positive(p.reserveUsd) && (p.volume24hUsd === "0" || positive(p.volume24hUsd)))
@@ -72,7 +72,6 @@ export function AssetMarketStats({ asset, known, now, title = "Market", batch }:
   const gap = asset.valueUsd !== undefined && asset.liquidityUsd !== undefined ? liquidityGap(asset.valueUsd, asset.liquidityUsd) : null;
   const shown: Pick<Reading<unknown>, "source" | "observedAt" | "sourceAt" | "stale">[] = [...(reading ? [reading] : []), ...top.map((p) => ({ source: p.source, observedAt: p.observedAt, stale: false }))];
   const old = summaryReading(shown, now);
-  const coingecko = shown.some((r) => r.source === "coingecko");
   const waiting = !batch && prices.isPending && !prices.isError;
   const failed = !batch && prices.isError && !prices.data;
 
@@ -99,7 +98,7 @@ export function AssetMarketStats({ asset, known, now, title = "Market", batch }:
             )}
           </Row>
           <Row label="Day change" testId="s16-stats-change">
-            {change ? <span className={change.dir > 0 ? "s16-up" : change.dir < 0 ? "s16-down" : undefined}>{change.text}</span> : history.isPending ? <span>Loading…</span> : <span className="os-muted">Unavailable</span>}
+            {change ? <span className={change.dir > 0 ? "s16-up" : change.dir < 0 ? "s16-down" : undefined}>{change.text}</span> : changes.isPending ? <span>Loading…</span> : <span className="os-muted">Unavailable</span>}
           </Row>
           {asset.valueUsd !== undefined && asset.liquidityUsd !== undefined ? (
             <Row label="Mark value" testId="s16-stats-mark-value">
@@ -114,12 +113,12 @@ export function AssetMarketStats({ asset, known, now, title = "Market", batch }:
           ) : null}
         </dl>
       )}
-      {(pools.isError || history.isError) && (
+      {(pools.isError || changes.isError) && (
         <div className="price-retry os-t-caption">
-          <span>{pools.isError && history.isError ? "History and pools unavailable." : pools.isError ? "Pools unavailable." : "History unavailable."}</span>
+          <span>{pools.isError && changes.isError ? "Day change and pools unavailable." : pools.isError ? "Pools unavailable." : "Day change unavailable."}</span>
           <button type="button" className="os-btn os-btn--secondary os-btn--small" onClick={() => {
             if (pools.isError) void pools.refetch();
-            if (history.isError) void history.refetch();
+            if (changes.isError) void changes.refetch();
           }}>Try again</button>
         </div>
       )}
@@ -133,7 +132,6 @@ export function AssetMarketStats({ asset, known, now, title = "Market", batch }:
           </ul>
         </div>
       ) : null}
-      {coingecko ? <Attribution testId="s16-stats-attribution" /> : null}
     </section>
   );
 }

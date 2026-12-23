@@ -21,7 +21,6 @@ export {
 } from "./escape.ts";
 export {
   BRIEFING_SECTION_TITLES,
-  COINGECKO_ATTRIBUTION,
   SOURCE_LABELS,
   formatAge,
   formatAgentRow,
@@ -44,7 +43,6 @@ export {
 export type { ExactRounding } from "./format.ts";
 export type {
   BaselineProposalState,
-  BriefingAttribution,
   BriefingAuditCheck,
   BriefingBaseline,
   BriefingFigure,

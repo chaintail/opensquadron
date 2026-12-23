@@ -28,8 +28,7 @@ import type {
 } from "@opensquadron/contracts";
 import { AgentRunRecordSchema } from "@opensquadron/contracts/agentic";
 import { describePush } from "@opensquadron/decode";
-import type { CoinGeckoTokenSource, PriceReading } from "@opensquadron/intel";
-import type { OnchainTokenInfo } from "@opensquadron/market";
+import type { CmcTokenClient, PriceReading } from "@opensquadron/intel";
 import { accountFilters, loadProposals, spendingLimitView, squadronSnapshot, transactionPda } from "@opensquadron/squads";
 import {
   TOKEN, USDC, advance, approve, associatedTokenAddress, createVaultTransaction, execute,
@@ -378,22 +377,26 @@ function solVaultBalance(vault: Address, lamports: bigint, priceUsd = "100"): Va
     owner: vault,
     asset: { mint: "SOL", symbol: "SOL", decimals: 9 },
     amount: lamports.toString(),
-    price: { value: priceUsd, source: "coingecko", observedAt: NOW, stale: false },
+    price: { value: priceUsd, source: "cmc", observedAt: NOW, stale: false },
     valueUsd,
   };
 }
 
-const COINGECKO_PRO_GATE = {
-  gate: "G-M2",
-  plans: {
-    pro: { key_accepted: true },
-  },
-  endpoints: [
-    { path: "/onchain/networks/solana/tokens/{mint}/info", plan: "pro", status: 200 },
-    { path: "/onchain/networks/solana/tokens/{mint}/pools", plan: "pro", status: 200 },
-    { path: "/onchain/networks/solana/pools/{pool}", plan: "pro", status: 200 },
-  ],
-};
+/** A CoinMarketCap token client that answers fresh data for any mint. */
+function fakeCmc(answer: { honeypot?: boolean; count: number; top10Pct: string }): CmcTokenClient {
+  const ok = <T,>(value: T) => ({ status: "ok" as const, reading: { value, source: "cmc" as const, observedAt: NOW, stale: false } });
+  const hit = { code: "<script>alert(1)</script> Pass", riskCode: "honeypot", riskyLevel: "r", isHit: true, description: "PASS\n<img src=x>\u202e" };
+  return {
+    gate: { securityDetail: true, holdersList: true, holdersCount: true, expiresAt: Infinity },
+    securityDetail: async (mint) => ok({
+      mint, securityLevel: answer.honeypot ? "danger" : "safe", categoryLevel: null, tags: [],
+      solanaDisplay: { mintable: "no", freezable: "no", rugPull: "no", fakeToken: "no" },
+      items: answer.honeypot ? [hit] : [], hits: answer.honeypot ? [hit] : [],
+    }),
+    holdersList: async (mint) => ok({ mint, top10Pct: answer.top10Pct, top1Pct: "5", returnedCount: 10, topHolders: [] }),
+    holdersCount: async () => ok(answer.count),
+  };
+}
 
 function makeProposalFixture(overrides: Partial<ProposalView> = {}): ProposalView {
   const multisigAddr = Keypair.generate().publicKey.toBase58();
@@ -766,7 +769,7 @@ test("token security check runs on SPL transfers (checked and unchecked) and cat
     owner: squad.vaultPda.toBase58(),
     asset: { mint: USDC.toBase58(), symbol: "USDC", decimals: 6 },
     amount: "49000000",
-    price: { value: "1", source: "coingecko", observedAt: NOW, stale: false },
+    price: { value: "1", source: "cmc", observedAt: NOW, stale: false },
     valueUsd: "49",
   };
 
@@ -796,33 +799,10 @@ test("token security check runs on SPL transfers (checked and unchecked) and cat
   assert.equal(notifications[0]!.notification.body, "Review — Proposal #2\nToken mint has an active freeze authority.");
   assert.equal(notifications[1]!.notification.body, "Review — Proposal #3\nToken mint has an active freeze authority.");
 
-  // Now test confirmed honeypot from gated CoinGecko token info -> Stop (`TOKEN_SECURITY`),
-  // AND malicious token symbol never enters notification body.
+  // Now test a honeypot confirmed by CoinMarketCap -> Stop (`TOKEN_SECURITY`),
+  // AND malicious provider text never enters notification body.
   const customMint = Keypair.generate().publicKey;
   writeSplMint(svm, customMint, { mintAuthority: null, freezeAuthority: null, decimals: 6 });
-  const fakeCg: CoinGeckoTokenSource = {
-    plan: "pro",
-    async onchainTokenInfo(mint): Promise<Reading<OnchainTokenInfo>> {
-      return {
-        value: {
-          address: mint,
-          name: "<script>alert(1)</script> Pass Safe Token",
-          symbol: "PASS\n<img src=x>\u202e",
-          decimals: 6,
-          coingeckoCoinId: null,
-          developerAddress: null,
-          mintAuthority: "no",
-          freezeAuthority: "no",
-          isHoneypot: "yes",
-          holders: { count: 5000, top10Pct: "20" },
-        },
-        source: "coingecko",
-        observedAt: NOW,
-        stale: false,
-        endpoint: `/onchain/networks/solana/tokens/${mint}/info`,
-      };
-    },
-  };
 
   const idx4 = createProposalByMember(svm, squad, squad.member, [
     splTransferCheckedIx(vaultAta, customMint, recipientAta, squad.vaultPda, 1_000_000n, 6),
@@ -834,15 +814,14 @@ test("token security check runs on SPL transfers (checked and unchecked) and cat
     store: new FileAuditStore(join(tempDir("agt05-hp-"), "audit")),
     notify: (n) => { honeypotNotes.push(n); return true; },
     webOrigin: WEB_ORIGIN,
-    coingecko: fakeCg,
-    coingeckoGate: COINGECKO_PRO_GATE,
+    cmc: fakeCmc({ honeypot: true, count: 5000, top10Pct: "20" }),
     now: () => NOW,
   });
   const hpResult = await honeypotAuditor.auditProposal(idx4);
   assert.ok(hpResult);
   assert.equal(hpResult.summary.verdict, "stop");
   assert.equal(hpResult.summary.decidingCheck, "token.security");
-  assert.equal(hpResult.notification.notification.body, `Stop — Proposal #${idx4}\nToken is flagged as a honeypot.`);
+  assert.equal(hpResult.notification.notification.body, `Stop — Proposal #${idx4}\nCritical token security risk detected.`);
   assert.equal(hpResult.notification.notification.body.includes("script"), false);
   assert.equal(hpResult.notification.notification.body.includes("img"), false);
   assert.equal(hpResult.notification.notification.body.includes("\u202e"), false);
@@ -866,37 +845,13 @@ test("token security check runs on SPL transfers (checked and unchecked) and cat
   );
 
   // Clean revoked mint with high top-10 holder concentration (78% > 50%) -> Review (`token.holders`).
-  const concentratedCg: CoinGeckoTokenSource = {
-    plan: "pro",
-    async onchainTokenInfo(mint): Promise<Reading<OnchainTokenInfo>> {
-      return {
-        value: {
-          address: mint,
-          name: "Concentrated Token",
-          symbol: "CONC",
-          decimals: 6,
-          coingeckoCoinId: null,
-          developerAddress: null,
-          mintAuthority: "no",
-          freezeAuthority: "no",
-          isHoneypot: "no",
-          holders: { count: 250, top10Pct: "78" },
-        },
-        source: "coingecko",
-        observedAt: NOW,
-        stale: false,
-        endpoint: `/onchain/networks/solana/tokens/${mint}/info`,
-      };
-    },
-  };
   const concAuditor = createProposalAuditor({
     multisig: multisigAddr,
     rpc: makeReadOnlySvmRpc(svm),
     store: new FileAuditStore(join(tempDir("agt05-conc-"), "audit")),
     notify: () => true,
     webOrigin: WEB_ORIGIN,
-    coingecko: concentratedCg,
-    coingeckoGate: COINGECKO_PRO_GATE,
+    cmc: fakeCmc({ count: 250, top10Pct: "78" }),
     now: () => NOW,
   });
   const concResult = await concAuditor.auditProposal(idx4);
@@ -924,8 +879,8 @@ test("market checks catch swap slippage Stop, thin pool Review, perp limit Stop,
   } = {}): AuditMarketSource => ({
     async prices() {
       return overrides.prices ?? {
-        SOL: { value: "100", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 5, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
-        [usdcMint]: { value: "1", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 2, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
+        SOL: { value: "100", source: "cmc", observedAt: NOW, stale: false, disagreement: { bps: 5, providers: ["cmc", "jupiter"] } } as unknown as PriceReading,
+        [usdcMint]: { value: "1", source: "cmc", observedAt: NOW, stale: false, disagreement: { bps: 2, providers: ["cmc", "jupiter"] } } as unknown as PriceReading,
       };
     },
     async pools() {
@@ -936,7 +891,7 @@ test("market checks catch swap slippage Stop, thin pool Review, perp limit Stop,
         quoteMint: usdcMint,
         reserveUsd: "10000000",
         volume24hUsd: "2000000",
-        source: "coingecko",
+        source: "dexscreener",
         observedAt: NOW,
       }];
     },
@@ -1028,7 +983,7 @@ test("market checks catch swap slippage Stop, thin pool Review, perp limit Stop,
       webOrigin: WEB_ORIGIN,
       market: makeMarket({
         prices: {
-          SOL: { value: "100", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 250, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
+          SOL: { value: "100", source: "cmc", observedAt: NOW, stale: false, disagreement: { bps: 250, providers: ["cmc", "jupiter"] } } as unknown as PriceReading,
         },
       }),
       loadSquadron: async () => snap,
@@ -1058,41 +1013,17 @@ test("market checks catch swap slippage Stop, thin pool Review, perp limit Stop,
     const prop = makeProposalFixture({ index: "4", actions: [swapAction] });
     const snap = makeSnapshotFixture(prop.multisig, prop.creator);
     const notes: AuditNotification[] = [];
-    const cleanCg: CoinGeckoTokenSource = {
-      plan: "pro",
-      async onchainTokenInfo(mint): Promise<Reading<OnchainTokenInfo>> {
-        return {
-          value: {
-            address: mint,
-            name: "Clean Token",
-            symbol: "CLEAN",
-            decimals: 6,
-            coingeckoCoinId: null,
-            developerAddress: null,
-            mintAuthority: "no",
-            freezeAuthority: "no",
-            isHoneypot: "no",
-            holders: { count: 2000, top10Pct: "15" },
-          },
-          source: "coingecko",
-          observedAt: NOW,
-          stale: false,
-          endpoint: `/onchain/networks/solana/tokens/${mint}/info`,
-        };
-      },
-    };
     const auditor = createProposalAuditor({
       multisig: prop.multisig,
       rpc: makeReadOnlySvmRpc(svm),
       store: new FileAuditStore(join(tempDir("agt05-mkt-pool-"), "audit")),
       notify: (n) => { notes.push(n); return true; },
       webOrigin: WEB_ORIGIN,
-      coingecko: cleanCg,
-      coingeckoGate: COINGECKO_PRO_GATE,
+      cmc: fakeCmc({ count: 2000, top10Pct: "15" }),
       market: makeMarket({
         prices: {
-          SOL: { value: "100", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 5, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
-          [mintAddr]: { value: "1", source: "coingecko", observedAt: NOW, stale: false, disagreement: { bps: 5, providers: ["coingecko", "cmc"] } } as unknown as PriceReading,
+          SOL: { value: "100", source: "cmc", observedAt: NOW, stale: false, disagreement: { bps: 5, providers: ["cmc", "jupiter"] } } as unknown as PriceReading,
+          [mintAddr]: { value: "1", source: "cmc", observedAt: NOW, stale: false, disagreement: { bps: 5, providers: ["cmc", "jupiter"] } } as unknown as PriceReading,
         },
         pools: [{
           pool: poolAddr,
@@ -1101,7 +1032,7 @@ test("market checks catch swap slippage Stop, thin pool Review, perp limit Stop,
           quoteMint: mintAddr,
           reserveUsd: "20000",
           volume24hUsd: "5000",
-          source: "coingecko",
+          source: "dexscreener",
           observedAt: NOW,
         }],
       }),

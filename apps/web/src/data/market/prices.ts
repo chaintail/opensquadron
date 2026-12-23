@@ -14,7 +14,7 @@ export const DEFAULT_GAP_BPS = 100;
 export const MAX_MINTS = 50;
 export const NAMES: Record<Source, string> = {
   cmc: "CoinMarketCap", coingecko: "CoinGecko", pyth: "Pyth", chain: "On-chain",
-  jupiter: "Jupiter", percolator: "Percolator", phoenix: "Phoenix",
+  jupiter: "Jupiter", dexscreener: "DexScreener", percolator: "Percolator", phoenix: "Phoenix",
 };
 
 export function assetName(asset: Pick<AssetRef, "mint" | "decimals">): string {
@@ -32,7 +32,7 @@ export function millis(q: Pick<Quote, "sourceAt" | "observedAt">): number {
 
 /** Quote age policy for valuation and market displays. Trading can require a shorter window. */
 export const PRICE_FRESH_MS: Readonly<Record<Source, number>> = Object.freeze({
-  cmc: 120_000, coingecko: 120_000,
+  cmc: 120_000, coingecko: 120_000, dexscreener: 120_000,
   chain: 60_000, pyth: 60_000, jupiter: 60_000, percolator: 60_000, phoenix: 60_000,
 });
 

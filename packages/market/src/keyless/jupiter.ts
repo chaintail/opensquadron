@@ -27,9 +27,15 @@ function escapeRegExp(s: string): string {
 }
 
 /** USD prices for mints from the Jupiter price endpoint. Mints the endpoint does not price are left out. */
-export async function fetchJupiterPrices(
+export const fetchJupiterPrices = (mints: readonly Address[], opts: JupiterPriceOptions = {}) => readField(mints, "usdPrice", opts);
+
+/** Percent change over 24 hours from the same endpoint. Mints it gives no change for are left out. */
+export const fetchJupiterDayChanges = (mints: readonly Address[], opts: JupiterPriceOptions = {}) => readField(mints, "priceChange24h", opts);
+
+async function readField(
   mints: readonly Address[],
-  opts: JupiterPriceOptions = {},
+  field: "usdPrice" | "priceChange24h",
+  opts: JupiterPriceOptions,
 ): Promise<Record<Address, Reading<Exact>>> {
   const doFetch: FetchLike = opts.fetch ?? ((url, init) => fetch(url, init));
   const base = opts.baseUrl ?? JUPITER_PRICE_BASE;
@@ -51,9 +57,9 @@ export async function fetchJupiterPrices(
     for (const mint of chunk) {
       const entry = record[mint];
       if (typeof entry !== "object" || entry === null) continue;
-      const match = new RegExp(`"${escapeRegExp(mint)}"\\s*:\\s*\\{[^{}]*?"usdPrice"\\s*:\\s*(-?[0-9][0-9.eE+-]*)`).exec(text);
+      const match = new RegExp(`"${escapeRegExp(mint)}"\\s*:\\s*\\{[^{}]*?"${field}"\\s*:\\s*(-?[0-9][0-9.eE+-]*)`).exec(text);
       const value = match?.[1] ? decimalFromToken(match[1]) : null;
-      if (value === null || !isPositive(value)) continue;
+      if (value === null || (field === "usdPrice" && !isPositive(value))) continue;
       const blockId = (entry as { blockId?: unknown }).blockId;
       out[mint] = {
         value,

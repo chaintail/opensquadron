@@ -49,7 +49,6 @@ export type Checks = [
   Assert<Same<S<"SubmitProposalResultSchema">, A.SubmitProposalResult>>,
   Assert<Same<S<"DraftMetaSchema">, A.DraftMeta>>,
   Assert<Same<S<"CardIdSchema">, A.CardId>>,
-  Assert<Same<S<"AttributionSchema">, A.Attribution>>,
   Assert<Same<S<"AllocationLineSchema">, A.AllocationLine>>,
   Assert<Same<S<"TreasuryCardSchema">, A.TreasuryCard>>,
   Assert<Same<S<"ProposalCardSchema">, A.ProposalCard>>,

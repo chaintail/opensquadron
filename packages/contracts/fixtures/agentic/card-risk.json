@@ -118,10 +118,6 @@
       "inBand": true
     }
   },
-  "attribution": {
-    "text": "Price data by CoinGecko",
-    "url": "https://www.coingecko.com"
-  },
   "link": "https://opensquadron.pages.dev/s/HSVRjSSZULGUDQ5T2MWno47VnNvdXZWp9hSrvUgnDN7a",
   "observedAt": 1796382900000
 }

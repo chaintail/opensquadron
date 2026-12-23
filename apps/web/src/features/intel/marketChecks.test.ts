@@ -51,13 +51,13 @@ test("a failed or unrelated read cannot erase an earlier stop", () => {
 });
 
 test("asymmetric readings retain exact mint identity and a verified gap never adjusts the minimum", () => {
-  const check = comparePrice("SOL", { primary: read("130"), observed: [{ ...read("120"), source: "coingecko" }] }, now);
+  const check = comparePrice("SOL", { primary: read("130"), observed: [{ ...read("120"), source: "jupiter" }] }, now);
   const results = marketFindings({ ...input, checks: { SOL: check } });
   assert.equal(results[0]!.inputs.underReferencePct, "1.9");
   assert.equal(results[2]!.inputs.widestBps, "770");
   assert.equal(results[2]!.verdict, "review");
   const row = viewsOf(results, { actions: input.actions, now })[0]!;
-  assert.deepEqual(row.inputs.slice(0, 3).map(r => r.label), ["CMC SOL price", "Coingecko SOL price", "CMC USDC price"]);
+  assert.deepEqual(row.inputs.slice(0, 3).map(r => r.label), ["CMC SOL price", "Jupiter SOL price", "CMC USDC price"]);
 });
 
 test("a venue match is exact and ambiguous markets never generate a pass", () => {

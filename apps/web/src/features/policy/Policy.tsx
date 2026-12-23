@@ -28,7 +28,7 @@ import { policyKey, usePolicyState, useRunHash, useService } from "./usePolicy.t
 import type { Service } from "./usePolicy.ts";
 import { DEFAULT_POLICY, bodyOf, breachCount, draftFrom, exportName, exportText, memberLabel, onChainRows, policyRows, validateDraft } from "./model.ts";
 import type { Draft, RuleRow } from "./model.ts";
-import { Attribution, ErrorRow, SetupLink, Group, PriceRow, RuleRowView, Summary, Toast, VersionCard, WhyNoEdit } from "./parts.tsx";
+import { ErrorRow, SetupLink, Group, PriceRow, RuleRowView, Summary, Toast, VersionCard, WhyNoEdit } from "./parts.tsx";
 import type { VersionModel } from "./parts.tsx";
 import { EditRows } from "./EditRows.tsx";
 import { SignSheet } from "./sign.tsx";
@@ -412,7 +412,6 @@ function PolicyView({ multisig, service }: { multisig: string; service: Service 
                 </ul>
                 <PricesUsed held={held} loading={skeleton} pending={overviewQ.isPending && overviewQ.fetchStatus !== "paused"}
                   failed={overviewQ.isError || overviewQ.fetchStatus === "paused"} now={now} />
-                <Attribution />
               </Group>
               <Group title={W.groupOnChain} testId="s23-group-onchain">
                 <ul className="os-card pl-rules">

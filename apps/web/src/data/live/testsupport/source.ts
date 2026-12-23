@@ -79,7 +79,6 @@ export function testSource(overrides: Partial<LiveProviderOptions> = {}) {
     rpc, squadrons: [LIVE_MULTISIG], venues: createVenueRegistry({ venues: [venue], readGateFile: async () => null }),
     now: () => 1796385600000,
     market: { id: "keyless", async prices(mints) { return Object.fromEntries(mints.flatMap(m => data.prices[m] ? [[m, data.prices[m]!]] : [])); },
-      async history(mint, range) { return data.history[mint]![range]; },
       async pools(mint) { return data.pools[mint] ?? []; }, async global() { return data.globalMarket; } },
     async intel() { return data.health; },
     fetch: async () => { throw new Error("Unexpected network request"); }, ...overrides,

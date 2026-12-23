@@ -5,7 +5,6 @@ import { Link } from "../../app/index.ts";
 import { assetName, basisPoints, NAMES, priceAge } from "../../data/market/prices.ts";
 import type { PriceCheck, Quote } from "../../data/market/prices.ts";
 import type { PriceChecks } from "../../data/market/PriceSource.tsx";
-import { Attribution } from "./parts.tsx";
 import { priceText } from "./model.ts";
 import "./comparison.css";
 
@@ -57,7 +56,6 @@ function Explanation({ check }: { check: PriceCheck }) {
 
 function Disclosure({ check, now, href }: { check: PriceCheck; now: number; href?: string | undefined }) {
   const absent = [
-    !check.fresh.some(q => q.source === "coingecko") && "CoinGecko",
     !check.fresh.some(q => q.source === "cmc") && "CoinMarketCap",
     !check.fresh.some(q => q.source === "chain" || q === check.oracle) && "on-chain",
   ].filter(Boolean);
@@ -82,8 +80,6 @@ function Disclosure({ check, now, href }: { check: PriceCheck; now: number; href
   );
 }
 
-const usesGecko = (rows: Line[]) => rows.some(({ check }) => check.readings.some(q => q.source === "coingecko"));
-
 /** A single, expandable warning for a compact position in a portfolio summary. */
 export function PriceNotice(props: Props & { multisig: string; gapsOnly?: boolean }): ReactElement | null {
   const { checks, now, multisig, gapsOnly } = props;
@@ -96,7 +92,6 @@ export function PriceNotice(props: Props & { multisig: string; gapsOnly?: boolea
         <Glyph name="bang" /><span>{assetName(asset)} {summary(check, true)}</span><span aria-hidden="true" className="price-caret" />
       </summary>
       <Disclosure check={check} now={now} href={`/s/${encodeURIComponent(multisig)}/market`} />
-      {usesGecko([first]) && <Attribution testId="price-warning-credit" />}
     </details>
   );
 }
@@ -104,9 +99,9 @@ export function PriceNotice(props: Props & { multisig: string; gapsOnly?: boolea
 function Coverage({ rows, checks, now }: { rows: Line[]; checks: PriceChecks; now: number }) {
   const { hosted, oracle, omitted, retryAt } = checks;
   const waiting = Math.ceil((retryAt - now) / 1000);
-  const hasHosted = rows.some(({ check }) => check.fresh.some(q => q.source === "cmc" || q.source === "coingecko"));
+  const hasHosted = rows.some(({ check }) => check.fresh.some(q => q.source === "cmc"));
   const hints = [
-    hosted === "off" && !hasHosted && "To compare CoinGecko and CoinMarketCap, connect a market server in Settings.",
+    hosted === "off" && !hasHosted && "To compare with CoinMarketCap, connect a market server in Settings.",
     hosted === "unavailable" && "The market server didn’t return comparison prices. Check the server in Settings or try again.",
     hosted === "limited" && (waiting > 0 ? `Server rate limit. Try again in ${waiting} s.` : "Server rate limit. Try again."),
     oracle === "mismatch" && "The Solana endpoints disagree. Check both endpoints in Settings before signing.",
@@ -121,9 +116,8 @@ export function PriceComparison(props: Props & {
   onRefresh?: () => void;
   hrefFor?: (mint: string) => string;
   expand?: boolean;
-  credited?: boolean;
 }) {
-  const { checks, now, onRefresh, expand, hrefFor, credited } = props;
+  const { checks, now, onRefresh, expand, hrefFor } = props;
   const rows = lines(props);
   const compared = rows.filter(({ check }) => check.fresh.length >= 2).length;
   if (!rows.length) return null;
@@ -161,7 +155,6 @@ export function PriceComparison(props: Props & {
         );
       })}
       <Coverage rows={rows} checks={checks} now={now} />
-      {!credited && usesGecko(rows) && <Attribution testId="s16-comparison-credit" />}
     </section>
   );
 }

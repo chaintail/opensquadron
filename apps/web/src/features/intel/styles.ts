@@ -33,9 +33,7 @@ export const intelCss = String.raw`
 .ck-row[data-verdict="stop"] .ck-row__fig,.ck-block[data-verdict="stop"] .ck-row__fig{color:var(--color-verdict-stop)}
 .ck-row__sub{grid-column:2 / -1;display:flex;flex-wrap:wrap;align-items:center;gap:var(--spacing-1) var(--spacing-2);color:var(--color-text-secondary)}
 .ck-list{list-style:none;margin:0;padding:0}
-.ck-attr{margin:0;padding:0 var(--spacing-4);color:var(--color-text-secondary)}
-.ck-attr a{display:inline-flex;align-items:center;gap:var(--spacing-1);min-height:var(--layout-touch-target);color:var(--color-text-secondary);text-decoration:underline;text-underline-offset:var(--spacing-1)}
-.ck-attr a:focus-visible,.ck-all:focus-visible{outline:var(--stroke-focus) solid var(--color-focus);outline-offset:var(--stroke-focus-offset)}
+.ck-all:focus-visible{outline:var(--stroke-focus) solid var(--color-focus);outline-offset:var(--stroke-focus-offset)}
 .ck-icon{stroke-width:var(--stroke-icon)}
 .ck-bone{display:block;border-radius:var(--radius-sm);background:var(--color-surface-inset)}
 .ck-note{display:flex;align-items:center;flex-wrap:wrap;gap:var(--spacing-2) var(--spacing-3);padding:var(--spacing-3);border-radius:var(--radius-sm);background:var(--color-verdict-review-wash);color:var(--color-text-primary)}
@@ -54,7 +52,6 @@ export const intelCss = String.raw`
 .ik-verdict[data-verdict="stop"] .ik-verdict__fig{color:var(--color-verdict-stop)}
 .ik-verdict__tol{flex-basis:100%;margin:0;color:var(--color-text-secondary)}
 .ik-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--spacing-3);border-top:${line};padding:0 var(--spacing-4)}
-.ik-foot .ck-attr{padding:0}
 .ck-all{display:inline-flex;align-items:center;gap:var(--spacing-1);min-height:var(--layout-touch-target);margin-left:auto;color:var(--color-text-primary);text-decoration:underline;text-underline-offset:var(--spacing-1)}
 .ik-skel{padding:var(--spacing-4)}
 .ik-skel .ck-row{padding-left:0;padding-right:0}

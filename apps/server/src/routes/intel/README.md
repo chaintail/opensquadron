@@ -12,10 +12,10 @@
 1. SQ-01 verifies the multisig and exact proposal and transaction addresses with two independent RPC hosts. The detail read accepts every positive decimal u64, including the maximum, without a program listing or a scan through intervening accounts. The recent comparison window is a separate read.
 2. SQ-01 checks each configuration body and each referenced lookup table on the same two hosts as the original view. It binds the multisig, proposal and transaction to their original addresses and hashes, enforces the original slot floor and checks that new entries are usable by both hosts. A changed body or provider mismatch makes the detail unavailable. Vault messages without tables use the selected compact bytes directly. Batch proposals return HTTP 422.
 3. `checkProposal` from `@opensquadron/intel` runs the nine transaction checks over the proposal, the 50 newest proposals as history, and the proposal's share of net treasury value. The history decoder checks up to three rows at a time within a shared 60-second decode budget. A history proposal that times out or cannot be decoded makes the history window stale, so recipient and duplicate checks answer Review instead of Pass.
-4. When the proposal has a swap or a perp order, `checkMarket` runs the price, pool depth and provider spread checks against the composite reader (CoinMarketCap, CoinGecko, keyless). A provider failure leaves a reading absent and the check answers Review.
-5. When the proposal touches any SPL or Token-2022 mint, `inspectProposalTokens` reads the mint on both RPC endpoints (`readVerified`) and queries proved CoinGecko (`COINGECKO_GATE_FILE`, default `proof/gates/m2.json`) and CoinMarketCap (`CMC_GATE_FILE`, default `proof/gates/m1.json`) token security and holder endpoints. Active freeze/mint authorities, Token-2022 transfer fees or hooks, and unavailable or stale providers answer Review with the reason in the finding inputs, never Pass.
+4. When the proposal has a swap or a perp order, `checkMarket` runs the price, pool depth and provider spread checks against the composite reader (CoinMarketCap and the keyless readers for prices, DexScreener for pools). A provider failure leaves a reading absent and the check answers Review.
+5. When the proposal touches any SPL or Token-2022 mint, `inspectProposalTokens` reads the mint on both RPC endpoints (`readVerified`) and queries CoinMarketCap (`CMC_GATE_FILE`, default `proof/gates/m1.json`) token security and holder endpoints. Active freeze/mint authorities, Token-2022 transfer fees or hooks, and an unavailable, incomplete or stale answer give Review with the reason in the finding inputs, never Pass.
 
-The answer is validated against the frozen `FindingSchema` before it is sent. Endpoints in findings are origins only; a path or query that carries a key never leaves the server.
+The answer is validated against the frozen `FindingSchema` before it is sent. A DexScreener pool is named in `inputs.poolSource` and left out of `sources`, because released phone apps refuse a source name they do not know. Endpoints in findings are origins only; a path or query that carries a key never leaves the server.
 
 ## Treasury share
 
@@ -35,7 +35,7 @@ Contracts `ApiError`: 400 `INVALID_MULTISIG`, `INVALID_INDEX`, `INVALID_SCOPE`, 
 
 ## Configuration
 
-`RPC_URL`, `RPC_TIMEOUT_MS`, `READ_RPC_SECONDARY`, `READ_VAULT_INDEXES` as in the read routes; `CMC_API_KEY`, `CMC_GATE_FILE`, `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `COINGECKO_GATE_FILE` as in the market routes.
+`RPC_URL`, `RPC_TIMEOUT_MS`, `READ_RPC_SECONDARY`, `READ_VAULT_INDEXES` as in the read routes; `CMC_API_KEY`, `CMC_GATE_FILE` as in the market routes.
 
 ## Verification
 

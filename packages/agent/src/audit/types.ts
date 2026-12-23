@@ -10,7 +10,7 @@ import type {
 } from "@opensquadron/contracts";
 import type { AgentRunRecord, Policy } from "@opensquadron/contracts/agentic";
 import type {
-  CmcTokenClient, CoinGeckoTokenSource, PriceReading, TokenCheckInputs, TokenCheckOptions,
+  CmcTokenClient, PriceReading, TokenCheckInputs, TokenCheckOptions,
 } from "@opensquadron/intel";
 import type { LoadProposalsOptions } from "@opensquadron/squads";
 import type { IdleVenueEquity } from "@opensquadron/risk";
@@ -103,10 +103,7 @@ export interface AuditIntelligenceInput {
   rpc?: Pick<Rpc, "readVerified">;
   market?: AuditMarketSource;
   policy?: Policy | null;
-  coingecko?: CoinGeckoTokenSource;
-  coingeckoGate?: unknown;
   cmc?: CmcTokenClient;
-  includePoolDetail?: boolean;
   tokenCheckOptions?: Omit<TokenCheckOptions, "now" | "maxAgeMs">;
   /** Optional pre-gathered token check inputs keyed by mint (used when running offline without RPC mint reads). */
   tokenInputs?: Readonly<Record<Address, TokenCheckInputs>>;
@@ -139,10 +136,7 @@ export interface ProposalAuditorOptions {
   market?: AuditMarketSource;
   /** Optional venue adapters whose `.decode` decodes venue instructions inside vault proposals. */
   venues?: readonly Pick<PerpsVenue, "decode">[];
-  coingecko?: CoinGeckoTokenSource;
-  coingeckoGate?: unknown;
   cmc?: CmcTokenClient;
-  includePoolDetail?: boolean;
   tokenCheckOptions?: Omit<TokenCheckOptions, "now" | "maxAgeMs">;
   /**
    * Optional pre-approval simulation: `true` runs unsigned `simulateInnerAsVault` when RPC supports it,

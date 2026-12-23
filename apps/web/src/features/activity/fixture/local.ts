@@ -5,7 +5,6 @@
  *   delayMs   every read waits this long (the loading state)
  *   down      every read fails (the error state)
  *   empty     no proposal has executed (the empty state)
- *   noPrices  no price history (rows without dollars)
  *   noCollector the squadron has no rent collector
  * Loaded only through `import.meta.env.DEV`; a release bundle never contains it.
  */
@@ -22,7 +21,6 @@ interface Steering {
   down?: boolean;
   empty?: boolean;
   payments?: boolean;
-  noPrices?: boolean;
   noCollector?: boolean;
   receipts?: { lookupOnly: boolean; hasWire: boolean }[];
 }
@@ -54,7 +52,6 @@ function steered(base: DataProvider): DataProvider {
         ] as DataHookResult<N>;
       }
       if (name === "useProposals" && s.empty) return (result as DataHookResult<"useProposals">).filter((p) => p.status !== "executed") as DataHookResult<N>;
-      if (name === "usePriceHistory" && s.noPrices) throw new Error("Price history unavailable");
       if (name === "useSquadron" && s.noCollector) return { ...(result as DataHookResult<"useSquadron">), rentCollector: null } as DataHookResult<N>;
       return result;
     },

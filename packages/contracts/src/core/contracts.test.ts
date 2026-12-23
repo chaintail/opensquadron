@@ -102,7 +102,6 @@ test("OpenAPI lists the core routes of section 4.3 and every reference resolves"
     "GET /v1/health",
     "GET /v1/market/calls",
     "GET /v1/market/global",
-    "GET /v1/market/history",
     "GET /v1/market/pools",
     "GET /v1/market/prices",
     "GET /v1/squadrons/{multisig}/health",

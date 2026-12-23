@@ -2,12 +2,11 @@
  * Live check for token security and holder-concentration checks (INT-03).
  * Exercises:
  *   - Two independent public Solana RPC endpoints via SolanaRpc.readVerified
- *   - CoinGecko paid-tier onchainTokenInfo (+ pools & poolDetail on BONK), gated by proof/gates/m2.json
  *   - CoinMarketCap /v1/dex/security/detail, /v1/dex/holders/list, /v1/dex/holders/count, gated by proof/gates/m1.json
  *
  * Usage:
- *   set -a; . /path/to/cmc.env; . /path/to/coingecko.env; set +a
- *   COINGECKO_PLAN=pro node packages/intel/src/token/live-check.ts --live /tmp/INT-03-live
+ *   set -a; . /path/to/cmc.env; set +a
+ *   node packages/intel/src/token/live-check.ts --live /tmp/INT-03-live
  *
  * Without --live and credentials, prints SKIP and makes zero requests.
  */
@@ -17,7 +16,6 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { CallLogEntry } from "@opensquadron/contracts";
 import { FindingSchema } from "@opensquadron/contracts";
-import { createCoinGecko, parseCoinGeckoPlan } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
 import { createCmcTokenClient, inspectToken } from "./index.ts";
 
@@ -27,9 +25,9 @@ const RPC_ENDPOINTS = [
 ];
 
 const SUBJECTS = [
-  { label: "USDC", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", includePoolDetail: false },
-  { label: "BONK", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", includePoolDetail: true },
-  { label: "BERN", mint: "CKfatsPMUf8SkiURsDXs7eK6GWb4Jsd6UDbs7twMCWxo", includePoolDetail: false },
+  { label: "USDC", mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
+  { label: "BONK", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+  { label: "BERN", mint: "CKfatsPMUf8SkiURsDXs7eK6GWb4Jsd6UDbs7twMCWxo" },
 ] as const;
 
 async function main(): Promise<void> {
@@ -40,35 +38,16 @@ async function main(): Promise<void> {
   const receiptPath = resolve(outDir, "receipt.json");
 
   const cmcKey = process.env.CMC_API_KEY?.trim() ?? "";
-  const cgKey = process.env.COINGECKO_API_KEY?.trim() ?? "";
-  if (!live || !cmcKey || !cgKey) {
-    console.log("SKIP token-live calls=0 sha=none duration=0ms receipt=none; requires --live [dir], CMC_API_KEY and COINGECKO_API_KEY");
+  if (!live || !cmcKey) {
+    console.log("SKIP token-live calls=0 sha=none duration=0ms receipt=none; requires --live [dir], CMC_API_KEY");
     return;
   }
 
-  const plan = parseCoinGeckoPlan(process.env.COINGECKO_PLAN) ?? "pro";
-  if (plan !== "pro") {
-    throw new Error("Live check requires COINGECKO_PLAN=pro");
-  }
-
   const m1Gate = JSON.parse(await readFile(process.env.CMC_GATE_FILE ?? "proof/gates/m1.json", "utf8")) as unknown;
-  const m2Gate = JSON.parse(await readFile(process.env.COINGECKO_GATE_FILE ?? "proof/gates/m2.json", "utf8")) as unknown;
 
   const cmcCalls: CallLogEntry[] = [];
-  let cgCalls = 0;
-  const countedCgFetch: typeof globalThis.fetch = (input, init) => {
-    cgCalls++;
-    return globalThis.fetch(input, init);
-  };
 
   const rpc = new SolanaRpc(RPC_ENDPOINTS);
-  const coingecko = createCoinGecko({
-    plan,
-    apiKey: cgKey,
-    minIntervalMs: 1600,
-    timeoutMs: 20_000,
-    fetch: countedCgFetch,
-  });
   const cmc = createCmcTokenClient({
     gate: m1Gate,
     apiKey: cmcKey,
@@ -94,10 +73,7 @@ async function main(): Promise<void> {
     const inspection = await inspectToken({
       mint: subject.mint,
       rpc,
-      coingecko,
-      coingeckoGate: m2Gate,
       cmc,
-      includePoolDetail: subject.includePoolDetail,
       maxAgeMs: 120_000,
     });
     const parsed = inspection.findings.map((f) => FindingSchema.parse(f));
@@ -147,23 +123,21 @@ async function main(): Promise<void> {
 
   const receipt = JSON.stringify({
     status: ok ? "PASS" : "FAIL",
-    plan,
     rpcEndpoints: RPC_ENDPOINTS,
     cmcCallsCount: cmcCalls.length,
-    cgCallsCount: cgCalls,
     cmcCalls,
     results,
     durationMs: Math.round(performance.now() - started),
   }, null, 2) + "\n";
 
-  if (receipt.includes(cmcKey) || receipt.includes(cgKey)) {
+  if (receipt.includes(cmcKey)) {
     throw new Error("Refusing to write receipt containing credential");
   }
   await mkdir(outDir, { recursive: true });
   await writeFile(receiptPath, receipt, { mode: 0o600 });
   const sha = createHash("sha256").update(receipt).digest("hex");
   console.log(
-    `${ok ? "PASS" : "FAIL"} token-live cmcCalls=${cmcCalls.length} cgCalls=${cgCalls} `
+    `${ok ? "PASS" : "FAIL"} token-live cmcCalls=${cmcCalls.length} `
     + `sha=${sha} duration=${Math.round(performance.now() - started)}ms receipt=${receiptPath}`,
   );
   if (!ok) process.exitCode = 1;

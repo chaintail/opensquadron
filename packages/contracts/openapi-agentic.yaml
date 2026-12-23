@@ -833,19 +833,6 @@ components:
         - mint
         - decimals
       additionalProperties: false
-    Attribution:
-      type: object
-      properties:
-        text:
-          type: string
-          minLength: 1
-        url:
-          type: string
-          format: uri
-      required:
-        - text
-        - url
-      additionalProperties: false
     Bps:
       type: integer
       minimum: 0
@@ -2548,8 +2535,6 @@ components:
             $ref: "#/components/schemas/ExposureLine"
         hedge:
           $ref: "#/components/schemas/HedgeSimulation"
-        attribution:
-          $ref: "#/components/schemas/Attribution"
         link:
           type: string
           format: uri
@@ -2775,6 +2760,7 @@ components:
         - cmc
         - pyth
         - jupiter
+        - dexscreener
         - percolator
         - phoenix
     SpendingLimitPeriod:
@@ -3013,8 +2999,6 @@ components:
           type: integer
           minimum: 0
           maximum: 9007199254740991
-        attribution:
-          $ref: "#/components/schemas/Attribution"
         link:
           type: string
           format: uri

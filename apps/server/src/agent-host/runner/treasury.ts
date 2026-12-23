@@ -1,8 +1,8 @@
 /**
  * Chain treasury source, swap planner and venue wiring for the server agent host.
  *
- * Vault balances carry raw amounts only; `@opensquadron/agent` values every holding exclusively from
- * CoinGecko readings and refuses to propose when CoinGecko is unavailable.
+ * Vault balances carry raw amounts only; `@opensquadron/agent` values every holding from the
+ * host's market readings and refuses to propose when a price is unavailable.
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

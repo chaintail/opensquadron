@@ -1,8 +1,8 @@
 import {
-  CallLogEntrySchema, GlobalMetricsSchema, PoolLiquiditySchema, PricePointSchema, ReadingExactSchema,
+  CallLogEntrySchema, GlobalMetricsSchema, PoolLiquiditySchema, ReadingExactSchema,
 } from "@opensquadron/contracts";
-import type { Address, CallLogEntry, Exact, HistoryRange, MarketData, Reading } from "@opensquadron/contracts";
-import { createKeylessMarket } from "@opensquadron/market/keyless";
+import type { Address, CallLogEntry, Exact, MarketData, Reading } from "@opensquadron/contracts";
+import { createKeylessMarket, keylessDayChanges } from "@opensquadron/market/keyless";
 import type { KeylessOptions } from "@opensquadron/market/keyless";
 import { MarketNotConfiguredError, serverRateLimited, unavailable } from "./errors.ts";
 
@@ -22,7 +22,8 @@ export function liveMarket(options: LiveMarketOptions, signal: AbortSignal) {
   const requestFetch: typeof fetch = (url, init) => transport(url, {
     ...init, signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
   });
-  const keyless = createKeylessMarket({ ...options.keyless, jupiter: { ...options.keyless?.jupiter, fetch: requestFetch } });
+  const keylessOptions = { ...options.keyless, jupiter: { ...options.keyless?.jupiter, fetch: requestFetch } };
+  const keyless = createKeylessMarket(keylessOptions);
   const root = options.serverUrl?.replace(/\/$/, "");
   async function get(path: string, query: Record<string, string> = {}): Promise<unknown> {
     if (!root) throw new MarketNotConfiguredError();
@@ -69,9 +70,7 @@ export function liveMarket(options: LiveMarketOptions, signal: AbortSignal) {
   }
   return {
     prices,
-    async history(mint: Address | "SOL", range: HistoryRange) {
-      return PricePointSchema.array().parse(options.market?.history ? await options.market.history(mint, range) : await get("history", { mint, range }));
-    },
+    dayChange: (mints: (Address | "SOL")[]) => keylessDayChanges([...new Set(mints)], keylessOptions),
     async pools(mint: Address) {
       return PoolLiquiditySchema.array().parse(options.market?.pools ? await options.market.pools(mint) : await get("pools", { mint }));
     },

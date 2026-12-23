@@ -113,16 +113,6 @@ a.s16-cell:focus-visible { outline: var(--stroke-focus) solid var(--color-focus)
 .s16-peg__mark .os-glyph { width: var(--layout-icon-small); height: var(--layout-icon-small); }
 .s16-peg--off .s16-peg__price { color: var(--color-verdict-review); }
 
-.s16-attribution { margin: var(--spacing-3) 0 0; }
-.s16-attribution a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-1);
-  min-height: var(--layout-touch-target-ios);
-  color: var(--color-text-secondary);
-  text-decoration: underline;
-  text-underline-offset: var(--stroke-focus-offset);
-}
 .s16-icon { width: var(--layout-icon-small); height: var(--layout-icon-small); stroke-width: var(--stroke-icon); }
 
 /* ---------- states ---------- */

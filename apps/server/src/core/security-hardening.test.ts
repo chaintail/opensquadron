@@ -8,7 +8,6 @@ import { createApp } from "./app.ts";
 import { createSafeAccountReader, loadConfig, parseVaultIndexes, resolveSecondaryRpcUrl } from "./config.ts";
 import { ServerSecret } from "../agent-host/keys/secret.ts";
 import { AuthStore } from "../mcp-host/auth/store.ts";
-import { resolveServerCoinGeckoPlan } from "../routes/market/coingecko.ts";
 
 test("createSafeAccountReader strips RPC credentials/path from endpoint and enforces redirect: error", async () => {
   let seenRedirect: RequestRedirect | undefined;
@@ -54,24 +53,6 @@ test("resolveSecondaryRpcUrl honors ORBITFLARE_RPC_URL when READ_RPC_SECONDARY i
     }),
     "https://secondary.example",
   );
-});
-
-test("resolveServerCoinGeckoPlan evicts rejected detections so transient failures recover", async () => {
-  const core = { config: { rpcUrl: "https://rpc.invalid", rpcTimeoutMs: 1000 } } as never;
-  let attempts = 0;
-  const flakyFetch = (async () => {
-    attempts++;
-    if (attempts === 1) throw new Error("temporary network blip");
-    return Response.json({ plan: "Pro", rate_limit_request_per_minute: 500 }, { status: 200 });
-  }) as unknown as typeof fetch;
-
-  const cgInput = { apiKey: ["transient", "probe"].join("-") };
-  await assert.rejects(
-    resolveServerCoinGeckoPlan(core, cgInput, { fetch: flakyFetch }),
-  );
-  const plan = await resolveServerCoinGeckoPlan(core, cgInput, { fetch: flakyFetch });
-  assert.equal(plan, "pro");
-  assert.equal(attempts, 2);
 });
 
 test("POST /oauth/authorize is rejected with 405 Allow: GET before oidc-provider callback", async (t) => {

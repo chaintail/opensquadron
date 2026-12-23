@@ -1,5 +1,5 @@
 /**
- * Test fixtures for the tools: a squadron whose policy is in breach, a CoinGecko adapter answering from
+ * Test fixtures for the tools: a squadron whose policy is in breach, a market reader answering from
  * fixed readings, a swap route and a perps venue that build plans from what they are asked. Imported by
  * tests only.
  */
@@ -75,7 +75,7 @@ export function source(balances: ValuedBalance[], positions: PerpPosition[] = []
 }
 
 function reading(value: Exact, ageMs = 10_000, stale = false): Reading<Exact> {
-  return { value, source: "coingecko", observedAt: NOW, sourceAt: NOW - ageMs, stale, endpoint: "https://pro-api.coingecko.com/api/v3/simple/price" };
+  return { value, source: "cmc", observedAt: NOW, sourceAt: NOW - ageMs, stale, endpoint: "https://pro-api.coinmarketcap.com/v2/cryptocurrency/quotes/latest" };
 }
 
 export interface MarketFixture {
@@ -83,25 +83,22 @@ export interface MarketFixture {
   stale?: string[];
   reserves?: Record<Address, Exact>;
   failPrices?: boolean;
-  id?: MarketData["id"];
 }
 
-/** A CoinGecko adapter answering from fixed readings. Pools are keyed by mint as CoinGecko lists them. */
-export function coingecko(f: MarketFixture = {}): MarketData & { calls: string[] } {
+/** A market reader answering from fixed readings. Pools are keyed by mint. */
+export function market(f: MarketFixture = {}): Pick<MarketData, "prices" | "pools"> & { calls: string[] } {
   const prices = f.prices ?? { SOL: "150", [USDC_MINT]: "1", [THIN_MINT]: "0.02" };
   const reserves = f.reserves ?? { [WRAPPED_SOL_MINT]: "40000000", [THIN_MINT]: "400000" };
   const calls: string[] = [];
   return {
-    id: f.id ?? "coingecko",
-    attribution: { text: "Powered by Coingecko API", url: "https://www.coingecko.com/en/api/" },
     calls,
     async prices(mints) {
       calls.push(`prices:${mints.length}`);
-      if (f.failPrices) throw new Error("CoinGecko HTTP 429");
+      if (f.failPrices) throw new Error("HTTP 429 from https://secret.example");
       const out: Record<string, Reading<Exact>> = {};
       for (const m of mints) {
         const v = prices[m];
-        if (v !== undefined) out[m] = { ...reading(v, 10_000, (f.stale ?? []).includes(m)), source: f.id === "keyless" ? "jupiter" : "coingecko" };
+        if (v !== undefined) out[m] = reading(v, 10_000, (f.stale ?? []).includes(m));
       }
       return out;
     },
@@ -111,14 +108,8 @@ export function coingecko(f: MarketFixture = {}): MarketData & { calls: string[]
       if (reserve === undefined) return [];
       return [{
         pool: mint === THIN_MINT ? THIN_POOL : SOL_POOL, dex: "raydium", baseMint: mint, quoteMint: USDC_MINT,
-        reserveUsd: reserve, volume24hUsd: "1000000", source: "coingecko", observedAt: NOW - 5_000,
+        reserveUsd: reserve, volume24hUsd: "1000000", source: "dexscreener", observedAt: NOW - 5_000,
       }];
-    },
-    async history() {
-      return [];
-    },
-    async tokenInfo() {
-      return { flags: [] };
     },
   };
 }

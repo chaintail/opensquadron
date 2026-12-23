@@ -98,7 +98,7 @@ details[open] > .price-summary .price-caret { transform: translateY(25%) rotate(
 .price-quote { padding-block: var(--spacing-1); }
 .price-quote dd { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); text-align: end; }
 .price-quote[data-old] span { color: var(--color-verdict-review); }
-.price-footnote, .price-comparison > .s16-attribution, .price-warning > .s16-attribution {
+.price-footnote {
   padding: var(--spacing-3) var(--spacing-5);
   border-top: var(--stroke-hairline) solid var(--color-line-subtle);
 }

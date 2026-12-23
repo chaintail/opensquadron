@@ -17,7 +17,7 @@ export const fixtureParams = {
   useVenueMarkets: {},
   useVenueStatus: { venue: "percolator" },
   usePrices: { mints: ["SOL", FIXTURE_USDC] },
-  usePriceHistory: { mint: "SOL", range: "1D" },
+  useDayChange: { mints: ["SOL", FIXTURE_USDC] },
   usePools: { mint: FIXTURE_USDC },
   useGlobalMarket: {},
   useCallLog: {},

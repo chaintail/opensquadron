@@ -1,12 +1,10 @@
 /**
  * The call log: one entry per provider call with the endpoint it named, the HTTP status (0 when the
- * call never produced one) and its latency. Adapters that report their own calls (`onCall`) feed
- * `record`; adapters that only take a `fetch` get a logging one from `fetch`.
+ * call never produced one) and its latency. Adapters report their own calls (`onCall`) to `record`.
  */
 import type { CallLogEntry } from "@opensquadron/contracts";
 
 export interface CallLogOptions {
-  now?: () => number;
   /** Entries kept; the oldest are dropped first. */
   capacity?: number;
 }
@@ -26,8 +24,6 @@ export interface EndpointSummary {
 export interface CallLog {
   /** Feed an adapter's `onCall` with this. */
   record(entry: CallLogEntry): void;
-  /** Wrap a fetch so every request through it is logged; pass the result as the adapter's `fetch`. */
-  fetch(provider: CallLogEntry["provider"], inner?: typeof globalThis.fetch): typeof globalThis.fetch;
   /** Oldest first. */
   entries(): CallLogEntry[];
   /** One row per provider and endpoint path, ordered by provider then path. */
@@ -59,7 +55,6 @@ function endpointPath(endpoint: string): string {
 }
 
 export function createCallLog(options: CallLogOptions = {}): CallLog {
-  const now = options.now ?? Date.now;
   const capacity = options.capacity ?? 500;
   if (!Number.isSafeInteger(capacity) || capacity <= 0) throw new Error("Invalid call log capacity");
   const rows: CallLogEntry[] = [];
@@ -78,20 +73,6 @@ export function createCallLog(options: CallLogOptions = {}): CallLog {
 
   return {
     record,
-    fetch(provider, inner) {
-      return async (input, init) => {
-        const target = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-        const at = now();
-        let status = 0;
-        try {
-          const response = await (inner ?? globalThis.fetch)(input, init);
-          status = response.status;
-          return response;
-        } finally {
-          record({ provider, endpoint: target, at, status, latencyMs: Math.max(0, now() - at) });
-        }
-      };
-    },
     entries: () => rows.map((r) => ({ ...r })),
     endpoints() {
       const by = new Map<string, EndpointSummary>();

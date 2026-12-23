@@ -26,10 +26,10 @@ function valid(finding: Finding): Finding {
   return finding;
 }
 
-function provider(id: 'cmc' | 'coingecko', value: Exact, at = NOW, sourceAt = at): MarketSource {
+function provider(id: 'cmc' | 'keyless', value: Exact, at = NOW, sourceAt = at): MarketSource {
   return { id, async prices(mints) {
-    return Object.fromEntries(mints.map(mint => [mint, reading(value, { source: id, observedAt: at,
-      sourceAt, endpoint: id === 'cmc' ? '/v2/cryptocurrency/quotes/latest' : '/simple/price' })]));
+    return Object.fromEntries(mints.map(mint => [mint, reading(value, { source: id === 'cmc' ? id : 'jupiter', observedAt: at,
+      sourceAt, endpoint: id === 'cmc' ? '/v2/cryptocurrency/quotes/latest' : '/price/v3' })]));
   } };
 }
 

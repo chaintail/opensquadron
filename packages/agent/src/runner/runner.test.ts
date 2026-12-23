@@ -5,7 +5,7 @@
  * - Permission gate: refuses to start or run if the agent key holds Vote, Execute, or a spending limit.
  * - Mid-way cut-off crash safety: an interrupted run never produces a second proposal on the next run.
  * - Per-day cap across restarts and UTC day rollovers.
- * - Guard refusal, no-CoinGecko advised mode, policy signature verification, schedule, watcher triggers,
+ * - Guard refusal, no-price advised mode, policy signature verification, schedule, watcher triggers,
  *   concurrent serialization, tranche progression after execution, and index-collision retry.
  */
 import assert from "node:assert/strict";
@@ -279,19 +279,17 @@ function coSignPolicy(multisigAddr: Address, policy: Pick<Policy, "version" | "h
   };
 }
 
-function makeCoinGecko(nowRef: () => number): MarketData {
+function makeMarket(nowRef: () => number): Pick<MarketData, "prices" | "pools"> {
   const prices: Record<string, string> = { SOL: "150", [USDC_MINT]: "1", [THIN_MINT]: "0.02" };
   const reserves: Record<string, string> = { [WRAPPED_SOL_MINT]: "40000000", [THIN_MINT]: "400000" };
   return {
-    id: "coingecko",
-    attribution: { text: "Powered by CoinGecko API", url: "https://www.coingecko.com/en/api/" },
     async prices(mints) {
       const t = nowRef();
-      const out: Record<string, { value: string; source: "coingecko"; observedAt: number; sourceAt: number; stale: boolean; endpoint: string }> = {};
+      const out: Record<string, { value: string; source: "cmc"; observedAt: number; sourceAt: number; stale: boolean; endpoint: string }> = {};
       for (const mint of mints) {
         const value = prices[mint];
         if (value !== undefined) {
-          out[mint] = { value, source: "coingecko", observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/api/v3/simple/price" };
+          out[mint] = { value, source: "cmc", observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/v2/cryptocurrency/quotes/latest" };
         }
       }
       return out;
@@ -306,12 +304,10 @@ function makeCoinGecko(nowRef: () => number): MarketData {
         quoteMint: USDC_MINT,
         reserveUsd: reserve,
         volume24hUsd: "1000000",
-        source: "coingecko",
+        source: "dexscreener",
         observedAt: nowRef() - 5_000,
       }];
     },
-    async history() { return []; },
-    async tokenInfo() { return { flags: [] }; },
   };
 }
 
@@ -454,7 +450,7 @@ test("AGT-02 acceptance: breached fixture treasury gets exactly one proposal acr
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
     policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -533,7 +529,7 @@ test("runner refuses to start or run when on-chain agent permissions include Vot
       rpc: fx.rpcHarness.rpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => NOW),
+      market: makeMarket(() => NOW),
       swap: makeSwapPlanner().planner,
       store: new FileAuditStore(join(tempDir("agt02-perm-"), "audit")),
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -586,7 +582,7 @@ test("runner refuses to run when the agent key is authorized on a spending limit
       },
     },
     policy: () => pol,
-    coingecko: makeCoinGecko(() => NOW),
+    market: makeMarket(() => NOW),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(join(tempDir("agt02-limit-"), "audit")),
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -605,7 +601,7 @@ test("runner refuses to run when the agent key is authorized on a spending limit
     rpc: fx.rpcHarness.rpc,
     source: baseSource,
     policy: () => pol,
-    coingecko: makeCoinGecko(() => NOW),
+    market: makeMarket(() => NOW),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(join(tempDir("agt02-mismatch-"), "audit")),
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -627,7 +623,7 @@ test("mid-way cut-off after proposal lands on chain (before AgentRunRecord is ap
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
     policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -652,7 +648,7 @@ test("mid-way cut-off after proposal lands on chain (before AgentRunRecord is ap
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
     policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -683,7 +679,7 @@ test("per-day proposal cap enforces policy limit across restarts and resets on t
     source: fx.source(multiBreachBalances(fx.vault0)),
     policy: () => pol,
     policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(auditDir),
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -746,7 +742,7 @@ test("executing proposal #1 unblocks the breach key for tranche 2", async () => 
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: executableSwap,
     store: new FileAuditStore(auditDir),
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -809,7 +805,7 @@ test("proposal-only guard refuses forged vote or config proposal before signer i
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
     policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: makeCoinGecko(() => NOW),
+    market: makeMarket(() => NOW),
     swap: makeSwapPlanner().planner,
     builders: forgedVoteBuilder,
     store: new FileAuditStore(join(tempDir("agt02-guard-"), "audit")),
@@ -841,7 +837,7 @@ test("operator-named vaults support monitoring without extending proposal author
       multisig: fx.multisigAddr, agentKey: fx.agent.address, rpc: fx.rpcHarness.rpc,
       source, readVaultIndexes: [255], policy: () => policy,
       policySignatures: p => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-      coingecko: makeCoinGecko(() => NOW),
+      market: makeMarket(() => NOW),
       swap: async () => { requests++; throw new Error("Unexpected quote"); },
       signStep: async () => { requests++; throw new Error("Unexpected signing request"); },
       store: new FileAuditStore(join(tempDir("agt02-read-vaults-"), "audit")), now: () => NOW,
@@ -856,7 +852,7 @@ test("operator-named vaults support monitoring without extending proposal author
   }
 });
 
-test("no CoinGecko reading returns advised with zero proposals; bad policy signature is refused", async () => {
+test("no price reading returns advised with zero proposals; bad policy signature is refused", async () => {
   const fx = setupSquadron();
   const pol = await signedPolicy(fx.multisigAddr, fx.human1);
   const store = new FileAuditStore(join(tempDir("agt02-nocg-"), "audit"));
@@ -867,7 +863,7 @@ test("no CoinGecko reading returns advised with zero proposals; bad policy signa
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
-    coingecko: undefined,
+    market: undefined,
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -876,7 +872,7 @@ test("no CoinGecko reading returns advised with zero proposals; bad policy signa
   const advised = await noCgRunner.run("schedule");
   assert.equal(advised?.status, "advised");
   assert.deepEqual(advised?.options, []);
-  assert.match(advised?.error ?? "", /No current CoinGecko prices/);
+  assert.match(advised?.error ?? "", /No current prices/);
   assert.equal(fx.rpcHarness.sent.length, 0);
 
   // Policy signed by the agent key (not a human member) is refused.
@@ -887,7 +883,7 @@ test("no CoinGecko reading returns advised with zero proposals; bad policy signa
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => agentSignedPolicy,
-    coingecko: makeCoinGecko(() => NOW),
+    market: makeMarket(() => NOW),
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -912,7 +908,7 @@ test("schedule, watcher triggers and concurrent run calls serialize to one propo
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
     policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -965,7 +961,7 @@ test("index collision won by another member retries at the next index and lands 
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
     policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -1027,7 +1023,7 @@ test("AG-1: runner refuses options outside signed policy before building anythin
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => onlyOtherProgram,
-    coingecko: makeCoinGecko(() => NOW),
+    market: makeMarket(() => NOW),
     swap: makeSwapPlanner().planner,
     builders: spyBuilders,
     store,
@@ -1060,7 +1056,7 @@ test("AG-1: runner refuses options outside signed policy before building anythin
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => tightDiscount,
-    coingecko: makeCoinGecko(() => NOW + 1_000),
+    market: makeMarket(() => NOW + 1_000),
     swap: swapSpy.planner,
     builders: spyBuilders,
     store,
@@ -1114,7 +1110,7 @@ test("AG-2: runner refuses a policy signed by an Initiate-only member (not this 
       positions: async () => [],
     },
     policy: () => botSigned,
-    coingecko: makeCoinGecko(() => NOW),
+    market: makeMarket(() => NOW),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(join(tempDir("agt02-ag2-"), "audit")),
     signStep: signerFromAgentSigner(agent.signer()),
@@ -1140,7 +1136,7 @@ test("AG-3: LiteSVM end-to-end — closing a rejected proposal's accounts via va
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => activePolicy,
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -1349,7 +1345,7 @@ test("AG-2: threshold > 1 runner produces advice record and proposes nothing unt
     },
     policy: () => pol,
     policySignatures: () => coSigs,
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store: new FileAuditStore(join(tempDir("agt02-ag2-thresh-"), "audit")),
     signStep: async (step, buf) => {
@@ -1493,7 +1489,7 @@ test("AG-9: LiteSVM end-to-end — config change making an approved or closed re
       rpc: fx.rpcHarness.rpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: makeSwapPlanner().planner,
       store: new FileAuditStore(join(tempDir("agt02-ag9-appr-"), "audit")),
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -1557,7 +1553,7 @@ test("AG-9: LiteSVM end-to-end — config change making an approved or closed re
       rpc: fx.rpcHarness.rpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: makeSwapPlanner().planner,
       store: new FileAuditStore(join(tempDir("agt02-ag9-rej-"), "audit")),
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -1800,7 +1796,7 @@ test("AG-11: LiteSVM end-to-end — tranche 1 executed and closed unblocks tranc
       rpc: fxA.rpcHarness.rpc,
       source: fxA.source(thinBreachBalances(fxA.vault0)),
       policy: () => polA,
-      coingecko: makeCoinGecko(() => nowA),
+      market: makeMarket(() => nowA),
       swap: executableSwap(Keypair.generate().publicKey),
       store: storeA,
       signStep: signerFromAgentSigner(fxA.agent.signer()),
@@ -1856,7 +1852,7 @@ test("AG-11: LiteSVM end-to-end — tranche 1 executed and closed unblocks tranc
       secondaryRpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: executableSwap(Keypair.generate().publicKey),
       executeSignature: (idx) => (idx === "1" ? knownExecSig : null),
       store,
@@ -1920,7 +1916,7 @@ test("AG-13: LiteSVM end-to-end — cancelling an Approved proposal and closing 
     rpc: fx.rpcHarness.rpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => activePolicy,
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2124,7 +2120,7 @@ test("AG-14: LiteSVM end-to-end — two-endpoint signature resolution (landed ad
       secondaryRpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: makeSwapPlanner().planner,
       store,
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2215,7 +2211,7 @@ test("AG-14: LiteSVM end-to-end — two-endpoint signature resolution (landed ad
         positions: async () => [],
       },
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: makeSwapPlanner().planner,
       store,
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2275,7 +2271,7 @@ test("AG-14: LiteSVM end-to-end — two-endpoint signature resolution (landed ad
       rpc: fx.rpcHarness.rpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: makeSwapPlanner().planner,
       store,
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2294,7 +2290,7 @@ test("AG-14: LiteSVM end-to-end — two-endpoint signature resolution (landed ad
       rpc: fx.rpcHarness.rpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: makeSwapPlanner().planner,
       store,
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2483,7 +2479,7 @@ test("AG-15: trackedProposalIndexes retires closed and terminal historical propo
       positions: async () => [],
     },
     policy: () => observePolicy,
-    coingecko: makeCoinGecko(() => NOW),
+    market: makeMarket(() => NOW),
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2523,8 +2519,8 @@ test("AG-20: AgentRunner coalesces concurrent watcher bursts to at most 1 in-fli
   const store = new FileAuditStore(join(tempDir("agt02-ag20-"), "audit"));
   let now = NOW;
   let priceCalls = 0;
-  const cg = makeCoinGecko(() => now);
-  const countingCg: MarketData = {
+  const cg = makeMarket(() => now);
+  const countingMarket: Pick<MarketData, "prices" | "pools"> = {
     ...cg,
     async prices(mints) {
       priceCalls++;
@@ -2539,7 +2535,7 @@ test("AG-20: AgentRunner coalesces concurrent watcher bursts to at most 1 in-fli
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
     policySignatures: (p) => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-    coingecko: countingCg,
+    market: countingMarket,
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2625,7 +2621,7 @@ test("AG-11: closed stale proposal uses stored last observed state while unobser
       rpc: fx.rpcHarness.rpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: makeSwapPlanner().planner,
       store,
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2704,7 +2700,7 @@ test("AG-11: closed stale proposal uses stored last observed state while unobser
       rpc: fx.rpcHarness.rpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: makeSwapPlanner().planner,
       store,
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2783,7 +2779,7 @@ test("AG-24: runner remembers decided outcomes, persists incremental lookup curs
     rpc: fx.rpcHarness.rpc,
     source: fx.source(multiBreachBalances(fx.vault0)),
     policy: () => pol,
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2893,7 +2889,7 @@ test("AG-24: AgentRunner enforces runDeadlineMs by aborting hung RPC calls, rele
     rpc: hangingRpc,
     source: fx.source(thinBreachBalances(fx.vault0)),
     policy: () => pol,
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: makeSwapPlanner().planner,
     store,
     signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -2963,7 +2959,7 @@ test("AG-27: transient lookup failure or inconclusive not-found stays undecided 
       rpc: fx.rpcHarness.rpc,
       source: fx.source(thinBreachBalances(fx.vault0)),
       policy: () => pol,
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: executableSwap(Keypair.generate().publicKey),
       store,
       signStep: signerFromAgentSigner(fx.agent.signer()),
@@ -3121,7 +3117,7 @@ test("late pause, superseded policy and expired account evidence stop a pending 
         return paused;
       },
       policySignatures: p => [coSignPolicy(fx.multisigAddr, p, fx.human2)],
-      coingecko: makeCoinGecko(() => now), swap: makeSwapPlanner().planner,
+      market: makeMarket(() => now), swap: makeSwapPlanner().planner,
       store: new FileAuditStore(join(tempDir("agt02-final-check-"), "audit")),
       signStep: async (step, bytes) => {
         signed++;

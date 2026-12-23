@@ -164,23 +164,19 @@ function makeFullSvmRpc(svm: Svm) {
   return { rpc, sent };
 }
 
-function makeCoinGecko(nowRef: () => number): MarketData {
+function makeMarket(nowRef: () => number): Pick<MarketData, "prices" | "pools"> {
   const prices: Record<string, string> = { SOL: "150", [USDC_MINT]: "1", [THIN_MINT]: "0.02" };
   const reserves: Record<string, string> = { [WRAPPED_SOL_MINT]: "40000000", [THIN_MINT]: "400000" };
   return {
-    id: "coingecko",
-    attribution: { text: "Powered by Coingecko API", url: "https://www.coingecko.com/en/api/" },
     async prices(mints) {
       const t = nowRef();
-      return Object.fromEntries(mints.flatMap((m) => prices[m] ? [[m, { value: prices[m]!, source: "coingecko" as const, observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/api/v3/simple/price" }]] : []));
+      return Object.fromEntries(mints.flatMap((m) => prices[m] ? [[m, { value: prices[m]!, source: "cmc" as const, observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/v2/cryptocurrency/quotes/latest" }]] : []));
     },
     async pools(mint) {
       const reserve = reserves[mint];
       if (!reserve) return [];
-      return [{ pool: mint === THIN_MINT ? THIN_POOL : SOL_POOL, dex: "raydium", baseMint: mint, quoteMint: USDC_MINT, reserveUsd: reserve, volume24hUsd: "1000000", source: "coingecko" as const, observedAt: nowRef() - 5_000 }];
+      return [{ pool: mint === THIN_MINT ? THIN_POOL : SOL_POOL, dex: "raydium", baseMint: mint, quoteMint: USDC_MINT, reserveUsd: reserve, volume24hUsd: "1000000", source: "dexscreener" as const, observedAt: nowRef() - 5_000 }];
     },
-    async history() { return []; },
-    async tokenInfo() { return { flags: [] }; },
   };
 }
 
@@ -400,8 +396,7 @@ test("full fixture server wires one host, auditor verdict notification with body
           },
           positions: async () => [],
         },
-        coingecko: makeCoinGecko(() => now),
-        market: makeCoinGecko(() => now),
+        market: makeMarket(() => now),
         swap: swapPlanner,
         proposals: async (snap) => {
           const rows = await loadProposals(rpcHarness.rpc, snap.multisig, { limit: 50, minContextSlot: snap.slot });
@@ -673,7 +668,7 @@ test("AG-11: createServerAgentHost wires two-endpoint executeSignature by defaul
       ],
       positions: async () => [],
     },
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: async (r) => ({
       vaultIndex: r.env.vaultIndex,
       instructions: [{
@@ -902,7 +897,7 @@ test("agent rehearsal verifies the issued role, signed policy, manual proposal, 
   const runPath = agent + "/runs";
   const briefingPath = agent + "/briefings";
   const keyFor = () => custody.service.get(account)?.address;
-  const market = makeCoinGecko(() => now);
+  const market = makeMarket(() => now);
   const auditNotices: string[] = [];
   let offline = false;
   let outbound = 0;
@@ -944,7 +939,7 @@ test("agent rehearsal verifies the issued role, signed policy, manual proposal, 
           observedAt: now, sourceAt: now - 15_000,
         }),
       },
-      coingecko: market, market, swap: swapPlanner, venues: [],
+      market, swap: swapPlanner, venues: [],
       proposals: async snap => (await loadProposals(rpc, snap.multisig, { limit: 50, minContextSlot: snap.slot }))
         .map(p => ({ index: p.index, status: p.status, stale: p.stale, creator: p.creator })),
       auditNotify: delivery => { auditNotices.push(delivery.index); return true; },

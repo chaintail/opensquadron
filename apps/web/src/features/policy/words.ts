@@ -4,12 +4,6 @@
  * here, in one place, so the file can take them without touching the screen.
  */
 
-/** Attribution: the two cells of the spec's table; `words.test.ts` compares them with the G-CG1 file. */
-export const ATTRIBUTION = {
-  text: "Powered by Coingecko API",
-  url: "https://www.coingecko.com/en/api/",
-} as const;
-
 export const W = {
   title: "Policy",
   loading: "Loading policy rules…",

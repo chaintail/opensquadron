@@ -16,8 +16,6 @@ export const WORDS = {
   is: "is",
   agent: "Agent",
   stale: "Stale",
-  attribution: "Powered by Coingecko API",
-  attributionUrl: "https://www.coingecko.com/en/api/",
   opensNewTab: "Opens in a new tab",
   run: "Run",
   months: "months",

@@ -81,8 +81,9 @@ export function recordsOf(rows: readonly ActivityRow[], options: Options = {}): 
       ...annotations(r, options),
       asset: r.asset,
       amount: r.amount,
-      usd: r.usd,
-      usd_price_at: r.priceAt === null ? null : iso(r.priceAt),
+      // No free source serves the price at the time, so the columns stay and hold nothing.
+      usd: null,
+      usd_price_at: null,
       fill_signature: r.fillSignature,
       ...(detailed && { action_details: r.actionDetails ? JSON.stringify(r.actionDetails) : null }),
     }));

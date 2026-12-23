@@ -35,7 +35,7 @@ function swapRun(base: AgentRunRecord): AgentRunRecord {
   first.effect = { "singleAsset:JUP": "9.8", poolImpactBps: "98", trancheUsd: "7820" };
   run.options = [first];
   run.chosen = { id: "sell-jup-3", by: "model", model: "gpt-4.1", reason: "Selling in 3 tranches keeps every sale inside the pool impact limit." };
-  run.inputs.push({ value: "812400", source: "coingecko", observedAt: base.at - 2000, sourceAt: base.at - 42000, stale: false, name: "pool.JUP-USDC.reserveUsd", endpoint: "/onchain/networks/solana/pools" });
+  run.inputs.push({ value: "812400", source: "dexscreener", observedAt: base.at - 2000, sourceAt: base.at - 42000, stale: false, name: "pool.JUP-USDC.reserveUsd", endpoint: "/token-pairs/v1/solana" });
   return run;
 }
 

@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isAddress, Link, navigate, useLocation, useSettings } from "../../app/index.ts";
 import { NAMES, millis } from "../../data/market/prices.ts";
-import { ATTRIBUTION_LINE, ATTRIBUTION_URL } from "../market/attribution.ts";
 import { dollars, largestPool, percent, readReport, shock } from "./report.ts";
 import "./report.css";
 
@@ -105,7 +104,6 @@ function Report({data, server, owner}: {data: Snapshot; server: string; owner: s
       })}
     </section>
     <small>Snapshot taken {time(data.at)}. Values cover native SOL and directly held token balances only. Borrowing, staking positions and derivatives are excluded. Shared links load fresh readings.</small>
-    <a href={ATTRIBUTION_URL} target="_blank" rel="noreferrer">{ATTRIBUTION_LINE}</a>
   </>;
 }
 

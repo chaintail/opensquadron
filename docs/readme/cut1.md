@@ -35,7 +35,7 @@ The repository starts with its first commit on 2026-12-04, and every commit sinc
 - Simulation as the vault before approval and of the real execute after it, with balance diffs and typed venue errors ([packages/decode/src/simulate](/packages/decode/src/simulate)).
 - One wording table that the web, Android and iOS clients all render decoded actions from ([packages/decode/src/words](/packages/decode/src/words)).
 - Exact-decimal maths: NAV, gross and net exposure, hedge sizing, collateral, liquidation distance, carry, stress scenarios, runway and concentration ([packages/risk](/packages/risk)).
-- Prices: CoinGecko adapter, composite readings with provider disagreement and staleness, and keyless prices from venue oracles usable in the browser ([packages/market/src/coingecko](/packages/market/src/coingecko), [packages/market/src/composite](/packages/market/src/composite), [packages/market/src/keyless](/packages/market/src/keyless)).
+- Prices: composite readings with provider disagreement and staleness, and keyless prices from venue oracles usable in the browser ([packages/market/src/composite](/packages/market/src/composite), [packages/market/src/keyless](/packages/market/src/keyless)).
 
 **Venues**
 
@@ -75,7 +75,7 @@ The repository starts with its first commit on 2026-12-04, and every commit sinc
 **Server** ([apps/server](/apps/server))
 
 - Core: configuration, SQLite store, Sign In With Solana sessions, on-chain member check, rate limit, routers mounted by folder ([apps/server/src/core](/apps/server/src/core)).
-- Market routes over CoinGecko and keyless prices ([apps/server/src/routes/market](/apps/server/src/routes/market)).
+- Market routes over keyless prices and DexScreener pools ([apps/server/src/routes/market](/apps/server/src/routes/market)).
 - Read routes for phones: overview, positions, risk, health ([apps/server/src/routes/read](/apps/server/src/routes/read)).
 - RPC proxy with a method allow-list and rate limit ([apps/server/src/routes/rpc](/apps/server/src/routes/rpc)).
 - Proposal watcher and notifier: Telegram, FCM sender, signed webhook ([apps/server/src/watcher](/apps/server/src/watcher), [apps/server/src/notify](/apps/server/src/notify)).

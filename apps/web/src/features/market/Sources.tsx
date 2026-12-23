@@ -16,7 +16,7 @@ import type { CallLogEntry, UnixMs } from "@opensquadron/contracts";
 import { MAX_MINTS } from "../../data/market/prices.ts";
 import { useCallLog, useBalances, usePrices } from "../../data/api/index.ts";
 import { isRpcFailure, rateLimit, ReadErrorText, readWait, useSettings } from "../../app/index.ts";
-import { Attribution, RefreshGlyph, useNow } from "./parts.tsx";
+import { RefreshGlyph, useNow } from "./parts.tsx";
 import { GROUP_NAMES, STATUS_WORDS, callTime, clockSeconds, groups, heldAssets, logRows, logText, statusText } from "./model.ts";
 import type { EndpointRow, GroupModel, GroupStatus } from "./model.ts";
 
@@ -88,7 +88,6 @@ function Group({ group, now }: { group: GroupModel; now: UnixMs }): ReactElement
           <Row key={r.key} row={r} index={i} now={now} />
         ))}
       </ul>
-      {group.id === "coingecko" ? <Attribution testId="s17-attribution" /> : null}
     </section>
   );
 }
@@ -226,7 +225,7 @@ export function DataSourcesPanel({ multisig, onClose }: { multisig: string; onCl
         <ErrorBlock onRetry={refresh} error={calls.error} />
       ) : calls.isPending ? (
         <div className="s17-skeleton" aria-hidden="true" data-testid="s17-loading">
-          {["cmc", "coingecko"].map((id) => (
+          {["cmc", "jupiter"].map((id) => (
             <section key={id} className="s17-group s16-sk">
               <header className="s17-group__head">
                 <h3 className="os-t-heading">CoinMarketCap</h3>

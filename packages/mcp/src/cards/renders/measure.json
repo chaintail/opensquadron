@@ -147,21 +147,6 @@
   ]
  },
  {
-  "name": "C1-c360-day-no-attribution",
-  "width": 360,
-  "height": 342.59375,
-  "netErrors": 0,
-  "overflowX": false,
-  "checks": [
-   {
-    "what": "c1-nav top",
-    "got": "48 px",
-    "want": "at most 56 px (tolerance 2)",
-    "pass": true
-   }
-  ]
- },
- {
   "name": "C2-c360-day-stop",
   "width": 360,
   "height": 363.734375,

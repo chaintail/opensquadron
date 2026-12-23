@@ -11,7 +11,8 @@ export type Sig = string; // base58
 export type Exact = string; // decimal string, never a float
 export type U64 = string; // decimal integer string (raw token amounts, lamports, indexes)
 export type UnixMs = number;
-export type Source = "chain" | "coingecko" | "cmc" | "pyth" | "jupiter" | "percolator" | "phoenix";
+/** `coingecko` names the source of runs, findings and briefings recorded before 2026-12-24. Nothing reads from it now. */
+export type Source = "chain" | "coingecko" | "cmc" | "pyth" | "jupiter" | "dexscreener" | "percolator" | "phoenix";
 /** Declared with the venues in section 4.2; kept here so decode and venue contracts share it without a cycle. */
 export type VenueId = "jupiter" | "percolator" | "phoenix";
 export interface Reading<T> {
@@ -42,7 +43,7 @@ export interface VerifiedRead {
 
 // ---- runtime constants ----
 
-export const SOURCES = ["chain", "coingecko", "cmc", "pyth", "jupiter", "percolator", "phoenix"] as const satisfies readonly Source[];
+export const SOURCES = ["chain", "coingecko", "cmc", "pyth", "jupiter", "dexscreener", "percolator", "phoenix"] as const satisfies readonly Source[];
 export const VENUE_IDS = ["jupiter", "percolator", "phoenix"] as const satisfies readonly VenueId[];
 
 /** Base58 alphabet, 32-byte public keys encode to 32 to 44 characters. */

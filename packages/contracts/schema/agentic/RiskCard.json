@@ -26,9 +26,6 @@
     "hedge": {
       "$ref": "HedgeSimulation.json"
     },
-    "attribution": {
-      "$ref": "Attribution.json"
-    },
     "link": {
       "type": "string",
       "format": "uri"

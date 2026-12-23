@@ -25,12 +25,12 @@
 
 ## A treasury agent for Squads multisigs
 
-A team sets a rule, for example "no more than 45% of the treasury in SOL" or "at least 12 months of stablecoin runway". The agent reads the vault on Solana and the prices and pools on CoinGecko. When a rule is broken, it works out how much to sell without moving the pool too far and drafts the swap as a Squads proposal. Members vote and execute. The agent's key can do neither, and the Squads program enforces that.
+A team sets a rule, for example "no more than 45% of the treasury in SOL" or "at least 12 months of stablecoin runway". The agent reads the vault on Solana, the prices on Jupiter and the pools on DexScreener. When a rule is broken, it works out how much to sell without moving the pool too far and drafts the swap as a Squads proposal. Members vote and execute. The agent's key can do neither, and the Squads program enforces that.
 
 **Try it in 30 seconds: [app.opensquadron.com/agent](https://app.opensquadron.com/agent).** No wallet needed.
 
 1. The page opens on six real mainnet transactions. In two of them, Squads refused the agent's key when it tried to vote and to execute.
-2. Choose **Simulator**. The example vault holds 1,000 SOL and 25,000 USDC, priced live by CoinGecko. SOL is over the limit, so you see the proposed sale.
+2. Choose **Simulator**. The example vault holds 1,000 SOL and 25,000 USDC, priced live by Jupiter. SOL is over the limit, so you see the proposed sale.
 3. Raise the SOL limit to 95%. The agent holds.
 4. Return the SOL limit to 45% so you can see the proposed sale again. Lower the pool impact limit to 1 basis point and compare the number of steps.
 
@@ -42,7 +42,7 @@ A team sets a rule, for example "no more than 45% of the treasury in SOL" or "at
 
 | Part | What it does | State |
 | --- | --- | --- |
-| **Simulator**, `/agent` | Runs the agent's [sizing code](packages/agent/src/tools/rebalance.ts) on example balances with live CoinGecko data, in your browser. It creates no proposal. | Public page |
+| **Simulator**, `/agent` | Runs the agent's [sizing code](packages/agent/src/tools/rebalance.ts) on example balances with live market data, in your browser. It creates no proposal. | Public page |
 | **Hosted agent**, [`packages/agent`](packages/agent) and [`agent-host`](apps/server/src/agent-host) | Every 60 seconds, and when the watcher sees a change, it checks its own permissions on two RPC endpoints, reads the vault, evaluates the policy the members signed, sizes a sale or a hedge, and submits one proposal. It respects a daily limit, does not repeat an open proposal and keeps a log of every run. | In the server, off until the operator adds a key and lists the squadron. No squadron is enabled on app.opensquadron.com today. |
 | **Draft check**, [`tools/agent`](tools/agent) | Takes the same steps on a real squadron once and stops at an unsigned proposal. | Run on 16 December 2026 |
 
@@ -50,16 +50,17 @@ In the [recorded draft check](tools/agent/draft-2026-12-16.json), our mainnet va
 
 Fixed rules decide whether to act and how much to sell. The hosted agent can ask a language model to choose among [eligible options](packages/agent/src/tools/options.ts) and explain its choice. If no model is configured or the choice is invalid, the [selector](packages/agent/src/llm/choose.ts) follows rule order. The [runner](packages/agent/src/runner/runner.ts) checks the choice against policy before drafting. The browser simulator runs without a model.
 
-### How CoinGecko API is used
+### Where market data comes from
 
-[CoinGecko](https://www.coingecko.com/en/api/) is the only price source the agent may act on. Without fresh CoinGecko data it proposes nothing.
+The agent proposes nothing without fresh prices and pools. All of these sources are free, and only CoinMarketCap needs a key.
 
-| Endpoint | Used for |
+| Source | Used for |
 | --- | --- |
-| `/simple/price`, `/simple/token_price/solana` | Value of every holding, share of each token, runway |
-| `/onchain/networks/solana/tokens/{mint}/pools` | Pool reserves, which set the largest sale within the impact limit |
+| CoinMarketCap, when the server has a key | Prices, checked first, and token security and holder checks |
+| Jupiter, then the Pyth oracle on Solana | Prices without a key, and the 24-hour change |
+| [DexScreener](https://docs.dexscreener.com/api/reference) | Pool reserves, which set the largest sale within the impact limit |
 
-The simulator counts only direct SOL/USDC pools. It stops when a reading is more than a minute old. Every screen with this data shows the source, the time and "Powered by Coingecko API". The result is an estimate. A real swap also needs a fresh route and a minimum output.
+There is no price history, so there is no dollar value at the time of an old payment. The simulator counts only direct SOL/USDC pools. It stops when a reading is more than a minute old. Every screen with this data shows the source and the time. The result is an estimate. A real swap also needs a fresh route and a minimum output.
 
 ### How Solana is used
 
@@ -89,7 +90,7 @@ Open [the treasury agent](http://127.0.0.1:5197/agent) or [the Treasury Brief](h
 
 ### Run with your own API key
 
-The names of all settings are in [`.env.example`](.env.example). The server reads them from its environment, so export `COINGECKO_API_KEY` and `COINGECKO_PLAN` (`pro` or `demo`) in the terminal first. Then start the API from the repository root.
+The names of all settings are in [`.env.example`](.env.example). Prices and pools need no key. To add CoinMarketCap, export `CMC_API_KEY` in the terminal first. Then start the API from the repository root.
 
 ```sh
 HOST=127.0.0.1 PORT=4321 SIWS_ORIGIN=http://127.0.0.1:5173 \
@@ -103,7 +104,7 @@ In a second terminal, start the web app and open [the treasury agent](http://127
 VITE_SERVER_URL=http://127.0.0.1:4321 npm -w @opensquadron/web run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-To repeat the draft check with the same two variables:
+To repeat the draft check:
 
 ```sh
 RPC_URL=https://api.mainnet-beta.solana.com READ_RPC_SECONDARY=https://solana-rpc.publicnode.com \
@@ -112,13 +113,13 @@ RPC_URL=https://api.mainnet-beta.solana.com READ_RPC_SECONDARY=https://solana-rp
   --agent GiybMdc1ctf1tzJKR54HBb5MWcpwsPCmYcCfgFwDP7Wa
 ```
 
-It loads no key and sends nothing. It drafts only when a holding is over `--max-asset` and the Jupiter route guarantees at least the minimum the agent worked out from CoinGecko prices. When we repeated the check a few minutes later, the route fell 0.12% short and the agent drafted nothing. To run the hosted agent itself, see [the agent key](#the-agent-key) and the [operations guide](apps/server/ops).
+It loads no key and sends nothing. It drafts only when a holding is over `--max-asset` and the Jupiter route guarantees at least the minimum the agent worked out from market prices. When we repeated the check a few minutes later, the route fell 0.12% short and the agent drafted nothing. To run the hosted agent itself, see [the agent key](#the-agent-key) and the [operations guide](apps/server/ops).
 
 ## Treasury Brief
 
 What would a price drop cost a treasury? Open [/intelligence](https://app.opensquadron.com/intelligence), paste a public wallet or vault address, or use our mainnet vault. Pick a holding and a percentage. The page shows each token's share, the loss, and how the holding compares with its largest direct pool. **Copy scenario brief** gives you the figures with their time and a link that loads fresh prices.
 
-Balances come from Solana, including Token-2022 accounts. Prices and pools come from CoinGecko, and each figure names its source. A missing or old price is left out of the total. Pool reserves include both sides, so they do not predict what a sale returns. A multisig and its vault have different addresses. Use the vault.
+Balances come from Solana, including Token-2022 accounts. Prices come from Jupiter or CoinMarketCap and pools from DexScreener, and each figure names its source. A missing or old price is left out of the total. Pool reserves include both sides, so they do not predict what a sale returns. A multisig and its vault have different addresses. Use the vault.
 
 [![Treasury Brief on desktop](docs/video/brief/report.png)](docs/video/brief/report.png)
 
@@ -241,7 +242,7 @@ An npm workspaces monorepo on Node 24.
 | Transaction check | [`packages/txcheck`](packages/txcheck) | `verifyPrepared` and the agent's proposal-only guard. |
 | Risk | [`packages/risk`](packages/risk) | Exact decimal maths: net asset value, exposure, hedge sizing, liquidation distance, carry, stress, runway. |
 | Venues | [`packages/venues`](packages/venues), [`venue-jupiter`](packages/venue-jupiter), [`venue-phoenix`](packages/venue-phoenix), [`venue-percolator`](packages/venue-percolator) | One `PerpsVenue` registry with conformance tests. Jupiter Perps reads, request builders and keeper settlement tracking; Phoenix market reads and order builders; Percolator portfolio reads and builders over vendored percolator-cli code. A venue trades only when its mainnet gate file records a pass. In the web hedge planner, Jupiter Perps and Phoenix are selectable: Phoenix has a one-time vault setup sheet, opens as a deposit proposal followed by an order proposal, and closes from Positions. Percolator's Round 4 markets settled on 2026-12-07; its row reads "Markets closed" and the adapter does not read Round 5. |
-| Market, intel, policy | [`packages/market`](packages/market), [`packages/intel`](packages/intel), [`packages/policy`](packages/policy) | CoinGecko, CoinMarketCap and keyless prices; transaction, market and token checks before a signature; treasury policy schema and evaluator. |
+| Market, intel, policy | [`packages/market`](packages/market), [`packages/intel`](packages/intel), [`packages/policy`](packages/policy) | CoinMarketCap, Jupiter and Pyth prices, DexScreener pools; transaction, market and token checks before a signature; treasury policy schema and evaluator. |
 | Agent, MCP, swap | [`packages/agent`](packages/agent), [`packages/mcp`](packages/mcp), [`packages/swap`](packages/swap) | A propose-only treasury agent, MCP tools, a Jupiter aggregator route builder. |
 | Test kit and vectors | [`packages/testkit`](packages/testkit), [`packages/vectors`](packages/vectors) | LiteSVM harness with mainnet program binaries; golden vectors generated by `@sqds/multisig` and by each venue's own client. |
 | UI | [`packages/ui-tokens`](packages/ui-tokens), [`packages/ui-web`](packages/ui-web) | Design tokens (CSS, Kotlin and Swift constants) and the web component kit. |
@@ -586,7 +587,7 @@ See [`.env.example`](.env.example) for a short list of settings and the [server 
 | `PORT`, `HOST`, `SIWS_ORIGIN` | Server port, listen address and exact browser origin. Sign-in and member services require matching deployment settings. |
 | `DATABASE_PATH` | Location of the API's SQLite database. |
 | `RPC_URL`, `READ_RPC_SECONDARY` | RPC settings for live server data. |
-| `CMC_API_KEY`, `COINGECKO_API_KEY`, `COINGECKO_PLAN` | Optional server-side market data providers. |
+| `CMC_API_KEY` | Optional server-side CoinMarketCap data. Prices and pools work without it. |
 
 Hosted agents require an operator-managed key store and an explicit squadron list. Telegram delivery requires a configured bot, an HTTPS origin, a webhook and a paired recipient. See the [operations guide](apps/server/ops) and [browser companion](apps/extension/README.md) for their separate setup steps.
 

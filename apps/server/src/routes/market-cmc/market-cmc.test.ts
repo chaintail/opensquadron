@@ -8,7 +8,7 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import express from "express";
 import { ApiErrorSchema, CallLogEntrySchema, ReadingExactSchema } from "@opensquadron/contracts";
-import { createCallLog, createCoinGecko, createCoinMarketCap, createCompositeMarket, createKeylessMarket } from "@opensquadron/market";
+import { createCallLog, createCoinMarketCap, createCompositeMarket, createKeylessMarket } from "@opensquadron/market";
 import type { CompositeReading } from "@opensquadron/market";
 import { errorHandler } from "../../core/errors.ts";
 import { createRouter } from "./index.ts";
@@ -17,7 +17,6 @@ import { createMarketCmcRouter } from "./router.ts";
 const instant = Date.parse("2026-12-04T12:00:00.000Z");
 const stamp = "2026-12-04T12:00:00.000Z";
 const CMC_SECRET = "cmc-test-key-0123456789";
-const CG_SECRET = "CG-test-key-0123456789";
 const WSOL = "So11111111111111111111111111111111111111112";
 
 const GATE = { gate: "G-M1", endpoints: [
@@ -49,24 +48,15 @@ function cmcFetch(opts: { price?: string; fail?: boolean; delayMs?: number } = {
   }) as typeof globalThis.fetch;
 }
 
-function coingeckoFetch(price: number): typeof globalThis.fetch {
-  return (async (input: string | URL | Request) => {
-    const url = new URL(String(input));
-    if (url.pathname.endsWith("/simple/price")) return json({ solana: { usd: price, last_updated_at: Math.floor(instant / 1000) } });
-    return json({}, 404);
-  }) as typeof globalThis.fetch;
-}
+const jupiter = (price: number) => async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ [WSOL]: { usdPrice: price, blockId: 1 } }) });
 
-const jupiter = async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ [WSOL]: { usdPrice: 100.2, blockId: 1 } }) });
-
-function build(opts: { cmc?: Parameters<typeof cmcFetch>[0]; cg?: number; clock?: { t: number } } = {}) {
+function build(opts: { cmc?: Parameters<typeof cmcFetch>[0]; jupiter?: number; clock?: { t: number } } = {}) {
   const clock = opts.clock ?? { t: instant };
   const now = () => clock.t;
-  const log = createCallLog({ now });
-  const providers = [createKeylessMarket({ jupiter: { fetch: jupiter, now } })] as Parameters<typeof createCompositeMarket>[0]["providers"][number][];
+  const log = createCallLog();
+  const providers = [createKeylessMarket({ jupiter: { fetch: jupiter(opts.jupiter ?? 100.2), now } })] as Parameters<typeof createCompositeMarket>[0]["providers"][number][];
   const cmc = createCoinMarketCap({ gate: GATE, apiKey: CMC_SECRET, fetch: cmcFetch(opts.cmc, clock), now, onCall: log.record });
   providers.push(cmc);
-  if (opts.cg !== undefined) providers.push(createCoinGecko({ plan: "demo", apiKey: CG_SECRET, fetch: log.fetch("coingecko", coingeckoFetch(opts.cg)), now }));
   const composite = createCompositeMarket({ providers, now, log });
   return { composite, log, globalEnabled: typeof cmc.global === "function", clock };
 }
@@ -86,7 +76,7 @@ async function start(t: TestContext, router: express.Router) {
 }
 
 test("composite prices carry the reference reading and the provider gap", async (t) => {
-  const get = await start(t, createMarketCmcRouter(build({ cg: 102 })));
+  const get = await start(t, createMarketCmcRouter(build({ jupiter: 102 })));
   const { status, body } = await get("/v1/market/composite?mints=SOL");
   assert.equal(status, 200);
   const sol = (body as Record<string, CompositeReading>).SOL!;
@@ -96,8 +86,8 @@ test("composite prices carry the reference reading and the provider gap", async 
   assert.match(reading.endpoint ?? "", /^https:\/\/pro-api\.coinmarketcap\.com\/v2\/cryptocurrency\/quotes\/latest\?/);
   assert.equal(sol.disagreement.marked, true);
   assert.equal(sol.disagreement.bps, 200);
-  assert.deepEqual(sol.disagreement.compared, ["cmc", "coingecko", "jupiter"]);
-  assert.doesNotMatch(JSON.stringify(body), /cmc-test-key|CG-test/);
+  assert.deepEqual(sol.disagreement.compared, ["cmc", "jupiter"]);
+  assert.doesNotMatch(JSON.stringify(body), /cmc-test-key/);
 });
 
 test("global metrics come from CoinMarketCap with sentiment", async (t) => {
@@ -113,24 +103,23 @@ test("global metrics come from CoinMarketCap with sentiment", async (t) => {
 
 test("/v1/market/calls lists each CoinMarketCap endpoint with time, status and latency", async (t) => {
   const clock = { t: instant };
-  const get = await start(t, createMarketCmcRouter(build({ clock, cmc: { delayMs: 42 }, cg: 100.1 })));
+  const get = await start(t, createMarketCmcRouter(build({ clock, cmc: { delayMs: 42 } })));
   assert.deepEqual((await get("/v1/market/calls")).body, []);
   await get("/v1/market/composite?mints=SOL");
   await get("/v1/market/global");
   const { status, body } = await get("/v1/market/calls");
   assert.equal(status, 200);
   const calls = (body as unknown[]).map((c) => CallLogEntrySchema.parse(c));
-  const cmc = calls.filter((c) => c.provider === "cmc").map((c) => new URL(c.endpoint).pathname).sort();
+  const cmc = calls.map((c) => new URL(c.endpoint).pathname).sort();
   assert.deepEqual(cmc, ["/v1/global-metrics/quotes/latest", "/v2/cryptocurrency/quotes/latest", "/v3/fear-and-greed/latest"]);
-  for (const call of calls.filter((c) => c.provider === "cmc")) {
+  for (const call of calls) {
     assert.equal(call.status, 200);
     assert.ok(call.at >= instant);
     assert.equal(call.latencyMs, 42);
     assert.equal(call.endpoint, new URL(call.endpoint).origin + new URL(call.endpoint).pathname);
     assert.equal(call.lastLiveAt, call.at + 42);
   }
-  assert.ok(calls.some((c) => c.provider === "coingecko" && c.status === 200));
-  assert.doesNotMatch(JSON.stringify(body), /cmc-test-key|CG-test/);
+  assert.doesNotMatch(JSON.stringify(body), /cmc-test-key/);
 });
 
 test("a failed call is listed with its status and the last live time is kept", async (t) => {

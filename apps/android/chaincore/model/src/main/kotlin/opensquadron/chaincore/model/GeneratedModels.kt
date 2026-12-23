@@ -291,7 +291,6 @@ data class BuildEnv(
 
 @Serializable
 enum class CallLogEntryProvider {
-    @SerialName("coingecko") V_coingecko,
     @SerialName("cmc") V_cmc
 }
 
@@ -853,13 +852,6 @@ data class HedgeRequest(
 )
 
 @Serializable
-enum class HistoryRange {
-    @SerialName("1D") V_1D,
-    @SerialName("30D") V_30D,
-    @SerialName("1Y") V_1Y
-}
-
-@Serializable
 data class InnerPlanPriceBand(
     @SerialName("limitPrice") val `limitPrice`: Exact,
     @SerialName("referencePrice") val `referencePrice`: Exact,
@@ -1180,12 +1172,6 @@ enum class PreparedTxPurpose {
     @SerialName("buffer.step") V_buffer_step,
     @SerialName("accounts.close") V_accounts_close
 }
-
-@Serializable
-data class PricePoint(
-    @SerialName("t") val `t`: UnixMs,
-    @SerialName("price") val `price`: Exact
-)
 
 @Serializable
 enum class ProposalStatus {
@@ -1572,6 +1558,7 @@ enum class Source {
     @SerialName("cmc") V_cmc,
     @SerialName("pyth") V_pyth,
     @SerialName("jupiter") V_jupiter,
+    @SerialName("dexscreener") V_dexscreener,
     @SerialName("percolator") V_percolator,
     @SerialName("phoenix") V_phoenix
 }

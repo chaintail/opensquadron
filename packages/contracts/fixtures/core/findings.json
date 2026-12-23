@@ -53,11 +53,11 @@
     "sources": [
       {
         "value": "0.53403",
-        "source": "coingecko",
+        "source": "jupiter",
         "observedAt": 1796385420000,
         "sourceAt": 1796385360000,
         "stale": false,
-        "endpoint": "/simple/token_price/solana"
+        "endpoint": "https://lite-api.jup.ag/price/v3"
       },
       {
         "value": "0.53412",
@@ -83,11 +83,11 @@
     "sources": [
       {
         "value": "0.53403",
-        "source": "coingecko",
+        "source": "jupiter",
         "observedAt": 1796385420000,
         "sourceAt": 1796385360000,
         "stale": false,
-        "endpoint": "/simple/token_price/solana"
+        "endpoint": "https://lite-api.jup.ag/price/v3"
       }
     ]
   },

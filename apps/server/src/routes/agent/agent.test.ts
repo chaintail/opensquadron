@@ -155,22 +155,19 @@ function makeLocalRpc(svm: Svm) {
   return { rpc, sent };
 }
 
-function makeCoinGecko(nowRef: () => number): MarketData {
+function makeMarket(nowRef: () => number): Pick<MarketData, "prices" | "pools"> {
   const prices: Record<string, string> = { SOL: "150", [USDC_MINT]: "1", [THIN_MINT]: "0.02" };
   const reserves: Record<string, string> = { [WRAPPED_SOL_MINT]: "40000000", [THIN_MINT]: "400000" };
   return {
-    id: "coingecko",
     async prices(mints) {
       const t = nowRef();
-      return Object.fromEntries(mints.flatMap((m) => prices[m] ? [[m, { value: prices[m]!, source: "coingecko" as const, observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/api/v3/simple/price" }]] : []));
+      return Object.fromEntries(mints.flatMap((m) => prices[m] ? [[m, { value: prices[m]!, source: "cmc" as const, observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/v2/cryptocurrency/quotes/latest" }]] : []));
     },
     async pools(mint) {
       const reserve = reserves[mint];
       if (!reserve) return [];
-      return [{ pool: mint === THIN_MINT ? THIN_POOL : SOL_POOL, dex: "raydium", baseMint: mint, quoteMint: USDC_MINT, reserveUsd: reserve, volume24hUsd: "1000000", source: "coingecko" as const, observedAt: nowRef() - 5_000 }];
+      return [{ pool: mint === THIN_MINT ? THIN_POOL : SOL_POOL, dex: "raydium", baseMint: mint, quoteMint: USDC_MINT, reserveUsd: reserve, volume24hUsd: "1000000", source: "dexscreener" as const, observedAt: nowRef() - 5_000 }];
     },
-    async history() { return []; },
-    async tokenInfo() { return { flags: [] }; },
   };
 }
 
@@ -302,7 +299,7 @@ async function startFixtureServer(t: TestContext, options: {
       balances: async () => thinBalances(squad.vaultPda.toBase58()),
       positions: async () => [],
     },
-    coingecko: makeCoinGecko(() => clock.time),
+    market: makeMarket(() => clock.time),
     swap: swapPlanner,
     now: () => clock.time,
   });
@@ -1126,7 +1123,7 @@ test("AG-24: pause returns 200 while 4 hung runs saturate all slots and exhaust 
     minRunIntervalMs: 0,
     minAuditIntervalMs: 0,
     now: () => clock.time,
-    coingecko: makeCoinGecko(() => clock.time),
+    market: makeMarket(() => clock.time),
     swap: swapPlanner,
     source: {
       snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [agentByMs.get(m)!] }),
@@ -1638,7 +1635,7 @@ test("AG-26: runNow enforces a per-squadron rate across all member sessions (aft
     runRpcCallBudget: 12,
     minRunIntervalMs: 0,
     now: () => clock.time,
-    coingecko: makeCoinGecko(() => clock.time),
+    market: makeMarket(() => clock.time),
     swap: swapPlanner,
     source: {
       snapshot: (m) => loadSquadron(rpcHarness.rpc, m, { agentKeys: [m === msA ? issuedA.key.address : issuedB.key.address] }),

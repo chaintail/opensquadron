@@ -58,7 +58,6 @@ export function Market({ sources }: { sources: boolean }): ReactElement {
         {loading ? <StatsSkeleton /> : null}
         {market.status === "ready" && (
           <PriceComparison assets={market.held} checks={market.checks} now={now} onRefresh={market.retry}
-            credited={market.held.slice(0, 4).some(a => market.prices[a.mint]?.source === "coingecko")}
             hrefFor={mint => assetHref(multisig, assetRoute(market.held.find(a => a.mint === mint)!))} />
         )}
       </div>
@@ -103,8 +102,7 @@ export function AssetPage(): ReactElement {
         ) : asset ? (
           <>
             <AssetMarketStats asset={asset} known={market.held} now={now} batch={market.prices} />
-            <PriceComparison assets={[asset]} checks={market.checks} now={now} onRefresh={market.retry} expand
-              credited={market.prices[asset.mint]?.source === "coingecko"} />
+            <PriceComparison assets={[asset]} checks={market.checks} now={now} onRefresh={market.retry} expand />
           </>
         ) : (
           <div className="s16-state" data-testid="s16-unknown">

@@ -6,13 +6,13 @@
  * through @opensquadron/risk and every rounding is named where it happens. A figure the data does
  * not carry stays null: nothing here guesses a price, an amount or a signature.
  */
-import type { Address, AssetRef, DecodedAction, Exact, Member, PricePoint, ProposalStatus, ProposalView, Settlement, Sig, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
+import type { Address, AssetRef, DecodedAction, Exact, Member, ProposalStatus, ProposalView, Settlement, Sig, SquadronSnapshot, UnixMs } from "@opensquadron/contracts";
 import { actionKind, breakdown, composite, compositeTitle, mainActions, matchesDetail, type ActionDetail } from "./actionDetails.ts";
 import { assetName } from "../../data/market/prices.ts";
 import { proposalDescription } from "../proposals/model.ts";
 import { paymentReview } from "../proposals/payments.ts";
 import { multiply, quantize } from "@opensquadron/risk";
-import { shortKey, tokenAmount, usd } from "@opensquadron/ui-web";
+import { shortKey, tokenAmount } from "@opensquadron/ui-web";
 import { KIND_FILTERS, KIND_WORD, VENUE_WORDS, W } from "./words.ts";
 
 // ---- kinds ----
@@ -106,36 +106,6 @@ export function counterpartyOf(a: DecodedAction | undefined, contacts: readonly 
   }
 }
 
-// ---- price at the time ----
-
-/** A price counts as "at the time" within this distance of the execution. Series are daily at the longest range. */
-export const PRICE_WINDOW_MS = 36 * 3_600_000;
-
-/** The recorded point nearest to `at` and within the window; the earlier point wins a tie. */
-export function priceAt(points: readonly PricePoint[], at: UnixMs): PricePoint | null {
-  let best: PricePoint | null = null;
-  let gap = Infinity;
-  for (const p of points) {
-    const d = Math.abs(p.t - at);
-    if (d > PRICE_WINDOW_MS) continue;
-    if (d < gap || (d === gap && best !== null && p.t < best.t)) {
-      best = p;
-      gap = d;
-    }
-  }
-  return best;
-}
-
-export type PriceBook = Readonly<Record<string, readonly PricePoint[] | undefined>>;
-
-/** Dollars at the time, two places, half to even. Null when the data holds no price near the time. */
-export function usdAt(moved: Moved | null, at: UnixMs, book: PriceBook): { usd: Exact; priceAt: UnixMs } | null {
-  if (!moved) return null;
-  const point = priceAt(book[moved.asset.mint] ?? [], at);
-  if (!point) return null;
-  return { usd: quantize(multiply(moved.amount, point.price), { places: 2, rounding: "halfEven" }), priceAt: point.t };
-}
-
 // ---- rows ----
 
 export interface PaymentLine {
@@ -169,9 +139,6 @@ export interface ActivityRow {
   mint: string | null;
   amount: Exact | null;
   amountText: string | null;
-  usd: Exact | null;
-  usdText: string | null;
-  priceAt: UnixMs | null;
   fillSignature: Sig | null;
   /** True when a keeper fills the request after execute, so a fill signature may still arrive. */
   keeper: boolean;
@@ -181,7 +148,6 @@ export interface ActivityRow {
 export interface RowInputs {
   snapshot: SquadronSnapshot;
   contacts: readonly Contact[];
-  prices: PriceBook;
   settlements: Readonly<Record<string, Settlement | null | undefined>>;
   /** The person's own labels by proposal index. */
   labels: Readonly<Record<string, string | undefined>>;
@@ -207,7 +173,6 @@ export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
   const mixed = !batch && composite(p);
   const details = mixed || (payments && !payments.total) ? breakdown(p, input.snapshot) : null;
   const moved = mixed ? details?.deposit ?? null : payments ? payments.total : movedBy(lead);
-  const worth = usdAt(moved, p.statusAt, input.prices);
   const who = batch ? { text: "Separate items" }
     : mixed ? { text: details?.who ?? "See individual actions" } : payments && payments.destinations > 1
     ? { text: payments.destinations + (payments.lines.every(a => a.asset.mint === "SOL") ? " addresses"
@@ -238,25 +203,10 @@ export function rowOf(p: ProposalView, input: RowInputs): ActivityRow {
     amount: moved ? moved.amount : null,
     amountText: payments ? payments.total?.display ?? null
       : moved && symbol ? tokenAmount(moved.amount, symbol, moved.asset.decimals, "halfEven") : null,
-    usd: worth ? worth.usd : null,
-    usdText: worth ? usd(worth.usd, "halfEven") : null,
-    priceAt: worth ? worth.priceAt : null,
     fillSignature: settlement?.state === "filled" && settlement.fillSig ? settlement.fillSig : null,
     keeper: isKeeper(p),
     label: input.labels[p.index] ?? "",
   };
-}
-
-/** The distinct mints whose price history the rows need, in first-seen order. */
-export function mintsOf(proposals: readonly ProposalView[]): string[] {
-  const out: string[] = [];
-  for (const p of proposals) {
-    if (p.kind === "batch" || composite(p)) continue;
-    const payments = paymentReview(p.actions);
-    const moved = payments ? payments.total : movedBy(leadAction(p));
-    if (moved && !out.includes(moved.asset.mint)) out.push(moved.asset.mint);
-  }
-  return out;
 }
 
 /** Executed proposals, newest execution first. Use the full index to break same-second ties. */

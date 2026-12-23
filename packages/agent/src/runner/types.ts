@@ -346,7 +346,7 @@ export interface AgentRunnerCommonOptions {
    * on-chain threshold is above 1).
    */
   policySignatures?: (policy: Policy) => Promise<readonly PolicySignature[]> | readonly PolicySignature[];
-  coingecko: MarketData | undefined;
+  market: Pick<MarketData, "prices" | "pools"> | undefined;
   swap?: SwapPlanner;
   hedge?: HedgeVenues | ((now: UnixMs) => HedgeVenues);
   llm?: LlmProvider | NamedLlmProvider;

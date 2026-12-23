@@ -10,11 +10,6 @@ import type { RiskCode, RiskFlag, Severity } from "./decode.ts";
 
 // ---- types ----
 
-export type HistoryRange = "1D" | "30D" | "1Y";
-export interface PricePoint {
-  t: UnixMs;
-  price: Exact;
-}
 export interface GlobalMetrics {
   marketCapUsd: Exact;
   btcDominancePct: Exact;
@@ -38,16 +33,14 @@ export interface PoolLiquidity {
   observedAt: UnixMs;
 }
 export interface MarketData {
-  readonly id: "coingecko" | "cmc" | "keyless";
-  readonly attribution?: { text: string; url: string };
+  readonly id: "cmc" | "dexscreener" | "keyless";
   prices(mints: (Address | "SOL")[]): Promise<Record<string, Reading<Exact>>>;
-  history(mint: Address | "SOL", range: HistoryRange): Promise<PricePoint[]>;
   pools(mint: Address): Promise<PoolLiquidity[]>;
   tokenInfo(mint: Address): Promise<TokenInfo>;
   global?(): Promise<GlobalMetrics>;
 }
 export interface CallLogEntry {
-  provider: "coingecko" | "cmc";
+  provider: "cmc";
   endpoint: string;
   at: UnixMs;
   status: number;
@@ -97,7 +90,6 @@ export interface NotificationSink {
 
 // ---- runtime constants ----
 
-export const HISTORY_RANGES = ["1D", "30D", "1Y"] as const satisfies readonly HistoryRange[];
 export const FINDING_VERDICTS = ["pass", "review", "stop"] as const satisfies readonly FindingVerdict[];
 export const PUSH_TYPES = [
   "proposal.new",
@@ -113,8 +105,6 @@ export const NOTIFICATION_CHANNELS = ["telegram", "fcm", "apns", "webhook"] as c
 
 // ---- schemas ----
 
-export const HistoryRangeSchema = z.enum(HISTORY_RANGES);
-export const PricePointSchema = z.object({ t: UnixMsSchema, price: ExactSchema });
 export const GlobalMetricsSchema = z.object({
   marketCapUsd: ExactSchema,
   btcDominancePct: ExactSchema,
@@ -138,7 +128,7 @@ export const PoolLiquiditySchema = z.object({
   observedAt: UnixMsSchema,
 });
 export const CallLogEntrySchema = z.object({
-  provider: z.enum(["coingecko", "cmc"]),
+  provider: z.enum(["cmc"]),
   endpoint: z.string(),
   at: UnixMsSchema,
   status: z.int().min(0).max(999),

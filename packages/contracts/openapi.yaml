@@ -141,48 +141,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
-  /v1/market/history:
-    get:
-      operationId: getHistory
-      summary: "Price series for a mint"
-      tags:
-        - market
-      x-cut: 1
-      parameters:
-        - name: mint
-          in: query
-          required: true
-          description: "Token mint, or SOL"
-          schema:
-            anyOf:
-              - type: string
-                pattern: "^[1-9A-HJ-NP-Za-km-z]{32,44}$"
-              - const: SOL
-        - name: range
-          in: query
-          required: true
-          description: "Series range"
-          schema:
-            type: string
-            enum:
-              - "1D"
-              - "30D"
-              - "1Y"
-      responses:
-        "200":
-          description: "Series, oldest first"
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/PricePoint"
-        default:
-          description: Error
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
   /v1/market/global:
     get:
       operationId: getGlobal
@@ -959,7 +917,6 @@ components:
         provider:
           type: string
           enum:
-            - coingecko
             - cmc
         endpoint:
           type: string
@@ -1688,12 +1645,6 @@ components:
         - collateralUsd
         - maxSlippageBps
       additionalProperties: false
-    HistoryRange:
-      type: string
-      enum:
-        - "1D"
-        - "30D"
-        - "1Y"
     InnerPlan:
       type: object
       properties:
@@ -2359,17 +2310,6 @@ components:
         - proposal.execute
         - buffer.step
         - accounts.close
-    PricePoint:
-      type: object
-      properties:
-        t:
-          $ref: "#/components/schemas/UnixMs"
-        price:
-          $ref: "#/components/schemas/Exact"
-      required:
-        - t
-        - price
-      additionalProperties: false
     ProposalStatus:
       type: string
       enum:
@@ -3007,6 +2947,7 @@ components:
         - cmc
         - pyth
         - jupiter
+        - dexscreener
         - percolator
         - phoenix
     SpendingLimitPeriod:

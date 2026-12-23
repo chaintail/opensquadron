@@ -88,7 +88,6 @@ export type {
   AgentPolicyApproval,
   AgentPolicySummary,
   AgentStateView,
-  AuditCoinGeckoSource,
   BriefingListQuery,
   BriefingListResponse,
   BriefingResponse,

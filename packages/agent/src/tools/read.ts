@@ -1,7 +1,7 @@
 /**
  * Tools 1 and 2 (PLAN section 3.7 steps 1 and 2): the treasury from chain, then prices and pool depth from
- * CoinGecko. Without a CoinGecko reading the agent advises and proposes nothing, so a failed or absent
- * CoinGecko answer is recorded as a gap, never replaced with another provider's figure.
+ * the market readers. Without a fresh price the agent advises and proposes nothing, so a failed or absent
+ * answer is recorded as a gap.
  */
 import type { Address, Exact, MarketData, PoolLiquidity, Reading } from "@opensquadron/contracts";
 import type { NamedReading } from "@opensquadron/contracts/agentic";
@@ -39,52 +39,50 @@ export async function readTreasury(source: TreasurySource, multisig: Address, no
     ...(venue.idleEquity !== undefined ? { idleEquity: venue.idleEquity } : {}) };
 }
 
-function message(error: unknown): string {
-  // A market adapter may put an endpoint or a response body in its exception.
-  return error instanceof Error && /^CoinGecko HTTP [45]\d\d$/.test(error.message) ? error.message : "request failed";
-}
-
 /**
- * Prices for `assets` and pool depth for `poolAssets` from CoinGecko. `market` must be the CoinGecko
- * adapter; anything else, or no adapter, gives a read with provider `null` and no figures.
+ * Prices for `assets` and pool depth for `poolAssets`. Where several providers priced an asset, the first
+ * one still fresh enough to size on is kept, as a plain reading. An error's own text is never recorded:
+ * it may hold an endpoint or a response body.
  */
-export async function readCoinGecko(
-  market: MarketData | undefined,
+export async function readMarket(
+  market: Pick<MarketData, "prices" | "pools"> | undefined,
   assets: readonly (Address | "SOL")[],
   poolAssets: readonly (Address | "SOL")[],
   now: () => number = Date.now,
 ): Promise<MarketRead> {
-  const empty = (gap: string): MarketRead => ({ provider: null, prices: {}, pools: {}, gaps: [gap], observedAt: now() });
-  if (market === undefined) return empty("No CoinGecko adapter is configured.");
-  if (market.id !== "coingecko") return empty(`Prices came from ${market.id}, not CoinGecko.`);
+  const empty = (gap: string): MarketRead => ({ prices: {}, pools: {}, gaps: [gap], observedAt: now() });
+  if (market === undefined) return empty("No market data is configured.");
   const unique = [...new Set(assets)];
-  let prices: Record<string, Reading<Exact>>;
+  let answered: Record<string, Reading<Exact> & { readings?: Reading<Exact>[] }>;
   try {
-    prices = await market.prices(unique);
-  } catch (error) {
-    return empty(`CoinGecko prices: ${message(error)}.`);
+    answered = await market.prices(unique);
+  } catch {
+    return empty("Market prices: request failed.");
   }
   const gaps: string[] = [];
-  const kept: Record<string, Reading<Exact>> = {};
+  const prices: Record<string, Reading<Exact>> = {};
+  const at = now();
   for (const asset of unique) {
-    const reading = Object.hasOwn(prices, asset) ? prices[asset] : undefined;
-    if (reading === undefined) gaps.push(`CoinGecko has no price for ${asset}.`);
-    else if (reading.source !== "coingecko") gaps.push(`The price for ${asset} did not come from CoinGecko.`);
-    else kept[asset] = reading;
+    const found = Object.hasOwn(answered, asset) ? answered[asset] : undefined;
+    if (found === undefined) { gaps.push(`No provider has a price for ${asset}.`); continue; }
+    const { value, source, observedAt, sourceAt, slot, stale, endpoint } =
+      found.readings?.find((reading) => usable(reading, at, DEFAULT_MAX_AGE_MS)) ?? found;
+    prices[asset] = {
+      value, source, observedAt, stale,
+      ...(sourceAt === undefined ? {} : { sourceAt }), ...(slot === undefined ? {} : { slot }), ...(endpoint === undefined ? {} : { endpoint }),
+    };
   }
+  if (Object.keys(prices).length === 0) return { prices, pools: {}, gaps: [...gaps, "No provider returned a usable price."], observedAt: at };
   const pools: Record<string, PoolLiquidity[]> = {};
   for (const asset of [...new Set(poolAssets)]) {
     try {
-      const rows = await market.pools(poolMint(asset));
-      pools[asset] = rows.filter((row) => row.source === "coingecko");
-      if (pools[asset].length === 0) gaps.push(`CoinGecko lists no pool for ${asset}.`);
-    } catch (error) {
-      gaps.push(`CoinGecko pools for ${asset}: ${message(error)}.`);
+      pools[asset] = await market.pools(poolMint(asset));
+      if (pools[asset].length === 0) gaps.push(`No pool is listed for ${asset}.`);
+    } catch {
+      gaps.push(`Pools for ${asset}: request failed.`);
     }
   }
-  const observedAt = now();
-  if (Object.keys(kept).length === 0) return { provider: null, prices: {}, pools: {}, gaps: [...gaps, "CoinGecko returned no usable price."], observedAt };
-  return { provider: "coingecko", prices: kept, pools, gaps, observedAt, ...(market.attribution ? { attribution: market.attribution } : {}) };
+  return { prices, pools, gaps, observedAt: now() };
 }
 
 function current(reading: { observedAt: number; sourceAt?: number; stale?: boolean }, now: number, maxAgeMs: number) {
@@ -96,14 +94,14 @@ function current(reading: { observedAt: number; sourceAt?: number; stale?: boole
 
 /** True when a reading is fresh enough to act on. */
 export function usable(reading: Reading<Exact> | undefined, now: number, maxAgeMs: number): reading is Reading<Exact> {
-  if (!reading || reading.source !== "coingecko" || !current(reading, now, maxAgeMs)) return false;
+  if (!reading || !current(reading, now, maxAgeMs)) return false;
   try { return compare(reading.value, "0") > 0; }
   catch { return false; }
 }
 
 /** Pool rows fresh enough to size on. */
 export function freshPools(rows: readonly PoolLiquidity[] | undefined, now: number, maxAgeMs: number): PoolLiquidity[] {
-  return (rows ?? []).filter((row) => row.source === "coingecko" && current(row, now, maxAgeMs));
+  return (rows ?? []).filter((row) => current(row, now, maxAgeMs));
 }
 
 /** The run inputs with their provenance: vault amounts, prices and pool reserves. */

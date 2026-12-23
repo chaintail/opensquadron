@@ -34,7 +34,7 @@
     {
       "name": "get_treasury",
       "title": "Get treasury",
-      "description": "Returns a squadron's NAV, liquid reserves, runway, allocation by asset, policy breaches and pending proposal count. Prices and pool depth come from CoinGecko with their source and age.",
+      "description": "Returns a squadron's NAV, liquid reserves, runway, allocation by asset, policy breaches and pending proposal count. Each price carries its source and age.",
       "scope": "read",
       "visibility": "public",
       "readOnly": true,

@@ -173,22 +173,19 @@ function extractMemo(txB64: string): string | null {
   return null;
 }
 
-function makeCoinGecko(nowRef: () => number): MarketData {
+function makeMarket(nowRef: () => number): Pick<MarketData, "prices" | "pools"> {
   const prices: Record<string, string> = { SOL: "150", [USDC_MINT]: "1", [THIN_MINT]: "0.02" };
   const reserves: Record<string, string> = { [WRAPPED_SOL_MINT]: "40000000", [THIN_MINT]: "400000" };
   return {
-    id: "coingecko",
     async prices(mints) {
       const t = nowRef();
-      return Object.fromEntries(mints.flatMap((m) => prices[m] ? [[m, { value: prices[m]!, source: "coingecko" as const, observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/api/v3/simple/price" }]] : []));
+      return Object.fromEntries(mints.flatMap((m) => prices[m] ? [[m, { value: prices[m]!, source: "cmc" as const, observedAt: t, sourceAt: t - 5_000, stale: false, endpoint: "/v2/cryptocurrency/quotes/latest" }]] : []));
     },
     async pools(mint) {
       const reserve = reserves[mint];
       if (!reserve) return [];
-      return [{ pool: mint === THIN_MINT ? THIN_POOL : SOL_POOL, dex: "raydium", baseMint: mint, quoteMint: USDC_MINT, reserveUsd: reserve, volume24hUsd: "1000000", source: "coingecko" as const, observedAt: nowRef() - 5_000 }];
+      return [{ pool: mint === THIN_MINT ? THIN_POOL : SOL_POOL, dex: "raydium", baseMint: mint, quoteMint: USDC_MINT, reserveUsd: reserve, volume24hUsd: "1000000", source: "dexscreener" as const, observedAt: nowRef() - 5_000 }];
     },
-    async history() { return []; },
-    async tokenInfo() { return { flags: [] }; },
   };
 }
 
@@ -322,7 +319,7 @@ test("AgentHost with real AgentKeyService + SQLite + testkit creates one proposa
     rpc: rpcHarness.rpc,
     keys: keys1,
     source: makeSource(Keypair.generate().publicKey.toBase58()),
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: swapPlanner,
     publishNotification: (e) => { published.push(e); return true; },
     now: () => now,
@@ -343,7 +340,7 @@ test("AgentHost with real AgentKeyService + SQLite + testkit creates one proposa
     rpc: rpcHarness.rpc,
     keys: keys1,
     source: makeSource(created.agent.key),
-    coingecko: makeCoinGecko(() => now),
+    market: makeMarket(() => now),
     swap: swapPlanner,
     publishNotification: (e) => { published.push(e); return true; },
     now: () => now,
@@ -409,7 +406,7 @@ test("AgentHost with real AgentKeyService + SQLite + testkit creates one proposa
       rpc: rpcHarness.rpc,
       keys: keys2,
       source: makeSource(created.agent.key),
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: swapPlanner,
       publishNotification: (e) => { published.push(e); return true; },
       now: () => now,
@@ -478,7 +475,7 @@ test("AgentHost refuses to start or run when on-chain key holds Vote or Execute 
           balances: async () => thinBalances(squad.vaultPda.toBase58()),
           positions: async () => [],
         },
-        coingecko: makeCoinGecko(() => NOW),
+        market: makeMarket(() => NOW),
         swap: swapPlanner,
         now: () => NOW,
       });
@@ -524,7 +521,7 @@ test("AgentHost refuses to start or run when on-chain key holds Vote or Execute 
     rpc: rpcHarness.rpc,
     keys,
     source,
-    coingecko: makeCoinGecko(() => NOW),
+    market: makeMarket(() => NOW),
     swap: swapPlanner,
     now: () => NOW,
     hooks: {
@@ -546,7 +543,7 @@ test("AgentHost refuses to start or run when on-chain key holds Vote or Execute 
       rpc: rpcHarness.rpc,
       keys: new AgentKeyService({ dir: keysDir, secret }),
       source,
-      coingecko: makeCoinGecko(() => NOW + 10_000),
+      market: makeMarket(() => NOW + 10_000),
       swap: swapPlanner,
       now: () => NOW + 10_000,
     });
@@ -825,7 +822,7 @@ test("AG-16: one dishonest member on threshold > 1 cannot displace active quorum
         ],
         positions: async () => [],
       },
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: swapPlanner,
     });
 
@@ -899,7 +896,7 @@ test("AG-16: one dishonest member on threshold > 1 cannot displace active quorum
         ],
         positions: async () => [],
       },
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
     });
     const auditRes = await hostWithAudit.auditSquadron(msAddr, "schedule");
     assert.equal(auditRes?.audited.length, 1);
@@ -1179,7 +1176,7 @@ test("AG-11: two-endpoint verified executeSignature unblocks fast approve+execut
           ],
           positions: async () => [],
         },
-        coingecko: makeCoinGecko(() => now),
+        market: makeMarket(() => now),
         swap: async (r) => ({
           vaultIndex: r.env.vaultIndex,
           instructions: [{
@@ -1430,7 +1427,7 @@ test("AG-18: runner, auditor and alerts use ONLY an explicitly promoted active p
         balances: async () => thinBalances(vault0),
         positions: async () => [],
       },
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: swapPlanner,
     });
 
@@ -1639,7 +1636,7 @@ test("AG-19: author revisions do not extend pending expiry, over-revised drafts 
         balances: async () => thinBalances(squad.vaultPda.toBase58()),
         positions: async () => [],
       },
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: swapPlanner,
     });
 
@@ -1768,7 +1765,7 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
     const slowEntered = Promise.withResolvers<void>();
     let overlap = false;
 
-    const baseCg = makeCoinGecko(() => now);
+    const baseMarket = makeMarket(() => now);
     const host = createAgentHost(core, {
       allowedSquadrons: squads.map((s) => s.addr),
       rpc: rpcHarness.rpc,
@@ -1811,11 +1808,11 @@ test("AG-20: 25 watcher events coalesce per squadron for runs and audits, respec
         },
         positions: async () => [],
       },
-      coingecko: {
-        ...baseCg,
+      market: {
+        ...baseMarket,
         async prices(mints) {
           priceCalls++;
-          return baseCg.prices(mints);
+          return baseMarket.prices(mints);
         },
       },
       swap: swapPlanner,
@@ -2458,7 +2455,7 @@ test("AG-24: closed-proposal lookup pre-filters unrelated txs cheaply, stays wit
         rpc: e2eRpc,
         keys,
         executeSignature: h.lookup,
-        coingecko: makeCoinGecko(() => now),
+        market: makeMarket(() => now),
         swap: swapPlanner,
         minRunIntervalMs: 0,
         now: () => now,
@@ -2515,7 +2512,7 @@ test("AG-24: closed-proposal lookup pre-filters unrelated txs cheaply, stays wit
         rpc: e2eRpc,
         keys: new AgentKeyService({ dir: keysDir, secret }),
         executeSignature: h.lookup,
-        coingecko: makeCoinGecko(() => now),
+        market: makeMarket(() => now),
         swap: swapPlanner,
         minRunIntervalMs: 0,
         now: () => now,
@@ -2573,7 +2570,7 @@ test("AG-24: runDeadlineMs and auditDeadlineMs abort in-flight RPC calls, releas
     const rpcHarness = makeLocalRpc(svm);
 
     let now = NOW;
-    const baseCg = makeCoinGecko(() => now);
+    const baseMarket = makeMarket(() => now);
     const observedRunSignals: AbortSignal[] = [];
     let hangActive = true;
     let sq5AuditCompleted = false;
@@ -2612,7 +2609,7 @@ test("AG-24: runDeadlineMs and auditDeadlineMs abort in-flight RPC calls, releas
         if (m === sq5.addr) sq5AuditCompleted = true;
         return [];
       },
-      coingecko: baseCg,
+      market: baseMarket,
       swap: swapPlanner,
     });
 
@@ -2845,7 +2842,7 @@ test("AG-26: per-listed-squadron run pool share isolates squadrons so one squadr
         balances: async (snap) => thinBalances(snap.multisig === sqA.addr ? sqA.vault : sqB.vault),
         positions: async () => [],
       },
-      coingecko: makeCoinGecko(() => now),
+      market: makeMarket(() => now),
       swap: swapPlanner,
     });
 
@@ -3558,14 +3555,13 @@ test("readiness retries an unavailable scheduled briefing using keyless prices, 
   const address = squad.multisigPda.toBase58();
   let now = NOW;
   let calls = 0;
-  const market: MarketData = {
-    id: "keyless",
+  const market: Pick<MarketData, "prices" | "pools"> = {
     prices: async () => {
       calls++;
       if (calls === 1) throw new Error("rate limit");
       return { SOL: { source: "pyth", value: "123.45", observedAt: now, stale: false } };
     },
-    history: async () => [], pools: async () => [], tokenInfo: async () => ({ flags: [] }),
+    pools: async () => [],
   };
   const host = createAgentHost(core, {
     rpc, now: () => now, keys: null, market, allowedSquadrons: [address],

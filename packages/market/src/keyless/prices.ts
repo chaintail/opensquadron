@@ -4,7 +4,7 @@
  */
 import type { Address, Exact, MarketData, Reading } from "@opensquadron/contracts";
 import { keylessAsset, KEYLESS_ASSETS } from "./assets.ts";
-import { fetchJupiterPrices, type JupiterPriceOptions } from "./jupiter.ts";
+import { fetchJupiterDayChanges, fetchJupiterPrices, type JupiterPriceOptions } from "./jupiter.ts";
 import { readPythPrices, type AccountReader, type PythReadOptions } from "./pyth.ts";
 
 export interface KeylessOptions {
@@ -61,6 +61,16 @@ export async function keylessPrices(
 
   if (Object.keys(out).length === 0 && jupiterError !== undefined) throw jupiterError;
   return out;
+}
+
+/** Percent change over 24 hours for the given keys, from Jupiter. A key it gives no change for is absent. */
+export async function keylessDayChanges(
+  keys: readonly (Address | "SOL")[],
+  opts: KeylessOptions = {},
+): Promise<Record<string, Reading<Exact>>> {
+  const mintOf = (key: string): string => keylessAsset(key)?.mint ?? key;
+  const got = await fetchJupiterDayChanges(keys.map(mintOf), opts.jupiter);
+  return Object.fromEntries(keys.flatMap((key) => (got[mintOf(key)] ? [[key, got[mintOf(key)]!]] : [])));
 }
 
 /** The four assets every squadron valuation needs. */

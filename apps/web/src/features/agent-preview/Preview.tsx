@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { fromRaw, quantize } from "@opensquadron/risk";
 import { usd } from "@opensquadron/ui-web";
 import { Link, useSettings } from "../../app/index.ts";
-import { Attribution } from "../agents/common.tsx";
+import { NAMES } from "../../data/market/prices.ts";
 import { receipts } from "./receipts.ts";
 import { decide, observe } from "./decision.ts";
 import "../agents/agents.css";
@@ -37,7 +37,7 @@ export default function Preview() {
   const feed = useQuery({
     queryKey: ["agent-preview",server], enabled: !!server && !proof, retry: false,
     queryFn: ({signal}) => observe(server, signal),
-    // CoinGecko prices often arrive 30 to 50 seconds old and sizing stops at 60, so read again before they expire.
+    // Sizing stops on readings older than 60 seconds, so read again before they expire.
     refetchInterval: 10_000,
   });
   const model = feed.data && !feed.isError ? decide(feed.data, limit, impact, Math.max(tick,feed.dataUpdatedAt)) : null;
@@ -54,7 +54,7 @@ export default function Preview() {
     </header>
     {proof ? <Evidence/> : <>
     <div className="ag-line">
-      <p>Example balances · Live CoinGecko data · No wallet required</p>
+      <p>Example balances · Live Jupiter and DexScreener data · No wallet required</p>
       <button type="button" className="os-btn os-btn--secondary os-btn--small" disabled={!server || feed.isFetching}
         onClick={() => void feed.refetch()}>{feed.isFetching ? "Checking…" : "Refresh market"}</button>
     </div>
@@ -70,7 +70,7 @@ export default function Preview() {
       <section className="os-card ag-card ap-decision" aria-live="polite">
         {!result ? <><h2 className="os-t-heading">No trade sized</h2><p>{!server ? "Choose mainnet and configure the market server in Settings."
           : feed.isError ? "Market data unavailable. The agent will check again automatically."
-          : model && "stop" in model ? model.stop : "Checking CoinGecko prices and pool depth…"}</p></> : <>
+          : model && "stop" in model ? model.stop : "Checking prices and pool depth…"}</p></> : <>
           <div className="ag-line"><h2 className="os-t-heading">SOL exposure</h2>
             <span className={"ag-badge " + (sale ? "ap-breach" : "ag-ok")}>{sale ? "Over limit" : "Within limit"}</span></div>
           <div className="os-t-display">{result.share}%</div>
@@ -86,7 +86,7 @@ export default function Preview() {
       </section>
     </div>
     {result && <section className="os-card ag-card">
-      <div className="ag-line"><h2 className="os-t-heading">Market evidence</h2><Attribution id="preview-source"/></div>
+      <div className="ag-line"><h2 className="os-t-heading">Market evidence</h2><small data-testid="preview-source">Prices from {[...new Set([result.sol, result.cash].map(r => NAMES[r.source]))].join(" and ")} · Pools from DexScreener</small></div>
       <dl className="ap-evidence">
         <div><dt>SOL</dt><dd>{money(result.sol.value)}</dd><small>{stamp(result.sol.sourceAt ?? result.sol.observedAt)}</small></div>
         <div><dt>USDC</dt><dd>${quantize(result.cash.value,{places:5,rounding:"halfEven"})}</dd><small>{stamp(result.cash.sourceAt ?? result.cash.observedAt)}</small></div>
@@ -108,7 +108,7 @@ export default function Preview() {
 
 function Evidence() {
   return <>
-    <p>CoinGecko supplies prices and pool liquidity for the draft. Squads enforces the agent’s permissions on chain.</p>
+    <p>Jupiter supplies prices and DexScreener supplies pool liquidity for the draft. Squads enforces the agent’s permissions on chain.</p>
     <div className="ap-grid">
       <Run title="Can the agent vote or execute?" denied rows={receipts.slice(4)}>
         We tried to vote and execute with the agent’s key. Squads rejected both attempts with error 6004 (Unauthorized).

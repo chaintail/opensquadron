@@ -23,6 +23,7 @@ export const PROVIDER: Record<Source, string> = {
   coingecko: "Coingecko",
   pyth: "Pyth",
   jupiter: "Jupiter",
+  dexscreener: "DexScreener",
   chain: "Chain",
   percolator: "Percolator",
   phoenix: "Phoenix",
@@ -469,7 +470,6 @@ export function chipSources(v: Pick<CheckView, "check" | "inputs" | "sources">):
   return [...out.values()].slice(0, 3);
 }
 
-export const usesCoingecko = (views: readonly Pick<CheckView, "sources">[]): boolean => views.some((v) => v.sources.some((s) => s.source === "coingecko"));
 
 export function checksHref(multisig: string, index: string): string {
   return `/s/${multisig}/proposals/${index}/checks`;
