@@ -112,8 +112,8 @@ test("a price refresh uses exact vault units and only distinct fresh pools for t
   assert.ok(item);
   assert.equal(item.amount, "50000");
   const pool = { baseMint: mint, quoteMint: FIXTURE_USDC, dex: "Venue", pool: "P", reserveUsd: "200000",
-    volume24hUsd: "0", source: "coingecko" as const, observedAt: now - 120_000 };
-  const source = { source: "coingecko", value: "0.2", observedAt: now, sourceAt: now - 120_000, stale: false };
+    volume24hUsd: "0", source: "dexscreener" as const, observedAt: now - 120_000 };
+  const source = { source: "cmc", value: "0.2", observedAt: now, sourceAt: now - 120_000, stale: false };
   const valid = priceLine(item, source, [pool, pool, { ...pool, pool: "other", baseMint: "SOL", reserveUsd: "9000000" }], now);
   assert.equal(valid.tail?.mark, "10000");
   assert.equal(valid.tail?.gap, "−9.1%");

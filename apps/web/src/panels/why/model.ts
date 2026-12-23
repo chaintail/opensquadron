@@ -180,7 +180,6 @@ export function buildWhy(run: AgentRunRecord): WhyModel | null {
   return { runId: run.runId, at: run.at, rule, rows, reason, shown };
 }
 
-export const hasCoingecko = (m: WhyModel): boolean => m.shown.some((r) => r.source === "coingecko");
 export const hasStale = (m: WhyModel, now = Date.now()): boolean =>
   m.shown.some(r => readingAge(r, Math.min(now, r.observedAt), SOURCE_AGE_MS).old);
 

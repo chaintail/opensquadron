@@ -148,7 +148,7 @@ test("edit, sign, store: the policy that comes back has the same hash and passes
 
 test("liquidity value sits below mark value and the gap reads in percent of mark", () => {
   const mint = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
-  const pool = (reserveUsd: string): PoolLiquidity => ({ pool: "P", dex: "Raydium", baseMint: mint, quoteMint: "USDC", reserveUsd, volume24hUsd: "1", source: "coingecko", observedAt: 0 });
+  const pool = (reserveUsd: string): PoolLiquidity => ({ pool: "P", dex: "Raydium", baseMint: mint, quoteMint: "USDC", reserveUsd, volume24hUsd: "1", source: "dexscreener", observedAt: 0 });
   // token-side reserve 5,000; selling 1,000 realises 1000 * 5000 / 6000 = 833.33, 16.7% under mark
   const t = tailValue("1000", [pool("10000")], mint);
   assert.equal(t?.liquidity, "833.33333333");

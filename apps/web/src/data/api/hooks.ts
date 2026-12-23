@@ -256,7 +256,7 @@ export const useIntel = (params: DataHookParams<"useIntel">, options?: DataHookO
 export const useVenueMarkets = (params: DataHookParams<"useVenueMarkets"> = {}, options?: DataHookOptions) => useData("useVenueMarkets", params, options);
 export const useVenueStatus = (params: DataHookParams<"useVenueStatus">, options?: DataHookOptions) => useData("useVenueStatus", params, options);
 export const usePrices = (params: DataHookParams<"usePrices">, options?: DataHookOptions) => useData("usePrices", params, options);
-export const usePriceHistory = (params: DataHookParams<"usePriceHistory">, options?: DataHookOptions) => useData("usePriceHistory", params, options);
+export const useDayChange = (params: DataHookParams<"useDayChange">, options?: DataHookOptions) => useData("useDayChange", params, options);
 export const usePools = (params: DataHookParams<"usePools">, options?: DataHookOptions) => useData("usePools", params, options);
 export const useGlobalMarket = (params: DataHookParams<"useGlobalMarket"> = {}, options?: DataHookOptions) => useData("useGlobalMarket", params, options);
 export const useCallLog = (params: DataHookParams<"useCallLog"> = {}, options?: DataHookOptions) => useData("useCallLog", params, options);

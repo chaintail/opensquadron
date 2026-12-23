@@ -59,11 +59,7 @@ export function createFixtureProvider(input: FixtureData = createFixtureData()):
       return data.venueStatus[venue];
     },
     usePrices: ({ mints }) => Object.fromEntries([...new Set(mints)].filter(m => Object.hasOwn(data.prices, m)).map(m => [m, data.prices[m]!])),
-    usePriceHistory: ({ mint, range }) => {
-      const history = Object.hasOwn(data.history, mint) ? data.history[mint] : undefined;
-      if (!history || !Object.hasOwn(history, range)) throw new FixtureDataError("UNAVAILABLE", "Price history unavailable");
-      return history[range];
-    },
+    useDayChange: ({ mints }) => Object.fromEntries([...new Set(mints)].filter(m => Object.hasOwn(data.dayChange, m)).map(m => [m, data.dayChange[m]!])),
     usePools: ({ mint }) => Object.hasOwn(data.pools, mint) ? data.pools[mint]! : [],
     useGlobalMarket: () => data.globalMarket,
     useCallLog: () => data.callLog,

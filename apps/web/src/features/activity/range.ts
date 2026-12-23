@@ -110,7 +110,7 @@ export function rangeReport(input: RangeInput, rows: readonly ProposalView[], sn
     }
     retained.set(p.index, p);
   }
-  const executions = activityRows(rows, { snapshot, labels: {}, contacts: [], prices: {}, settlements: {} });
+  const executions = activityRows(rows, { snapshot, labels: {}, contacts: [], settlements: {} });
   const detailed = executions.some(row => row.actionDetails);
   const byNumber = new Map(executions.map(r => [r.index, r]));
   // One row for *every* checked index, including an entirely empty interval.

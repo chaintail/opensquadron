@@ -41,5 +41,5 @@ Source comparisons use the current provider readings and recalculate the gap loc
 
 - `features/proposals` (dock, `isFlagged`): an intelligence Stop must lock the dock's gate. The dock gates on the proposal's danger flags only; export a hook from this folder or read `useIntel` there. The tests carry the danger flag on the Stop proposal, as the server projects it.
 - `features/proposals` (verdict bar): a tap scrolls to `#s10-panel-intel-anchor` (the panel's `scroll-margin-top` puts it in the top fifth).
-- `packages/ui-web` (D-03): verdict chip, reading chip with provider names "CMC" and "Coingecko", check row, attribution row, segmented control, `refresh` and `out` glyphs. Built here in `parts.tsx` until they land.
+- `packages/ui-web` (D-03): verdict chip, reading chip with provider names "CMC" and "Jupiter", check row, segmented control, `refresh` and `out` glyphs. Built here in `parts.tsx` until they land.
 - S11 and the policy store: the signed tolerance change.

@@ -6,7 +6,7 @@ import {
   SquadronSnapshotSchema, ProposalViewSchema, PerpPositionSchema, FindingSchema,
 } from "@opensquadron/contracts";
 import type {
-  DataHookResult, Exact, HistoryRange, Reading, Settlement, VenueId,
+  DataHookResult, Exact, Reading, Settlement, VenueId,
 } from "@opensquadron/contracts";
 
 export const FIXTURE_MULTISIG = snapshotJson.multisig;
@@ -25,7 +25,7 @@ export interface FixtureData {
   markets: DataHookResult<"useVenueMarkets">;
   venueStatus: Record<VenueId, DataHookResult<"useVenueStatus">>;
   prices: DataHookResult<"usePrices">;
-  history: Record<string, Record<HistoryRange, DataHookResult<"usePriceHistory">>>;
+  dayChange: DataHookResult<"useDayChange">;
   pools: Record<string, DataHookResult<"usePools">>;
   globalMarket: DataHookResult<"useGlobalMarket">;
   callLog: DataHookResult<"useCallLog">;
@@ -97,18 +97,7 @@ export function createFixtureData(): FixtureData {
       phoenix: { ok: true, tradable: false, closePath: false, onboarded: false, reasons: ["Vault trading has not been verified"], pins: { program: "EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih" } },
     },
     prices: { SOL: reading("138.20"), [FIXTURE_USDC]: reading("1") },
-    history: {
-      SOL: {
-        "1D": [{ t: observedAt - 86400000, price: "142.50" }, { t: observedAt, price: "138.20" }],
-        "30D": [{ t: observedAt - 2592000000, price: "150" }, { t: observedAt, price: "138.20" }],
-        "1Y": [{ t: observedAt - 31536000000, price: "180" }, { t: observedAt, price: "138.20" }],
-      },
-      [FIXTURE_USDC]: {
-        "1D": [{ t: observedAt - 86400000, price: "1" }, { t: observedAt, price: "1" }],
-        "30D": [{ t: observedAt - 2592000000, price: "1" }, { t: observedAt, price: "1" }],
-        "1Y": [{ t: observedAt - 31536000000, price: "1" }, { t: observedAt, price: "1" }],
-      },
-    },
+    dayChange: { SOL: reading("-3.02"), [FIXTURE_USDC]: reading("0") },
     pools: {
       [FIXTURE_USDC]: [{ pool: "5BUwFW4nRbftYTDMbgxykoFWqWHPzahFSNAaaaJtVKsq", dex: "Jupiter", baseMint: "So11111111111111111111111111111111111111112", quoteMint: FIXTURE_USDC, reserveUsd: "638000000", volume24hUsd: "20000000", source: "jupiter", observedAt }],
     },

@@ -11,12 +11,12 @@ const now = 1_796_385_600_000;
 const policy = signedPolicy(DEFAULT_POLICY, "a".repeat(64), WSOL_MINT, new Uint8Array(64));
 const pool: PoolLiquidity = {
   pool: "58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2", dex: "Orca", baseMint: WSOL_MINT, quoteMint: USDC_MINT,
-  reserveUsd: "100000", volume24hUsd: "9000000", source: "coingecko", observedAt: now,
+  reserveUsd: "100000", volume24hUsd: "9000000", source: "dexscreener", observedAt: now,
 };
 function quote(value: string, bps = 50): MarketInputs["prices"][string] {
   const reading = { value, source: "cmc" as const, observedAt: now, stale: false };
-  return { ...reading, readings: [reading, { ...reading, source: "coingecko" }],
-    disagreement: { bps, marked: bps > 100, limitBps: 100, compared: ["cmc", "coingecko"] } };
+  return { ...reading, readings: [reading, { ...reading, source: "jupiter" }],
+    disagreement: { bps, marked: bps > 100, limitBps: 100, compared: ["cmc", "jupiter"] } };
 }
 const inputs: Parameters<typeof signingGate>[0] = {
   action: { kind: "swap", sell: SOL, buy: USDC, sellAmount: "1", minBuyAmount: "99.75", route: "Jupiter via 1DEX" },

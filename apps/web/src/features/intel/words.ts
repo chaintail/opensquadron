@@ -11,8 +11,6 @@ export const W = {
   tolerance: (text: string) => `Tolerance ${text}`,
   allChecks: (n: number) => `All ${n} checks`,
   passed: (ok: number, n: number) => `${ok} of ${n} passed`,
-  attribution: "Powered by Coingecko API",
-  attributionUrl: "https://www.coingecko.com/en/api/",
   opensOutside: "Opens in a new tab",
   couldNot: "Could not run the checks.",
   tryAgain: "Try again",

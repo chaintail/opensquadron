@@ -34,7 +34,7 @@ test("an unpriced vault row and an expired quote are not current, even when anot
 test("a direct current quote is required for SOL units, without a gap", () => {
   const price = createFixtureData().prices.SOL!;
   const now = price.observedAt;
-  const other = { ...price, value: "163", source: "coingecko" as const };
+  const other = { ...price, value: "163", source: "jupiter" as const };
   const check = comparePrice("SOL", { primary: price }, now);
   assert.equal(solRate(price, check, now), price.value);
   assert.equal(solRate(price, check, now + 60_001), null);

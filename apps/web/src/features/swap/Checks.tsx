@@ -1,5 +1,5 @@
 import { Button, SourceChip, usd } from "@opensquadron/ui-web";
-import { AttributionRow, VerdictChip } from "../intel/parts.tsx";
+import { VerdictChip } from "../intel/parts.tsx";
 import { FRESH_MS } from "../intel/model.ts";
 import { bpsText, impact, routeFees, unit } from "./model.ts";
 import type { Quote } from "./quote.ts";
@@ -48,7 +48,6 @@ export function Checks({ quote, checks, seconds, now, refresh, loading }: {
         {pool && <div><dt>Trade share</dt><dd>{depth.inputs.tradeSharePct}% of {depth.inputs.dex}</dd></div>}
       </dl>
       {spread?.verdict === "review" && <p className="os-t-caption">{spread.title}.</p>}
-      {references.some(asset => prices?.[asset.mint]?.source === "coingecko") && <AttributionRow />}
     </details>
     {checks.localOnly && <p className="swap-caption os-t-caption">{checks.localOnly}</p>}
     {checks.warning && <p role={checks.blocked ? "alert" : undefined} className="swap-caption os-t-caption">{checks.warning}</p>}

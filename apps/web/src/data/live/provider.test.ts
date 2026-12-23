@@ -26,7 +26,10 @@ export const liveParams = Object.fromEntries(DATA_HOOK_NAMES.map(name => [name, 
 
 for (const providerName of ["fixture", "live"] as const) {
   test(`${providerName}: all 18 hook results satisfy the frozen contracts through Query`, async () => {
-    const provider = providerName === "fixture" ? createFixtureProvider() : testSource().provider;
+    const provider = providerName === "fixture" ? createFixtureProvider() : testSource({ fetch: async input => {
+      assert.match(String(input), /^https:\/\/lite-api\.jup\.ag\/price\/v3\?/);
+      return new Response('{"So11111111111111111111111111111111111111112":{"usdPrice":138.2,"priceChange24h":-3.02}}');
+    } }).provider;
     const params = providerName === "fixture" ? fixtureParams : liveParams;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
     try {

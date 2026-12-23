@@ -28,9 +28,10 @@ test("a spoofed symbol cannot steal a stable label, route or price", () => {
   assert.deepEqual(rows.map(assetRoute), [unknownMint, "USDC"]);
 });
 
-test("old, incomplete and future day series never stand in for a day change", () => {
-  for (const [start, end] of [[-5, 0], [-172_800_000, -86_400_000], [-86_400_000, 1]] as const)
-    assert.equal(dayChange([{ t: NOW + start, price: "1" }, { t: NOW + end, price: "2" }], NOW), null);
+const moved = (value: string, observedAt = NOW) => ({ value, source: "jupiter" as const, observedAt, stale: false });
+
+test("an old or future change never stands in for a day change", () => {
+  for (const at of [NOW - 3_600_001, NOW + 1]) assert.equal(dayChange(moved("2", at), NOW), null);
   assert.equal(priceText("0.00000000001"), "<$0.000001");
 });
 
@@ -41,13 +42,11 @@ test("private paths and old successful calls are never exposed as live", () => {
   assert.equal(groups([live("cmc", "/v2/quotes/latest", 500_000)], { readings: [] }, NOW)[0]?.status, "cached");
 });
 
-test("day change is exact and signed", () => {
-  const up = dayChange([{ t: 2, price: "138.20" }, { t: 1, price: "134.95" }]);
-  assert.deepEqual(up, { dir: 1, text: "+2.4%" });
-  assert.deepEqual(dayChange([{ t: 1, price: "97280" }, { t: 2, price: "96500" }]), { dir: -1, text: "−0.8%" });
-  assert.deepEqual(dayChange([{ t: 1, price: "1" }, { t: 2, price: "1" }]), { dir: 0, text: "0.0%" });
-  assert.equal(dayChange([{ t: 1, price: "1" }]), null);
-  assert.equal(dayChange([{ t: 1, price: "0" }, { t: 2, price: "1" }]), null);
+test("day change is rounded, signed and absent without a reading", () => {
+  assert.deepEqual(dayChange(moved("2.4083"), NOW), { dir: 1, text: "+2.4%" });
+  assert.deepEqual(dayChange(moved("-0.8018"), NOW), { dir: -1, text: "−0.8%" });
+  assert.deepEqual(dayChange(moved("-0.04"), NOW), { dir: 0, text: "0.0%" });
+  assert.equal(dayChange(undefined, NOW), null);
 });
 
 test("a longer-lived source cannot mask an invalid clock or expired quote", () => {
@@ -63,7 +62,7 @@ test("a longer-lived source cannot mask an invalid clock or expired quote", () =
   assert.equal(chipText({ ...fast, sourceAt: 0 }, NOW), `Pyth${NB}time invalid`);
 });
 
-const live = (provider: "cmc" | "coingecko", path: string, ago: number, extra: Partial<CallLogEntry> = {}): CallLogEntry => ({
+const live = (provider: "cmc", path: string, ago: number, extra: Partial<CallLogEntry> = {}): CallLogEntry => ({
   provider, endpoint: `https://example.test${path}`, at: NOW - ago, status: 200, latencyMs: 100, lastLiveAt: NOW - ago + 100, ...extra,
 });
 

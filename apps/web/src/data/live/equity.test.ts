@@ -116,7 +116,7 @@ test("a quote usable for the price chart can be too old for a treasury valuation
   const { options } = testSource();
   const provider = createLiveProvider({ ...options, market: { async prices(mints) {
     const prices = await options.market!.prices(mints);
-    return { ...prices, SOL: { ...prices.SOL!, source: "coingecko", observedAt: instant, sourceAt: instant - 60001 } };
+    return { ...prices, SOL: { ...prices.SOL!, source: "cmc", observedAt: instant, sourceAt: instant - 60001 } };
   } } });
   assert.equal((await provider.read("useBalances", params, context())).find(b => b.asset.mint === "SOL")?.amount, "1000000001");
   await assert.rejects(provider.read("useOverview", params, context()), { code: "UNAVAILABLE" });

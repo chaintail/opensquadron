@@ -11,10 +11,10 @@ import type { ReactElement } from "react";
 import { Link, ReadErrorText } from "../../app/index.ts";
 import type { Exact, GlobalMetrics, Reading, UnixMs } from "@opensquadron/contracts";
 import { Button, Explain, Glyph, LiveValue, SectionHead } from "@opensquadron/ui-web";
-import { usePriceHistory } from "../../data/api/index.ts";
+import { useDayChange } from "../../data/api/index.ts";
 import { chipText, assetRoute, isOld, dayChange, fearStep, fearText, fullMoney, summaryReading, peg, priceText, shareText, shortMoney } from "./model.ts";
-import type { HeldAsset } from "./model.ts";
-import { Attribution, ReadingChip, useNow } from "./parts.tsx";
+import type { Change, HeldAsset } from "./model.ts";
+import { ReadingChip, useNow } from "./parts.tsx";
 import { useMarket } from "./useMarket.ts";
 import type { MarketState } from "./useMarket.ts";
 
@@ -24,10 +24,8 @@ function ChangeText({ dir, text }: { dir: -1 | 0 | 1; text: string }): ReactElem
   return <span className={dir > 0 ? "s16-chg os-t-caption s16-up" : dir < 0 ? "s16-chg os-t-caption s16-down" : "s16-chg os-t-caption"}>{text}</span>;
 }
 
-function AssetCell({ asset, reading, href, now }: { now: number; asset: HeldAsset; reading: Reading<Exact> | undefined; href: string }): ReactElement {
+function AssetCell({ asset, reading, change, waiting, href, now }: { now: number; asset: HeldAsset; reading: Reading<Exact> | undefined; change: Change | null; waiting: boolean; href: string }): ReactElement {
   const old = reading && isOld(reading, now);
-  const history = usePriceHistory({ mint: asset.mint, range: "1D" }, { enabled: reading !== undefined && !old });
-  const change = history.data ? dayChange(history.data, now) : null;
   return (
     <Link to={href} className="s16-cell" data-testid={`s16-cell-${asset.symbol}`}>
       <span className="s16-sym os-t-label">{asset.symbol}</span>
@@ -38,7 +36,7 @@ function AssetCell({ asset, reading, href, now }: { now: number; asset: HeldAsse
       ) : (
         <span className="s16-val os-t-caption os-faint">No price</span>
       )}
-      {old ? <span className="s16-chg os-t-caption s16-old">Old</span> : change ? <ChangeText dir={change.dir} text={change.text} /> : history.isPending && reading ? <span className="s16-chg os-t-caption s16-sk-text" aria-hidden="true">···</span> : <span className="s16-chg os-t-caption">{" "}</span>}
+      {old ? <span className="s16-chg os-t-caption s16-old">Old</span> : change ? <ChangeText dir={change.dir} text={change.text} /> : waiting && reading ? <span className="s16-chg os-t-caption s16-sk-text" aria-hidden="true">···</span> : <span className="s16-chg os-t-caption">{" "}</span>}
     </Link>
   );
 }
@@ -152,11 +150,12 @@ function Pegs({ held, prices, now }: { now: number; held: HeldAsset[]; prices: R
 
 /** The strip as drawn from a state; the page and the overview both use it. */
 export function StripView({ market, multisig, now }: { market: MarketState; multisig: string; now: UnixMs }): ReactElement | null {
+  const fresh = market.held.slice(0, 4).map((a) => a.mint).filter((m) => market.prices[m] && !isOld(market.prices[m], now));
+  const changes = useDayChange({ mints: fresh }, { enabled: fresh.length > 0 });
   if (market.status === "empty") return null;
   const loading = market.status === "loading";
   const readings = market.held.slice(0, 4).flatMap((a) => (market.prices[a.mint] ? [market.prices[a.mint]!] : []));
   const old = summaryReading(readings, now);
-  const coingecko = readings.some((r) => r.source === "coingecko");
   return (
     <section className="s16-strip-section" data-testid="s16" aria-labelledby="s16-title" aria-busy={loading || undefined}>
       <SectionHead title="Top holdings" id="s16-title" action={old && !loading ? <ReadingChip reading={old} now={now} testId="s16-chip" /> : null} />
@@ -173,7 +172,7 @@ export function StripView({ market, multisig, now }: { market: MarketState; mult
               {loading ? (
                 <SkeletonCells count={STAND_IN_ASSETS.length} />
               ) : (
-                market.held.slice(0, 4).map((a) => <AssetCell now={now} key={a.mint} asset={a} reading={market.prices[a.mint]} href={assetHref(multisig, assetRoute(a))} />)
+                market.held.slice(0, 4).map((a) => <AssetCell now={now} key={a.mint} asset={a} reading={market.prices[a.mint]} change={dayChange(changes.data?.[a.mint], now)} waiting={changes.isPending} href={assetHref(multisig, assetRoute(a))} />)
               )}
             </div>
             <div className="s16-globals">
@@ -184,7 +183,6 @@ export function StripView({ market, multisig, now }: { market: MarketState; mult
             {loading ? null : <Pegs now={now} held={market.held} prices={market.prices} />}
             {!loading && market.global && <span className="os-t-caption os-muted">Global figures · {chipText({ source: "cmc", observedAt: market.global.observedAt, stale: false }, now)}</span>}
           </div>
-          {coingecko ? <Attribution testId="s16-attribution" /> : null}
         </>
       )}
     </section>

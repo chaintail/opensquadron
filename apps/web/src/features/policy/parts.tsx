@@ -1,7 +1,7 @@
 /**
- * S23 parts: rule row, summary bar, version card, prices block, attribution row, edit fields and
+ * S23 parts: rule row, summary bar, version card, prices block, edit fields and
  * the toast. Drawn from the kit (`@opensquadron/ui-web`) and the token roles. What the kit lacks is
- * drawn here and listed as a change request in README.md: the rule row, the attribution row, the
+ * drawn here and listed as a change request in README.md: the rule row, the
  * verdict glyph with its names, the out glyph, the number field and the switch.
  */
 import { useEffect, useId, useState } from "react";
@@ -10,7 +10,7 @@ import type { Exact, Reading, UnixMs } from "@opensquadron/contracts";
 import { Button, Glyph, Tag, KeyText, NBSP, age, usd } from "@opensquadron/ui-web";
 import { Link, ReadErrorText } from "../../app/index.ts";
 import { priceAge } from "../../data/market/prices.ts";
-import { ATTRIBUTION, W } from "./words.ts";
+import { W } from "./words.ts";
 import { shortHash, priceText, wholeUsd } from "./model.ts";
 import type { RuleRow } from "./model.ts";
 
@@ -184,13 +184,14 @@ export interface PriceLine {
   tail: { mark: Exact; liquidity: Exact; gap: string } | null;
 }
 
-/** Provider and age, "Coingecko 12 s": the provider spelled as the attribution file spells it. */
+/** Provider and age, "Jupiter 12 s". */
 const PROVIDER: Record<Reading<unknown>["source"], string> = {
   chain: "Chain",
   coingecko: "Coingecko",
   cmc: "CMC",
   pyth: "Pyth",
   jupiter: "Jupiter",
+  dexscreener: "DexScreener",
   percolator: "Percolator",
   phoenix: "Phoenix",
 };
@@ -227,19 +228,6 @@ export function PriceRow({ line, now }: { line: PriceLine; now: UnixMs }) {
         </span>
       ) : null}
     </li>
-  );
-}
-
-/** The attribution row, line form: directly under the block it credits; the link leaves the app. */
-export function Attribution() {
-  return (
-    <p className="pl-attribution os-t-caption" data-testid="s23-attribution">
-      <a href={ATTRIBUTION.url} target="_blank" rel="noopener noreferrer" className="pl-attribution__link">
-        <span>{ATTRIBUTION.text}</span>
-        <Out />
-        <span className="os-sr">Opens in a new tab</span>
-      </a>
-    </p>
   );
 }
 

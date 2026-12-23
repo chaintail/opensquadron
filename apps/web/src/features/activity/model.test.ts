@@ -3,15 +3,14 @@ import assert from "node:assert/strict";
 import type { ProposalView } from "@opensquadron/contracts";
 import { createFixtureData } from "../../data/fixture/index.ts";
 import {
-  activityRows, applyFilters, contactsOf, labelsKey, LabelConflict, legacyLabels, LEGACY_LABELS_KEY, movedBy, priceAt, PRICE_WINDOW_MS, readLabels, reclaimable, reclaimState,
+  activityRows, applyFilters, contactsOf, labelsKey, LabelConflict, legacyLabels, LEGACY_LABELS_KEY, movedBy, readLabels, reclaimable, reclaimState,
   resolveVault, writeLabel,
 } from "./model.ts";
-import type { PriceBook, RowInputs } from "./model.ts";
+import type { RowInputs } from "./model.ts";
 
 const data = createFixtureData();
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const prices: PriceBook = { SOL: data.history.SOL?.["1Y"], [USDC]: data.history[USDC]?.["1Y"] };
-const inputs: RowInputs = { snapshot: data.snapshot, contacts: contactsOf([], data.snapshot.members), prices, settlements: {}, labels: {} };
+const inputs: RowInputs = { snapshot: data.snapshot, contacts: contactsOf([], data.snapshot.members), settlements: {}, labels: {} };
 const proposal = (index: string): ProposalView => data.proposals.find((p) => p.index === index)!;
 
 test("money moved: the amount sent, sold or put up as collateral; a notional is not money moved", () => {
@@ -19,17 +18,6 @@ test("money moved: the amount sent, sold or put up as collateral; a notional is 
   assert.equal(movedBy({ kind: "swap", sell: { mint: "SOL", symbol: "SOL", decimals: 9 }, buy: { mint: USDC, symbol: "USDC", decimals: 6 }, sellAmount: "2", minBuyAmount: "270", route: "Jupiter" })?.amount, "2");
   assert.equal(movedBy({ kind: "perp.close", venue: "jupiter", market: "SOL-PERP", side: "short", sizeUsd: "100", limitPrice: "140", settle: "sync", account: "x" }), null);
   assert.equal(movedBy(undefined), null);
-});
-
-test("the price at the time is the nearest recorded point inside the window, earlier on a tie", () => {
-  const t = 1_800_000_000_000;
-  const points = [{ t: t - 3 * PRICE_WINDOW_MS, price: "1" }, { t: t - 1000, price: "2" }, { t: t + 1000, price: "3" }];
-  assert.equal(priceAt(points, t)?.price, "2");
-  assert.equal(priceAt(points, t + 2000)?.price, "3");
-  assert.equal(priceAt(points, t + 10 * PRICE_WINDOW_MS), null);
-  assert.equal(priceAt([], t), null);
-  const tie = [{ t: t + 500, price: "9" }, { t: t - 500, price: "8" }];
-  assert.equal(priceAt(tie, t)?.price, "8");
 });
 
 test("rent reclaim follows the close rules of the squads package", () => {
@@ -119,7 +107,6 @@ test("payments use the full verified amount and retain every address for search"
   assert.equal(repeated.amountText, "0.000000002 SOL");
   const fake = { ...second, asset: { mint: second.to, decimals: 6, symbol: "USDC" } };
   const mixed = of(first, fake);
-  assert.equal(mixed.usd, null);
   assert.equal(mixed.amountText, null);
   assert.equal(mixed.counterparty, "2 destinations");
   const token = of(fake);
@@ -128,7 +115,6 @@ test("payments use the full verified amount and retain every address for search"
   assert.doesNotMatch(token.amountText!, /USDC/);
   const bad = of(first, { ...second, from: first.to });
   assert.equal(bad.amount, null);
-  assert.equal(bad.priceAt, null);
   assert.equal(bad.payments?.length, 2);
 });
 

@@ -8,8 +8,8 @@ import type { ReactElement } from "react";
 import type { DetailPanelInput } from "@opensquadron/contracts";
 import { Button, Glyph, KitStyles, SectionHead } from "@opensquadron/ui-web";
 import { Link } from "../../app/index.ts";
-import { checksHref, bpsText, panelRows, priceSources, usesCoingecko } from "../../features/intel/model.ts";
-import { AttributionRow, Bone, CheckRow, Note, ReadingChip, VerdictChip } from "../../features/intel/parts.tsx";
+import { checksHref, bpsText, panelRows, priceSources } from "../../features/intel/model.ts";
+import { Bone, CheckRow, Note, ReadingChip, VerdictChip } from "../../features/intel/parts.tsx";
 import { IntelStyles } from "../../features/intel/styles.ts";
 import { PriceNotice } from "../../features/market/PriceComparison.tsx";
 import { useChecks } from "../../features/intel/useChecks.ts";
@@ -73,7 +73,6 @@ function OpenChecks({ proposal }: DetailPanelInput): ReactElement | null {
           ))}
         </ul>
         <div className="ik-foot">
-          {usesCoingecko(rows) ? <AttributionRow testId="s10-intel-attribution" /> : null}
           <Link className="ck-all os-t-label" to={checksHref(proposal.multisig, proposal.index)} data-testid="s10-intel-all">
             {W.allChecks(c.summary.total)}
             <Glyph name="right" />

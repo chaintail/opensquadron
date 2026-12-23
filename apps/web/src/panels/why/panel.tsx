@@ -20,7 +20,7 @@ import { useSettings } from "../../app/SettingsProvider.tsx";
 import { explorerUrl } from "../../app/settings.ts";
 import { useExplanation } from "./useExplanation.ts";
 import type { LinkEvidence } from "./service.ts";
-import { buildWhy, hasCoingecko, hasStale, runIdOf, sameReadings, SOURCE_AGE_MS } from "./model.ts";
+import { buildWhy, hasStale, runIdOf, sameReadings, SOURCE_AGE_MS } from "./model.ts";
 import type { WhyModel, WhyRow } from "./model.ts";
 import { WORDS } from "./words.ts";
 
@@ -152,7 +152,6 @@ function locationFor(run: AgentRunRecord) {
 const FULL_RUN_PROPS = { className: "wy-link wy-full os-t-label", "data-testid": "s10-why-full" };
 
 function Body({ run, model, now, proof }: { run: AgentRunRecord; model: WhyModel; now: number; proof?: LinkEvidence }): ReactElement {
-  const credit = hasCoingecko(model);
   const link = locationFor(run);
   const fullRun = link ? h(Link, { to: link.to, ...FULL_RUN_PROPS }, link.label, h(Glyph, { name: "right" })) : null;
   return h(
@@ -191,19 +190,10 @@ function Body({ run, model, now, proof }: { run: AgentRunRecord; model: WhyModel
         : null,
       model.reason ? h(Reason, { text: model.reason.text }) : null,
       proof ? h(Evidence, { link: proof, run }) : null,
-      credit || fullRun
+      fullRun
         ? h(
             "div",
             { className: "wy-foot" },
-            credit
-              ? h(
-                  "a",
-                  { className: "wy-link os-t-caption", href: WORDS.attributionUrl, target: "_blank", rel: "noopener noreferrer", "data-testid": "s10-why-attribution" },
-                  WORDS.attribution,
-                  h(Glyph, { name: "external" }),
-                  h("span", { className: "os-sr" }, WORDS.opensNewTab),
-                )
-              : h("span"),
             fullRun,
           )
         : null,
@@ -230,7 +220,7 @@ function Skeleton(): ReactElement {
         h("div", { key: "b", className: "wy-row" }, h("dt", null, "After"), h("dd", { className: "os-t-label" }, "00.0%"), h("div", { className: "wy-chips", title: "Source ages when recorded" }, chip, chip)),
       ),
       h("div", { className: "wy-reason" }, h("span", { className: "os-t-placard" }, WORDS.reason), h("p", { className: "os-t-body is-clamped" }, "Reason of the agent in two lines of text. Reason of the agent in two lines of text.")),
-      h("div", { className: "wy-foot" }, h("span", { className: "wy-link os-t-caption" }, WORDS.attribution)),
+      h("div", { className: "wy-foot" }, h("span", { className: "wy-link wy-full os-t-label" }, WORDS.fullRun)),
     ),
   );
 }

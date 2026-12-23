@@ -18,7 +18,7 @@ export function decide(snapshot: Awaited<ReturnType<typeof observe>>, limit: num
   const sol = prices.SOL;
   const cash = prices[USDC_MINT];
   if (!usable(sol, now, DEFAULT_MAX_AGE_MS) || !usable(cash, now, DEFAULT_MAX_AGE_MS)) {
-    return {stop: "Waiting for fresh CoinGecko prices for both SOL and USDC."} as const;
+    return {stop: "Waiting for fresh prices for both SOL and USDC."} as const;
   }
   // Only direct pairs contribute to this estimate. SOL pools against unrelated tokens cannot back a USDC exit.
   const pairs = freshPools(snapshot.pools, now, DEFAULT_MAX_AGE_MS).filter(p =>
@@ -37,7 +37,7 @@ export function decide(snapshot: Awaited<ReturnType<typeof observe>>, limit: num
     now, maxAgeMs: DEFAULT_MAX_AGE_MS, slippageBps: 50,
     policy: { maxSingleAssetPct: limit, maxPoolImpactBps: impact },
     quote: {mint: USDC_MINT, decimals: 6, symbol: "USDC"},
-    market: {provider: "coingecko", prices, pools: {SOL: pools}, gaps: [], observedAt: now},
+    market: {prices, pools: {SOL: pools}, gaps: [], observedAt: now},
     assessment: {
       navUsd, valueByAsset: {SOL: value},
       balances: [{vaultIndex: 0,

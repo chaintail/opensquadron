@@ -11,11 +11,11 @@ section and the numeric targets are in the header of `Activity.tsx`; both move t
 ## Read path
 
 Proposal rows use the hooks of `src/data/api`, including `useSquadron`, `useProposals`,
-`usePriceHistory` (one read per distinct asset) and `useSettlement` (one per keeper hedge).
+and `useSettlement` (one per keeper hedge).
 `model.ts` decides every figure from the contract types. Money stays an exact decimal string and
 goes through `@opensquadron/risk`; a figure the data does not carry is a dash on screen and an empty
-cell in the file, never a guess. Dollars are the nearest recorded price within a day and a half of the
-execution; the file names the time of that price in `usd_price_at`.
+cell in the file, never a guess. No free source serves the price at the time of an execution, so the
+dollar figure is a dash and `usd` and `usd_price_at` stay in the file and are empty.
 
 `export.ts` writes the files, oldest first: `proposal, executed_at, kind, title, counterparty,
 label, vault, asset, amount, usd, usd_price_at, fill_signature`. `export.test.ts` holds the CSV of
@@ -50,8 +50,7 @@ Setup, budget and memo markers preserve order without including memo text.
 Unknown programs can be identified by their address. The detail array
 never includes raw instructions or private labels, even on a named export.
 
-For composites, the primary amount, asset, historical dollar value, price
-time and fill signature stay blank unless supported independently. The
+For composites, the primary amount, asset and fill signature stay blank unless supported independently. The
 verified transfer total rules below still apply. For a Phoenix conversion
 followed by a matching collateral deposit, the stored message must confirm
 the canonical sequence, vault, trader, amount and any linked order. The
@@ -141,7 +140,7 @@ Closing clears this view. It has no signing controls, automatic history scans or
 
 Development builds run on the local chain of the sign sheet (`fixture/local.ts`, reached from `devStack.ts` only through
 `import.meta.env.DEV`), wrapped so that a close removes the accounts. `globalThis.__opensquadronActivity`
-steers the data for browser checks: `delayMs`, `down`, `empty`, `noPrices`, `noCollector`.
+steers the data for browser checks: `delayMs`, `down`, `empty`, `noCollector`.
 
     npm -w @opensquadron/web test
     npx playwright test -c apps/web/src/features/activity/e2e/playwright.config.ts
@@ -153,7 +152,7 @@ The browser checks cover both widths and every state; captures go to `$SHOTS`, b
 
 - Data: `ProposalView` or a new `useActivity` hook should carry the execute signature and the
   incoming transfers, and the price at the time. Until then the only signature is the keeper's fill,
-  there are no incoming rows, and the dollars come from the longest price history.
+  there are no incoming rows, and there are no dollars.
 - Kit (D-03): `HoldVerb` needs a reclaim verb; a status block, a result head and a signature row are
   bridged here and in S11.
 - Specs: an S15 file with the words and targets named above.

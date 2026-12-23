@@ -492,7 +492,7 @@ export function createLiveProvider(options: LiveProviderOptions): DataProvider {
       },
       useVenueStatus: ({ venue, vault }) => options.venues.status({ rpc, now }, venue, vault),
       usePrices: ({ mints }) => market.prices(mints),
-      usePriceHistory: ({ mint, range }) => market.history(mint, range),
+      useDayChange: ({ mints }) => market.dayChange(mints),
       usePools: ({ mint }) => market.pools(mint),
       useGlobalMarket: () => market.global(),
       useCallLog: () => market.calls(),

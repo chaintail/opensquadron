@@ -13,14 +13,14 @@ const packet = (quotes: Quote[], limitBps = 100) => parseComposite({
   ...quotes[0], readings: quotes, disagreement: { limitBps, bps: 0, marked: false, compared: [] },
 });
 const cmc = reading("cmc", "100");
-const gecko = reading("coingecko", "99.3");
+const other = reading("jupiter", "99.3");
 
 test("a three-source range catches divergence on opposite sides of the reference", () => {
   const oracle = { ...reading("pyth", "100.7"), slot: 123 };
-  const result = comparePrice("SOL", { composite: packet([cmc, gecko]), oracle }, now);
+  const result = comparePrice("SOL", { composite: packet([cmc, other]), oracle }, now);
   assert.equal(result.bps, 140);
   assert.equal(result.status, "gap");
-  assert.equal(result.low?.source, "coingecko");
+  assert.equal(result.low?.source, "jupiter");
   assert.equal(result.high?.source, "pyth");
   assert.equal(result.reference?.source, "cmc");
   assert.equal(result.oracle?.slot, 123);
@@ -29,7 +29,7 @@ test("a three-source range catches divergence on opposite sides of the reference
 });
 
 test("the exact 1% edge is within tolerance, one unit beyond it is a warning", () => {
-  const status = (value: string, limit = 100) => comparePrice("SOL", { primary: cmc, composite: packet([cmc, reading("coingecko", value)], limit) }, now);
+  const status = (value: string, limit = 100) => comparePrice("SOL", { primary: cmc, composite: packet([cmc, reading("jupiter", value)], limit) }, now);
   assert.equal(status("101").status, "compared");
   assert.equal(status("101.00000000000000000000000001").bps, 101);
   assert.equal(status("101.00000000000000000000000001").status, "gap");
@@ -49,16 +49,16 @@ test("an extreme ratio cannot overflow the UI or erase disagreement", () => {
 });
 
 test("future, stale, explicitly cached and non-positive readings never narrow a comparison", () => {
-  for (const old of [reading("pyth", "101", -1), { ...gecko, observedAt: now + 1 }, { ...gecko, stale: true },
-    reading("pyth", "101", 60_001), reading("coingecko", "99", 120_001), reading("chain", "0")]) {
+  for (const old of [reading("pyth", "101", -1), { ...other, observedAt: now + 1 }, { ...other, stale: true },
+    reading("pyth", "101", 60_001), reading("jupiter", "99", 60_001), reading("chain", "0")]) {
     const result = comparePrice("SOL", { primary: cmc, composite: packet([cmc, old]) }, now);
     assert.equal(result.status, "single");
     assert.equal(result.bps, null);
   }
-  assert.equal(comparePrice("SOL", { primary: gecko, maxAgeMs: 60_000 }, now + 60_001).status, "stale");
-  assert.equal(comparePrice("SOL", { primary: gecko }, now + 60_001).status, "single");
+  assert.equal(comparePrice("SOL", { primary: cmc, maxAgeMs: 60_000 }, now + 60_001).status, "stale");
+  assert.equal(comparePrice("SOL", { primary: cmc }, now + 60_001).status, "single");
   assert.equal(comparePrice("SOL", {}, now).status, "missing");
-  assert.equal(comparePrice("SOL", { primary: { ...gecko, value: "0" } }, now).invalid, true);
+  assert.equal(comparePrice("SOL", { primary: { ...other, value: "0" } }, now).invalid, true);
 });
 
 test("one provider cannot count more than once and a bad composite cannot erase an existing quote", () => {
@@ -69,7 +69,7 @@ test("one provider cannot count more than once and a bad composite cannot erase 
   assert.equal(result.reference?.value, cmc.value);
   assert.equal(result.referenceIsFallback, false);
   assert.equal(parseComposite({ readings: null }).invalid, true);
-  assert.equal(parseComposite({ ...cmc, readings: [gecko], disagreement: { limitBps: 100 } }).reference, null);
+  assert.equal(parseComposite({ ...cmc, readings: [other], disagreement: { limitBps: 100 } }).reference, null);
 });
 
 test("only valid mint identities get names and queries, with native SOL distinguished from the wrapped mint", () => {
@@ -82,9 +82,9 @@ test("only valid mint identities get names and queries, with native SOL distingu
   const original = createFixtureData().overview.balances[0]!;
   const rows = balanceReadings([
     { ...original, asset: { mint: VERIFIED_USDC_MINT, decimals: 6, symbol: "USDC" }, price: cmc },
-    { ...original, asset: { mint: unknown, decimals: 6, symbol: "USDC" }, price: gecko },
+    { ...original, asset: { mint: unknown, decimals: 6, symbol: "USDC" }, price: other },
   ]);
-  assert.deepEqual(rows[unknown], [gecko]);
+  assert.deepEqual(rows[unknown], [other]);
   assert.deepEqual(rows[VERIFIED_USDC_MINT], [cmc]);
 });
 
@@ -94,8 +94,8 @@ test("no endpoint or extra payload escapes validation", () => {
 });
 
 test("price freshness follows each source through the exact boundary and never extends a stricter limit", () => {
-  for (const source of ["cmc", "coingecko", "chain", "pyth", "jupiter", "percolator", "phoenix"] as const) {
-    const max = source === "cmc" || source === "coingecko" ? 120_000 : 60_000;
+  for (const source of ["cmc", "coingecko", "dexscreener", "chain", "pyth", "jupiter", "percolator", "phoenix"] as const) {
+    const max = source === "cmc" || source === "coingecko" || source === "dexscreener" ? 120_000 : 60_000;
     assert.equal(PRICE_FRESH_MS[source], max);
     const q = reading(source, "1", max);
     assert.equal(outdated(q, now), false);

@@ -5,7 +5,7 @@ import { LiveDataError, MarketNotConfiguredError } from "./errors.ts";
 import { context } from "./testsupport/source.ts";
 import { FIXTURE_USDC } from "../fixture/data.ts";
 
-const reading = (value: string, stale = false) => ({ value, source: "coingecko", observedAt: 1796385600000, endpoint: "https://read.test/v1/market/prices", stale });
+const reading = (value: string, stale = false) => ({ value, source: "jupiter", observedAt: 1796385600000, endpoint: "https://read.test/v1/market/prices", stale });
 
 test("server price reads keep provenance and keyless prices fill missing and stale assets exactly", async () => {
   const calls: string[] = [];
@@ -69,8 +69,8 @@ test("only an absent market endpoint or an explicit unconfigured response can sk
   const unconfigured = { error: { code: "PROVIDER_NOT_CONFIGURED", message: "private provider setting" } };
   const read = (status: number, body: string) => liveMarket({
     serverUrl: "https://read.test", fetch: async () => new Response(body, { status }),
-  }, context().signal).history("SOL", "1D");
-  await assert.rejects(liveMarket({}, context().signal).history("SOL", "1D"), MarketNotConfiguredError);
+  }, context().signal).pools(FIXTURE_USDC);
+  await assert.rejects(liveMarket({}, context().signal).pools(FIXTURE_USDC), MarketNotConfiguredError);
   await assert.rejects(read(503, JSON.stringify(unconfigured)), (e: unknown) =>
     e instanceof MarketNotConfiguredError && !e.message.includes("private"));
   for (const [status, body] of [
@@ -99,4 +99,16 @@ test("a single malformed server price does not discard valid mints and uses secu
   assert.equal(seenInit[0]?.credentials, "omit");
   assert.equal(seenInit[0]?.cache, "no-store");
   assert.equal(seenInit[0]?.referrerPolicy, "no-referrer");
+});
+
+test("the 24 hour change comes from Jupiter without the server, once per mint", async () => {
+  const calls: string[] = [];
+  const market = liveMarket({ serverUrl: "https://read.test", fetch: async input => {
+    calls.push(String(input));
+    return new Response('{"So11111111111111111111111111111111111111112":{"usdPrice":42,"priceChange24h":-2.34}}');
+  } }, context().signal);
+  const change = await market.dayChange(["SOL", FIXTURE_USDC, "SOL"]);
+  assert.deepEqual(Object.keys(change), ["SOL"]);
+  assert.equal(change.SOL!.value, "-2.34"); assert.equal(change.SOL!.source, "jupiter");
+  assert.equal(calls.length, 1); assert.ok(calls[0]!.startsWith("https://lite-api.jup.ag/price/v3?ids="));
 });

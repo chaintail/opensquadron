@@ -5,8 +5,8 @@
  * Money and prices stay exact decimal strings; arithmetic goes through @opensquadron/risk with its
  * rounding named at the call site. Nothing here imports React, so it runs under `node --test`.
  */
-import type { Address, CallLogEntry, Exact, PricePoint, Reading, Source, UnixMs, ValuedBalance } from "@opensquadron/contracts";
-import { compare, divide, multiply, subtract, sum } from "@opensquadron/risk";
+import type { Address, CallLogEntry, Exact, Reading, Source, UnixMs, ValuedBalance } from "@opensquadron/contracts";
+import { compare, divide, quantize, sum } from "@opensquadron/risk";
 import { NBSP, age, clock, decimalParts, percent } from "@opensquadron/ui-web";
 
 import { LIQUID_STABLE_MINTS, verifiedSymbol } from "../../data/live/tokens.ts";
@@ -26,6 +26,7 @@ export const PROVIDER_NAMES: Record<Source, string> = {
   coingecko: "Coingecko",
   pyth: "Pyth",
   jupiter: "Jupiter",
+  dexscreener: "DexScreener",
   chain: "Chain",
   percolator: "Percolator",
   phoenix: "Phoenix",
@@ -90,19 +91,10 @@ export interface Change {
   text: string;
 }
 
-/** The day's move from the first and last point of a 1D series. Null when there is nothing to compare. */
-export function dayChange(points: readonly PricePoint[], now?: number): Change | null {
-  if (points.length < 2) return null;
-  const sorted = [...points].sort((a, b) => a.t - b.t);
-  const first = sorted[0]!.price;
-  const last = sorted[sorted.length - 1]!.price;
-  if (!positive(first) || !positive(last)) return null;
-  if (now !== undefined) {
-    const end = sorted[sorted.length - 1]!.t;
-    const span = end - sorted[0]!.t;
-    if (end > now || now - end > 3_600_000 || Math.abs(86_400_000 - span) > 3_600_000) return null;
-  }
-  const pct = divide(multiply(subtract(last, first), "100"), first, { places: 1, rounding: ROUND });
+/** The move over 24 hours from a percentage reading. Null when it is absent, from the future or over an hour old. */
+export function dayChange(reading: Reading<Exact> | undefined, now: number): Change | null {
+  if (!reading || millis(reading) > now || now - millis(reading) > 3_600_000) return null;
+  const pct = quantize(reading.value, { places: 1, rounding: ROUND });
   return { dir: compare(pct, "0"), text: percent(pct, 1, ROUND, "always") };
 }
 
@@ -216,11 +208,10 @@ export function callTime(at: UnixMs, now: UnixMs): string {
 
 // ---------- S17: provider groups ----------
 
-export type ProviderId = "cmc" | "coingecko" | "jupiter" | "pyth" | "rpc";
-export const PROVIDER_ORDER: readonly ProviderId[] = ["cmc", "coingecko", "jupiter", "pyth", "rpc"];
+export type ProviderId = "cmc" | "jupiter" | "pyth" | "rpc";
+export const PROVIDER_ORDER: readonly ProviderId[] = ["cmc", "jupiter", "pyth", "rpc"];
 export const GROUP_NAMES: Record<ProviderId, string> = {
   cmc: "CoinMarketCap",
-  coingecko: "Coingecko",
   jupiter: "Jupiter",
   pyth: "Pyth",
   rpc: "Solana RPC",
@@ -322,12 +313,12 @@ export interface BrowserInputs {
 }
 
 /**
- * The groups of the drawer in the order of the spec. The server's call list fills CoinMarketCap and
- * Coingecko; the browser's own price readings fill Jupiter and Pyth; the last squadron read fills
+ * The groups of the drawer in the order of the spec. The server's call list fills
+ * CoinMarketCap; the browser's own price readings fill Jupiter and Pyth; the last squadron read fills
  * Solana RPC. A group with no row is absent: with no server there is no CoinMarketCap group.
  */
 export function groups(calls: readonly CallLogEntry[], browser: BrowserInputs, now: UnixMs): GroupModel[] {
-  const rows: Record<ProviderId, EndpointRow[]> = { cmc: [], coingecko: [], jupiter: [], pyth: [], rpc: [] };
+  const rows: Record<ProviderId, EndpointRow[]> = { cmc: [], jupiter: [], pyth: [], rpc: [] };
   for (const c of calls) rows[c.provider].push(fromCall(c));
 
   for (const provider of ["jupiter", "pyth"] as const) {

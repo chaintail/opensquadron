@@ -328,7 +328,7 @@ test("show net exposure in dollars if the price behind it is stale or disputed",
   const { d, now, sol } = data();
   const { sol: balance } = comparisonInputs(d.overview.balances, null);
   const current = comparePrice("SOL", { primary: sol }, now);
-  const gap = comparePrice("SOL", { primary: sol, observed: [{ ...sol, value: "150", source: "coingecko" }] }, now);
+  const gap = comparePrice("SOL", { primary: sol, observed: [{ ...sol, value: "150", source: "jupiter" }] }, now);
   assert.equal(exposurePrice(balance, current, now)?.value, sol.value);
   assert.equal(exposurePrice(balance, current, now + 60_001), null);
   assert.equal(exposurePrice(balance, gap, now), null);

@@ -15,7 +15,7 @@ test("comparisons follow held mints and observations in the selected vault, excl
   reserve.price = { ...reserve.price!, source: "cmc", value: "0.96" };
   reserve.liquidityAdjustedUsd = "0";
   local.push({ ...local[0]!, vaultIndex: 1, owner: reserve.owner, amount: "0" });
-  for (const b of local) if (b.holder !== "vault") b.price = { ...b.price!, source: "coingecko" };
+  for (const b of local) if (b.holder !== "vault") b.price = { ...b.price!, source: "cmc" };
   const forVault = (selection: 0 | 1 | "all") => holdingPrices(holdings(local, selection).rows, local, selection);
   const mint = reserve.asset.mint;
   assert.deepEqual(forVault(1).mints, [mint]);

@@ -7,13 +7,12 @@ import { buildDeposit, buildOpen, phoenixTraderAddress, quote } from "@opensquad
 import { makeChainCtx, makeTraderAccount, MULTISIG, VAULT } from "@opensquadron/venue-phoenix/testing";
 import { compileVaultMessage, decodeVaultMessage } from "../hedge/engine/build.ts";
 import { btc, group, payment, proposal, rows, sol, unknown } from "./fixture/composite.ts";
-import { activityRows, applyFilters, isKeeper, mintsOf, rowOf, type RowInputs } from "./model.ts";
+import { activityRows, applyFilters, isKeeper, rowOf, type RowInputs } from "./model.ts";
 import { COLUMNS, paymentRecords, recordsOf, toCsv, toJson } from "./export.ts";
 import { rangeCsv, rangeReport } from "./range.ts";
 
 const input: RowInputs = {
   snapshot: group, contacts: [{ address: payment.to, label: "PRIVATE_CONTACT" }], labels: { "599": "\t=PRIVATE_NOTE" },
-  prices: { [sol.collateral.asset.mint]: [{ t: rows[1]!.statusAt, price: "1" }] },
   settlements: { "599": { state: "filled", fillSig: "5".repeat(88) } },
 };
 const entry = (...actions: DecodedAction[]) => rowOf(proposal("599", actions), input);
@@ -24,9 +23,8 @@ test("two position instructions retain order and independent exact amounts witho
     const row = entry(...orders);
     assert.equal(row.title, "2 position orders");
     assert.equal(row.kind, "hedge");
-    for (const key of ["amount", "amountText", "asset", "mint", "usd", "priceAt", "fillSignature"] as const) assert.equal(row[key], null);
+    for (const key of ["amount", "amountText", "asset", "mint", "fillSignature"] as const) assert.equal(row[key], null);
     assert.equal(isKeeper(proposal("599", orders)), false);
-    assert.deepEqual(mintsOf([proposal("599", orders)]), []);
     const terms = row.actionDetails!;
     assert.equal(terms.length, 2);
     orders.forEach((order, i) => {
@@ -80,7 +78,6 @@ test("a swap input and its minimum output remain distinct from a deposit, withdr
     funding, { ...sol, kind: "perp.close", sizeUsd: "0", collateral: undefined, limitPrice: "0" },
     { ...btc, venue: "percolator", sizeBase: "123.000001", counterparty: { account: sol.account, side: "long" } });
   assert.equal(mixed.amount, null);
-  assert.equal(mixed.priceAt, null);
   const [swap, deposit, close, counter] = mixed.actionDetails!;
   assert.ok(swap?.kind === "swap" && swap.input.raw_amount === "100000000" && swap.minimum_output.raw_amount === "7550000");
   assert.ok(deposit?.kind === "perp.collateral" && deposit.quantity.amount === "0.004");

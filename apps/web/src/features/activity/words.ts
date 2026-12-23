@@ -28,7 +28,6 @@ export const W = {
 
   thisSquadron: "This squadron",
   noCounterparty: "No counterparty",
-  usdThen: "USD at the time",
   noUsd: "No price at the time",
   fill: "Fill",
   noAmount: "No amount",

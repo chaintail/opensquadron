@@ -24,9 +24,6 @@ export const STAND_IN_ROW: ActivityRow = {
   mint: "USDC",
   amount: "0",
   amountText: "0.00 USDC",
-  usd: "0",
-  usdText: "$0.00",
-  priceAt: 0,
   fillSignature: "0000000000000000000000000000000000000000000000000000000000000000",
   keeper: false,
   label: "",
@@ -82,9 +79,9 @@ export function ActivityRowView({
         {row.amountText === null ? (
           <span className="s15-row__usd" />
         ) : (
-          <span className="s15-row__usd os-t-caption" data-testid={t("usd")} role="img" aria-label={row.usdText === null ? W.noUsd : `${W.usdThen} ${row.usdText}`}>
+          <span className="s15-row__usd os-t-caption" data-testid={t("usd")} role="img" aria-label={W.noUsd}>
             <Glyph name="clock" />
-            <span>{row.usdText ?? "—"}</span>
+            <span>—</span>
           </span>
         )}
         {row.fillSignature ? (

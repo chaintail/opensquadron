@@ -11,14 +11,14 @@ Specs: `docs/design/screens/cut23/S16-market.md` and `S17-data-sources.md`. Rout
 
 | File | Part |
 | --- | --- |
-| `Strip.tsx` | the market strip: asset cells, global cells with the fear and greed scale, the peg row, the attribution line; `MarketStrip` is the part S05 takes |
+| `Strip.tsx` | the market strip: asset cells, global cells with the fear and greed scale, the peg row; `MarketStrip` is the part S05 takes |
 | `Stats.tsx` | market stats of one asset: price with its chip, day change, the three largest pools, mark and liquidity value; `AssetMarketStats` is the part S06's asset detail takes |
 | `Sources.tsx` | the S17 drawer: provider groups, endpoint rows, refresh, the call log with copy |
 | `Market.tsx` | held assets, the comparison, asset details and the sources drawer |
 | `model.ts` | held assets, day change, short money, fear bands, peg, reading chips, provider groups and their status; tested in `model.test.ts` |
-| `parts.tsx` | reading chip, refresh and opens-outside glyphs, attribution line (bridged kit parts, below) |
+| `parts.tsx` | reading chip and refresh glyph (bridged kit parts, below) |
 
-Primary readings use the hooks in `src/data/api`, including `useBalances`, `usePrices`, `usePriceHistory`, `usePools`, `useGlobalMarket`, `useCallLog`. Groups of S17: the server's call list fills CoinMarketCap and Coingecko; the browser's own price readings fill Jupiter and Pyth; the last squadron read through the read endpoint (host only, never the URL) fills Solana RPC. With no server the first two groups are absent.
+Primary readings use the hooks in `src/data/api`, including `useBalances`, `usePrices`, `useDayChange`, `usePools`, `useGlobalMarket`, `useCallLog`. Groups of S17: the server's call list fills CoinMarketCap; the browser's own price readings fill Jupiter and Pyth; the last squadron read through the read endpoint (host only, never the URL) fills Solana RPC. With no server the first group is absent. DexScreener pool reads are not listed: their path carries the mint.
 
 An endpoint answered 402 or 403 and never live is "Not in plan". A group is "Live" when an endpoint answers, "Slow" at 2,000 ms or more, "Cached" when none answers but one did before, "Down" when none ever did.
 
@@ -49,10 +49,9 @@ Left: the same drawer against a deployed server with a live CoinMarketCap key (`
 ## Change requests
 
 - **D-01** (`packages/ui-tokens`): `layout.drawerWidth` (the drawer reads it first and falls back to `layout.queueMax`), `layout.marketCell` (148 px; written as 0.38 of `layout.phoneWidth` until it lands).
-- **D-03** (`packages/ui-web`): a reading chip with the provider names "CMC", "Coingecko" and the "old" form (the kit's `SourceChip` writes "CoinMarketCap"); the `refresh` and `out` glyphs; the attribution row; a right-edge drawer. `parts.tsx` and the end of `market.css` bridge them.
+- **D-03** (`packages/ui-web`): a reading chip with the provider names "CMC", "Jupiter" and the "old" form (the kit's `SourceChip` writes "CoinMarketCap"); the `refresh` glyph; a right-edge drawer. `parts.tsx` and the end of `market.css` bridge them.
 - **WEB-04** (S05 Overview): show `MarketStrip` from `features/market/index.ts` between the metric grid and "Needs you".
 - **WEB-05** (S06): show `AssetMarketStats` in the asset detail.
 - **WEB-01** (shell): the SOL price chip in the top bar opens `/s/:multisig/data-sources`; the "More" sheet lists Data sources. A feature folder can list one entry in navigation only, so Data sources is reached from the Market screen until then.
 - **Contracts owner**: no hook serves market cap or 24 hour volume (`TokenInfo`), so those two rows of S16 are not drawn. No hook serves a price per provider or the gap between providers, so the spread mark and the two-provider price rows are not drawn: a reading carries one source. A `useTokenInfo` hook and a composite price hook (the server's `/v1/market/composite` already answers both) would complete them.
-- **Brand Kit file**: the Coingecko logo SVG is not in the repository. The attribution is the text line of the G-CG1 file with its link (option 4 of the provider's guide); the logo form of S16 and S17 waits for the file from MKT-01.
 - **D-04** (words): S16 lacks "No market data yet", "Prices and market figures appear here once a vault holds assets.", "Open assets", "Could not read the market.", "No market data for <symbol>", "Only assets a vault holds are listed."; S17 lacks "No live call", "No answer". The endpoint row of S17 is two lines at both widths: a 420 px drawer cannot hold four columns.

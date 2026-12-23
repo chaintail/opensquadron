@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { Address, PricePoint, ProposalView, Settlement } from "@opensquadron/contracts";
+import type { Address, ProposalView, Settlement } from "@opensquadron/contracts";
 import { Button, Chip, SourceChip, shortKey } from "@opensquadron/ui-web";
 import { errorMessage, explorerUrl, IdentityControl, Link, navigate, rateLimit, ReadErrorText, readFailure, useIdentity, useLocation, useParams, useSettings } from "../../app/index.ts";
 import { DataProviderRoot, useProposalHistory, useActivityLedger, useSquadron } from "../../data/api/index.ts";
@@ -34,11 +34,11 @@ import { RANGE_LIMIT } from "./range.ts";
 import { BatchNotice } from "./BatchNotice.tsx";
 import { LabelSheet } from "./LabelSheet.tsx";
 import {
-  activityRows, applyFilters, batchesToCheck, contactsOf, groupByDay, KIND_FILTERS, KIND_WORD, executedOf, isKeeper, labelsKey, mintsOf, reclaimable, resolveKind, resolveVault, statusWord, titleOf,
+  activityRows, applyFilters, batchesToCheck, contactsOf, groupByDay, KIND_FILTERS, KIND_WORD, executedOf, isKeeper, labelsKey, reclaimable, resolveKind, resolveVault, statusWord, titleOf,
   vaultOptions,
 } from "./model.ts";
 import type { ActivityRow } from "./model.ts";
-import { PriceProbe, SettlementProbe } from "./Probes.tsx";
+import { SettlementProbe } from "./Probes.tsx";
 import { ReclaimSheet } from "./ReclaimSheet.tsx";
 import type { ReclaimPort } from "./reclaim.ts";
 import { ActivityRowView, RentRowView } from "./Rows.tsx";
@@ -158,23 +158,20 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
   const canSign = identity.mode === "wallet";
 
   // ---- what the rows need besides the proposals ----
-  const [prices, setPrices] = useState<Record<string, readonly PricePoint[] | undefined>>({});
   const [settlements, setSettlements] = useState<Record<string, Settlement | null | undefined>>({});
-  const onPrices = useCallback((mint: string, points: readonly PricePoint[] | undefined) => setPrices((p) => (p[mint] === points ? p : { ...p, [mint]: points })), []);
   const onSettlement = useCallback((index: string, s: Settlement | null | undefined) => setSettlements((p) => (p[index] === s ? p : { ...p, [index]: s })), []);
   const { labels, labeling, setLabeling, saveLabel, legacy } = useLabels(labelsKey(settings.network, identity, multisig), multisig);
   const { book } = useAddressBook();
 
   const executed = useMemo(() => (proposals ? executedOf(proposals) : []), [proposals]);
-  const mints = useMemo(() => mintsOf(executed), [executed]);
   const keepers = useMemo(() => executed.filter(isKeeper).map((p) => p.index), [executed]);
 
   const rows = useMemo<ActivityRow[]>(
     () =>
       proposals && squadron.data
-        ? activityRows(proposals, { snapshot: squadron.data, contacts: contactsOf(book.state === "ready" ? book.entries : [], squadron.data.members), prices, settlements, labels })
+        ? activityRows(proposals, { snapshot: squadron.data, contacts: contactsOf(book.state === "ready" ? book.entries : [], squadron.data.members), settlements, labels })
         : [],
-    [proposals, squadron.data, book, prices, settlements, labels],
+    [proposals, squadron.data, book, settlements, labels],
   );
 
   // ---- filters ----
@@ -579,9 +576,6 @@ function ActivityPage({ multisig, stack, stackError, retryStack }: { multisig: s
         </>
       )}
 
-      {mints.map((m) => (
-        <PriceProbe key={m} mint={m} onPrices={onPrices} />
-      ))}
       {keepers.map((i) => (
         <SettlementProbe key={i} multisig={multisig} index={i} onSettlement={onSettlement} />
       ))}

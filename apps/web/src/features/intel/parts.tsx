@@ -1,6 +1,6 @@
 /**
  * Pieces the intelligence panel and S18 share. The verdict chip, the reading chip with the "old"
- * form, the check row, the attribution row and the tolerance control are listed for the kit
+ * form, the check row and the tolerance control are listed for the kit
  * (D-03 change request) and built here until they land there, from kit parts and token roles.
  * The refresh and outside-link glyphs are drawn here with the kit's stroke role.
  */
@@ -80,20 +80,6 @@ function Icon({ d }: { d: string }): ReactElement {
   );
 }
 export const RefreshIcon = (): ReactElement => <Icon d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5M19.5 4.5v4.2h-4.2" />;
-export const OutIcon = (): ReactElement => <Icon d="M9 5.5h9.5V15M18.5 5.5 6 18" />;
-
-/** The Coingecko attribution, line form, under the data it credits. */
-export function AttributionRow({ testId }: { testId?: string }): ReactElement {
-  return (
-    <p className="ck-attr os-t-caption" data-testid={testId}>
-      <a href={W.attributionUrl} target="_blank" rel="noopener noreferrer">
-        {W.attribution}
-        <OutIcon />
-        <span className="os-sr">{W.opensOutside}</span>
-      </a>
-    </p>
-  );
-}
 
 /** Price tolerance: four presets, a thumb that slides between them. Read-only draws the value alone. */
 export function ToleranceControl({ value, onChange, editable }: { value: number; onChange: (bps: number) => void; editable: boolean }): ReactElement {

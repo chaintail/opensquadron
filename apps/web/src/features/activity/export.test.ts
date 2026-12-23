@@ -6,16 +6,13 @@ import { moveRange, newestBounds, rangeCsv, rangeFile, rangeFresh, rangeProblem,
 import { createFixtureData } from "../../data/fixture/index.ts";
 import { COLUMNS, PAYMENT_COLUMNS, paymentRecords, paymentsCsv, recordsOf, toCsv, toJson } from "./export.ts";
 import { activityRows, contactsOf } from "./model.ts";
-import type { PriceBook } from "./model.ts";
 
 const data = createFixtureData();
 const named = { includeLabels: true };
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
-const prices: PriceBook = { SOL: data.history.SOL?.["1Y"], [USDC]: data.history[USDC]?.["1Y"] };
 const inputs = {
   snapshot: data.snapshot,
   contacts: contactsOf([], data.snapshot.members),
-  prices,
   settlements: {},
   labels: {},
 };
@@ -84,7 +81,7 @@ test("a payments export preserves exact transfers, duplicate destinations and un
     { ...transfer, amount: "0.000000001" }, second, second,
   ] }], { ...inputs, labels: { "2": "=PAYMENT()" } })[0]!;
   assert.equal(row.amount, null);
-  assert.equal(row.usd, null);
+  assert.deepEqual([recordsOf([row], named)[0]!.usd, recordsOf([row], named)[0]!.usd_price_at], [null, null], "no source serves the price at the time");
   const payments = paymentRecords([row], named);
   assert.deepEqual(payments.map(p => [p.payment, p.asset, p.amount, p.raw_amount, p.account_type]), [
     ["1", "SOL", "0.000000001", "1", "address"],

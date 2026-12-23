@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import runJson from "@opensquadron/contracts/fixtures/agentic/agent-run.json" with { type: "json" };
 import { AgentRunRecordSchema } from "@opensquadron/contracts/agentic";
 import type { AgentRunRecord } from "@opensquadron/contracts/agentic";
-import { buildWhy, firedEvaluation, formatUnit, hasCoingecko, hasStale, readingsFor } from "./model.ts";
+import { buildWhy, firedEvaluation, formatUnit, hasStale, readingsFor } from "./model.ts";
 
 const fixture = (): AgentRunRecord => structuredClone(AgentRunRecordSchema.parse(runJson));
 
@@ -28,7 +28,6 @@ test("the fixture run: the rule that fired, the numbers and their readings", () 
   for (const r of m.rows) assert.ok(r.readings.length >= 1 && r.readings.length <= 2, "a reading behind every number");
   assert.deepEqual(m.rows[0]!.readings.map((r) => r.source), ["coingecko", "chain"]);
   assert.ok(m.reason?.text.startsWith("hedgeBand:SOL is 71.4%"));
-  assert.equal(hasCoingecko(m), true);
 });
 
 test("a swap run adds the pool impact with its limit", () => {
