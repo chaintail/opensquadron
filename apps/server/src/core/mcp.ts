@@ -4,9 +4,8 @@ import { fileURLToPath } from "node:url";
 import type { Address } from "@opensquadron/contracts";
 import type { AgentView } from "@opensquadron/contracts/agentic";
 import { createCmcTokenClient } from "@opensquadron/intel";
-import type { CoinGeckoTokenSource } from "@opensquadron/intel";
-import { createCallLog, createCoinGecko, createCoinMarketCap, createCompositeMarket, createKeylessMarket } from "@opensquadron/market";
-import type { CoinGeckoAdapter, MarketSource } from "@opensquadron/market";
+import { createCallLog, createCoinMarketCap, createCompositeMarket, createDexScreener, createKeylessMarket } from "@opensquadron/market";
+import type { MarketSource } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
 import { createDiscoveryCache, discoverSquadrons } from "@opensquadron/squads";
 import { buildSwapPlan } from "@opensquadron/swap";
@@ -16,7 +15,6 @@ import { createAuthenticatedMcpEndpoint } from "../mcp-host/endpoint/index.ts";
 import type { McpServices } from "../mcp-host/endpoint/index.ts";
 import { createIntelSource } from "../routes/intel/index.ts";
 import type { IntelTokenClients } from "../routes/intel/index.ts";
-import { readCoinGeckoEnv, resolveServerCoinGeckoPlan } from "../routes/market/index.ts";
 import { createChainReadSource } from "../routes/read/index.ts";
 import type { ReadSource } from "../routes/read/index.ts";
 import type { CoreServices } from "./app.ts";
@@ -42,10 +40,8 @@ export interface McpHostOptions {
 }
 
 const DEFAULT_M1_GATE = fileURLToPath(new URL("../../../../proof/gates/m1.json", import.meta.url));
-const DEFAULT_M2_GATE = fileURLToPath(new URL("../../../../proof/gates/m2.json", import.meta.url));
 const DEFAULT_D1_GATE = fileURLToPath(new URL("../../../../proof/gates/d1.json", import.meta.url));
 const DEFAULT_SWAP_GATE = fileURLToPath(new URL("../../../../proof/gates/s1.json", import.meta.url));
-const COINGECKO_ATTRIBUTION = { text: "Powered by Coingecko API", url: "https://www.coingecko.com/en/api/" } as const;
 
 function readOptionalJson(path: string): unknown {
   try { return JSON.parse(readFileSync(path, "utf8")) as unknown; }
@@ -95,47 +91,16 @@ function buildDefaultServices(
     jupiter: { fetch: fetcher, now, timeoutMs }, pyth: { now },
   });
   const readSource = options.readSource ?? createChainReadSource(rpc, { market: keyless, vaultIndexes, now });
-  const providers: MarketSource[] = [keyless];
+  const providers: MarketSource[] = [keyless, createDexScreener({ fetch: fetcher, now, timeoutMs })];
   const m1Gate = readOptionalJson(env.CMC_GATE_FILE?.trim() || DEFAULT_M1_GATE);
-  const m2Gate = readOptionalJson(env.COINGECKO_GATE_FILE?.trim() || DEFAULT_M2_GATE);
   const d1Gate = readOptionalJson(DEFAULT_D1_GATE) ?? undefined;
   const cmcKey = env.CMC_API_KEY?.trim();
   const cmcTokens = cmcKey ? createCmcTokenClient({ gate: m1Gate, apiKey: cmcKey, onCall: log.record, timeoutMs, fetch: fetcher }) : undefined;
   if (cmcKey) providers.push(createCoinMarketCap({ gate: m1Gate, apiKey: cmcKey, onCall: log.record, fetch: fetcher }));
 
-  const cgConfig = readCoinGeckoEnv(env);
-  let cgTokenSource: CoinGeckoTokenSource | (() => Promise<CoinGeckoTokenSource | undefined>) | undefined;
-  if (cgConfig) {
-    const cgFetch = log.fetch("coingecko", fetcher);
-    if (cgConfig.plan) {
-      const adapter = createCoinGecko({ plan: cgConfig.plan, apiKey: cgConfig.apiKey, fetch: cgFetch });
-      providers.push(adapter);
-      cgTokenSource = adapter;
-    } else {
-      let resolved: CoinGeckoAdapter | undefined;
-      const adapter = async (): Promise<CoinGeckoAdapter> => {
-        if (!resolved) {
-          const plan = await resolveServerCoinGeckoPlan(core, cgConfig, { fetch: cgFetch });
-          resolved = createCoinGecko({ plan, apiKey: cgConfig.apiKey, fetch: cgFetch });
-        }
-        return resolved;
-      };
-      providers.push({
-        id: "coingecko",
-        attribution: COINGECKO_ATTRIBUTION,
-        prices: async (mints) => (await adapter()).prices(mints),
-        history: async (mint, range) => (await adapter()).history(mint, range),
-        pools: async (mint) => (await adapter()).pools(mint),
-        tokenInfo: async (mint) => (await adapter()).tokenInfo(mint),
-      });
-      cgTokenSource = adapter;
-    }
-  }
   const market = createCompositeMarket({ providers, log });
   const tokens: IntelTokenClients = {
     rpc,
-    coingeckoGate: m2Gate,
-    ...(cgTokenSource ? { coingecko: cgTokenSource } : {}),
     ...(cmcTokens ? { cmc: cmcTokens } : {}),
   };
   const discoveryCache = createDiscoveryCache();

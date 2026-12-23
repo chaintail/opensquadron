@@ -5,17 +5,17 @@ The deterministic steps of an agent run (PLAN section 3.7, steps 1 to 4 and the 
 | Tool | Export | What it does |
 | --- | --- | --- |
 | Treasury snapshot | `readTreasury` | Squadron, vault holdings and venue positions from chain, through a `TreasurySource`. |
-| Prices and pools | `readCoinGecko` | Prices of every held asset and pool depth of every asset the agent may sell, from the CoinGecko adapter only. |
-| Evaluate | `assessTreasury` | Values the vaults at fresh CoinGecko prices and runs `@opensquadron/policy` `evaluate`. |
+| Prices and pools | `readMarket` | Prices of every held asset and pool depth of every asset the agent may sell. The first provider reading still fresh enough to size on is kept. |
+| Evaluate | `assessTreasury` | Values the vaults at fresh prices and runs `@opensquadron/policy` `evaluate`. |
 | Size a rebalance | `sizeConcentrationSale`, `sizeRunwaySales` | The smallest sale that restores `singleAsset` or `runway` against the pool's constant-product depth, rounded up to cents, then capped by `maxPoolImpactBps`. When the cap binds the sale splits into equal tranches and the proposal sells the first. |
 | Size a hedge | `sizeHedges` | Brings `hedgeBand` back into its band: a short of the missing notional sized by `@opensquadron/risk` `planHedge`, or a close of the part of the largest short over the band. |
 | All of the above | `runTools`, `sizeOptions` | Options in rule order, each with an `InnerPlan` from the swap route or the venue and its effect figures. |
 | Draft (server) | `draftProposal`, `signDraftStep` | Builds the proposal with the Squads write builders (creator and rent payer: the agent key, memo `agent:<runId>`) and gives every transaction the agent's own `SignIntent`. Signing goes through `signProposalOnly`. |
 
-## No CoinGecko reading, no option
+## No fresh reading, no option
 
-With no CoinGecko adapter, a failed request, another provider's figures or a stale price for any holding,
-the result is `status: "advised"` with no option and the reason. Hedges also need the CoinGecko valuation.
+With no market reader, a failed request, or a missing or stale price for any holding,
+the result is `status: "advised"` with no option and the reason. Hedges also need the full valuation.
 
 ## The intent of an agent proposal
 
@@ -30,5 +30,5 @@ buffer is signed only with the buffer account read from two endpoints after the 
 ## Checks
 
 - `node --test src/tools` in `packages/agent`: table tests on the breach fixture and the draft tests.
-- `COINGECKO_API_KEY=<key> COINGECKO_PLAN=<plan> node packages/agent/src/tools/live-check.ts`: sizes the fixture
-  treasury on live CoinGecko prices and pools. It needs a key and has not run yet.
+- `node packages/agent/src/tools/live-check.ts`: sizes the fixture treasury on live Jupiter prices and
+  DexScreener pools. It needs no key.

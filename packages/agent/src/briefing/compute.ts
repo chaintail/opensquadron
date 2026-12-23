@@ -60,7 +60,6 @@ import {
 } from "./escape.ts";
 import {
   BRIEFING_SECTION_TITLES,
-  COINGECKO_ATTRIBUTION,
   formatAgentRow,
   formatBreachValue,
   formatBriefingTimestampUtc,
@@ -76,7 +75,6 @@ import {
 } from "./format.ts";
 import type {
   BaselineProposalState,
-  BriefingAttribution,
   BriefingBaseline,
   BriefingFigure,
   BriefingGap,
@@ -141,8 +139,6 @@ function dedupeProvenance(sources: readonly FigureProvenance[]): FigureProvenanc
   }
   return [...bySource.values()].sort((a, b) => {
     if (a.source === b.source) return 0;
-    if (a.source === "coingecko") return -1;
-    if (b.source === "coingecko") return 1;
     if (a.source === "chain") return 1;
     if (b.source === "chain") return -1;
     return a.source < b.source ? -1 : 1;
@@ -328,9 +324,6 @@ export function renderBriefingText(rendered: Omit<RenderedBriefing, "text">): st
         lines.push(`- ${row.label}: ${row.value}${tail}`);
       }
     }
-    if (section.attribution) {
-      lines.push(`  ${section.attribution.text} (${section.attribution.url})`);
-    }
   }
 
   lines.push("", "Agent's summary", rendered.summary.text);
@@ -502,14 +495,6 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
   const navUsd = exactNavUsd === null ? null : formatExactFixed(exactNavUsd, 2, "halfEven");
   const navMissing = navUsd === null;
 
-  const coingeckoUsed = priceSources.includes("coingecko");
-  const rawAttr = input.market?.attribution;
-  const attribution: BriefingAttribution | undefined = coingeckoUsed
-    ? (rawAttr && /^https:\/\//.test(rawAttr.url)
-        ? { text: escapeOutsideText(rawAttr.text, 96) || COINGECKO_ATTRIBUTION.text, url: rawAttr.url }
-        : COINGECKO_ATTRIBUTION)
-    : undefined;
-
   figures.push({
     key: "nav.total",
     label: "NAV",
@@ -640,7 +625,6 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     status: navMissing ? "missing" : "ok",
     missingReasons: navMissingReasons,
     rows: navRows,
-    ...(attribution ? { attribution } : {}),
   };
 
   // ---- 2. Changes ----
@@ -1210,7 +1194,6 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
     gaps,
     briefing,
     summary,
-    ...(attribution ? { attribution } : {}),
   };
 
   return {
@@ -1226,14 +1209,11 @@ export async function buildBriefing(input: BriefingInput): Promise<RenderedBrief
 export function renderBriefing(
   rawBriefing: Briefing,
   options: {
-    attribution?: BriefingAttribution;
     proposals?: readonly ProposalView[];
     gaps?: readonly BriefingGap[];
   } = {},
 ): RenderedBriefing {
   const b = BriefingSchema.parse(rawBriefing);
-  const coingeckoUsed = b.nav.priceSources.includes("coingecko");
-  const attribution = coingeckoUsed ? (options.attribution ?? COINGECKO_ATTRIBUTION) : undefined;
   const propByIndex = new Map(proposalsWithEvidence(b.multisig, options.proposals ?? [])
     .filter(p => p.statusAt <= b.at && isAuditableProposal(p)).map((p) => [p.index, p]));
 
@@ -1290,7 +1270,6 @@ export function renderBriefing(
     status: "ok",
     missingReasons: [],
     rows: navRows,
-    ...(attribution ? { attribution } : {}),
   };
 
   const changeRows: RenderedBriefingRow[] = b.changes.map((c) => {
@@ -1383,7 +1362,6 @@ export function renderBriefing(
     gaps: [...(options.gaps ?? [])],
     briefing: b,
     summary,
-    ...(attribution ? { attribution } : {}),
   };
 
   return {

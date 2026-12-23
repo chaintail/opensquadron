@@ -637,7 +637,6 @@
         "provider": {
           "type": "string",
           "enum": [
-            "coingecko",
             "cmc"
           ]
         },
@@ -1708,14 +1707,6 @@
       ],
       "additionalProperties": false
     },
-    "HistoryRange": {
-      "type": "string",
-      "enum": [
-        "1D",
-        "30D",
-        "1Y"
-      ]
-    },
     "InnerPlan": {
       "type": "object",
       "properties": {
@@ -2653,22 +2644,6 @@
         "accounts.close"
       ]
     },
-    "PricePoint": {
-      "type": "object",
-      "properties": {
-        "t": {
-          "$ref": "#/$defs/UnixMs"
-        },
-        "price": {
-          "$ref": "#/$defs/Exact"
-        }
-      },
-      "required": [
-        "t",
-        "price"
-      ],
-      "additionalProperties": false
-    },
     "ProposalStatus": {
       "type": "string",
       "enum": [
@@ -3566,6 +3541,7 @@
         "cmc",
         "pyth",
         "jupiter",
+        "dexscreener",
         "percolator",
         "phoenix"
       ]

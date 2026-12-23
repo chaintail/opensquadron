@@ -1,0 +1,116 @@
+[
+  {
+    "chainId": "solana",
+    "dexId": "orca",
+    "url": "https://dexscreener.com/solana/czfq3xzzdmsdgduyrnltrhgc47cxcztlg4crryfu44ze",
+    "pairAddress": "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE",
+    "labels": [
+      "wp"
+    ],
+    "baseToken": {
+      "address": "So11111111111111111111111111111111111111112",
+      "name": "Wrapped SOL",
+      "symbol": "SOL"
+    },
+    "quoteToken": {
+      "address": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+      "name": "USD Coin",
+      "symbol": "USDC"
+    },
+    "priceNative": "59.3567",
+    "priceUsd": "59.35",
+    "txns": {
+      "m5": {
+        "buys": 180,
+        "sells": 81
+      },
+      "h1": {
+        "buys": 1663,
+        "sells": 1212
+      },
+      "h6": {
+        "buys": 10302,
+        "sells": 11618
+      },
+      "h24": {
+        "buys": 40296,
+        "sells": 46301
+      }
+    },
+    "volume": {
+      "h24": 53254003.69,
+      "h6": 11583287.83,
+      "h1": 973795.41,
+      "m5": 99096.47
+    },
+    "priceChange": {
+      "m5": 0.09,
+      "h1": -0.39,
+      "h6": 1.07,
+      "h24": 2.34
+    },
+    "liquidity": {
+      "base": 186001,
+      "quote": 4132880,
+      "usd": 15173338.22
+    },
+    "pairCreatedAt": 1688106058000
+  },
+  {
+    "chainId": "solana",
+    "dexId": "raydium",
+    "url": "https://dexscreener.com/solana/3nmfwzxwy1s1m5s8vyahqd4wgs4isxxe4lroummyqegf",
+    "pairAddress": "3nMFwZXwY1s1M5s8vYAHqd4wGs4iSxXE4LRoUMMYqEgF",
+    "labels": [
+      "CLMM"
+    ],
+    "baseToken": {
+      "address": "So11111111111111111111111111111111111111112",
+      "name": "Wrapped SOL",
+      "symbol": "SOL"
+    },
+    "quoteToken": {
+      "address": "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
+      "name": "USDT",
+      "symbol": "USDT"
+    },
+    "priceNative": "59.4337",
+    "priceUsd": "59.43",
+    "txns": {
+      "m5": {
+        "buys": 61,
+        "sells": 52
+      },
+      "h1": {
+        "buys": 898,
+        "sells": 870
+      },
+      "h6": {
+        "buys": 6529,
+        "sells": 7239
+      },
+      "h24": {
+        "buys": 31326,
+        "sells": 32351
+      }
+    },
+    "volume": {
+      "h24": 718005.55,
+      "h6": 136415.21,
+      "h1": 15959.9,
+      "m5": 706.84
+    },
+    "priceChange": {
+      "m5": 0.11,
+      "h1": -0.4,
+      "h6": 1.07,
+      "h24": 2.34
+    },
+    "liquidity": {
+      "base": 6110.8665,
+      "quote": 110510,
+      "usd": 473702.5
+    },
+    "pairCreatedAt": 1723699294000
+  }
+]

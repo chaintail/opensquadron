@@ -1,7 +1,7 @@
 /**
  * Live check of the intelligence route against a rehearsal proposal. Not part of the test run.
  *
- *   INTEL_MULTISIG=<multisig> INTEL_INDEX=<proposal index> CMC_API_KEY=... [COINGECKO_API_KEY=...] \
+ *   INTEL_MULTISIG=<multisig> INTEL_INDEX=<proposal index> CMC_API_KEY=... \
  *     [RPC_URL=...] [READ_RPC_SECONDARY=...] node apps/server/src/routes/intel/live-check.ts
  *
  * Keys and endpoints are read from the environment and never printed. Without INTEL_MULTISIG, INTEL_INDEX and

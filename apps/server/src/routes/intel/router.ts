@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { PublicKey } from "@solana/web3.js";
 import { AddressSchema, FindingSchema, SquadronSnapshotSchema } from "@opensquadron/contracts";
-import type { SimulationCheck } from "@opensquadron/contracts";
+import type { Finding, SimulationCheck } from "@opensquadron/contracts";
 import { HttpError } from "../../core/errors.ts";
 import { proposalFindings } from "./compute.ts";
 import type { IntelMarket, IntelTokenClients } from "./compute.ts";
@@ -17,6 +17,15 @@ export interface IntelRouterDeps {
   tokens?: IntelTokenClients;
   now?: () => number;
   maxAgeMs?: number;
+}
+
+/**
+ * Released phone apps refuse a whole answer that holds a source name they do not know, and DexScreener is
+ * newer than they are. Its name travels in the inputs instead of the sources.
+ */
+function namePoolSource(finding: Finding): Finding {
+  const sources = finding.sources.filter((s) => s.source !== "dexscreener");
+  return sources.length === finding.sources.length ? finding : { ...finding, inputs: { ...finding.inputs, poolSource: "DexScreener" }, sources };
 }
 
 const INDEX = /^(0|[1-9][0-9]{0,19})$/;
@@ -70,7 +79,7 @@ export function createIntelRouter(deps: IntelRouterDeps): Router {
         ...(toleranceBps === undefined ? {} : { toleranceBps }),
         history: { value: history.proposals, source: "chain", observedAt: at, slot: snapshot.slot, stale: history.unreadable > 0 },
       });
-      res.json(FindingSchema.array().parse(findings));
+      res.json(FindingSchema.array().parse(findings.map(namePoolSource)));
     } catch (error) {
       if (error instanceof HttpError) throw error;
       if (error instanceof UnsupportedProposal) throw new HttpError(422, "UNSUPPORTED_PROPOSAL", "This kind of proposal is not read by the intelligence route.");

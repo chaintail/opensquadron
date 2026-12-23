@@ -7,7 +7,7 @@ import type { BrowserContext } from "@playwright/test";
 import { createApp, loadConfig } from "../../../apps/server/src/core/index.ts";
 import { AGENT_NOT_OFFERED_STATUS } from "../../../apps/server/src/routes/agent/index.ts";
 import { READ_METHODS } from "../../../apps/server/src/routes/rpc/index.ts";
-import { injection, type HistoryMode } from "./capacityRoutes/rpc/index.ts";
+import { injection } from "./capacityRoutes/rpc/index.ts";
 import { addresses, capacityLedger, listing, multisig, native, time, type Call, type LedgerSize } from "./capacityLedger.ts";
 
 export type Fault = "none" | "blocked" | "busy" | "first" | "index" | "disagree" | "transient" | "lag" | "archiveLag";
@@ -15,8 +15,7 @@ const providers = ["helius", "orbitflare"].map(name => ({ name, url: `https://${
 function counters() {
   return {
     primary: 0, projections: 0, replies: 0, publicLimit: 0, proxyLimit: 0, busy: 0, unavailable: 0,
-    auxiliary: 0, auxiliaryLimited: 0, marketPrices: 0, marketComposite: 0, marketHistory: 0, agentLookups: 0,
-    historyAbsent: 0, historyUnavailable: 0, historyBusy: 0, historyOk: 0, historyRetryMs: 0,
+    auxiliary: 0, auxiliaryLimited: 0, marketPrices: 0, marketComposite: 0, agentLookups: 0,
     retrySeconds: 0, queueMs: 0, forwarded: 0, blocked: 0, throttled: 0, fallback: 0,
     listings: 0, proposals: 0, transactions: 0, secondaryProposals: 0, secondaryTransactions: 0,
     primaryKeys: 0, secondary: 0, secondaryKeys: 0, secondaryDenied: 0, lagged: 0, prices: 0, peak: 0,
@@ -27,7 +26,7 @@ const port = process.env.OSQ_CAPACITY_PORT === "5819" ? 5819 : 5817;
 export const origin = `http://127.0.0.1:${port}`;
 
 export async function serve(
-  context: BrowserContext, www: string, size: LedgerSize, historyMode: HistoryMode = "available",
+  context: BrowserContext, www: string, size: LedgerSize,
   clock: "fixed" | "wall" = "fixed",
 ) {
   const ledger = capacityLedger(size);
@@ -35,7 +34,6 @@ export async function serve(
   const seen = { primary: hit(), secondary: hit() };
   let counted = { primary: hit(), secondary: hit() };
   let metrics = counters();
-  let firstHistory = 0;
   let unequal = 0;
   let hold: { side: "primary" | "secondary"; index: number; waiting: boolean; pending: PromiseWithResolvers<void> } | undefined;
   let now = time, fault: Fault = "none", inFlight = 0, last = performance.now();
@@ -63,7 +61,7 @@ export async function serve(
   // limits use defaults. Only the clock and provider responses are controlled.
   const config = loadConfig({ PORT: String(port), DATABASE_PATH: ":memory:", SIWS_ORIGIN: origin });
   const runtime = await injection.run({
-    providers, history: historyMode, env: {}, now: readTime,
+    providers, env: {}, now: readTime,
     sleep: async ms => {
       metrics.queueMs += ms;
       if (clock === "wall") await setTimeout(ms);
@@ -110,17 +108,11 @@ export async function serve(
   app.use((req, res, next) => {
     if (!req.path.startsWith("/v1/")) return next();
     const rpc = req.path === "/v1/rpc";
-    const history = req.path === "/v1/market/history";
     const agent = req.path === `/v1/squadrons/${multisig}/agent`;
     if (!rpc) {
       metrics.auxiliary++;
       if (req.path === "/v1/market/prices") metrics.marketPrices++;
       else if (req.path === "/v1/market/composite") metrics.marketComposite++;
-      else if (history) {
-        metrics.marketHistory++;
-        if (metrics.marketHistory === 1) firstHistory = performance.now();
-        if (metrics.marketHistory === 2) metrics.historyRetryMs = Math.round(performance.now() - firstHistory);
-      }
       else if (agent) metrics.agentLookups++;
       else metrics.faults++;
     } else {
@@ -132,11 +124,7 @@ export async function serve(
     res.once("finish", () => {
       activity();
       if (!rpc) {
-        if (history && res.locals.marketDelay && res.statusCode === 429 && res.get("Retry-After") === "2") metrics.historyBusy++;
-        else if (res.statusCode === 429) metrics.auxiliaryLimited++;
-        else if (history && res.statusCode === 503 && historyMode === "keyless") metrics.historyAbsent++;
-        else if (history && res.statusCode === 503 && historyMode === "temporary") metrics.historyUnavailable++;
-        else if (history && res.statusCode === 200) metrics.historyOk++;
+        if (res.statusCode === 429) metrics.auxiliaryLimited++;
         else if (res.statusCode !== (agent ? AGENT_NOT_OFFERED_STATUS : 200)) metrics.faults++;
         return;
       }
@@ -260,7 +248,6 @@ export async function serve(
       },
       metrics: () => metrics,
       idle: () => inFlight === 0 && performance.now() - last > 325,
-      observedHistory: () => firstHistory > 0 && performance.now() - firstHistory >= 12_000,
       collect() {
         const row = metrics;
         row.proposals = counted.primary.proposals.size;

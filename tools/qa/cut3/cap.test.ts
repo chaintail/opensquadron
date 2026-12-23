@@ -8,11 +8,11 @@ test('pool-impact cap: each raw tranche stays within the signed policy cap', () 
   const now = 1800000000000;
   const s = snapshot();
   const mint = s.createKey;
-  const price = { value: '1', source: 'coingecko' as const, observedAt: now, stale: false, endpoint: 'https://prices.invalid/recorded' };
-  const market: MarketRead = { provider: 'coingecko', observedAt: now, gaps: [],
+  const price = { value: '1', source: 'jupiter' as const, observedAt: now, stale: false, endpoint: 'https://prices.invalid/recorded' };
+  const market: MarketRead = { observedAt: now, gaps: [],
     prices: { [mint]: price, [USDC.mint]: price }, pools: { [mint]: [{
       pool: s.multisig, dex: 'raydium', baseMint: mint, quoteMint: USDC.mint,
-      reserveUsd: '2000', volume24hUsd: '10000', source: 'coingecko', observedAt: now,
+      reserveUsd: '2000', volume24hUsd: '10000', source: 'dexscreener', observedAt: now,
     }] } };
   for (const cap of [100, 1, 2500, 4999, 5000, 5001, 10000, 0]) {
     const p = policy({ maxPoolImpactBps: cap });
@@ -27,7 +27,7 @@ test('pool-impact cap: each raw tranche stays within the signed policy cap', () 
     if (cap === 0) { assert.equal(result.sales.length, 0); continue; }
     assert.equal(result.sales.length, 1);
     const sale = result.sales[0]!;
-    // At price $1, raw units are cents. CoinGecko's $2,000 pool has $1,000 token-side depth.
+    // At price $1, raw units are cents. The $2,000 pool has $1,000 token-side depth.
     const raw = BigInt(sale.sellAmount), reserve = 100000n;
     const withinCap = raw * 10000n <= BigInt(cap) * (reserve + raw);
     observation('pool-impact-cap', { cap, raw: String(raw), tranches: sale.tranches, withinCap });

@@ -9,18 +9,17 @@
  */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { MarketData, Rpc, RpcClient } from "@opensquadron/contracts";
+import type { Rpc, RpcClient } from "@opensquadron/contracts";
 import { createLlmProvider, llmConfigFromEnv } from "@opensquadron/agent/server";
 import { createCmcTokenClient } from "@opensquadron/intel";
-import type { CoinGeckoTokenSource } from "@opensquadron/intel";
 import {
   createCallLog,
-  createCoinGecko,
   createCoinMarketCap,
   createCompositeMarket,
+  createDexScreener,
   createKeylessMarket,
 } from "@opensquadron/market";
-import type { CoinGeckoAdapter, MarketSource } from "@opensquadron/market";
+import type { MarketSource } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
 import { AGENT_KEY_SECRET_ENV, AgentKeyService } from "../agent-host/keys/index.ts";
 import {
@@ -32,12 +31,7 @@ import {
   createConfiguredSwapPlanner,
   createVerifiedExecuteSignatureLookup,
 } from "../agent-host/runner/index.ts";
-import type {
-  AgentHost,
-  AgentHostOptions,
-  AuditCoinGeckoSource,
-} from "../agent-host/runner/index.ts";
-import { readCoinGeckoEnv, resolveServerCoinGeckoPlan } from "../routes/market/coingecko.ts";
+import type { AgentHost, AgentHostOptions } from "../agent-host/runner/index.ts";
 import type { CoreServices } from "./app.ts";
 import {
   createSafeAccountReader,
@@ -48,8 +42,6 @@ import {
 } from "./config.ts";
 
 const DEFAULT_M1_GATE = fileURLToPath(new URL("../../../../proof/gates/m1.json", import.meta.url));
-const DEFAULT_M2_GATE = fileURLToPath(new URL("../../../../proof/gates/m2.json", import.meta.url));
-const COINGECKO_ATTRIBUTION = { text: "Powered by Coingecko API", url: "https://www.coingecko.com/en/api/" } as const;
 const MAX_BRIEFING_INTERVAL_MS = 7 * 86_400_000;
 const MIN_ENV_BRIEFING_INTERVAL_MS = 60_000;
 
@@ -61,13 +53,13 @@ export interface ServerAgentHostOptions extends Partial<AgentHostOptions> {
   log?: (line: string) => void;
 }
 
-function readGateFile(env: NodeJS.ProcessEnv, envVar: string, defaultPath: string, label: string): unknown {
-  const path = env[envVar]?.trim() || defaultPath;
+function readGate(env: NodeJS.ProcessEnv): unknown {
+  const path = env.CMC_GATE_FILE?.trim() || DEFAULT_M1_GATE;
   try {
     return JSON.parse(readFileSync(path, "utf8")) as unknown;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-    throw new Error(`Invalid ${envVar}: the ${label} result could not be read.`);
+    throw new Error("Invalid CMC_GATE_FILE: the G-M1 result could not be read.");
   }
 }
 
@@ -131,56 +123,16 @@ export function createServerAgentHost(
       accounts: createSafeAccountReader(core.config.rpcUrl, timeoutMs, fetcher),
       jupiter: { fetch: fetcher },
     }),
+    createDexScreener({ fetch: fetcher, timeoutMs }),
   ];
 
-  const m1Gate = readGateFile(env, "CMC_GATE_FILE", DEFAULT_M1_GATE, "G-M1");
-  const m2Gate = options.coingeckoGate !== undefined
-    ? options.coingeckoGate
-    : readGateFile(env, "COINGECKO_GATE_FILE", DEFAULT_M2_GATE, "G-M2");
-
+  const m1Gate = readGate(env);
   const cmcKey = env.CMC_API_KEY?.trim();
   const cmc = options.cmc !== undefined
     ? options.cmc
     : (cmcKey ? createCmcTokenClient({ gate: m1Gate, apiKey: cmcKey, onCall: log.record, timeoutMs, fetch: fetcher }) : undefined);
   if (cmcKey && options.market === undefined) {
     providers.push(createCoinMarketCap({ gate: m1Gate, apiKey: cmcKey, onCall: log.record, fetch: fetcher }));
-  }
-
-  let coingecko: MarketData | undefined = options.coingecko;
-  let auditCoingecko: AuditCoinGeckoSource | undefined = options.auditCoingecko;
-  if (coingecko === undefined) {
-    const cgConfig = readCoinGeckoEnv(env);
-    if (cgConfig) {
-      const cgFetch = log.fetch("coingecko", fetcher);
-      if (cgConfig.plan) {
-        const adapter = createCoinGecko({ plan: cgConfig.plan, apiKey: cgConfig.apiKey, fetch: cgFetch });
-        coingecko = adapter;
-        if (auditCoingecko === undefined) auditCoingecko = adapter;
-        providers.push(adapter);
-      } else {
-        let resolved: CoinGeckoAdapter | undefined;
-        const resolveAdapter = async (): Promise<CoinGeckoAdapter> => {
-          if (!resolved) {
-            const plan = await resolveServerCoinGeckoPlan(core, cgConfig, { fetch: cgFetch });
-            resolved = createCoinGecko({ plan, apiKey: cgConfig.apiKey, fetch: cgFetch });
-          }
-          return resolved;
-        };
-        const lazyMarket: MarketData = {
-          id: "coingecko",
-          attribution: COINGECKO_ATTRIBUTION,
-          prices: async (mints) => (await resolveAdapter()).prices(mints),
-          history: async (mint, range) => (await resolveAdapter()).history(mint, range),
-          pools: async (mint) => (await resolveAdapter()).pools(mint),
-          tokenInfo: async (mint) => (await resolveAdapter()).tokenInfo(mint),
-        };
-        coingecko = lazyMarket;
-        if (auditCoingecko === undefined) auditCoingecko = resolveAdapter;
-        providers.push(lazyMarket);
-      }
-    }
-  } else if (auditCoingecko === undefined && "plan" in coingecko && "onchainTokenInfo" in coingecko) {
-    auditCoingecko = coingecko as CoinGeckoTokenSource;
   }
 
   const market = options.market ?? createCompositeMarket({ providers, log });
@@ -207,10 +159,7 @@ export function createServerAgentHost(
     executeSignature,
     keys,
     maxPolicyWritesPerMemberPerDay,
-    ...(coingecko ? { coingecko } : {}),
     market,
-    ...(auditCoingecko ? { auditCoingecko } : {}),
-    coingeckoGate: m2Gate,
     ...(cmc ? { cmc } : {}),
     ...(swap ? { swap } : {}),
     venues,

@@ -4,7 +4,7 @@ import { decimalFromScaled, decimalFromToken } from "./decimal.ts";
 import { KEYLESS_ASSETS } from "./assets.ts";
 import { decodePriceUpdateV2, readPythPrices, type AccountReader } from "./pyth.ts";
 import { fetchJupiterPrices, type FetchLike } from "./jupiter.ts";
-import { createKeylessMarket, keylessPrices } from "./prices.ts";
+import { createKeylessMarket, keylessDayChanges, keylessPrices } from "./prices.ts";
 
 const NOW = 1_796_392_900_000;
 
@@ -144,3 +144,13 @@ test("falls back to the oracle when Jupiter is down, and for mints Jupiter omits
   assert.equal(partial["BTC"]?.source, "pyth");
 });
 
+
+test("the 24 hour change keeps its sign and digits, follows the asked key and is absent when unknown", async () => {
+  const sol = bySymbol("SOL").mint, usdc = bySymbol("USDC").mint, other = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  const body = `{"${sol}":{"usdPrice":59.36,"blockId":7,"priceChange24h":-2.3418707966810537},"${usdc}":{"usdPrice":1,"priceChange24h":0},"${other}":{"usdPrice":2}}`;
+  const fetch: FetchLike = async () => ({ ok: true, status: 200, text: async () => body });
+  const got = await keylessDayChanges(["SOL", usdc, other], { jupiter: { fetch, now: () => NOW } });
+  assert.deepEqual(Object.entries(got).map(([k, r]) => [k, r.value, r.source, r.observedAt]), [
+    ["SOL", "-2.3418707966810537", "jupiter", NOW], [usdc, "0", "jupiter", NOW],
+  ]);
+});

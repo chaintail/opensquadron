@@ -1,7 +1,7 @@
 /**
- * The tools in order (PLAN section 3.7 steps 1 to 4): treasury, CoinGecko prices and pools, evaluation, then
+ * The tools in order (PLAN section 3.7 steps 1 to 4): treasury, prices and pools, evaluation, then
  * the deterministic sizers for each breach. Options come out in rule order, so the first is the rule-order
- * choice. With no CoinGecko reading the result is `advised` with no option: the agent never sizes a trade
+ * choice. With no price reading the result is `advised` with no option: the agent never sizes a trade
  * on another provider's figures.
  */
 import type { Address, AssetRef, Exact, MarketData, SquadronSnapshot } from "@opensquadron/contracts";
@@ -13,7 +13,7 @@ import { assessTreasury } from "./assess.ts";
 import { buildEnv, nextTransactionIndex } from "./env.ts";
 import { WORK_PLACES, min } from "./exact.ts";
 import { sizeHedges } from "./hedge.ts";
-import { DEFAULT_MAX_AGE_MS, USDC_MINT, namedInputs, readCoinGecko, readTreasury } from "./read.ts";
+import { DEFAULT_MAX_AGE_MS, USDC_MINT, namedInputs, readMarket, readTreasury } from "./read.ts";
 import { sizeConcentrationSale, sizeRunwaySales, units } from "./rebalance.ts";
 import type {
   HedgeVenues, MarketRead, PolicyExtras, RefusedOption, SaleSize, SwapPlanner, ToolsConfig, ToolsResult,
@@ -216,8 +216,8 @@ export async function sizeOptions(input: SizeOptionsInput): Promise<ToolsResult>
   const inputs = namedInputs(input.treasury, input.market, now, config.maxAgeMs);
   const advised = (reasons: string[], evaluations: ToolsResult["evaluations"] = [], refused: RefusedOption[] = []): ToolsResult =>
     ({ status: "advised", reasons, ...(refused.length > 0 ? { refused } : {}), inputs, evaluations, options: [], transactionIndex });
-  if (input.market.provider !== "coingecko") {
-    return advised(input.market.gaps.length > 0 ? input.market.gaps : ["No CoinGecko reading."]);
+  if (Object.keys(input.market.prices).length === 0) {
+    return advised(input.market.gaps.length > 0 ? input.market.gaps : ["No price reading."]);
   }
   const assessed = assessTreasury(input.policy, input.treasury, input.market, {
     now, maxAgeMs: config.maxAgeMs, ...(config.stableAssets ? { stableAssets: config.stableAssets } : {}), ...(input.extras ? { extras: input.extras } : {}),
@@ -252,7 +252,7 @@ export async function sizeOptions(input: SizeOptionsInput): Promise<ToolsResult>
     const id = optionId("swap", sale.rule === "runway" ? "runway" : "singleasset", sale.asset);
     const quotePrice = input.market.prices[config.quote.mint];
     if (!quotePrice) {
-      reasons.push(`${sale.rule}: missing CoinGecko price for ${assetLabel(config.quote)}.`);
+      reasons.push(`${sale.rule}: missing price for ${assetLabel(config.quote)}.`);
       return;
     }
     const minBuyUnits = units(sale.minBuyAmount, config.quote.decimals);
@@ -386,17 +386,17 @@ export async function sizeOptions(input: SizeOptionsInput): Promise<ToolsResult>
 export interface RunToolsInput extends Omit<SizeOptionsInput, "treasury" | "market"> {
   source: TreasurySource;
   multisig: Address;
-  /** The CoinGecko adapter (`createCoinGecko` from `@opensquadron/market`); absent when no key is configured. */
-  coingecko: MarketData | undefined;
+  /** Prices and pools, for example `createCompositeMarket` from `@opensquadron/market`. */
+  market: Pick<MarketData, "prices" | "pools"> | undefined;
 }
 
-/** Steps 1 to 4 in one call: read the treasury and CoinGecko, then evaluate and size. */
+/** Steps 1 to 4 in one call: read the treasury and the market, then evaluate and size. */
 export async function runTools(input: RunToolsInput): Promise<ToolsResult & { treasury: TreasuryRead; market: MarketRead }> {
   const clock = input.clock ?? (input.now === undefined ? Date.now : () => input.now!);
   const treasury = await readTreasury(input.source, input.multisig, clock);
   const quote = input.config?.quote ?? USDC;
   const held = treasury.balances.filter((b) => b.holder === "vault" && b.amount !== "0").map((b) => b.asset.mint);
-  const market = await readCoinGecko(input.coingecko, [...held, quote.mint], held.filter((m) => m !== quote.mint), clock);
+  const market = await readMarket(input.market, [...held, quote.mint], held.filter((m) => m !== quote.mint), clock);
   const result = await sizeOptions({ ...input, treasury, market, clock });
   return { ...result, treasury, market };
 }

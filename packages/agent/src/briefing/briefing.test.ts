@@ -1,7 +1,7 @@
 /**
  * Offline tests for the five-section briefing (AGT-06, PLAN section 3.7, screen S25):
  * - Acceptance: a fixture run renders a briefing with all five sections in contract order.
- * - Provenance & age on every figure, staleness indicators, and CoinGecko attribution rules.
+ * - Provenance & age on every figure, staleness indicators.
  * - Missing sources shown explicitly as missing and never filled in.
  * - Escaping for all outside text (token symbols, memos, gaps, model output).
  * - Optional `LlmProvider` summary behind the planner interface, off by default, deterministic fallback.
@@ -58,7 +58,6 @@ import {
 import { USDC_MINT, WRAPPED_SOL_MINT } from "../tools/index.ts";
 import type { SwapPlanRequest, TreasurySource } from "../tools/index.ts";
 import {
-  COINGECKO_ATTRIBUTION,
   buildBriefing,
   captureBaseline,
   escapeOutsideText,
@@ -121,7 +120,7 @@ function loadContractFixtures() {
 function cgReading(value: string, at: number, ageMs = 12_000, stale = false): Reading<string> {
   return {
     value,
-    source: "coingecko",
+    source: "cmc",
     observedAt: at - Math.min(ageMs, 2_000),
     sourceAt: at - ageMs,
     stale,
@@ -214,7 +213,6 @@ test("acceptance: fixture run computes and renders a briefing with five sections
     market: {
       prices: currentPrices,
       observedAt: at - 2_000,
-      attribution: COINGECKO_ATTRIBUTION,
     },
     policy: f.policy,
     proposals: f.proposals,
@@ -252,8 +250,7 @@ test("acceptance: fixture run computes and renders a briefing with five sections
   // Runway: 4200 / 1200 = 3.5 months (floored to 1 decimal).
   assert.equal(rendered.briefing.nav.runwayMonths, calculateRunwayMonths("4200", "1200", { places: 1, rounding: "floor" }));
   assert.equal(rendered.briefing.nav.runwayMonths, "3.5");
-  assert.deepEqual(rendered.briefing.nav.priceSources, ["coingecko", "chain"]);
-  assert.deepEqual(rendered.attribution, COINGECKO_ATTRIBUTION);
+  assert.deepEqual(rendered.briefing.nav.priceSources, ["cmc", "chain"]);
 
   // Every row in all 4 list blocks links to its origin.
   for (const row of [
@@ -301,7 +298,7 @@ test("acceptance: fixture run computes and renders a briefing with five sections
     assert.ok(fig.oldestAgeMs !== null && fig.oldestAgeMs >= 0, `figure ${fig.key} must carry age`);
   }
   const navFig = rendered.figures.find((x) => x.key === "nav.total")!;
-  assert.ok(navFig.sources.some((s) => s.source === "coingecko" && s.ageMs === 41_000 && s.label === "Coingecko 41 s"));
+  assert.ok(navFig.sources.some((s) => s.source === "cmc" && s.ageMs === 41_000 && s.label === "CMC 41 s"));
   assert.ok(navFig.sources.some((s) => s.source === "chain" && s.ageMs === 2_000 && s.label === "Chain 2 s"));
 
   // Deterministic template summary (writer: template, no model call).
@@ -313,8 +310,7 @@ test("acceptance: fixture run computes and renders a briefing with five sections
   for (const heading of ["\nNAV\n", "\nChanges\n", "\nBreaches\n", "\nPending\n", "\nAgent\n", "\nAgent's summary\n"]) {
     assert.ok(rendered.text.includes(heading), `missing heading ${heading}`);
   }
-  assert.ok(rendered.text.includes("Powered by Coingecko API (https://www.coingecko.com/en/api/)"));
-  assert.ok(rendered.text.includes("Coingecko 41 s"));
+  assert.ok(rendered.text.includes("CMC 41 s"));
   assert.ok(!FORBIDDEN_COPY.test(rendered.text), "forbidden copy found in rendered briefing");
   assert.ok(!SEPARATOR_DOTS.test(rendered.text), "separator dots found in rendered briefing");
   assert.ok(vault0.length > 0);
@@ -379,8 +375,6 @@ test("missing market, positions, policy, proposals, and runs each render explici
   assert.equal(rendered.sections[2].status, "missing");
   assert.equal(rendered.sections[3].status, "missing");
   assert.equal(rendered.sections[4].status, "missing");
-  assert.equal(rendered.attribution, undefined);
-  assert.ok(!rendered.text.includes("Powered by Coingecko API"));
   assert.ok(!rendered.text.includes("All rules hold"));
   assert.ok(!rendered.text.includes("Nothing waits"));
   assert.ok(!rendered.text.includes("No agent runs"));
@@ -439,9 +433,9 @@ test("previous briefing with missing navUsd reports changeUsd as null and record
   assert.ok(rendered.gaps.some((g) => g.section === "nav" && g.source === "previous"));
 });
 
-// ---- Staleness & non-CoinGecko attribution rules ----
+// ---- Staleness ----
 
-test("stale readings are marked old and non-CoinGecko readings never carry CoinGecko attribution", async () => {
+test("stale readings are marked old", async () => {
   const f = loadContractFixtures();
   const at = 1796385600000;
   const staleAgeMs = 6 * 60_000; // 6 min > 120 s
@@ -465,8 +459,6 @@ test("stale readings are marked old and non-CoinGecko readings never carry CoinG
     runs: [],
   });
 
-  assert.equal(rendered.attribution, undefined);
-  assert.ok(!rendered.text.includes("Powered by Coingecko API"));
   assert.equal(rendered.briefing, null);
   const navFig = rendered.figures.find((x) => x.key === "nav.total")!;
   assert.deepEqual(navFig.sources.map(s => s.source), ["cmc", "chain"]);
@@ -1094,9 +1086,7 @@ test("runBriefingDuty integrates AGT-02 AgentRunner, FileAuditStore, and FileBri
     positions: () => Promise.resolve([]),
   };
 
-  const coingecko: MarketData = {
-    id: "coingecko",
-    attribution: COINGECKO_ATTRIBUTION,
+  const market: Pick<MarketData, "prices" | "pools"> = {
     prices: (mints) => {
       const out: Record<string, Reading<string>> = {};
       for (const mint of mints) {
@@ -1105,7 +1095,6 @@ test("runBriefingDuty integrates AGT-02 AgentRunner, FileAuditStore, and FileBri
       }
       return Promise.resolve(out);
     },
-    history: () => Promise.resolve([]),
     pools: (mint) =>
       Promise.resolve(
         mint === WRAPPED_SOL_MINT
@@ -1116,12 +1105,11 @@ test("runBriefingDuty integrates AGT-02 AgentRunner, FileAuditStore, and FileBri
               quoteMint: USDC_MINT,
               reserveUsd: "40000000",
               volume24hUsd: "10000000",
-              source: "coingecko",
+              source: "cmc",
               observedAt: nowMs - 5_000,
             }]
           : [],
       ),
-    tokenInfo: () => Promise.resolve({ flags: [] }),
   };
 
   const swap = (req: SwapPlanRequest): Promise<InnerPlan> =>
@@ -1151,7 +1139,7 @@ test("runBriefingDuty integrates AGT-02 AgentRunner, FileAuditStore, and FileBri
   const first = await runBriefingDuty({
     multisig: multisigAddr,
     source,
-    market: coingecko,
+    market,
     policy: () => policy,
     proposals: () => Promise.resolve([]),
     auditStore,
@@ -1173,7 +1161,7 @@ test("runBriefingDuty integrates AGT-02 AgentRunner, FileAuditStore, and FileBri
     source,
     policy: () => policy,
     policySignatures: () => [{ signedBy: human2.address, sig: human2.signMessage(message) }],
-    coingecko,
+    market,
     swap,
     store: auditStore,
     signStep: signerFromAgentSigner(agent.signer()),
@@ -1192,7 +1180,7 @@ test("runBriefingDuty integrates AGT-02 AgentRunner, FileAuditStore, and FileBri
   const second = await runBriefingDuty({
     multisig: multisigAddr,
     source,
-    market: coingecko,
+    market,
     policy: () => policy,
     proposals: () => loadProposals(rpc, multisigAddr, { commitment: "finalized" }),
     auditStore,
@@ -1227,14 +1215,7 @@ test("runBriefingDuty never crashes on failing market, positions, or proposals a
     balances: () => Promise.resolve(fixtureBalances(f.snapshot)),
     positions: () => Promise.reject(new Error("venue RPC timeout")),
   };
-  const failingMarket: MarketData = {
-    id: "coingecko",
-    attribution: COINGECKO_ATTRIBUTION,
-    prices: () => Promise.reject(new Error("HTTP 429 rate limited")),
-    history: () => Promise.resolve([]),
-    pools: () => Promise.resolve([]),
-    tokenInfo: () => Promise.resolve({ flags: [] }),
-  };
+  const failingMarket = { prices: () => Promise.reject(new Error("HTTP 429 rate limited")) };
 
   const rendered = await runBriefingDuty({
     multisig: f.snapshot.multisig,
@@ -1331,15 +1312,11 @@ test("duty uses the completed read clock and refuses expired or interrupted base
         positions: f.positionsV13, observedAt: at, sourceAt: scenario === "expired" ? at - 60_000 : at,
       }),
     };
-    const market: MarketData = {
-      id: "keyless",
+    const market: Pick<MarketData, "prices"> = {
       prices: async () => {
         now = at + 1;
         return { [USDC_MINT]: { value: "1", source: "pyth", observedAt: scenario === "future" ? now + 1 : now, sourceAt: at, stale: false } };
       },
-      history: async () => [],
-      pools: async () => [],
-      tokenInfo: async () => ({ flags: [] }),
     };
     const result = await runBriefingDuty({
       multisig, now: () => now, source, market, briefingStore, isPaused: () => scenario === "paused",

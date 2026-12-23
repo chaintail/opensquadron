@@ -52,7 +52,6 @@ export type Checks = [
   Assert<Same<S<"CompileRequestSchema">, C.CompileRequest>>,
   Assert<Same<S<"DetailPanelIdSchema">, C.DetailPanelId>>,
   Assert<Same<S<"DetailPanelInputSchema">, C.DetailPanelInput>>,
-  Assert<Same<S<"PricePointSchema">, C.PricePoint>>,
   Assert<Same<S<"GlobalMetricsSchema">, C.GlobalMetrics>>,
   Assert<Same<S<"TokenInfoSchema">, C.TokenInfo>>,
   Assert<Same<S<"PoolLiquiditySchema">, C.PoolLiquidity>>,

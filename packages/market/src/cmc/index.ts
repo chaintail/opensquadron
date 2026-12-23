@@ -359,7 +359,6 @@ export function createCoinMarketCap(options: CoinMarketCapOptions): MarketData {
       }
       return result;
     },
-    async history() { throw new Error("CMC history is not enabled by this adapter"); },
     async pools(address): Promise<PoolLiquidity[]> {
       mint(address);
       const readings: Reading<PoolLiquidity[]>[] = [];

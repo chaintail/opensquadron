@@ -16,11 +16,11 @@ const JSOL = "StakedSol1111111111111111111111111111111111";
 const half = { places: 8, rounding: "halfEven" } as const;
 
 function pool(reserveUsd: string, base = TAIL, quote = USDC): PoolLiquidity {
-  return { pool: "Pool1", dex: "raydium", baseMint: base, quoteMint: quote, reserveUsd, volume24hUsd: "1000", source: "coingecko", observedAt: 1796385600000 };
+  return { pool: "Pool1", dex: "raydium", baseMint: base, quoteMint: quote, reserveUsd, volume24hUsd: "1000", source: "dexscreener", observedAt: 1796385600000 };
 }
 function balance(mint: string, amount: string, price: string, decimals = 0, holder: ValuedBalance["holder"] = "vault"): ValuedBalance {
   return valueBalance({ holder, vaultIndex: 0, owner: "vault", asset: { mint, decimals }, amount,
-    price: { value: price, source: "coingecko", observedAt: 1796385600000, stale: false } });
+    price: { value: price, source: "cmc", observedAt: 1796385600000, stale: false } });
 }
 
 test("liquidity-adjusted value table (token side is half the pool reserve)", () => {

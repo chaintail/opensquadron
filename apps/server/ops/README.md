@@ -55,7 +55,7 @@ redirect can still prevent external connectors from discovering the service.
 
 Set any provider keys needed
 for your deployment (`HELIUS_RPC_URL`, `ORBITFLARE_RPC_URL`, `READ_RPC_SECONDARY`,
-`CMC_API_KEY`, `COINGECKO_API_KEY`, `COINGECKO_PLAN`, `TELEGRAM_BOT_TOKEN`,
+`CMC_API_KEY`, `TELEGRAM_BOT_TOKEN`,
 `FCM_SERVICE_ACCOUNT_JSON` or `FCM_SERVICE_ACCOUNT_FILE`,
 `MCP_COOKIE_KEYS`, `AGENT_KEY_SECRET`, `AGENT_SQUADRONS`). `AGENT_SQUADRONS` is a
 comma-separated list of unique base58 multisig addresses served by the hosted agent

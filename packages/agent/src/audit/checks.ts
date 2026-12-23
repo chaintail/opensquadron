@@ -210,10 +210,7 @@ export async function runAuditIntelligence(input: AuditIntelligenceInput): Promi
             [{ kind: "transfer", asset: { mint, decimals: 0 }, from: snapshot.multisig, to: snapshot.multisig, amount: "0" }],
             {
               rpc: input.rpc,
-              ...(input.coingecko ? { coingecko: input.coingecko } : {}),
-              ...(input.coingeckoGate !== undefined ? { coingeckoGate: input.coingeckoGate } : {}),
               ...(input.cmc ? { cmc: input.cmc } : {}),
-              ...(input.includePoolDetail !== undefined ? { includePoolDetail: input.includePoolDetail } : {}),
               ...input.tokenCheckOptions,
               maxAgeMs,
               now: clock,
@@ -226,10 +223,7 @@ export async function runAuditIntelligence(input: AuditIntelligenceInput): Promi
     } else if (input.rpc) {
       findings.push(...await inspectProposalTokens(proposal.actions, {
         rpc: input.rpc,
-        ...(input.coingecko ? { coingecko: input.coingecko } : {}),
-        ...(input.coingeckoGate !== undefined ? { coingeckoGate: input.coingeckoGate } : {}),
         ...(input.cmc ? { cmc: input.cmc } : {}),
-        ...(input.includePoolDetail !== undefined ? { includePoolDetail: input.includePoolDetail } : {}),
         ...input.tokenCheckOptions,
         maxAgeMs,
         now: clock,

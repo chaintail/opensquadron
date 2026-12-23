@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import type { AccountInfo, Address, DecodedAction, Finding, Rpc, VerifiedRead } from "@opensquadron/contracts";
 import { FindingSchema, TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, verifiedDataHash } from "@opensquadron/contracts";
-import { createCoinGecko } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
 import {
   TOKEN_2022_EXTENSION,
@@ -22,7 +21,6 @@ import {
   parseCmcHoldersList,
   parseCmcSecurityDetail,
   parseCmcTokenGate,
-  parseCoinGeckoTokenGate,
   readOnchainMint,
 } from "@opensquadron/intel";
 import type { OnchainMintRead, ProviderOutcome } from "@opensquadron/intel";
@@ -35,7 +33,6 @@ const NOW = Date.parse("2026-12-04T23:04:30.000Z");
 const MAX_AGE_MS = 120_000;
 const USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const BONK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
-const POOL = "EmcrVz9WW3pWc6Zty1QMQ76RCjHnSdNpj54Muv6NMvNp";
 const RPC_A = "https://rpc-primary.example.org";
 const RPC_B = "https://rpc-secondary.example.net";
 const SLOT = 477_540_000;
@@ -190,23 +187,17 @@ test("acceptance: a token with an active freeze authority gives review", async (
     decimals: 6,
   }));
   const rpc = makeTwoEndpointRpc(() => usdcMint);
-  const cgWire = makeFixtureFetch({
-    [`GET /api/v3/onchain/networks/solana/tokens/${USDC}/info`]: { body: fixture("cg-token-info-usdc") },
-  });
   const cmcWire = makeFixtureFetch({
     "GET /v1/dex/security/detail": { body: fixture("cmc-security-usdc") },
     "POST /v1/dex/holders/list": { body: fixture("cmc-holders-list-usdc") },
     "GET /v1/dex/holders/count": { body: fixture("cmc-holders-count-usdc") },
   });
 
-  const coingecko = createCoinGecko({ plan: "pro", apiKey: "test-cg", fetch: cgWire.fetch, now: () => NOW });
   const cmc = createCmcTokenClient({ gate: fixtureJson("m1-gate"), apiKey: "test-cmc", fetch: cmcWire.fetch, now: () => NOW });
 
   const result = await inspectToken({
     mint: USDC,
     rpc,
-    coingecko,
-    coingeckoGate: fixtureJson("m2-gate"),
     cmc,
     now: () => NOW,
     maxAgeMs: MAX_AGE_MS,
@@ -219,14 +210,13 @@ test("acceptance: a token with an active freeze authority gives review", async (
   assert.equal(sec!.inputs.freezeAuthority, AUTHORITY_ADDR);
   assert.equal(sec!.inputs.tokenProgramKind, "spl-token");
   assert.ok(JSON.parse(sec!.inputs.reasons!).includes("freezeAuthorityActive"));
-  // Chain verified from both endpoints, plus CoinGecko and CMC sources recorded.
-  assert.deepEqual(sec!.sources.map((s) => s.source), ["chain", "chain", "coingecko", "cmc"]);
+  // Chain verified from both endpoints, plus the CMC source recorded.
+  assert.deepEqual(sec!.sources.map((s) => s.source), ["chain", "chain", "cmc"]);
 
   // USDC holder concentration is ~36.98% top-10 and ~20.07% top-1, below default 50%/25% limits.
   assert.equal(holders!.check, "token.holders");
   assert.equal(holders!.verdict, "pass");
   assert.equal(holders!.inputs.cmcTop10Pct, "36.97939752");
-  assert.equal(holders!.inputs.coingeckoTop10Pct, "36.9616");
   assert.equal(holders!.inputs.top10HolderPct, "36.97939752");
 });
 
@@ -237,11 +227,10 @@ test("a freeze-authority-only token (no mint authority, clean providers) still g
     decimals: 5,
   }));
   const rpc = makeTwoEndpointRpc(() => freezeOnly);
-  const cgWire = makeFixtureFetch({
-    [`GET /api/v3/onchain/networks/solana/tokens/${BONK}/info`]: { body: fixture("cg-token-info-bonk") },
-  });
+  const notFreezable = JSON.parse(fixture("cmc-security-bonk")) as { data: { solanaDisplay?: Record<string, unknown> }[] };
+  notFreezable.data[0]!.solanaDisplay = { ...notFreezable.data[0]!.solanaDisplay, freezableStatus: "no" };
   const cmcWire = makeFixtureFetch({
-    "GET /v1/dex/security/detail": { body: fixture("cmc-security-bonk") },
+    "GET /v1/dex/security/detail": { body: JSON.stringify(notFreezable) },
     "POST /v1/dex/holders/list": { body: fixture("cmc-holders-list-bonk") },
     "GET /v1/dex/holders/count": { body: fixture("cmc-holders-count-bonk") },
   });
@@ -249,8 +238,6 @@ test("a freeze-authority-only token (no mint authority, clean providers) still g
   const result = await inspectToken({
     mint: BONK,
     rpc,
-    coingecko: createCoinGecko({ plan: "pro", apiKey: "test-cg", fetch: cgWire.fetch, now: () => NOW }),
-    coingeckoGate: fixtureJson("m2-gate"),
     cmc: createCmcTokenClient({ gate: fixtureJson("m1-gate"), apiKey: "test-cmc", fetch: cmcWire.fetch, now: () => NOW }),
     now: () => NOW,
     maxAgeMs: MAX_AGE_MS,
@@ -263,18 +250,13 @@ test("a freeze-authority-only token (no mint authority, clean providers) still g
   assert.equal(sec.inputs.freezeAuthority, AUTHORITY_ADDR);
   const reasons = JSON.parse(sec.inputs.reasons!) as string[];
   assert.ok(reasons.includes("freezeAuthorityActive"));
-  // Also flags disagreement because CoinGecko reported freeze_authority: "no".
-  assert.ok(reasons.includes("authorityDisagreement:coingeckoFreeze"));
+  // Also flags disagreement because CMC reported the token not freezable.
+  assert.ok(reasons.includes("authorityDisagreement:cmcFreeze"));
 });
 
 test("clean SPL token with revoked authorities, healthy providers and low concentration passes both checks", async () => {
   const bonkMint = accountInfo(BONK, buildMintBytes({ mintAuthority: null, freezeAuthority: null, decimals: 5 }));
   const rpc = makeTwoEndpointRpc(() => bonkMint);
-  const cgWire = makeFixtureFetch({
-    [`GET /api/v3/onchain/networks/solana/tokens/${BONK}/info`]: { body: fixture("cg-token-info-bonk") },
-    [`GET /api/v3/onchain/networks/solana/tokens/${BONK}/pools`]: { body: fixture("cg-pools") },
-    [`GET /api/v3/onchain/networks/solana/pools/${POOL}`]: { body: fixture("cg-pool-detail") },
-  });
   const cmcWire = makeFixtureFetch({
     "GET /v1/dex/security/detail": { body: fixture("cmc-security-bonk") },
     "POST /v1/dex/holders/list": { body: fixture("cmc-holders-list-bonk") },
@@ -284,11 +266,7 @@ test("clean SPL token with revoked authorities, healthy providers and low concen
   const result = await inspectToken({
     mint: BONK,
     rpc,
-    coingecko: createCoinGecko({ plan: "pro", apiKey: "test-cg", fetch: cgWire.fetch, now: () => NOW }),
-    coingeckoGate: fixtureJson("m2-gate"),
     cmc: createCmcTokenClient({ gate: fixtureJson("m1-gate"), apiKey: "test-cmc", fetch: cmcWire.fetch, now: () => NOW }),
-    includePoolDetail: true,
-    minLockedLiquidityPct: "50",
     now: () => NOW,
     maxAgeMs: MAX_AGE_MS,
   });
@@ -296,7 +274,6 @@ test("clean SPL token with revoked authorities, healthy providers and low concen
   const [sec, holders] = result.findings.map(valid);
   assert.equal(sec!.verdict, "pass");
   assert.equal(sec!.code, undefined);
-  assert.equal(sec!.inputs.poolLockedLiquidityPct, "82.5");
   assert.equal(holders!.verdict, "pass");
   assert.equal(holders!.code, undefined);
   assert.equal(holders!.inputs.top10HolderPct, "40.7219");
@@ -323,19 +300,10 @@ test("Token-2022 mint with transfer hook gives review even when mint and freeze 
   assert.equal(decoded.extensions.transferHook?.authority, AUTHORITY_ADDR);
 
   const chain = await readOnchainMint(makeTwoEndpointRpc(() => hookMint), BONK, { now: () => NOW });
-  const cg = createCoinGecko({
-    plan: "pro",
-    apiKey: "test-cg",
-    fetch: makeFixtureFetch({
-      [`GET /api/v3/onchain/networks/solana/tokens/${BONK}/info`]: { body: fixture("cg-token-info-bonk") },
-    }).fetch,
-    now: () => NOW,
-  });
   const cmcSec = parseCmcSecurityDetail(fixture("cmc-security-bonk"), BONK, NOW, "https://pro-api.coinmarketcap.com/v1/dex/security/detail", MAX_AGE_MS);
   const sec = valid(checkTokenSecurity({
     mint: BONK,
     chain,
-    coingeckoInfo: { status: "ok", reading: await cg.onchainTokenInfo(BONK) },
     cmcSecurity: cmcSec,
   }, { now: NOW, maxAgeMs: MAX_AGE_MS }));
 
@@ -469,19 +437,11 @@ test("a provider that is down, rate-limited, stale or has no data gives review w
   const bonkMint = accountInfo(BONK, buildMintBytes({ mintAuthority: null, freezeAuthority: null, decimals: 5 }));
   const rpc = makeTwoEndpointRpc(() => bonkMint);
   const m1Gate = fixtureJson("m1-gate");
-  const m2Gate = fixtureJson("m2-gate");
 
-  // Case A: CMC HTTP 500 (provider down), CoinGecko healthy.
+  // Case A: CMC HTTP 500 (provider down).
   const cmcDown = await inspectToken({
     mint: BONK,
     rpc,
-    coingecko: createCoinGecko({
-      plan: "pro",
-      apiKey: "test-cg",
-      fetch: makeFixtureFetch({ [`GET /api/v3/onchain/networks/solana/tokens/${BONK}/info`]: { body: fixture("cg-token-info-bonk") } }).fetch,
-      now: () => NOW,
-    }),
-    coingeckoGate: m2Gate,
     cmc: createCmcTokenClient({
       gate: m1Gate,
       apiKey: "test-cmc",
@@ -505,13 +465,6 @@ test("a provider that is down, rate-limited, stale or has no data gives review w
   const cmcEmpty = await inspectToken({
     mint: BONK,
     rpc,
-    coingecko: createCoinGecko({
-      plan: "pro",
-      apiKey: "test-cg",
-      fetch: makeFixtureFetch({ [`GET /api/v3/onchain/networks/solana/tokens/${BONK}/info`]: { body: fixture("cg-token-info-bonk") } }).fetch,
-      now: () => NOW,
-    }),
-    coingeckoGate: m2Gate,
     cmc: createCmcTokenClient({
       gate: m1Gate,
       apiKey: "test-cmc",
@@ -530,36 +483,7 @@ test("a provider that is down, rate-limited, stale or has no data gives review w
   assert.equal(valid(cmcEmpty.findings[1]!).verdict, "review");
   assert.equal(cmcEmpty.findings[1]!.inputs.reason, "cmcHolders:holdersListEmpty");
 
-  // Case C: CoinGecko 404 (token not indexed).
-  const cgMissing = await inspectToken({
-    mint: BONK,
-    rpc,
-    coingecko: createCoinGecko({
-      plan: "pro",
-      apiKey: "test-cg",
-      fetch: makeFixtureFetch({}).fetch,
-      now: () => NOW,
-    }),
-    coingeckoGate: m2Gate,
-    cmc: createCmcTokenClient({
-      gate: m1Gate,
-      apiKey: "test-cmc",
-      fetch: makeFixtureFetch({
-        "GET /v1/dex/security/detail": { body: fixture("cmc-security-bonk") },
-        "POST /v1/dex/holders/list": { body: fixture("cmc-holders-list-bonk") },
-        "GET /v1/dex/holders/count": { body: fixture("cmc-holders-count-bonk") },
-      }).fetch,
-      now: () => NOW,
-    }),
-    now: () => NOW,
-    maxAgeMs: MAX_AGE_MS,
-  });
-  assert.equal(valid(cgMissing.findings[0]!).verdict, "review");
-  assert.equal(cgMissing.findings[0]!.inputs.reason, "coingecko:tokenNotIndexed");
-  assert.equal(valid(cgMissing.findings[1]!).verdict, "review");
-  assert.equal(cgMissing.findings[1]!.inputs.reason, "coingecko:tokenNotIndexed");
-
-  // Case D: Zero proved providers -> review, never pass.
+  // Case C: Zero proved providers -> review, never pass.
   const noProviders = await inspectToken({
     mint: BONK,
     rpc,
@@ -569,12 +493,12 @@ test("a provider that is down, rate-limited, stale or has no data gives review w
   assert.equal(valid(noProviders.findings[0]!).verdict, "review");
   assert.equal(noProviders.findings[0]!.inputs.reason, "noProvedProvider");
   assert.equal(valid(noProviders.findings[1]!).verdict, "review");
-  assert.equal(noProviders.findings[1]!.inputs.reason, "missingTop10HolderPct");
+  assert.equal(noProviders.findings[1]!.inputs.reason, "missingHolderShares");
 });
 
-// ---- 5. Tier-gate enforcement (G-M1 and G-M2) ----
+// ---- 5. Tier-gate enforcement (G-M1) ----
 
-test("gate enforcement: reduced G-M1 gate and unproved G-M2 plan issue zero outbound requests", async () => {
+test("gate enforcement: a reduced G-M1 gate issues zero outbound requests", async () => {
   const m1Full = parseCmcTokenGate(fixtureJson("m1-gate"));
   assert.equal(m1Full.securityDetail, true);
   assert.equal(m1Full.holdersList, true);
@@ -585,37 +509,20 @@ test("gate enforcement: reduced G-M1 gate and unproved G-M2 plan issue zero outb
   assert.equal(m1Reduced.holdersList, false);
   assert.equal(m1Reduced.holdersCount, false);
 
-  const m2Pro = parseCoinGeckoTokenGate(fixtureJson("m2-gate"), "pro");
-  assert.equal(m2Pro.onchainTokenInfo, true);
-  assert.equal(m2Pro.pools, true);
-  assert.equal(m2Pro.poolDetail, true);
-
-  const m2Free = parseCoinGeckoTokenGate(fixtureJson("m2-gate"), "demo");
-  assert.equal(m2Free.keyAccepted, false);
-  assert.equal(m2Free.onchainTokenInfo, false);
-
   const cmcWire = makeFixtureFetch({});
-  const cgWire = makeFixtureFetch({});
   const cmc = createCmcTokenClient({ gate: fixtureJson("m1-reduced-gate"), apiKey: "test-cmc", fetch: cmcWire.fetch, now: () => NOW });
-  const cg = createCoinGecko({ plan: "demo", apiKey: "test-cg", fetch: cgWire.fetch, now: () => NOW });
 
   const bonkMint = accountInfo(BONK, buildMintBytes({ mintAuthority: null, freezeAuthority: null }));
   const result = await inspectToken({
     mint: BONK,
     rpc: makeTwoEndpointRpc(() => bonkMint),
-    coingecko: cg,
-    coingeckoGate: fixtureJson("m2-gate"),
     cmc,
-    includePoolDetail: true,
     now: () => NOW,
     maxAgeMs: MAX_AGE_MS,
   });
 
   assert.equal(cmcWire.calls.length, 0);
-  assert.equal(cgWire.calls.length, 0);
   assert.equal(result.cmcSecurity.status, "disabled");
-  assert.equal(result.coingeckoInfo.status, "disabled");
-  assert.equal(result.coingeckoPoolDetail?.status, "disabled");
   assert.equal(valid(result.findings[0]!).verdict, "review");
 });
 
@@ -712,14 +619,16 @@ test("extractTokenMints and inspectProposalTokens deduplicate SPL mints and skip
   const bonkMint = accountInfo(BONK, buildMintBytes({ decimals: 5 }));
   const usdcMint = accountInfo(USDC, buildMintBytes({ mintAuthority: AUTHORITY_BYTES, freezeAuthority: AUTHORITY_BYTES, decimals: 6 }));
   const rpc = makeTwoEndpointRpc((_, addr) => (addr === BONK ? bonkMint : addr === USDC ? usdcMint : null));
-  const cgWire = makeFixtureFetch({
-    [`GET /api/v3/onchain/networks/solana/tokens/${BONK}/info`]: { body: fixture("cg-token-info-bonk") },
-    [`GET /api/v3/onchain/networks/solana/tokens/${USDC}/info`]: { body: fixture("cg-token-info-usdc") },
-  });
+  // CoinMarketCap names the token in the query of a GET and the body of a POST.
+  const cmcFetch: typeof globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    const token = (url + String(init?.body ?? "")).includes(BONK) ? "bonk" : "usdc";
+    const kind = url.includes("security") ? "security" : url.includes("count") ? "holders-count" : "holders-list";
+    return new Response(fixture(`cmc-${kind}-${token}`));
+  };
   const findings = await inspectProposalTokens(actions, {
     rpc,
-    coingecko: createCoinGecko({ plan: "pro", apiKey: "test-cg", fetch: cgWire.fetch, now: () => NOW }),
-    coingeckoGate: fixtureJson("m2-gate"),
+    cmc: createCmcTokenClient({ gate: fixtureJson("m1-gate"), apiKey: "test-cmc", fetch: cmcFetch, now: () => NOW }),
     now: () => NOW,
     maxAgeMs: MAX_AGE_MS,
   });
@@ -732,7 +641,7 @@ test("extractTokenMints and inspectProposalTokens deduplicate SPL mints and skip
   ]);
 });
 
-test("stale readings, future timestamps and stale holder snapshots give review, never pass", async () => {
+test("stale readings and missing holder figures give review, never pass", async () => {
   const bonkMint = accountInfo(BONK, buildMintBytes({ mintAuthority: null, freezeAuthority: null, decimals: 5 }));
   const chain = await readOnchainMint(makeTwoEndpointRpc(() => bonkMint), BONK, { now: () => NOW });
   const staleCmcSec = parseCmcSecurityDetail(fixture("cmc-security-bonk"), BONK, NOW + 300_000, "https://pro-api.coinmarketcap.com/v1/dex/security/detail", MAX_AGE_MS);
@@ -740,29 +649,32 @@ test("stale readings, future timestamps and stale holder snapshots give review, 
   assert.equal(sec.verdict, "review");
   assert.equal(sec.code, "DATA_STALE");
 
-  const cgWire = makeFixtureFetch({
-    [`GET /api/v3/onchain/networks/solana/tokens/${BONK}/info`]: { body: fixture("cg-token-info-bonk") },
-  });
-  const cg = createCoinGecko({ plan: "pro", apiKey: "test-cg", fetch: cgWire.fetch, now: () => NOW });
-  const cgReading = await cg.onchainTokenInfo(BONK);
-  // holders.lastUpdated is 22:53:12Z, which is > 10 minutes before NOW (23:04:30Z).
-  const staleHolders = valid(checkTokenHolders(
-    { mint: BONK, coingeckoInfo: { status: "ok", reading: cgReading } },
-    { now: NOW, maxAgeMs: MAX_AGE_MS, holdersMaxAgeMs: 60_000 },
-  ));
-  assert.equal(staleHolders.verdict, "review");
-  assert.equal(staleHolders.code, "DATA_STALE");
-  assert.equal(staleHolders.inputs.reason, "coingecko:holdersStale");
+  // A provider that names no level has not cleared the token.
+  const unrated = JSON.parse(fixture("cmc-security-bonk")) as { data: { securityLevel?: string }[] };
+  delete unrated.data[0]!.securityLevel;
+  const noLevel = parseCmcSecurityDetail(JSON.stringify(unrated), BONK, NOW, "https://pro-api.coinmarketcap.com/v1/dex/security/detail", MAX_AGE_MS);
+  const unratedFinding = valid(checkTokenSecurity({ mint: BONK, chain, cmcSecurity: noLevel }, { now: NOW, maxAgeMs: MAX_AGE_MS }));
+  assert.equal(unratedFinding.verdict, "review");
+  assert.equal(unratedFinding.code, "DATA_STALE");
+  assert.equal(unratedFinding.inputs.reason, "cmc:missingSecurityLevel");
 
-  // Missing holders field on CoinGecko info gives review, never pass.
-  const withoutHolders = { ...cgReading, value: { ...cgReading.value, holders: undefined } };
-  const missingHolders = valid(checkTokenHolders(
-    { mint: BONK, coingeckoInfo: { status: "ok", reading: withoutHolders } },
-    { now: NOW, maxAgeMs: MAX_AGE_MS },
-  ));
-  assert.equal(missingHolders.verdict, "review");
-  assert.equal(missingHolders.code, "DATA_STALE");
-  assert.equal(missingHolders.inputs.reason, "coingecko:missingHolderDistribution");
+  const listUrl = "https://pro-api.coinmarketcap.com/v1/dex/holders/list", countUrl = "https://pro-api.coinmarketcap.com/v1/dex/holders/count";
+  const holdersAt = (at: number) => ({
+    cmcHolders: parseCmcHoldersList(fixture("cmc-holders-list-bonk"), BONK, at, listUrl, MAX_AGE_MS),
+    cmcHoldersCount: parseCmcHoldersCount(fixture("cmc-holders-count-bonk"), BONK, at, countUrl, MAX_AGE_MS),
+  });
+  const { cmcHolders, cmcHoldersCount } = holdersAt(NOW);
+  const late = holdersAt(NOW + 300_000);
+  for (const [input, now, reason] of [
+    [late, NOW + 300_000, "cmcHolders:stale"],
+    [{ cmcHolders }, NOW, "missingHolderCount"],
+    [{ cmcHoldersCount }, NOW, "missingHolderShares"],
+  ] as const) {
+    const finding = valid(checkTokenHolders({ mint: BONK, ...input }, { now, maxAgeMs: MAX_AGE_MS }));
+    assert.equal(finding.verdict, "review", reason);
+    assert.equal(finding.code, "DATA_STALE", reason);
+    assert.equal(finding.inputs.reason, reason);
+  }
 });
 
 test("missing, uninitialized, wrong-program or truncated mint accounts give review, never pass", async () => {
@@ -788,39 +700,7 @@ test("missing, uninitialized, wrong-program or truncated mint accounts give revi
   assert.throws(() => decodeMintAccount(accountInfo(BONK, truncatedTlv, TOKEN_2022_PROGRAM_ID)), /Truncated/);
 });
 
-test("CoinGecko honeypot stops; low locked liquidity reviews; CMC holders over 100% does not throw", async () => {
-  const bonkMint = accountInfo(BONK, buildMintBytes({ mintAuthority: null, freezeAuthority: null, decimals: 5 }));
-  const chain = await readOnchainMint(makeTwoEndpointRpc(() => bonkMint), BONK, { now: () => NOW });
-  const cgWire = makeFixtureFetch({
-    [`GET /api/v3/onchain/networks/solana/tokens/${BONK}/info`]: {
-      body: fixture("cg-token-info-bonk").replace('"is_honeypot": "unknown"', '"is_honeypot": "yes"'),
-    },
-    [`GET /api/v3/onchain/networks/solana/pools/${POOL}`]: { body: fixture("cg-pool-detail") },
-  });
-  const cg = createCoinGecko({ plan: "pro", apiKey: "test-cg", fetch: cgWire.fetch, now: () => NOW });
-  const honeypotInfo = await cg.onchainTokenInfo(BONK);
-  const poolDetail = await cg.poolDetail(POOL);
-
-  const stopFinding = valid(checkTokenSecurity(
-    { mint: BONK, chain, coingeckoInfo: { status: "ok", reading: honeypotInfo } },
-    { now: NOW, maxAgeMs: MAX_AGE_MS },
-  ));
-  assert.equal(stopFinding.verdict, "stop");
-  assert.equal(stopFinding.code, "TOKEN_SECURITY");
-  assert.equal(stopFinding.inputs.reason, "honeypot");
-
-  const lowLockFinding = valid(checkTokenSecurity(
-    {
-      mint: BONK,
-      chain,
-      coingeckoInfo: { status: "ok", reading: { ...honeypotInfo, value: { ...honeypotInfo.value, isHoneypot: "no" } } },
-      coingeckoPoolDetail: { status: "ok", reading: poolDetail },
-    },
-    { now: NOW, maxAgeMs: MAX_AGE_MS, minLockedLiquidityPct: "90" },
-  ));
-  assert.equal(lowLockFinding.verdict, "review");
-  assert.equal(lowLockFinding.inputs.reason, "lowLockedLiquidity");
-
+test("CMC holders over 100% gives review and does not throw", () => {
   // Upstream rounded holder shares summing above 100% must produce review, not throw.
   const overHundred = JSON.stringify({
     data: {

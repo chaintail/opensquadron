@@ -1272,7 +1272,6 @@ public struct BuildEnv: Codable, Equatable, Hashable, Sendable {
 }
 
 public enum CallLogEntryProvider: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
-    case coingecko = "coingecko"
     case cmc = "cmc"
 }
 
@@ -3813,12 +3812,6 @@ public struct HedgeRequest: Codable, Equatable, Hashable, Sendable {
     }
 }
 
-public enum HistoryRange: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
-    case v1D = "1D"
-    case v30D = "30D"
-    case v1Y = "1Y"
-}
-
 public struct InnerPlanPriceBand: Codable, Equatable, Hashable, Sendable {
     public let limitPrice: Exact
     public let referencePrice: Exact
@@ -5413,36 +5406,6 @@ public enum PreparedTxPurpose: String, Codable, Equatable, Hashable, CaseIterabl
     case accountsClose = "accounts.close"
 }
 
-public struct PricePoint: Codable, Equatable, Hashable, Sendable {
-    public let t: UnixMs
-    public let price: Exact
-
-    public init(
-        t: UnixMs,
-        price: Exact
-    ) {
-        self.t = t
-        self.price = price
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case t = "t"
-        case price = "price"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.t = try container.decode(UnixMs.self, forKey: .t)
-        self.price = try container.decode(Exact.self, forKey: .price)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(self.t, forKey: .t)
-        try container.encode(self.price, forKey: .price)
-    }
-}
-
 public enum ProposalStatus: String, Codable, Equatable, Hashable, CaseIterable, Sendable {
     case draft = "draft"
     case active = "active"
@@ -7031,6 +6994,7 @@ public enum Source: String, Codable, Equatable, Hashable, CaseIterable, Sendable
     case cmc = "cmc"
     case pyth = "pyth"
     case jupiter = "jupiter"
+    case dexscreener = "dexscreener"
     case percolator = "percolator"
     case phoenix = "phoenix"
 }

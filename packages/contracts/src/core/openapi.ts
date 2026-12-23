@@ -4,7 +4,6 @@
  */
 import { coreJsonSchemas } from "./jsonschema.ts";
 import type { CoreSchemaName } from "./registry.ts";
-import { HISTORY_RANGES } from "./market.ts";
 import { ADDRESS_PATTERN, U64_PATTERN, EXACT_PATTERN } from "./base.ts";
 
 export const CORE_API_VERSION = "1.0.0";
@@ -101,19 +100,6 @@ export function coreOpenApi(): Obj {
           cut: 1,
           parameters: [queryParam("mint", "Token mint", { type: "string", pattern: ADDRESS_PATTERN })],
           responses: { "200": body(arrayOf("PoolLiquidity"), "Pools") },
-        }),
-      },
-      "/v1/market/history": {
-        get: op({
-          id: "getHistory",
-          summary: "Price series for a mint",
-          tag: "market",
-          cut: 1,
-          parameters: [
-            queryParam("mint", "Token mint, or SOL", { anyOf: [{ type: "string", pattern: ADDRESS_PATTERN }, { const: "SOL" }] }),
-            queryParam("range", "Series range", { type: "string", enum: [...HISTORY_RANGES] }),
-          ],
-          responses: { "200": body(arrayOf("PricePoint"), "Series, oldest first") },
         }),
       },
       "/v1/market/global": {

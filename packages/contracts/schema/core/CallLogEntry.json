@@ -7,7 +7,6 @@
     "provider": {
       "type": "string",
       "enum": [
-        "coingecko",
         "cmc"
       ]
     },

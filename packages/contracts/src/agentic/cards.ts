@@ -45,11 +45,6 @@ import { canonicalJson } from "./canonical.ts";
 // ---- types ----
 
 export type CardId = "treasury" | "proposal" | "risk" | "draft";
-/** Market-data attribution shown on a card, for example CoinGecko's. */
-export interface Attribution {
-  text: string;
-  url: string;
-}
 export interface AllocationLine {
   asset: string;
   valueUsd: Exact;
@@ -68,7 +63,6 @@ export interface TreasuryCard {
   /** Evaluations in state `breach` only. */
   breaches: PolicyEvaluation[];
   pendingCount: number;
-  attribution?: Attribution;
   link: string;
   observedAt: UnixMs;
 }
@@ -121,7 +115,6 @@ export interface RiskCard {
   evaluations: PolicyEvaluation[];
   exposure: ExposureLine[];
   hedge?: HedgeSimulation;
-  attribution?: Attribution;
   link: string;
   observedAt: UnixMs;
 }
@@ -200,7 +193,6 @@ const Count = z.int().nonnegative();
 const Pct = z.int().min(0).max(100);
 
 export const CardIdSchema = z.enum(CARD_IDS);
-export const AttributionSchema = z.object({ text: z.string().min(1), url: z.url() });
 export const AllocationLineSchema = z.object({ asset: z.string().min(1), valueUsd: ExactSchema, sharePct: ExactSchema });
 export const TreasuryCardSchema = z.object({
   kind: z.literal("treasury"),
@@ -213,7 +205,6 @@ export const TreasuryCardSchema = z.object({
   allocation: z.array(AllocationLineSchema),
   breaches: z.array(PolicyEvaluationSchema),
   pendingCount: Count,
-  attribution: AttributionSchema.optional(),
   link: z.url(),
   observedAt: UnixMsSchema,
 });
@@ -259,7 +250,6 @@ export const RiskCardSchema = z.object({
   evaluations: z.array(PolicyEvaluationSchema),
   exposure: z.array(ExposureLineSchema),
   hedge: HedgeSimulationSchema.optional(),
-  attribution: AttributionSchema.optional(),
   link: z.url(),
   observedAt: UnixMsSchema,
 });

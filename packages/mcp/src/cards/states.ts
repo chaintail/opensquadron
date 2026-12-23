@@ -23,16 +23,13 @@ const LINK = `https://opensquadron.pages.dev/s/${MULTISIG}`;
 const SOL = { mint: "SOL" as const, symbol: "SOL", decimals: 9 };
 const USDC = { mint: USDC_MINT, symbol: "USDC", decimals: 6 };
 
-/** The attribution the listing prescribes (section 3 of `docs/listings/coingecko-attribution.md`). */
-const ATTRIBUTION = { text: "Powered by Coingecko API", url: "https://www.coingecko.com/en/api/" };
-
 const reading = (value: string, source: Reading<string>["source"], ageMs: number): Reading<string> => ({
   value,
   source,
   observedAt: STATE_NOW - ageMs,
   sourceAt: STATE_NOW - ageMs - 2000,
   stale: false,
-  endpoint: source === "coingecko" ? "/onchain/simple/networks/solana/token_price" : "/v1/price",
+  endpoint: "/v1/price",
 });
 
 function finding(check: string, verdict: Finding["verdict"], title: string, inputs: Record<string, string>, sources: Reading<string>[] = []): Finding {
@@ -58,7 +55,6 @@ const treasury: TreasuryCard = {
     { rule: "runway", state: "breach", current: "5.2", limit: "6", onChain: false },
   ],
   pendingCount: 2,
-  attribution: ATTRIBUTION,
   link: LINK,
   observedAt: OBSERVED,
 };
@@ -78,7 +74,7 @@ const nineAssets: TreasuryCard["allocation"] = [
 // ---- C2 ----
 
 const swapAction: DecodedAction = { kind: "swap", sell: SOL, buy: USDC, sellAmount: "1.0000", minBuyAmount: "127.53", route: "Orca" };
-const swapSources = [reading("130.05", "coingecko", 12_000), reading("130.00", "cmc", 8_000)];
+const swapSources = [reading("130.05", "jupiter", 12_000), reading("130.00", "cmc", 8_000)];
 const stopFinding = finding("market.swapMinimum", "stop", "Minimum received is under the reference by more than the tolerance", { underReferencePct: "1.9", tolerancePct: "0.50" }, swapSources);
 const passFinding = finding("market.swapMinimum", "pass", "Minimum received is within the tolerance of the reference", { underReferencePct: "0.1", tolerancePct: "0.50" }, swapSources);
 const extraPass = (n: number): Finding[] =>
@@ -146,7 +142,6 @@ const risk: RiskCard = {
     before: { spotUsd: "259.69", perpUsd: "0", netUsd: "259.69", hedgePct: "0", inBand: false },
     after: { spotUsd: "259.69", perpUsd: "-130.00", netUsd: "129.69", hedgePct: "50", inBand: true },
   },
-  attribution: ATTRIBUTION,
   link: LINK,
   observedAt: OBSERVED,
 };
@@ -184,7 +179,7 @@ const perpDraft: DraftCard = {
   request: { tool: "draft_perp_order", args: { multisig: MULTISIG, symbol: "SOL", side: "short", op: "open", notionalUsd: "130.00" } },
   actions: [{ kind: "perp.open", venue: "jupiter", market: "SOL-PERP", side: "short", sizeUsd: "130.00", limitPrice: "129.60", settle: "keeper", account: PERP_ACCOUNT }],
   verdict: "pass",
-  findings: [finding("market.perpLimit", "pass", "Limit price is within the tolerance of the reference", { adversePct: "0.2" }, [reading("129.86", "coingecko", 12_000)])],
+  findings: [finding("market.perpLimit", "pass", "Limit price is within the tolerance of the reference", { adversePct: "0.2" }, [reading("129.86", "jupiter", 12_000)])],
 };
 perpDraft.link = `https://opensquadron.pages.dev${draftPath(MULTISIG, perpDraft.request)}&expiresAt=${perpDraft.expiresAt}`;
 
@@ -205,7 +200,6 @@ export const STATES: Record<string, CardState> = {
   "c1-no-spend": { card: "treasury", data: { ...treasury, monthlySpendUsd: undefined, runwayMonths: undefined, breaches: treasury.breaches.slice(0, 1) } },
   "c1-no-pending": { card: "treasury", data: { ...treasury, pendingCount: 0 } },
   "c1-many-assets": { card: "treasury", data: { ...treasury, navUsd: "4299.00", liquidReservesUsd: "900.00", allocation: nineAssets, runwayMonths: "8.0" } },
-  "c1-no-attribution": { card: "treasury", data: { ...treasury, attribution: undefined } },
   "c2-stop": { card: "proposal", data: proposal },
   "c2-pass": { card: "proposal", data: { ...proposal, index: "8", verdict: "pass", findings: [passFinding, ...extraPass(11)], approvals: { approved: 0, rejected: 0, threshold: 2 } } },
   "c2-review": { card: "proposal", data: { ...proposal, index: "9", actions: transferActions, verdict: "review", findings: transferFindings, flags: [] } },
@@ -218,7 +212,6 @@ export const STATES: Record<string, CardState> = {
   "c3-all-hold": { card: "risk", data: { ...risk, evaluations: risk.evaluations.map((e) => ({ ...e, state: "pass" as const })), hedge: undefined } },
   "c3-outside-band": { card: "risk", data: { ...risk, hedge: { ...risk.hedge!, notionalUsd: "40.00", after: { ...risk.hedge!.after, perpUsd: "-40.00", netUsd: "219.69", hedgePct: "15", inBand: false } } } },
   "c3-rebalance": { card: "risk", data: { ...risk, evaluations: risk.evaluations.filter((e) => e.rule !== "runway"), hedge: undefined } },
-  "c3-no-attribution": { card: "risk", data: { ...risk, attribution: undefined } },
   "c4-review": { card: "draft", data: draft },
   "c4-holding": { card: "draft", data: draft, ui: holding },
   "c4-submitted": { card: "draft", data: draft, ui: submitted },
@@ -250,7 +243,6 @@ export const RENDERS: RenderSpec[] = [
   R("C1-c360-day-all-hold", "c1-all-hold", 360),
   R("C1-c360-day-no-spend", "c1-no-spend", 360),
   R("C1-c560-day-many-assets", "c1-many-assets", 560),
-  R("C1-c360-day-no-attribution", "c1-no-attribution", 360),
   R("C2-c360-day-stop", "c2-stop", 360),
   R("C2-c560-day-stop", "c2-stop", 560),
   R("C2-c760-day-stop", "c2-stop", 760),

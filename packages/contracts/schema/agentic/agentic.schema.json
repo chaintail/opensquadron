@@ -383,24 +383,6 @@
       ],
       "additionalProperties": false
     },
-    "Attribution": {
-      "type": "object",
-      "properties": {
-        "text": {
-          "type": "string",
-          "minLength": 1
-        },
-        "url": {
-          "type": "string",
-          "format": "uri"
-        }
-      },
-      "required": [
-        "text",
-        "url"
-      ],
-      "additionalProperties": false
-    },
     "Bps": {
       "type": "integer",
       "minimum": 0,
@@ -2704,9 +2686,6 @@
         "hedge": {
           "$ref": "#/$defs/HedgeSimulation"
         },
-        "attribution": {
-          "$ref": "#/$defs/Attribution"
-        },
         "link": {
           "type": "string",
           "format": "uri"
@@ -3018,6 +2997,7 @@
         "cmc",
         "pyth",
         "jupiter",
+        "dexscreener",
         "percolator",
         "phoenix"
       ]
@@ -3342,9 +3322,6 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
-        },
-        "attribution": {
-          "$ref": "#/$defs/Attribution"
         },
         "link": {
           "type": "string",

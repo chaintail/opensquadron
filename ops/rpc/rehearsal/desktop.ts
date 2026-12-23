@@ -28,10 +28,9 @@ export function rehearsal(scenario: string, size: LedgerSize, check: (visit: Vis
     });
     try {
       const context = await browser.newContext({ baseURL: origin, viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
-      const history = scenario === "keyless" || scenario === "temporary" || scenario === "delayed" ? scenario : "available";
       const ranges = scenario.startsWith("range");
       const wall = scenario === "archive" || ranges;
-      const site = await serve(context, www, size, history, wall ? "wall" : "fixed");
+      const site = await serve(context, www, size, wall ? "wall" : "fixed");
       const phases: object[] = [];
       try {
         const { rateLimitMax, rateLimitWindowMs } = site.config;
@@ -64,8 +63,7 @@ export function rehearsal(scenario: string, size: LedgerSize, check: (visit: Vis
           assert.equal(row.faults, 0, phase);
           assert.equal(row.secondaryDenied, 0);
           assert.equal(row.auxiliaryLimited, 0);
-          assert.equal(row.marketHistory, row.historyAbsent + row.historyUnavailable + row.historyBusy + row.historyOk);
-          assert.equal(row.auxiliary, row.agentLookups + row.marketPrices + row.marketComposite + row.marketHistory);
+          assert.equal(row.auxiliary, row.agentLookups + row.marketPrices + row.marketComposite);
           assert.equal(row.primary, row.replies + row.publicLimit + row.proxyLimit + row.busy + row.unavailable);
           assert.ok(row.primaryKeys <= 100 && row.secondaryKeys <= 10);
           return row;

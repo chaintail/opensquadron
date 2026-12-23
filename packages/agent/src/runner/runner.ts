@@ -28,7 +28,7 @@ import type { AgentSigner, GuardedSignature } from "../guard/server.ts";
 import { chooseOption, createRuleProvider } from "../llm/index.ts";
 import type { NamedLlmProvider } from "../llm/index.ts";
 import {
-  DEFAULT_MAX_AGE_MS, USDC, evaluateOptionPolicy, namedInputs, readCoinGecko, readTreasury, sizeOptions,
+  DEFAULT_MAX_AGE_MS, USDC, evaluateOptionPolicy, namedInputs, readMarket, readTreasury, sizeOptions,
 } from "../tools/index.ts";
 import { draftProposal, readTransactionBuffer, signDraftStep } from "../tools/server.ts";
 import type { DraftStep } from "../tools/server.ts";
@@ -1542,12 +1542,12 @@ export class AgentRunner {
         }
       }
 
-      // 4. Read CoinGecko prices and pools and run deterministic tools (PLAN section 3.7 steps 2-4).
+      // 4. Read prices and pools and run deterministic tools (PLAN section 3.7 steps 2-4).
       const treasury = { ...rawTreasury, snapshot };
       const quote = opts.toolsConfig?.quote ?? USDC;
       const held = treasury.balances.filter((b) => b.holder === "vault" && b.amount !== "0").map((b) => b.asset.mint);
       const market = await withAbort(
-        readCoinGecko(opts.coingecko, [...held, quote.mint], held.filter((m) => m !== quote.mint), this.#now),
+        readMarket(opts.market, [...held, quote.mint], held.filter((m) => m !== quote.mint), this.#now),
         signal,
         deadlineMs,
       );
@@ -1612,7 +1612,7 @@ export class AgentRunner {
           : undefined;
         // An absent valuation must be distinguishable from a completed check with no breaches.
         const valuationNote = tools.evaluations.length === 0 && optionsList.length === 0
-          ? market.provider !== "coingecko" ? "No current CoinGecko prices. Proposal sizing was skipped."
+          ? Object.keys(market.prices).length === 0 ? "No current prices. Proposal sizing was skipped."
             : "A complete, current treasury valuation could not be verified. Proposal sizing was skipped."
           : undefined;
         const advisoryNote = [coverageNote, thresholdWaitingReason, refusedSummary, valuationNote, ...attemptNotes, ...lookupNotes]

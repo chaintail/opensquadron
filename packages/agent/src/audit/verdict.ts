@@ -278,7 +278,6 @@ export function decidingReasonForFinding(finding: Finding): string {
       }
       const r = finding.inputs.reason;
       if (finding.verdict === "stop") {
-        if (r === "honeypot") return "Token is flagged as a honeypot.";
         if (r === "rugPull" || r === "fakeToken") return "Token is flagged as high risk.";
         return "Critical token security risk detected.";
       }
@@ -293,14 +292,12 @@ export function decidingReasonForFinding(finding: Finding): string {
       if (r === "token2022NonTransferable") return "Token-2022 mint is non-transferable.";
       if (r === "token2022Pausable") return "Token-2022 mint can be paused.";
       if (r === "token2022MintCloseAuthority") return "Token-2022 mint has a close authority.";
-      if (r === "lowLockedLiquidity") return "Locked pool liquidity is below the safety limit.";
       return "Token security flags require review.";
     }
     case "token.holders": {
       if (finding.code === "DATA_STALE") return "Token holder data is unavailable or stale.";
       const r = finding.inputs.reason;
       if (r === "holderCountLow") return "Token holder count is below the safety limit.";
-      if (r === "developerHoldingHigh") return "Developer token holdings exceed the safety limit.";
       return "Token holder concentration exceeds the safety limit.";
     }
     case "proposal.decode":

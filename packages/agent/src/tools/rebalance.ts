@@ -88,9 +88,9 @@ function holdingOf(ctx: ConcentrationContext, asset: string): { row: SizingBalan
   const row = rows[0];
   if (row === undefined) return { reason: `No vault holds ${asset}.` };
   const pools = freshPools(ctx.market.pools[row.asset.mint], ctx.now, ctx.maxAgeMs);
-  if (pools.length === 0) return { reason: `No fresh CoinGecko pool for ${asset}.` };
+  if (pools.length === 0) return { reason: `No fresh pool for ${asset}.` };
   const reserve = tokenSideReserveUsd(pools, poolMint(row.asset.mint));
-  if (compare(reserve, "0") <= 0) return { reason: `The CoinGecko pools for ${asset} have no depth.` };
+  if (compare(reserve, "0") <= 0) return { reason: `The pools for ${asset} have no depth.` };
   return { row, pools, reserve };
 }
 
@@ -124,7 +124,7 @@ function tranche(
   if (compare(poolImpactBps, String(capBps)) > 0) throw new Error(`tranche impact ${poolImpactBps} bps is above the ${capBps} bps cap`);
   const proceedsUsd = calculateLiquidityAdjustedUsd(trancheUsd, pools, mint);
   const quotePrice = ctx.market.prices[ctx.quote.mint];
-  if (!usable(quotePrice, ctx.now, ctx.maxAgeMs)) return { ok: false, reason: `No fresh CoinGecko price for ${assetKey(ctx.quote.mint)}.` };
+  if (!usable(quotePrice, ctx.now, ctx.maxAgeMs)) return { ok: false, reason: `No fresh price for ${assetKey(ctx.quote.mint)}.` };
   const floorUsd = multiply(proceedsUsd, subtract("1", bpsFraction(ctx.slippageBps)));
   const minBuyAmount = toRaw(divide(floorUsd, quotePrice.value, { places: ctx.quote.decimals, rounding: "floor" }), ctx.quote.decimals, "floor");
   if (minBuyAmount === "0") return { ok: false, reason: `A tranche of ${asset} buys less than one unit of ${assetKey(ctx.quote.mint)}.` };

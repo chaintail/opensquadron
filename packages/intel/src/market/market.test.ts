@@ -28,7 +28,7 @@ function swap(minBuyAmount: Exact, sellAmount: Exact = "1"): Extract<DecodedActi
 const prices = { SOL: price("130"), [USDC]: price("1") };
 const pool = (reserveUsd: Exact, patch: Partial<PoolLiquidity> = {}): PoolLiquidity => ({
   pool: SOL_USDC_POOL, dex: "Orca", baseMint: WSOL, quoteMint: USDC, reserveUsd, volume24hUsd: "9000000",
-  source: "coingecko", observedAt: now - 12_000, ...patch,
+  source: "dexscreener", observedAt: now - 12_000, ...patch,
 });
 function valid(f: Finding): Finding {
   assert.deepEqual(FindingSchema.parse(f), f);
@@ -156,7 +156,7 @@ function provider(id: MarketSource["id"], sol: Exact, usd: Exact, source: Readin
     { value: m === "SOL" ? sol : usd, source, observedAt: now - 5_000, sourceAt: now - 6_000, stale: false, endpoint: `/${id}/price` }])) };
 }
 async function composite(secondSol: Exact) {
-  const market = createCompositeMarket({ providers: [provider("cmc", "130", "1", "cmc"), provider("coingecko", secondSol, "1", "coingecko")], now: () => now });
+  const market = createCompositeMarket({ providers: [provider("cmc", "130", "1", "cmc"), provider("keyless", secondSol, "1", "jupiter")], now: () => now });
   return market.prices(["SOL", USDC]);
 }
 
@@ -193,6 +193,6 @@ test("checkMarket runs the three swap checks and the two perp checks over compos
 test("findings keep every provider reading with its endpoint and age, and carry no composite extras", async () => {
   const p = await composite("130.1");
   const f = checkMarket({ ...opts, actions: [swap("129.87")], prices: p })[0]!;
-  assert.deepEqual(f.sources.map((s) => [s.source, s.endpoint]), [["cmc", "/cmc/price"], ["coingecko", "/coingecko/price"], ["cmc", "/cmc/price"], ["coingecko", "/coingecko/price"]]);
+  assert.deepEqual(f.sources.map((s) => [s.source, s.endpoint]), [["cmc", "/cmc/price"], ["jupiter", "/keyless/price"], ["cmc", "/cmc/price"], ["jupiter", "/keyless/price"]]);
   for (const s of f.sources) assert.deepEqual(Object.keys(s).sort(), ["endpoint", "observedAt", "source", "sourceAt", "stale", "value"]);
 });

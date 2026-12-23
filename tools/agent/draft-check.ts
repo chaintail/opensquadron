@@ -1,18 +1,17 @@
 /**
  * Runs the treasury agent's own steps once against a real squadron and stops at an unsigned draft.
  *
- *   COINGECKO_API_KEY=<key> COINGECKO_PLAN=<plan> RPC_URL=<rpc> READ_RPC_SECONDARY=<other rpc> \
+ *   RPC_URL=<rpc> READ_RPC_SECONDARY=<other rpc> \
  *   node tools/agent/draft-check.ts --multisig <address> --agent <address> [--max-asset 45] [--out file.json]
  *
  * Every step is the function the hosted runner calls: the two-endpoint permission check, the vault read,
- * CoinGecko prices and pools, the policy evaluation, the sizing, the Jupiter route and the proposal-only
+ * market prices and pools, the policy evaluation, the sizing, the Jupiter route and the proposal-only
  * guard. The policy comes from the command line and is not signed by members, so the hosted runner would not
  * propose under it. This process loads no key, calls no signer and sends no transaction.
  */
 import { writeFileSync } from "node:fs";
 import { SolanaRpc } from "@opensquadron/solana";
-import { createCoinGecko } from "@opensquadron/market";
-import type { CoinGeckoOptions } from "@opensquadron/market";
+import { createCompositeMarket, createDexScreener, createKeylessMarket } from "@opensquadron/market";
 import type { Policy } from "@opensquadron/contracts/agentic";
 import { policyHash } from "@opensquadron/policy";
 import { chooseOption, createRuleProvider, runTools } from "@opensquadron/agent";
@@ -36,7 +35,7 @@ const multisig = arg("multisig");
 const agent = arg("agent");
 const endpoints = [setting("RPC_URL"), setting("READ_RPC_SECONDARY")];
 const rpc = new SolanaRpc(endpoints, { timeoutMs: 15_000, retries: 1, batchSize: 1 });
-const coingecko = createCoinGecko({ apiKey: setting("COINGECKO_API_KEY"), plan: setting("COINGECKO_PLAN") as CoinGeckoOptions["plan"] });
+const market = createCompositeMarket({ providers: [createKeylessMarket(), createDexScreener()] });
 
 const rules = {
   version: 1, monthlySpendUsd: "1", minRunwayMonths: 0, maxSingleAssetPct: Number(arg("max-asset", "45")),
@@ -49,11 +48,11 @@ const policy: Policy = { ...unsigned, hash: await policyHash({ ...unsigned, hash
 const startedAt = new Date();
 // 1. The same on-chain gate as a hosted run: this key may hold Initiate and nothing else.
 const verified = await verifyOnChainAgentPermissions(rpc, multisig, agent);
-// 2 to 4. Vault, CoinGecko, policy, sizing, Jupiter route.
+// 2 to 4. Vault, market, policy, sizing, Jupiter route.
 const swap = createConfiguredSwapPlanner();
 const tools = await runTools({
   source: createAgentTreasurySource(rpc, { agentKeyFor: () => agent }),
-  multisig, coingecko, policy, ...(swap ? { swap } : {}),
+  multisig, market, policy, ...(swap ? { swap } : {}),
 });
 // 5. Rule order chooses; no language model is involved.
 const chosen = tools.options.length > 0

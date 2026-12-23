@@ -8,7 +8,6 @@ import { accounts } from "@sqds/multisig";
 import { ApiErrorSchema, FindingSchema, ProposalViewSchema, SquadronSnapshotSchema, TOKEN_PROGRAM_ID } from "@opensquadron/contracts";
 import type { AccountInfo, Address, DecodedAction, Finding, PerpPosition, ProposalView, Reading, Rpc, RpcClient, ValuedBalance } from "@opensquadron/contracts";
 import { createCmcTokenClient } from "@opensquadron/intel";
-import { createCoinGecko } from "@opensquadron/market";
 import { SolanaRpc } from "@opensquadron/solana";
 import { decodeSquadsAccount, loadProposalHistory, loadSquadron, proposalPda, spendingLimitPda, transactionPda } from "@opensquadron/squads";
 import { historyRpc, retainedRows } from "../../agent-host/runner/tests/history-rpc.ts";
@@ -30,7 +29,7 @@ const vault = snapshot.vaults[0]!.address;
 const byIndex = (index: string) => fixtures.find((p) => p.index === index)!;
 const path = (index: string, query = "") => `/v1/squadrons/${snapshot.multisig}/proposals/${index}/intel${query}`;
 
-function price(value: string, source: "cmc" | "coingecko" = "cmc", observedAt = instant - 5_000): Reading<string> {
+function price(value: string, source: "cmc" | "jupiter" = "cmc", observedAt = instant - 5_000): Reading<string> {
   return { value, source, observedAt, sourceAt: observedAt, stale: false, endpoint: `https://${source}.example/quotes` };
 }
 function market(over: { prices?: Record<string, ReturnType<typeof price>>; fail?: boolean } = {}): IntelMarket {
@@ -38,7 +37,7 @@ function market(over: { prices?: Record<string, ReturnType<typeof price>>; fail?
     async prices(mints) {
       if (over.fail) throw new Error("https://secret.example/key/private");
       const all = over.prices ?? { SOL: price("100"), [USDC]: price("1") };
-      return Object.fromEntries(mints.flatMap((m) => (all[m] ? [[m, { ...all[m]!, disagreement: { bps: 0, marked: false, limitBps: 100, compared: ["cmc", "coingecko"] }, readings: [all[m]!, price(all[m]!.value, "coingecko")] }]] : [])));
+      return Object.fromEntries(mints.flatMap((m) => (all[m] ? [[m, { ...all[m]!, disagreement: { bps: 0, marked: false, limitBps: 100, compared: ["cmc", "jupiter"] }, readings: [all[m]!, price(all[m]!.value, "jupiter")] }]] : [])));
     },
     async pools() { return []; },
   };
@@ -95,7 +94,7 @@ test("a swap 1.9% under the reference with tolerance 0.5% is a Stop; 0.1% passes
   const near = withActions(byIndex("5"), [swap("9.99")]);
   const pass = FindingSchema.array().parse((await get(router({ proposal: near }), path("9"))).body);
   assert.equal(named(pass, "market.swapMinimum").verdict, "pass");
-  assert.ok(named(pass, "market.swapMinimum").sources.some((s) => s.source === "coingecko") && named(pass, "market.swapMinimum").sources.some((s) => s.source === "cmc"));
+  assert.ok(named(pass, "market.swapMinimum").sources.some((s) => s.source === "jupiter") && named(pass, "market.swapMinimum").sources.some((s) => s.source === "cmc"));
 });
 
 test("toleranceBps and scope come from the query and are validated", async () => {
@@ -477,15 +476,16 @@ test("createRouter builds from the server environment with no keys and registers
   const built = createRouter({ config } as never, {});
   const paths = built.stack.map((layer) => (layer as { route?: { path: string } }).route?.path);
   assert.deepEqual(paths, ["/squadrons/:multisig/proposals/:index/intel"]);
-  assert.throws(() => createRouter({ config } as never, { COINGECKO_API_KEY: "k", COINGECKO_PLAN: "other" }), /COINGECKO_PLAN/);
   assert.throws(() => createRouter({ config } as never, { READ_VAULT_INDEXES: "300" }), /READ_VAULT_INDEXES/);
 
   const dir = await mkdtemp(join(tmpdir(), "intel-gate-"));
   try {
-    const badM2 = join(dir, "bad-m2.json");
-    await writeFile(badM2, "{not-json");
-    assert.throws(() => createRouter({ config } as never, { COINGECKO_GATE_FILE: badM2 }), /COINGECKO_GATE_FILE/);
-    const okMissing = createRouter({ config } as never, { COINGECKO_GATE_FILE: join(dir, "missing.json"), CMC_GATE_FILE: join(dir, "missing-m1.json") });
+    const bad = join(dir, "bad.json");
+    await writeFile(bad, "{not-json");
+    assert.throws(() => createRouter({ config } as never, { CMC_GATE_FILE: bad }), /CMC_GATE_FILE/);
+    // An environment file written before CoinGecko was removed still starts the server, whatever it holds.
+    const old = { COINGECKO_API_KEY: "k", COINGECKO_PLAN: "other", COINGECKO_GATE_FILE: bad };
+    const okMissing = createRouter({ config } as never, { ...old, CMC_GATE_FILE: join(dir, "missing-m1.json") });
     assert.equal(okMissing.stack.length, 1);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -503,7 +503,6 @@ const FREEZE_AUTH_BYTES = Uint8Array.from({ length: 32 }, (_, i) => i + 1);
 const tokenFixture = async (name: string) =>
   readFile(new URL(`../../../../../packages/intel/src/token/fixtures/${name}.json`, import.meta.url), "utf8");
 const realM1Gate = JSON.parse(await readFile(new URL("../../../../../proof/gates/m1.json", import.meta.url), "utf8")) as unknown;
-const realM2Gate = JSON.parse(await readFile(new URL("../../../../../proof/gates/m2.json", import.meta.url), "utf8")) as unknown;
 
 function buildMintBytes(opts: {
   mintAuthority?: Uint8Array | null;
@@ -570,16 +569,6 @@ function fixtureCmcClient(mode: "bonk" | "usdc" | "down") {
   return createCmcTokenClient({ gate: realM1Gate, apiKey: "offline-cmc-key", fetch: fetchCmc, now: () => TOKEN_NOW });
 }
 
-function fixtureCoinGecko(mode: "bonk" | "usdc" | "down") {
-  const fetchCg: typeof fetch = async (input) => {
-    if (mode === "down") return new Response("upstream down", { status: 503 });
-    const url = String(input);
-    if (url.includes("/info")) return new Response(await tokenFixture(`cg-token-info-${mode}`), { status: 200 });
-    return new Response("not found", { status: 404 });
-  };
-  return createCoinGecko({ plan: "pro", apiKey: "offline-cg-key", fetch: fetchCg, now: () => TOKEN_NOW });
-}
-
 const tokenTransfer = (mint: Address, symbol = "TKN"): DecodedAction => ({
   kind: "transfer",
   asset: { mint, symbol, decimals: 6 },
@@ -592,34 +581,14 @@ test("token security and holder checks pass for a clean SPL mint with fresh prov
   const cleanMint = buildMintBytes({ decimals: 5 });
   const proposal = withActions(byIndex("2"), [tokenTransfer(BONK, "BONK")], "23");
 
-  // Clean mint + fresh proved CoinGecko and CMC fixtures -> Pass.
+  // Clean mint + fresh proved CMC fixtures -> Pass.
   const okTokens: IntelTokenClients = {
     rpc: twoEndpointMintRpc(() => ({ owner: TOKEN_PROGRAM_ID, data: cleanMint })),
-    coingecko: fixtureCoinGecko("bonk"),
-    coingeckoGate: realM2Gate,
     cmc: fixtureCmcClient("bonk"),
   };
   const okFindings = FindingSchema.array().parse((await get(router({ proposal }, market(), okTokens, () => TOKEN_NOW), path("23"))).body);
   assert.equal(named(okFindings, "token.security").verdict, "pass");
   assert.equal(named(okFindings, "token.holders").verdict, "pass");
-
-  // CoinGecko down (HTTP 503) -> Review with reason, never Pass.
-  const cgDown: IntelTokenClients = { ...okTokens, coingecko: fixtureCoinGecko("down") };
-  const cgDownSec = named(FindingSchema.array().parse((await get(router({ proposal }, market(), cgDown, () => TOKEN_NOW), path("23"))).body), "token.security");
-  assert.equal(cgDownSec.verdict, "review");
-  assert.equal(cgDownSec.code, "DATA_STALE");
-  assert.match(cgDownSec.inputs.reasons ?? "", /coingecko:http_503/);
-
-  // CoinGecko auto-detection failure -> Review with reason, never Pass.
-  const cgPlanDown: IntelTokenClients = {
-    ...okTokens,
-    coingecko: async () => { throw new Error("https://secret-cg.example/key"); },
-  };
-  const cgPlanRes = await get(router({ proposal }, market(), cgPlanDown, () => TOKEN_NOW), path("23"));
-  assert.ok(!JSON.stringify(cgPlanRes.body).includes("secret-cg.example"));
-  const cgPlanSec = named(FindingSchema.array().parse(cgPlanRes.body), "token.security");
-  assert.equal(cgPlanSec.verdict, "review");
-  assert.match(cgPlanSec.inputs.reasons ?? "", /coingecko:providerDown/);
 
   // CMC down (HTTP 503) -> Review with reason, never Pass.
   const cmcDown: IntelTokenClients = { ...okTokens, cmc: fixtureCmcClient("down") };
@@ -650,4 +619,17 @@ test("token security and holder checks pass for a clean SPL mint with fresh prov
   assert.equal(mismatchSec.verdict, "stop");
   assert.equal(mismatchSec.code, "ENDPOINT_MISMATCH");
   assert.equal(mismatchSec.inputs.acknowledgeable, "false");
+});
+
+test("a pool's source is told in the inputs, so an app that does not know the name can still read the answer", async () => {
+  const swap: DecodedAction = { kind: "swap", sell: { mint: "SOL", symbol: "SOL", decimals: 9 }, buy: { mint: USDC, symbol: "USDC", decimals: 6 }, sellAmount: "1", minBuyAmount: "99.9", route: "Orca" };
+  const pools: IntelMarket["pools"] = async () => [{
+    pool: "Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE", dex: "orca", baseMint: "So11111111111111111111111111111111111111112", quoteMint: USDC,
+    reserveUsd: "15173338.22", volume24hUsd: "1", source: "dexscreener", observedAt: instant - 5_000,
+  }];
+  const proposal = withActions(byIndex("2"), [swap], "24");
+  const depth = named(FindingSchema.array().parse((await get(router({ proposal }, { ...market(), pools }), path("24"))).body), "market.poolDepth");
+  assert.equal(depth.verdict, "pass");
+  assert.equal(depth.inputs.poolSource, "DexScreener");
+  assert.deepEqual([...new Set(depth.sources.map((s) => s.source))], ["cmc", "jupiter"]);
 });

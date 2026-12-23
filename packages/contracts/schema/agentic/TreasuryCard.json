@@ -43,9 +43,6 @@
       "minimum": 0,
       "maximum": 9007199254740991
     },
-    "attribution": {
-      "$ref": "Attribution.json"
-    },
     "link": {
       "type": "string",
       "format": "uri"

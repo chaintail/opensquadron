@@ -18,19 +18,12 @@ import type {
 import { abs, compare, divide, normalize, quantize } from "@opensquadron/risk";
 import { escapeOutsideText, safeAssetLabel, safeMemo } from "./escape.ts";
 import type {
-  BriefingAttribution,
   BriefingSectionId,
   BriefingSectionTitle,
   FigureProvenance,
 } from "./types.ts";
 
 export type ExactRounding = "towardZero" | "awayFromZero" | "floor" | "ceil" | "halfEven";
-
-/** Canonical Coingecko attribution line and link from `docs/listings/coingecko-attribution.md` (G-CG1). */
-export const COINGECKO_ATTRIBUTION: BriefingAttribution = {
-  text: "Powered by Coingecko API",
-  url: "https://www.coingecko.com/en/api/",
-};
 
 /** Exact S25 section headers in `BRIEFING_BLOCKS` order. */
 export const BRIEFING_SECTION_TITLES: Readonly<Record<BriefingSectionId, BriefingSectionTitle>> = {
@@ -48,6 +41,7 @@ export const SOURCE_LABELS: Readonly<Record<Source, string>> = {
   cmc: "CMC",
   pyth: "Pyth",
   jupiter: "Jupiter",
+  dexscreener: "DexScreener",
   percolator: "Percolator",
   phoenix: "Phoenix",
 };
@@ -138,7 +132,7 @@ export function formatAge(ageMs: number, stale: boolean): string {
   return stale ? `${core} old` : core;
 }
 
-/** Formats a provider + age label (`"Coingecko 12 s"` or `"Coingecko 6 min old"`). */
+/** Formats a provider + age label (`"CMC 12 s"` or `"CMC 6 min old"`). */
 export function formatProvenanceLabel(source: Source, ageMs: number, stale: boolean): string {
   return `${SOURCE_LABELS[source]} ${formatAge(ageMs, stale)}`;
 }

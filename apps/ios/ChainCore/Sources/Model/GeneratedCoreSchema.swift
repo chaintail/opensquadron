@@ -41,7 +41,6 @@ internal enum GeneratedCoreSchema {
         "GlobalMetrics",
         "HealthResponse",
         "HedgeRequest",
-        "HistoryRange",
         "InnerPlan",
         "Ix",
         "IxKey",
@@ -66,7 +65,6 @@ internal enum GeneratedCoreSchema {
         "PoolLiquidity",
         "PreparedTx",
         "PreparedTxPurpose",
-        "PricePoint",
         "ProposalStatus",
         "ProposalView",
         "ProviderStatus",
@@ -150,7 +148,7 @@ internal enum GeneratedCoreSchema {
         case "BuildEnv":
             return "{\"type\":\"object\",\"properties\":{\"multisig\":{\"$ref\":\"#/$defs/Address\"},\"vault\":{\"$ref\":\"#/$defs/Address\"},\"vaultIndex\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"transactionIndex\":{\"$ref\":\"#/$defs/U64\"},\"transactionPda\":{\"$ref\":\"#/$defs/Address\"},\"ephemeralSigners\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/Address\"}},\"timeLockSec\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991}},\"required\":[\"multisig\",\"vault\",\"vaultIndex\",\"transactionIndex\",\"transactionPda\",\"ephemeralSigners\",\"timeLockSec\"],\"additionalProperties\":false}"
         case "CallLogEntry":
-            return "{\"type\":\"object\",\"properties\":{\"provider\":{\"type\":\"string\",\"enum\":[\"coingecko\",\"cmc\"]},\"endpoint\":{\"type\":\"string\"},\"at\":{\"$ref\":\"#/$defs/UnixMs\"},\"status\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":999},\"latencyMs\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},\"lastLiveAt\":{\"$ref\":\"#/$defs/UnixMs\"}},\"required\":[\"provider\",\"endpoint\",\"at\",\"status\",\"latencyMs\"],\"additionalProperties\":false}"
+            return "{\"type\":\"object\",\"properties\":{\"provider\":{\"type\":\"string\",\"enum\":[\"cmc\"]},\"endpoint\":{\"type\":\"string\"},\"at\":{\"$ref\":\"#/$defs/UnixMs\"},\"status\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":999},\"latencyMs\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},\"lastLiveAt\":{\"$ref\":\"#/$defs/UnixMs\"}},\"required\":[\"provider\",\"endpoint\",\"at\",\"status\",\"latencyMs\"],\"additionalProperties\":false}"
         case "CloseArgs":
             return "{\"type\":\"object\",\"properties\":{\"multisig\":{\"$ref\":\"#/$defs/Address\"},\"index\":{\"$ref\":\"#/$defs/U64\"},\"payer\":{\"$ref\":\"#/$defs/Address\"}},\"required\":[\"multisig\",\"index\",\"payer\"],\"additionalProperties\":false}"
         case "Commitment":
@@ -195,8 +193,6 @@ internal enum GeneratedCoreSchema {
             return "{\"type\":\"object\",\"properties\":{\"version\":{\"type\":\"string\"},\"slot\":{\"anyOf\":[{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},{\"type\":\"null\"}]},\"providers\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/ProviderStatus\"}}},\"required\":[\"version\",\"slot\",\"providers\"],\"additionalProperties\":false}"
         case "HedgeRequest":
             return "{\"type\":\"object\",\"properties\":{\"symbol\":{\"$ref\":\"#/$defs/PerpSymbol\"},\"side\":{\"$ref\":\"#/$defs/Side\"},\"notionalUsd\":{\"$ref\":\"#/$defs/Exact\"},\"collateralUsd\":{\"$ref\":\"#/$defs/Exact\"},\"maxSlippageBps\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":10000}},\"required\":[\"symbol\",\"side\",\"notionalUsd\",\"collateralUsd\",\"maxSlippageBps\"],\"additionalProperties\":false}"
-        case "HistoryRange":
-            return "{\"type\":\"string\",\"enum\":[\"1D\",\"30D\",\"1Y\"]}"
         case "InnerPlan":
             return "{\"type\":\"object\",\"properties\":{\"vaultIndex\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"instructions\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/Ix\"}},\"lookupTables\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/Address\"}},\"ephemeralSigners\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":255},\"actions\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/DecodedAction\"}},\"priceBand\":{\"type\":\"object\",\"properties\":{\"limitPrice\":{\"$ref\":\"#/$defs/Exact\"},\"referencePrice\":{\"$ref\":\"#/$defs/Exact\"},\"bandBps\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":10000}},\"required\":[\"limitPrice\",\"referencePrice\",\"bandBps\"],\"additionalProperties\":false},\"memo\":{\"type\":\"string\"}},\"required\":[\"vaultIndex\",\"instructions\",\"lookupTables\",\"ephemeralSigners\",\"actions\"],\"additionalProperties\":false}"
         case "Ix":
@@ -245,8 +241,6 @@ internal enum GeneratedCoreSchema {
             return "{\"type\":\"object\",\"properties\":{\"txB64\":{\"type\":\"string\",\"format\":\"base64\",\"contentEncoding\":\"base64\",\"pattern\":\"^$|^(?:[0-9a-zA-Z+/]{4})*(?:(?:[0-9a-zA-Z+/]{2}==)|(?:[0-9a-zA-Z+/]{3}=))?$\"},\"purpose\":{\"$ref\":\"#/$defs/PreparedTxPurpose\"},\"multisig\":{\"$ref\":\"#/$defs/Address\"},\"transactionIndex\":{\"$ref\":\"#/$defs/U64\"},\"feePayer\":{\"$ref\":\"#/$defs/Address\"},\"requiredSigners\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/Address\"}},\"squadsInstructions\":{\"type\":\"array\",\"items\":{\"type\":\"string\",\"pattern\":\"^[a-z][a-z0-9_]*$\"}},\"preludePrograms\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/Address\"}},\"computeUnitLimit\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":1400000},\"heapBytes\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":262144},\"lastValidBlockHeight\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":9007199254740991},\"sequence\":{\"type\":\"object\",\"properties\":{\"step\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9007199254740991},\"of\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":9007199254740991}},\"required\":[\"step\",\"of\"],\"additionalProperties\":false}},\"required\":[\"txB64\",\"purpose\",\"multisig\",\"feePayer\",\"requiredSigners\",\"squadsInstructions\",\"preludePrograms\",\"computeUnitLimit\",\"lastValidBlockHeight\"],\"additionalProperties\":false}"
         case "PreparedTxPurpose":
             return "{\"type\":\"string\",\"enum\":[\"squadron.create\",\"proposal.create\",\"proposal.vote\",\"proposal.execute\",\"buffer.step\",\"accounts.close\"]}"
-        case "PricePoint":
-            return "{\"type\":\"object\",\"properties\":{\"t\":{\"$ref\":\"#/$defs/UnixMs\"},\"price\":{\"$ref\":\"#/$defs/Exact\"}},\"required\":[\"t\",\"price\"],\"additionalProperties\":false}"
         case "ProposalStatus":
             return "{\"type\":\"string\",\"enum\":[\"draft\",\"active\",\"approved\",\"rejected\",\"executed\",\"cancelled\"]}"
         case "ProposalView":
@@ -300,7 +294,7 @@ internal enum GeneratedCoreSchema {
         case "SimulationWithDiffs":
             return "{\"type\":\"object\",\"properties\":{\"simulation\":{\"$ref\":\"#/$defs/SimulationResult\"},\"diffs\":{\"type\":\"array\",\"items\":{\"$ref\":\"#/$defs/BalanceDiff\"}}},\"required\":[\"simulation\",\"diffs\"],\"additionalProperties\":false}"
         case "Source":
-            return "{\"type\":\"string\",\"enum\":[\"chain\",\"coingecko\",\"cmc\",\"pyth\",\"jupiter\",\"percolator\",\"phoenix\"]}"
+            return "{\"type\":\"string\",\"enum\":[\"chain\",\"coingecko\",\"cmc\",\"pyth\",\"jupiter\",\"dexscreener\",\"percolator\",\"phoenix\"]}"
         case "SpendingLimitPeriod":
             return "{\"type\":\"string\",\"enum\":[\"oneTime\",\"day\",\"week\",\"month\"]}"
         case "SpendingLimitView":

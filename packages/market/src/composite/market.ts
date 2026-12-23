@@ -2,12 +2,12 @@
  * The composite reader: several market providers behind one cache, with the gap between providers
  * in basis points, a staleness verdict of its own, and an optional call log. Read path only.
  */
-import type { Address, Exact, GlobalMetrics, HistoryRange, MarketData, PoolLiquidity, PricePoint, Reading, TokenInfo } from "@opensquadron/contracts";
+import type { Address, Exact, GlobalMetrics, MarketData, PoolLiquidity, Reading, TokenInfo } from "@opensquadron/contracts";
 import { exactSign, gapBpsRoundUp } from "./decimal.ts";
 import type { CallLog } from "./calllog.ts";
 
-/** A provider the composite can read. Keyless sources offer prices only. */
-export type MarketSource = Pick<MarketData, "id" | "prices"> & Partial<Pick<MarketData, "history" | "pools" | "tokenInfo" | "global" | "attribution">>;
+/** A provider the composite can read. Keyless sources offer prices only, DexScreener pools only. */
+export type MarketSource = Pick<MarketData, "id"> & Partial<Pick<MarketData, "prices" | "pools" | "tokenInfo" | "global">>;
 export type MarketSourceId = MarketSource["id"];
 
 export interface CompositeOptions {
@@ -15,15 +15,15 @@ export interface CompositeOptions {
   now?: () => number;
   /** Where the calls are logged; reads it back through `calls`. */
   log?: CallLog;
-  /** Which provider supplies the reference price first. Default: cmc, coingecko, keyless. */
+  /** Which provider supplies the reference price first. Default: cmc, keyless. */
   priceOrder?: readonly MarketSourceId[];
-  /** Which provider supplies pools first. Default: coingecko, cmc. */
+  /** Which provider supplies pools first. Default: dexscreener, cmc. */
   poolOrder?: readonly MarketSourceId[];
   /** How long an answer is served from the cache without asking the provider again. Default 15 000 ms. */
   cacheTtlMs?: number;
   /** A reading older than this (from its source time, else from when it was observed) is stale. Default 120 000 ms. */
   maxAgeMs?: number;
-  /** Per reading source (`cmc`, `coingecko`, `pyth`, `jupiter`) override of `maxAgeMs`. */
+  /** Per reading source (`cmc`, `pyth`, `jupiter`) override of `maxAgeMs`. */
   maxAgeBySourceMs?: Partial<Record<Reading<Exact>["source"], number>>;
   /** Providers further apart than this many basis points raise the mark. Default 100. */
   disagreementBps?: number;
@@ -50,20 +50,17 @@ export interface CompositeReading extends Reading<Exact> {
 
 export interface CompositeMarket {
   prices(mints: (Address | "SOL")[]): Promise<Record<string, CompositeReading>>;
-  history(mint: Address | "SOL", range: HistoryRange): Promise<PricePoint[]>;
   pools(mint: Address): Promise<PoolLiquidity[]>;
   tokenInfo(mint: Address): Promise<TokenInfo>;
   global(): Promise<GlobalMetrics>;
   /** The call log passed in options; absent when none was. */
   readonly log?: CallLog;
-  /** Attributions the providers require to be shown. */
-  attributions(): { provider: MarketSourceId; text: string; url: string }[];
   /** Drop every cached answer. */
   clear(): void;
 }
 
-const DEFAULT_PRICE_ORDER: readonly MarketSourceId[] = ["cmc", "coingecko", "keyless"];
-const DEFAULT_POOL_ORDER: readonly MarketSourceId[] = ["coingecko", "cmc", "keyless"];
+const DEFAULT_PRICE_ORDER: readonly MarketSourceId[] = ["cmc", "keyless"];
+const DEFAULT_POOL_ORDER: readonly MarketSourceId[] = ["dexscreener", "cmc"];
 
 interface Cached<T> {
   value: T;
@@ -95,7 +92,7 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
     seen.add(p.id);
   }
   if (options.providers.length === 0) throw new Error("At least one provider is required");
-  const priceProviders = ranked(options.providers, options.priceOrder ?? DEFAULT_PRICE_ORDER);
+  const priceProviders = ranked(options.providers.filter(p => p.prices), options.priceOrder ?? DEFAULT_PRICE_ORDER);
   const poolProviders = ranked(options.providers, options.poolOrder ?? DEFAULT_POOL_ORDER);
 
   const MAX_CACHE_ENTRIES = 512;
@@ -157,7 +154,7 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
     });
     if (missing.length === 0) return { failed: false, quotes };
     try {
-      const got = await provider.prices(missing as (Address | "SOL")[]);
+      const got = await provider.prices!(missing as (Address | "SOL")[]);
       const observed = now();
       for (const k of missing) {
         const reading = got[k];
@@ -218,8 +215,6 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
       return result;
     },
 
-    history: (mint, range) => memo(`history ${mint} ${range}`, () => firstOf(priceProviders, (p) => p.history?.(mint, range), "history")),
-
     async pools(mint) {
       return memo(`pools ${mint}`, async () => {
         const merged = new Map<string, PoolLiquidity>();
@@ -264,10 +259,6 @@ export function createCompositeMarket(options: CompositeOptions): CompositeMarke
     },
 
     global: () => memo("global", () => firstOf(priceProviders, (p) => p.global?.(), "global metrics")),
-
-    attributions() {
-      return options.providers.flatMap((p) => (p.attribution ? [{ provider: p.id, ...p.attribution }] : []));
-    },
 
     clear() {
       priceCache.clear();

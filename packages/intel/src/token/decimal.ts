@@ -47,10 +47,6 @@ export function cmpDec(a: Dec, b: Dec): -1 | 0 | 1 {
   return x === y ? 0 : x < y ? -1 : 1;
 }
 
-export function isZeroDec(a: Dec): boolean {
-  return a.digits === 0n;
-}
-
 export function addDec(a: Dec, b: Dec): Dec {
   const [x, y, scale] = alignDec(a, b);
   return { digits: x + y, scale };
@@ -58,10 +54,6 @@ export function addDec(a: Dec, b: Dec): Dec {
 
 export function sumDec(values: readonly Dec[]): Dec {
   return values.reduce(addDec, { digits: 0n, scale: 0 });
-}
-
-export function maxDec(a: Dec, b: Dec): Dec {
-  return cmpDec(a, b) >= 0 ? a : b;
 }
 
 /** Exact decimal string without trailing fractional zeros or scientific notation. */

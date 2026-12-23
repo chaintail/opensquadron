@@ -1,5 +1,5 @@
 /**
- * Tool 3 (PLAN section 3.7 step 3): value the treasury at CoinGecko prices and evaluate the policy.
+ * Tool 3 (PLAN section 3.7 step 3): value the treasury at market prices and evaluate the policy.
  *
  * Holdings are grouped by asset key: the symbol for a mint the keyless table verifies (native and wrapped SOL
  * are both `SOL`), otherwise the mint itself, so a display symbol never merges an unknown token into a known one.
@@ -31,7 +31,7 @@ export function assetKey(mint: Address | "SOL"): string {
 }
 
 export interface Assessment {
-  /** Vault holdings with a CoinGecko price and a value, zero amounts left out. */
+  /** Vault holdings with a price and a value, zero amounts left out. */
   balances: ValuedBalance[];
   positions: PerpPosition[];
   navUsd: Exact;
@@ -48,8 +48,8 @@ export type AssessResult = { ok: true; assessment: Assessment } | { ok: false; r
 const precision = { places: WORK_PLACES, rounding: "halfEven" } as const;
 
 /**
- * Values every nonzero vault holding at its CoinGecko reading and evaluates `policy`. Refuses, with the
- * reason, when a holding has no fresh CoinGecko price: a treasury valued in part is not evaluated.
+ * Values every nonzero vault holding at its market reading and evaluates `policy`. Refuses, with the
+ * reason, when a holding has no fresh price: a treasury valued in part is not evaluated.
  */
 export function assessTreasury(
   policy: Policy,
@@ -57,7 +57,7 @@ export function assessTreasury(
   market: MarketRead,
   options: { now: number; maxAgeMs: number; stableAssets?: readonly string[]; extras?: PolicyExtras },
 ): AssessResult {
-  if (market.provider !== "coingecko") return { ok: false, reason: "No CoinGecko reading: the treasury is not valued." };
+  if (Object.keys(market.prices).length === 0) return { ok: false, reason: "No price reading: the treasury is not valued." };
   const { snapshot } = treasury;
   const maxAgeMs = Math.min(options.maxAgeMs, DEFAULT_MAX_AGE_MS);
   try {
@@ -83,7 +83,7 @@ export function assessTreasury(
     const key = assetKey(row.asset.mint);
     if (key !== row.asset.mint) betaMap[row.asset.mint] = { asset: key, beta: "1" };
   }
-  if (missing.length > 0) return { ok: false, reason: `No fresh CoinGecko price for ${[...new Set(missing)].join(", ")}.` };
+  if (missing.length > 0) return { ok: false, reason: `No fresh price for ${[...new Set(missing)].join(", ")}.` };
   let valuation;
   try { valuation = calculateTreasuryValuation(snapshot, priced, treasury.positions, options.now, betaMap, precision, treasury.idleEquity); }
   catch { return { ok: false, reason: "Vault balances or settled venue equity could not be verified." }; }

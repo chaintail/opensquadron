@@ -115,8 +115,6 @@ export const CORE_SCHEMAS = {
   DetailPanelId: panels.DetailPanelIdSchema,
   DetailPanelInput: panels.DetailPanelInputSchema,
   // market, intel, notify
-  HistoryRange: market.HistoryRangeSchema,
-  PricePoint: market.PricePointSchema,
   GlobalMetrics: market.GlobalMetricsSchema,
   TokenInfo: market.TokenInfoSchema,
   PoolLiquidity: market.PoolLiquiditySchema,

@@ -39,12 +39,6 @@ export type BriefingSectionId = (typeof BRIEFING_BLOCKS)[number];
 /** Section titles from screen S25. */
 export type BriefingSectionTitle = "NAV" | "Changes" | "Breaches" | "Pending" | "Agent";
 
-/** Attribution metadata for market data providers. */
-export interface BriefingAttribution {
-  text: string;
-  url: string;
-}
-
 /** Provenance and age attached to a single reading backing a briefing figure. */
 export interface FigureProvenance {
   source: Source;
@@ -55,7 +49,7 @@ export interface FigureProvenance {
   stale: boolean;
   slot?: number;
   endpoint?: string;
-  /** Formatted reading chip label, e.g. "Coingecko 12 s" or "Coingecko 6 min old". */
+  /** Formatted reading chip label, e.g. "CMC 12 s" or "CMC 6 min old". */
   label: string;
 }
 
@@ -90,7 +84,6 @@ export interface BriefingMarketInput {
   pools?: Readonly<Record<string, readonly PoolLiquidity[]>>;
   gaps?: readonly string[];
   observedAt?: UnixMs;
-  attribution?: BriefingAttribution;
 }
 
 /** Proposal audit result from the auditor duty, mapped into a `checked` row in the Agent block. */
@@ -205,7 +198,6 @@ export interface RenderedBriefingSection {
   missingReasons: string[];
   rows: RenderedBriefingRow[];
   emptyText?: string;
-  attribution?: BriefingAttribution;
 }
 
 /** Complete rendered briefing carrying all five sections, figure provenance, gaps, and contract payload. */
@@ -227,7 +219,6 @@ export interface RenderedBriefing {
   /** Schema-validated contract `Briefing` when NAV is computable; `null` when a required NAV source is missing. */
   briefing: Briefing | null;
   summary: BriefingSummary;
-  attribution?: BriefingAttribution;
   /** Deterministic plain-text representation of the five sections, provenance, and summary. */
   text: string;
 }

@@ -38,7 +38,7 @@ export interface BriefingDutyOptions {
   /** Reads squadron snapshot, vault balances, and venue positions from chain. */
   source?: TreasurySource | null;
   /** Market data adapter for asset prices. `null` or omitted treats market prices as missing unless balances carry prices. */
-  market?: MarketData | null;
+  market?: Pick<MarketData, "prices"> | null;
   /** Loads the member-signed policy. */
   policy?: () => Promise<Policy | null> | Policy | null;
   /** Loads recent activity and every older open decision. Return null if coverage is incomplete. */
@@ -139,7 +139,6 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
       marketInput = {
         prices: {},
         observedAt: clock(),
-        ...(options.market.attribution ? { attribution: options.market.attribution } : {}),
       };
       capturedPrices = {};
     } else {
@@ -149,14 +148,12 @@ export async function runBriefingDuty(options: BriefingDutyOptions): Promise<Ren
         marketInput = {
           prices,
           observedAt: clock(),
-          ...(options.market.attribution ? { attribution: options.market.attribution } : {}),
         };
       } catch (error) {
         marketInput = {
           prices: {},
-          gaps: [`${options.market.id} prices: ${errorReason(error)}`],
+          gaps: [`Market prices: ${errorReason(error)}`],
           observedAt: clock(),
-          ...(options.market.attribution ? { attribution: options.market.attribution } : {}),
         };
       }
     }

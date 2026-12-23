@@ -6,7 +6,7 @@
  * The spec for each card is `docs/design/screens/cut23/C<n>-*.md`; test ids follow it.
  */
 import type { CardData, DraftCard, ProposalCard, RiskCard, TreasuryCard } from "@opensquadron/contracts/agentic";
-import type { AllocationLine, Attribution, HedgePoint } from "@opensquadron/contracts/agentic";
+import type { AllocationLine, HedgePoint } from "@opensquadron/contracts/agentic";
 import type { DecodedAction, Finding, FindingVerdict, RiskCode, RiskFlag, WordingTable } from "@opensquadron/contracts";
 import { cls, h } from "./vnode.ts";
 import type { Child, VNode } from "./vnode.ts";
@@ -55,13 +55,6 @@ const FINDINGS_SHOWN = 3;
 const EXPOSURE_SHOWN = 4;
 const PATTERNS = ["solid", "hatch", "cross", "dots", "lines", "open"];
 
-/**
- * The Coingecko attribution line and link of the listing (`docs/listings/coingecko-attribution.md`, section 3).
- * C1 and C3 carry theirs in the tool result; C2 and C4 have no such field, so they use this one when a finding
- * reads a Coingecko price. A test holds it to the listing.
- */
-export const COINGECKO_ATTRIBUTION: Attribution = { text: "Powered by Coingecko API", url: "https://www.coingecko.com/en/api/" };
-
 // ---- links ----
 
 /** A link a card may open: https, or http on the local machine. Anything else (javascript:, data:) is refused. */
@@ -85,12 +78,6 @@ function link(testid: string, label: string, href: string | undefined, attrs: Re
 
 function followUp(testid: string, label: string, prompt: string): VNode {
   return h("button", { type: "button", class: "act type-button-small", "data-testid": testid, "data-action": "followup", "data-prompt": prompt }, h("span", null, label));
-}
-
-function attribution(a: Attribution | undefined, testid: string): VNode | null {
-  if (!a) return null;
-  const safe = safeHref(a.url);
-  return h("a", { class: "attr type-caption", "data-testid": testid, ...(safe ? { href: safe, target: "_blank", rel: "noopener noreferrer", "data-href": safe } : {}) }, h("span", null, a.text), glyph("out", true));
 }
 
 // ---- shared parts ----
@@ -348,7 +335,7 @@ export function treasuryView(d: TreasuryCard, env: CardEnv): VNode {
         ),
       ),
     ),
-    foot(attribution(d.attribution, "c1-attribution"), link("c1-open", "Open in app", d.link)),
+    foot(link("c1-open", "Open in app", d.link)),
   );
 }
 
@@ -468,7 +455,6 @@ export function proposalView(d: ProposalCard, env: CardEnv): VNode {
     d.findings.some(f => f.check === "proposal.stale" && f.inputs.obsoleteConfig === "true"));
   const findings = recorded ? d.findings.map(f => f.check === "agent.configProposal" && f.verdict !== "pass"
     ? { ...f, inputs: { ...f.inputs, creatorKind: "unknown" } } : f) : d.findings;
-  const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
   const flagged = d.flags.filter((f) => f.severity !== "info");
   return h(
     "article",
@@ -504,7 +490,7 @@ export function proposalView(d: ProposalCard, env: CardEnv): VNode {
           ? d.status === "approved" ? "Approved, now obsolete" : "Obsolete" : statusWord(d, env)),
       ),
     ),
-    foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c2-attribution") : null, link("c2-open", finished || recorded ? "Open in OpenSquadron" : "Open in OpenSquadron to sign", d.link)),
+    foot(link("c2-open", finished || recorded ? "Open in OpenSquadron" : "Open in OpenSquadron to sign", d.link)),
   );
 }
 
@@ -669,7 +655,7 @@ export function riskView(d: RiskCard, env: CardEnv): VNode {
           : null,
       ),
     ),
-    foot(attribution(d.attribution, "c3-attribution"), word ? followUp("c3-draft", word, riskPrompt(d)) : null),
+    foot(word ? followUp("c3-draft", word, riskPrompt(d)) : null),
   );
 }
 
@@ -809,7 +795,6 @@ export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE):
   const body = payments ? paymentBlock(d.actions, payments, env.wording, "c4-actions", role)
     : linesBlock(d.actions.length ? actionLines(d.actions, env.wording) : requested(d).slice(1), "c4-actions");
   const sim = simulationTag(d);
-  const coingecko = d.findings.some((f) => f.sources.some((s) => s.source === "coingecko"));
   const sourceTimes = d.findings.flatMap((f) => f.sources.map((s) => s.observedAt));
   const title = actionTitle(d.actions, env.wording, payments) || requested(d)[0]!;
   return h(
@@ -835,7 +820,6 @@ export function draftView(d: DraftCard, env: CardEnv, ui: DraftUi = DRAFT_IDLE):
           draftSwapLimit(d))),
     ),
     submitBlock(d, env, ui, title),
-    foot(coingecko ? attribution(COINGECKO_ATTRIBUTION, "c4-attribution") : null),
   );
 }
 

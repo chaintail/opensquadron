@@ -6,7 +6,7 @@
  * name of each hook so generated models can type it.
  */
 import type { Address, Exact, Reading, U64, VenueId } from "./base.ts";
-import type { HistoryRange, CallLogEntry, Finding, GlobalMetrics, PoolLiquidity, PricePoint } from "./market.ts";
+import type { CallLogEntry, Finding, GlobalMetrics, PoolLiquidity } from "./market.ts";
 import type { ProposalView, SquadronSnapshot } from "./squads.ts";
 import type { PerpMarket, PerpPosition, Settlement, VenueStatus } from "./venues.ts";
 import type { RiskReport, SquadronListItem, SquadronOverview, ValuedBalance } from "./api.ts";
@@ -28,7 +28,8 @@ export interface DataHooks {
   useVenueMarkets: { params: { venue?: VenueId }; result: PerpMarket[] };
   useVenueStatus: { params: { venue: VenueId; vault?: Address }; result: VenueStatus };
   usePrices: { params: { mints: (Address | "SOL")[] }; result: Record<string, Reading<Exact>> };
-  usePriceHistory: { params: { mint: Address | "SOL"; range: HistoryRange }; result: PricePoint[] };
+  /** Percent change over 24 hours, keyed by the requested mint. */
+  useDayChange: { params: { mints: (Address | "SOL")[] }; result: Record<string, Reading<Exact>> };
   usePools: { params: { mint: Address }; result: PoolLiquidity[] };
   useGlobalMarket: { params: Record<string, never>; result: GlobalMetrics };
   useCallLog: { params: Record<string, never>; result: CallLogEntry[] };
@@ -53,7 +54,7 @@ export const DATA_HOOKS = {
   useVenueMarkets: { result: "PerpMarket[]", cut: 1 },
   useVenueStatus: { result: "VenueStatus", cut: 1 },
   usePrices: { result: "ReadingExact{}", cut: 1 },
-  usePriceHistory: { result: "PricePoint[]", cut: 1 },
+  useDayChange: { result: "ReadingExact{}", cut: 1 },
   usePools: { result: "PoolLiquidity[]", cut: 1 },
   useGlobalMarket: { result: "GlobalMetrics", cut: 2 },
   useCallLog: { result: "CallLogEntry[]", cut: 2 },

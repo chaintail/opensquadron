@@ -1,6 +1,6 @@
 /**
  * Table tests of the agent tools on the breach fixture: options with exact amounts capped by pool impact,
- * tranches when the cap binds, and `advised` with no option when there is no CoinGecko reading.
+ * tranches when the cap binds, and `advised` with no option when there is no price reading.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -8,7 +8,7 @@ import type { MarketData, ValuedBalance } from "@opensquadron/contracts";
 import { AgentRunOptionSchema } from "@opensquadron/contracts/agentic";
 import type { Policy } from "@opensquadron/contracts/agentic";
 import { add, calculatePoolImpactBps, compare, divide, multiply, subtract } from "@opensquadron/risk";
-import { USDC_MINT, WRAPPED_SOL_MINT, assessTreasury, concentrationSaleUsd, proceedsSaleUsd, readTreasury, runTools, usable } from "./index.ts";
+import { USDC_MINT, WRAPPED_SOL_MINT, assessTreasury, concentrationSaleUsd, proceedsSaleUsd, readMarket, readTreasury, runTools, usable } from "./index.ts";
 import type { SwapPlanner, ToolsResult } from "./index.ts";
 import { sqrtCeil } from "./exact.ts";
 import * as F from "./fixtures/treasury.ts";
@@ -23,7 +23,7 @@ const SWAP_ONLY = F.policy({
 test("the assessment matches net treasury accounting and names every position input", async () => {
   const leg = { ...F.short("250"), accruedFeesUsd: "10.00000001", unrealizedPnlUsd: "-3", closeFeeUsd: "4" };
   const source = F.source([F.holding(F.SOL, "1000000000")], [leg]);
-  const input = { source, multisig: F.MULTISIG, coingecko: F.coingecko(), policy: F.policy(), now: F.NOW };
+  const input = { source, multisig: F.MULTISIG, market: F.market(), policy: F.policy(), now: F.NOW };
   const result = await runTools(input);
   const assessment = assessTreasury(input.policy, result.treasury, result.market, { now: F.NOW, maxAgeMs: 60_000 });
   assert(assessment.ok);
@@ -46,7 +46,7 @@ test("verified idle venue equity changes NAV, never spendable cash or hedge legs
   for (const [amount, valueUsd, expected] of [["50000000", "50", "150"], ["0", "-0.000001", "99.999999"]] as const) {
     const idle = { ...row, amount, valueUsd };
     source.positionsWithEvidence = async () => ({ positions: [], observedAt: F.NOW, idleEquity: [idle] });
-    const input = { source, multisig: F.MULTISIG, coingecko: F.coingecko(), policy: F.policy(), now: F.NOW };
+    const input = { source, multisig: F.MULTISIG, market: F.market(), policy: F.policy(), now: F.NOW };
     const result = await runTools(input);
     assert.equal(result.treasury.observedAt, idle.observedAt);
     assert.deepEqual(result.inputs.find(i => i.name.endsWith(".idleEquityUsd")),
@@ -75,7 +75,7 @@ test("oldest holdings, mark and publication time survive the read and a slow swa
   assert.equal((await readTreasury(source, F.MULTISIG, clock)).observedAt, F.NOW - 60_000);
   const planner = F.swapRoute().planner;
   const result = await runTools({
-    source, multisig: F.MULTISIG, coingecko: F.coingecko(), policy: SWAP_ONLY, clock,
+    source, multisig: F.MULTISIG, market: F.market(), policy: SWAP_ONLY, clock,
     swap: async request => { at = F.NOW + 1; return planner(request); },
   });
   assert.equal(result.status, "advised");
@@ -83,7 +83,7 @@ test("oldest holdings, mark and publication time survive the read and a slow swa
   assert.deepEqual(result.options, []);
   await assert.rejects(readTreasury(source, F.MULTISIG, clock), /evidence/);
   for (const change of [{ observedAt: F.NOW + 1 }, { observedAt: F.NOW - 60_001 }, { value: "0" }]) {
-    assert.equal(usable({ source: "coingecko", value: "1", stale: false, observedAt: F.NOW, sourceAt: F.NOW, ...change }, F.NOW, 120_000), false);
+    assert.equal(usable({ source: "cmc", value: "1", stale: false, observedAt: F.NOW, sourceAt: F.NOW, ...change }, F.NOW, 120_000), false);
   }
 });
 
@@ -93,7 +93,7 @@ test("an expired or mismatched hedge quote cannot reach the plan builder", async
   for (const bad of [{ observedAt: F.NOW - 60_001 }, { observedAt: F.NOW + 1 }, { venue: "phoenix" as const }]) {
     venue.quote = async (ctx, request) => ({ ...await quote(ctx, request), ...bad });
     const result = await runTools({
-      multisig: F.MULTISIG, source: F.source(BREACH), coingecko: F.coingecko(), policy: F.policy(),
+      multisig: F.MULTISIG, source: F.source(BREACH), market: F.market(), policy: F.policy(),
       hedge: { venues: [venue], ctx: { rpc: null as never, now: F.NOW } }, now: F.NOW,
     });
     assert.equal(result.status, "advised");
@@ -105,7 +105,7 @@ interface Case {
   name: string;
   balances: ValuedBalance[];
   policy?: Policy;
-  market?: MarketData | undefined;
+  market?: Pick<MarketData, "prices" | "pools"> | undefined;
   swap?: SwapPlanner | "none";
   venue?: "none" | "closed";
   positions?: ReturnType<typeof F.short>[];
@@ -151,25 +151,21 @@ const cases: Case[] = [
     expect: { "hedge.sol.jupiter.close": { closeFraction: "0.25", closeUsd: "30000", "hedgeBand:SOL": "60" } },
   },
   {
-    name: "CoinGecko fails: advised, no option",
-    balances: BREACH, market: F.coingecko({ failPrices: true }), status: "advised", ids: [], reason: /CoinGecko prices: CoinGecko HTTP 429/,
+    name: "the price read fails: advised, no option",
+    balances: BREACH, market: F.market({ failPrices: true }), status: "advised", ids: [], reason: /^Market prices: request failed\.$/,
   },
   {
-    name: "another provider's prices: advised, no option",
-    balances: BREACH, market: F.coingecko({ id: "keyless" }), status: "advised", ids: [], reason: /not CoinGecko/,
+    name: "a stale price for a holding: advised, no option",
+    balances: BREACH, market: F.market({ stale: ["SOL"] }), status: "advised", ids: [], reason: /No fresh price for SOL/,
   },
   {
-    name: "a stale CoinGecko price for a holding: advised, no option",
-    balances: BREACH, market: F.coingecko({ stale: ["SOL"] }), status: "advised", ids: [], reason: /No fresh CoinGecko price for SOL/,
-  },
-  {
-    name: "CoinGecko has no price for the long-tail token: advised, no option",
-    balances: BREACH, market: F.coingecko({ prices: { SOL: "150", [USDC_MINT]: "1" } }), status: "advised", ids: [], reason: /No fresh CoinGecko price/,
+    name: "no provider has a price for the long-tail token: advised, no option",
+    balances: BREACH, market: F.market({ prices: { SOL: "150", [USDC_MINT]: "1" } }), status: "advised", ids: [], reason: /No fresh price/,
   },
   {
     name: "no pool listed for the asset over its cap: no swap for it",
-    balances: THIN_HEAVY, policy: SWAP_ONLY, market: F.coingecko({ reserves: { [WRAPPED_SOL_MINT]: "40000000" } }),
-    status: "advised", ids: [], reason: /CoinGecko lists no pool|No fresh CoinGecko pool/,
+    balances: THIN_HEAVY, policy: SWAP_ONLY, market: F.market({ reserves: { [WRAPPED_SOL_MINT]: "40000000" } }),
+    status: "advised", ids: [], reason: /No pool is listed|No fresh pool/,
   },
   {
     name: "the policy allows hedges only: no swap option",
@@ -204,7 +200,7 @@ for (const c of cases) {
     const venue = F.perpsVenue({ tradable: c.venue !== "closed" });
     const result = await runTools({
       source: F.source(c.balances, c.positions ?? []), multisig: F.MULTISIG,
-      coingecko: "market" in c ? c.market : F.coingecko(),
+      market: "market" in c ? c.market : F.market(),
       policy: c.policy ?? F.policy(), ...(swap ? { swap } : {}),
       ...(c.venue === "none" ? {} : { hedge: { venues: [venue], ctx: { rpc: null as never, now: F.NOW } } }),
       now: F.NOW,
@@ -234,8 +230,19 @@ for (const c of cases) {
   });
 }
 
-test("no CoinGecko reading: the inputs still name the vault amounts read from chain, and no price", async () => {
-  const result = await runTools({ source: F.source(BREACH), multisig: F.MULTISIG, coingecko: undefined, policy: F.policy(), swap: F.swapRoute().planner, now: F.NOW });
+test("the first provider still fresh enough to size on is kept as a plain reading", async () => {
+  const quote = (value: string, source: "cmc" | "jupiter", ageMs: number) => ({ value, source, observedAt: F.NOW, sourceAt: F.NOW - ageMs, stale: false });
+  const both = (ageMs: number) => ({ ...quote("150", "cmc", ageMs), readings: [quote("150", "cmc", ageMs), quote("151", "jupiter", 0)], disagreement: { bps: 67 } });
+  const read = (ageMs: number) => readMarket({ prices: async () => ({ SOL: both(ageMs) }), pools: async () => { throw new Error("https://secret.example"); } }, ["SOL"], ["SOL"], () => F.NOW);
+  assert.deepEqual((await read(30_000)).prices.SOL, quote("150", "cmc", 30_000));
+  // CoinMarketCap is within the composite reader's two minutes but past the sizing limit of one.
+  const later = await read(90_000);
+  assert.deepEqual(later.prices.SOL, quote("151", "jupiter", 0));
+  assert.deepEqual(later.gaps, ["Pools for SOL: request failed."]);
+});
+
+test("no price reading: the inputs still name the vault amounts read from chain, and no price", async () => {
+  const result = await runTools({ source: F.source(BREACH), multisig: F.MULTISIG, market: undefined, policy: F.policy(), swap: F.swapRoute().planner, now: F.NOW });
   assert.equal(result.status, "advised");
   assert.deepEqual(result.options, []);
   assert.deepEqual(result.evaluations, []);
@@ -243,10 +250,10 @@ test("no CoinGecko reading: the inputs still name the vault amounts read from ch
 });
 
 test("the tranche impact is the risk package's figure for the exact raw amount sold", async () => {
-  const result = await runTools({ source: F.source(THIN_HEAVY), multisig: F.MULTISIG, coingecko: F.coingecko(), policy: SWAP_ONLY, swap: F.swapRoute().planner, now: F.NOW });
+  const result = await runTools({ source: F.source(THIN_HEAVY), multisig: F.MULTISIG, market: F.market(), policy: SWAP_ONLY, swap: F.swapRoute().planner, now: F.NOW });
   const o = result.options[0]!;
   const usd = multiply(o.effect.sellAmount!, "0.02");
-  const pools = [{ pool: F.THIN_POOL, dex: "raydium", baseMint: F.THIN_MINT, quoteMint: USDC_MINT, reserveUsd: "400000", volume24hUsd: "0", source: "coingecko" as const, observedAt: F.NOW }];
+  const pools = [{ pool: F.THIN_POOL, dex: "raydium", baseMint: F.THIN_MINT, quoteMint: USDC_MINT, reserveUsd: "400000", volume24hUsd: "0", source: "dexscreener" as const, observedAt: F.NOW }];
   assert.equal(calculatePoolImpactBps(usd, pools, F.THIN_MINT), "93.582");
   // One more cent of the restoring sale would not be needed: the sale is the smallest that restores the cap.
   const restores = (s: string) => compare(multiply(subtract("140000", s), add("200000", s)), subtract(multiply("120000", add("200000", s)), multiply("0.4", multiply(s, s)))) <= 0;
@@ -275,7 +282,7 @@ test("AG-1: no option calls a program outside the signed allowedPrograms", async
   const r = await runTools({
     source: F.source(BREACH),
     multisig: F.MULTISIG,
-    coingecko: F.coingecko(),
+    market: F.market(),
     policy: F.policy({ allowedPrograms: allowed }),
     swap: F.swapRoute().planner,
     hedge: { venues: [F.perpsVenue()], ctx: { rpc: null as never, now: F.NOW } },
@@ -292,7 +299,7 @@ test("AG-1: no option calls a program outside the signed allowedPrograms", async
   const swapOnly = await runTools({
     source: F.source(BREACH),
     multisig: F.MULTISIG,
-    coingecko: F.coingecko(),
+    market: F.market(),
     policy: F.policy({ allowedPrograms: [F.SWAP_PROGRAM] }),
     swap: F.swapRoute().planner,
     hedge: { venues: [F.perpsVenue()], ctx: { rpc: null as never, now: F.NOW } },
@@ -309,7 +316,7 @@ test("AG-1: no option discounts execution below mark by more than maxExecutionDi
   const r = await runTools({
     source: F.source(BREACH),
     multisig: F.MULTISIG,
-    coingecko: F.coingecko(),
+    market: F.market(),
     policy: F.policy({ maxExecutionDiscountBps: 10 }),
     swap: swap.planner,
     hedge: { venues: [venue], ctx: { rpc: null as never, now: F.NOW } },
@@ -330,7 +337,7 @@ test("AG-1: no option discounts execution below mark by more than maxExecutionDi
   const spreadBlocked = await runTools({
     source: F.source(BREACH),
     multisig: F.MULTISIG,
-    coingecko: F.coingecko(),
+    market: F.market(),
     policy: F.policy({ maxProviderSpreadBps: 50 }),
     swap: F.swapRoute().planner,
     hedge: { venues: [F.perpsVenue()], ctx: { rpc: null as never, now: F.NOW } },

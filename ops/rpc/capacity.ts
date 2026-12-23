@@ -54,9 +54,6 @@ const suites = {
   "busy-8": ["withheld", "updated"],
   "disagree-8": ["withheld", "updated"],
   "fallback-8": ["fallback"],
-  "keyless-8": ["prices"],
-  "temporary-8": ["prices"],
-  "delayed-8": ["prices"],
   "lag-8": ["behind", "aligned"],
   "stop-1001": ["firstPage", "stopped", "restarted"],
   "restart-1001": ["opened", "idleRead", "refused", "retried", "interrupted", "returned", "resumed"],
@@ -81,8 +78,7 @@ const ranges = {
 const methods = new Set(["getAccountInfo", "getBalance", "getMultipleAccounts", "getProgramAccounts", "getTokenAccountsByOwner"]);
 const counts = [
   "ms", "primary", "projections", "replies", "publicLimit", "proxyLimit", "busy", "unavailable",
-  "auxiliary", "auxiliaryLimited", "marketPrices", "marketComposite", "marketHistory", "agentLookups",
-  "historyAbsent", "historyUnavailable", "historyBusy", "historyOk", "historyRetryMs",
+  "auxiliary", "auxiliaryLimited", "marketPrices", "marketComposite", "agentLookups",
   "retrySeconds", "queueMs", "forwarded", "blocked", "throttled", "fallback", "peak", "listings",
   "proposals", "transactions", "secondaryProposals", "secondaryTransactions", "primaryKeys", "secondary",
   "secondaryKeys", "secondaryDenied", "lagged", "prices", "faults",
@@ -103,10 +99,8 @@ export function summarize(rows: Phase[]) {
     assert.ok(Object.entries(r.methods).every(([k, n]) => methods.has(k) && count(n)));
     assert.equal(Object.values(r.methods).reduce((a, b) => a + b, 0), r.primary);
     assert.equal(r.primary, r.replies + r.publicLimit + r.proxyLimit + r.busy + r.unavailable);
-    assert.equal(r.auxiliary, r.agentLookups + r.marketPrices + r.marketComposite + r.marketHistory);
+    assert.equal(r.auxiliary, r.agentLookups + r.marketPrices + r.marketComposite);
     assert.equal(r.auxiliaryLimited + r.secondaryDenied + r.faults, 0);
-    assert.equal(r.marketHistory, r.historyAbsent + r.historyUnavailable + r.historyBusy + r.historyOk);
-    assert.ok(!r.historyBusy || r.historyRetryMs >= 2_000);
     assert.ok(r.lagged <= r.secondary);
     assert.ok(r.primaryKeys <= 100 && r.secondaryKeys <= 10 && r.forwarded <= r.replies);
     assert.ok(r.projections <= r.primary && r.peak <= r.primary && r.replies - r.forwarded <= r.projections);
@@ -249,11 +243,6 @@ export function report(dir: string, pin: string, files: number, profile: "capaci
     } else if (scenario === "lag") {
       assert.ok(rows[0]!.lagged >= 2 && rows[1]!.lagged === 0);
       results[key] = { ...total, behind: rows[0]!.lagged };
-    } else if (scenario === "keyless" || scenario === "temporary" || scenario === "delayed") {
-      const r = rows[0]!;
-      assert.deepEqual([r.historyAbsent, r.historyUnavailable, r.historyBusy, r.historyOk],
-        scenario === "keyless" ? [1, 0, 0, 0] : scenario === "temporary" ? [0, 1, 0, 1] : [0, 0, 1, 1]);
-      results[key] = { ...total, historyRequests: r.marketHistory, historyOk: r.historyOk, historyRetryMs: r.historyRetryMs };
     } else results[key] = total;
     hashes[key] = sha(bytes);
   }

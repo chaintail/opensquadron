@@ -4,7 +4,6 @@ import { createCallLog, createCoinMarketCap, createCompositeMarket, createKeyles
 import type { MarketSource } from "@opensquadron/market";
 import { createSafeAccountReader } from "../../core/index.ts";
 import type { CoreServices } from "../../core/index.ts";
-import { createConfiguredCoinGecko } from "../market/index.ts";
 import { createMarketCmcRouter } from "./router.ts";
 
 export { createMarketCmcRouter, lastCalls } from "./router.ts";
@@ -25,10 +24,9 @@ function readGate(env: NodeJS.ProcessEnv): unknown {
 
 /**
  * Providers come from the server environment. CMC_API_KEY enables CoinMarketCap for the endpoints the
- * G-M1 result (CMC_GATE_FILE, default proof/gates/m1.json) proved; COINGECKO_API_KEY and
- * COINGECKO_PLAN enable CoinGecko through the single plan configuration in routes/market.
- * The keyless readers always take part. Every CoinMarketCap and CoinGecko call is recorded in the
- * call log behind `/v1/market/calls`.
+ * G-M1 result (CMC_GATE_FILE, default proof/gates/m1.json) proved.
+ * The keyless readers always take part. Every CoinMarketCap call is recorded in the call log behind
+ * `/v1/market/calls`.
  */
 export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = process.env) {
   const log = createCallLog();
@@ -43,9 +41,6 @@ export function createRouter(core: CoreServices, env: NodeJS.ProcessEnv = proces
     globalEnabled = typeof cmc.global === "function";
     providers.push(cmc);
   }
-
-  const coingecko = createConfiguredCoinGecko(core, env, { fetch: log.fetch("coingecko") });
-  if (coingecko) providers.push(coingecko);
 
   const composite = createCompositeMarket({ providers, log });
   return createMarketCmcRouter({ composite, log, globalEnabled });
