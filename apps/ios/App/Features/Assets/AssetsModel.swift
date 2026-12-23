@@ -89,7 +89,7 @@ public enum AssetsLogic {
     public static func freshMs(for source: Source) -> Int64 {
         switch source {
         case .coingecko, .cmc: return 300_000
-        case .pyth, .jupiter, .chain, .percolator, .phoenix: return 60_000
+        case .pyth, .jupiter, .dexscreener, .chain, .percolator, .phoenix: return 60_000
         }
     }
 

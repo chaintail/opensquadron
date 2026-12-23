@@ -206,6 +206,7 @@ fun sourceName(source: String): String = when (source) {
     "cmc" -> "CMC"
     "pyth" -> "Pyth"
     "jupiter" -> "Jupiter"
+    "dexscreener" -> "DexScreener"
     "percolator" -> "Percolator"
     "phoenix" -> "Phoenix"
     else -> source

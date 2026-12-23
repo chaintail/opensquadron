@@ -187,7 +187,7 @@ public struct CheckChip: View {
 
 /// Provider ids of `Source` in the contracts and the names shown for them.
 public enum KitSource: String, CaseIterable, Sendable {
-    case chain, coingecko, cmc, pyth, jupiter, percolator, phoenix
+    case chain, coingecko, cmc, pyth, jupiter, dexscreener, percolator, phoenix
 
     public var name: String {
         switch self {
@@ -196,6 +196,7 @@ public enum KitSource: String, CaseIterable, Sendable {
         case .cmc: return "CoinMarketCap"
         case .pyth: return "Pyth"
         case .jupiter: return "Jupiter"
+        case .dexscreener: return "DexScreener"
         case .percolator: return "Percolator"
         case .phoenix: return "Phoenix"
         }

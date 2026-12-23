@@ -25,11 +25,11 @@ Before asking the team to add you as a voter, check that the wallet can sign wit
 
 This December feature requires no SOL, server session or treasury membership. It verifies control of the key. Only the treasury can grant voting rights.
 
-### How CoinGecko API is used
+### Where prices come from
 
-The December update adds a scenario for the native SOL in the selected vaults. The app requests the SOL price through the server’s `/v1/market/prices?mints=SOL` endpoint. It multiplies the verified SOL quantity by the [CoinGecko](https://www.coingecko.com/en/api/) price and the percentage decline using decimal arithmetic. The figure excludes wrapped SOL, other tokens and hedges. The total portfolio estimate may use other providers.
+The app requests the SOL price through the server’s `/v1/market/prices?mints=SOL` endpoint, which answers from Jupiter with the on-chain Pyth oracle as the fallback. The Home scenario multiplies the verified native SOL quantity by that price and the percentage decline using decimal arithmetic. The figure excludes wrapped SOL, other tokens and hedges. The total portfolio estimate may use other providers.
 
-The scenario requires a complete vault read and a positive CoinGecko quote no more than five minutes old. Refresh Home if the quote expires. To enable market data in a local build, set `OPENSQUADRON_SERVER_URL=https://app.opensquadron.com` in the Gradle environment. Keep the provider key on the server.
+The scenario requires a complete vault read and a positive quote no more than five minutes old. Refresh Home if the quote expires. To enable market data in a local build, set `OPENSQUADRON_SERVER_URL=https://app.opensquadron.com` in the Gradle environment.
 
 ### How Solana Mobile is used
 

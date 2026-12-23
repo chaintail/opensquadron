@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.Role
 import com.opensquadron.app.feature.squadrons.Note
 import com.opensquadron.app.feature.squadrons.Panel
 import com.opensquadron.app.shell.theme.OsSpacing
-import com.opensquadron.app.ui.kit.CoinGeckoCredit
 import com.opensquadron.app.ui.kit.Fmt
 import com.opensquadron.app.ui.kit.Rounding
 import opensquadron.chaincore.model.ReadingExact
@@ -62,6 +61,5 @@ internal fun SolExposure(amount: String, spot: ReadingExact, now: Long) {
         val after = Fmt.usd(current.subtract(loss).toPlainString(), Rounding.HalfEven)
         Text("Native SOL value   $before → $after", style = MaterialTheme.typography.titleMedium)
         Note("Excludes wrapped SOL and hedges")
-        CoinGeckoCredit()
     }
 }
