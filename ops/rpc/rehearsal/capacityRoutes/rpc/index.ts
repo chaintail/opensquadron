@@ -1,6 +1,7 @@
 /** Isolated mount for createApp. Its public limiter, JSON parser and error handler stay in place. */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createCallLog, createCompositeMarket, type MarketSource } from "@opensquadron/market";
+import type { MarketData } from "@opensquadron/contracts";
+import { createCallLog, createCompositeMarket } from "@opensquadron/market";
 import { createMarketRouter } from "../../../../../apps/server/src/routes/market/market.ts";
 import { createMarketCmcRouter } from "../../../../../apps/server/src/routes/market-cmc/router.ts";
 import { createRouter as agentRouter } from "../../../../../apps/server/src/routes/agent/index.ts";
@@ -17,7 +18,7 @@ export function createRouter(core: CoreServices) {
   const router = Router();
   // Public price lookups spend the very same HTTP budget as the RPC path.
   const now = options.now;
-  const keyless: MarketSource = {
+  const keyless: Pick<MarketData, "id" | "prices"> = {
     id: "keyless",
     prices: async mints => Object.fromEntries(mints.filter(m => m === "SOL" || m === native)
       .map(m => [m, { value: "100", source: "jupiter", stale: false, observedAt: now() }])),
