@@ -21,7 +21,7 @@ One file per screen and per card. Cut 2 adds market data and the intelligence ch
 
 Detail panels live in the file of the screen they open: the intelligence panel of S10 in S18, the "Why" panel of S10 in S24.
 
-`node docs/design/screens/cut23/check-attribution.mjs` checks that the attribution line and link written in S17, S23 and C1 equal the line and link in `docs/listings/coingecko-attribution.md`.
+CoinGecko was removed on 2026-12-24. Where a screen file names it, read Jupiter for a price and DexScreener for a pool, and draw no attribution row.
 
 ## How a screen file reads
 
@@ -95,24 +95,11 @@ Built once in `packages/ui-web` (D-03), the Android kit and the iOS kit (I-01).
 
 ### Reading chip
 
-The Cut 1 source chip, extended: provider and age, "CMC 8 s", "Coingecko 12 s", "Pyth 4 s". After the reading's freshness limit it turns `color.verdict.review` and reads "CMC 6 min old". A reading with `stale: true` from the server shows the same "old" form. Provider names on chips: "CMC", "Coingecko", "Pyth", "Jupiter", "Chain".
+The Cut 1 source chip, extended: provider and age, "CMC 8 s", "Jupiter 12 s", "Pyth 4 s". After the reading's freshness limit it turns `color.verdict.review` and reads "CMC 6 min old". A reading with `stale: true` from the server shows the same "old" form. Provider names on chips: "CMC", "Jupiter", "DexScreener", "Pyth", "Chain".
 
 ### Spread mark
 
-Two providers more than the policy's provider-spread cap apart (Cut 2 default 100 bps until a policy exists): an ! glyph in `color.verdict.review` after the value, with the dotted-underline definition "CMC and Coingecko 1.20% apart". The value shown is the CMC reading in Cut 2 and the policy's price source in Cut 3; the mark never replaces the value.
-
-### Attribution row
-
-The Coingecko attribution, taken from `docs/listings/coingecko-attribution.md` (task G-CG1) and from `MarketData.attribution` at run time. Two forms; one per section, placed directly under the data it credits, never on a figure from another provider.
-
-| Form | Content | Link | Where |
-|---|---|---|---|
-| Line | "Powered by Coingecko API" | `https://www.coingecko.com/en/api/` | S17, S23, C1, and any section in S18, S24 or C3 that shows a Coingecko reading |
-| Logo | "Data powered by" then the Coingecko logo from the Brand Kit, unaltered | logo links to `https://www.coingecko.com/en/api` | S16, where Coingecko prices or pool data are shown as data |
-
-- Text in `type.caption`, `color.text.secondary`; the link is underlined, never only coloured; hit area `layout.touchTarget`. The ↗ glyph follows the text.
-- The logo file is the Brand Kit SVG, committed by MKT-01 or WEB-17 (a change request below); it is never redrawn, recoloured or set in a font. Logo height 16 px.
-- No wording beyond the line: nothing that suggests partnership or endorsement.
+Two providers more than the policy's provider-spread cap apart (Cut 2 default 100 bps until a policy exists): an ! glyph in `color.verdict.review` after the value, with the dotted-underline definition "CMC and Jupiter 1.20% apart". The value shown is the CMC reading in Cut 2 and the policy's price source in Cut 3; the mark never replaces the value.
 
 ### Rule row (policy)
 
@@ -135,7 +122,7 @@ Shared by the four ChatGPT cards; each card file adds its own content.
 - **Width**: fluid from 360 to 760 px, body capped at `layout.cardMaxWidth` **new**; padding `layout.cardPadding`; one column below 560 px, two columns from 560 px where the card file says so.
 - **Frame**: `color.surface.raised`, 1 px `color.line.subtle`, `radius.md`. Head row: the mark (16 px) and "OpenSquadron" in `type.label`, then the squadron name, and on the trailing edge the time "14:02" with the reading age of the oldest value ("12 s"). No shadow: the host owns elevation.
 - **Theme**: the card follows the host's light or dark setting with the token palettes; no theme control.
-- **Foot**: one row, at most two items: the card's action, and the attribution row (line form) when the card shows Coingecko data. Order: attribution first, action on the trailing edge.
+- **Foot**: one row with the card's action on the trailing edge.
 - **Height**: the card reports its content height to the host; nothing inside scrolls except the actions list of C2 and C4 past 6 rows.
 - **Money and words**: the number formats of `../cut1/README.md`; the wording table for decoded actions; verdict chips and rule rows as in this file.
 - **No signing in a card** except C4's press and hold, which delivers the single-use confirm code; the code is never shown.
@@ -171,14 +158,12 @@ Roles marked **new** in these files. Values come from the look; D-01 sets them.
 ## Change requests from this task
 
 - **D-01** (`packages/ui-tokens/tokens.json`, frozen): the roles above.
-- **D-03** (`packages/ui-web`): the verdict chip, reading chip with the "old" form, spread mark, attribution row (both forms), rule row, check row and tranche bar; the glyph set with its accessible names.
-- **MKT-01 or WEB-17**: commit the Coingecko logo SVG from the Brand Kit, unaltered, with its source URL and read time beside it; the logo form of S16 needs it.
+- **D-03** (`packages/ui-web`): the verdict chip, reading chip with the "old" form, spread mark, rule row, check row and tranche bar; the glyph set with its accessible names.
 - **Contracts owner** (`packages/contracts`, frozen): a `Briefing` type for S25 (sections: NAV, changes, breaches, pending, agent actions, each with links) and a paired-client list type for S27 (client name, scope, paired at, last call). Until they exist, S25 reads the latest `AgentRunRecord` with trigger `schedule` plus `SquadronOverview`, and S27 lists `OAuthClientRegistration` entries.
 - **Shell owner** (WEB-01, A-01, I-01): the rail, More sheet, Android tab and iOS tab additions above.
 - **D-02** (`docs/design/screens/cut1/`): when S16 ships, S05's first "Needs you" strip target moves to ≤ 0.34 (desktop right column), ≤ 0.58 (web 390) and ≤ 0.62 (Android 360) of window height; S10's panel list gains the intelligence panel (S18 file) and the "Why" panel (S24 file).
 
 ## Open decisions (whole set)
 
-1. **Provider spelling.** The G-CG1 file writes "Coingecko" (as read from the guide); the plan writes "CoinGecko". Options: follow the file everywhere; follow the plan's casing. Recommendation: follow the file everywhere (chips, rows, attribution) so one term is used per thing, and let L-04c's check of the live guide change the file, after which every string follows it.
-2. **Name of S27.** Options: "AI apps"; "Connected apps"; "MCP setup". Recommendation: "AI apps": two short words a weak reader knows, no implementation term, and no clash with the wallet's "connected".
-3. **Android fifth tab.** Options: an Agents tab (plan: "Android gains the Agents tab"); Agents inside Home. Recommendation: the tab, as the plan says; five tabs fit 360 dp at `type.tabLabel`.
+1. **Name of S27.** Options: "AI apps"; "Connected apps"; "MCP setup". Recommendation: "AI apps": two short words a weak reader knows, no implementation term, and no clash with the wallet's "connected".
+2. **Android fifth tab.** Options: an Agents tab (plan: "Android gains the Agents tab"); Agents inside Home. Recommendation: the tab, as the plan says; five tabs fit 360 dp at `type.tabLabel`.
